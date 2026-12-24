@@ -99,7 +99,7 @@ impl Calendar {
         let today = answer.word("today");
         let rows = answer.rows("weeks").iter().map(|week| {
             let done = &week["comparison"]["currentStats"];
-            let mut cells = vec![short_day(week.word("start"))];
+            let mut cells = vec![short_day(week.word("start"), today)];
             let start = day_number(week.word("start"));
             cells.extend((0..7).map(|weekday| {
                 let date = start.map(|start| start + weekday);
@@ -144,16 +144,17 @@ impl Calendar {
         let Some(week) = self.chosen.at(weeks.len()).map(|at| &weeks[at]) else {
             return;
         };
+        let today = answer.word("today");
         let title = format!(
             "{} to {}",
-            short_day(week.word("start")).trim_start(),
-            short_day(week.word("end")).trim_start()
+            short_day(week.word("start"), today).trim_start(),
+            short_day(week.word("end"), today).trim_start()
         );
         desk.hit(area, Hit::Pane(1));
         let inner = titled(desk.paint, frame, area, title);
         let lines: Vec<Line> = days_of(answer, week)
             .flat_map(|day| {
-                let date = short_day(day.word("date"));
+                let date = short_day(day.word("date"), today);
                 let done = day.rows("activities").iter().map({
                     let date = date.clone();
                     move |activity| {
@@ -196,7 +197,7 @@ fn draw_loads(answer: &Value, desk: &Desk, frame: &mut Frame, area: Rect) {
         .rows("weeks")
         .iter()
         .map(|week| Total {
-            period: short_day(week.word("start")).trim_start().to_owned(),
+            period: short_day(week.word("start"), today).trim_start().to_owned(),
             value: week["comparison"]["currentStats"]
                 .num("totalTss")
                 .filter(|_| week.word("start") <= today),
@@ -268,10 +269,11 @@ fn draw_ahead(desk: &Desk, scroll: &Scroll, frame: &mut Frame, area: Rect) {
     if events.is_empty() {
         return note(frame, inner, "Nothing planned.");
     }
+    let today = day_of(desk.now);
     let lines: Vec<Line> = events
         .iter()
         .map(|event| {
-            let day = short_day(event.word("day"));
+            let day = short_day(event.word("day"), &today);
             let paired = !event.word("pairedActivityId").is_empty();
             let mark = if paired { "✓" } else { "○" };
             Line::from(format!("{day}  {mark} {}", event_line(event)))

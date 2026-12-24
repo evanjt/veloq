@@ -1037,7 +1037,7 @@ fn start_fetch_and_store_run_ending(
                 );
                 engine.start_tile_pass();
                 // The tracks brought their rides' curves with them, so the
-                // daily eFTP and pace history are fitted from them now.
+                // library curves are worked out from them now.
                 crate::persistence::fitness::curves_local::fold_stored(&engine.db);
             });
             crate::persistence::new_ground::start_pass();

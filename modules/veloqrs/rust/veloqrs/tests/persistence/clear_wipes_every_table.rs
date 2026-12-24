@@ -362,3 +362,40 @@ fn clear_forgets_download_holds_connector_choice_and_window() {
         "clear() left the previous athlete's settings: {survived:?}"
     );
 }
+
+/// Scenario: athlete A paired a phone lift with the watch's recording of it,
+/// labelled and described the lift, then deletes the library and athlete B
+/// signs in.
+///
+/// Expected behaviour: the watch's sets and the edit and labels the pairing
+/// carried are gone. The parting may stay with the recording the phone kept,
+/// but no text of A's outlives the library.
+#[test]
+fn clear_empties_the_content_of_a_paired_lift() {
+    let dir = TempDir::new().expect("tempdir");
+    let path = dir.path().join("clear.db");
+    let mut engine = PersistentEngine::new(path.to_str().unwrap()).expect("engine");
+    let conn = Connection::open(&path).expect("second connection");
+    conn.execute(
+        "INSERT INTO lift_pairs (recording_id, partner_sets, carried, parted_at)
+         VALUES ('r1', x'0102', '{\"edit\":{\"description\":\"A private note\"}}', 5)",
+        [],
+    )
+    .expect("seed");
+
+    engine.clear().expect("clear");
+
+    let (sets, carried, parted): (Option<Vec<u8>>, Option<String>, Option<i64>) = conn
+        .query_row(
+            "SELECT partner_sets, carried, parted_at FROM lift_pairs WHERE recording_id = 'r1'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .expect("the parting stays");
+    assert_eq!(sets, None, "the watch's sets outlived the library");
+    assert_eq!(
+        carried, None,
+        "the carried edit and labels outlived the library"
+    );
+    assert_eq!(parted, Some(5), "the parting belongs to the kept recording");
+}

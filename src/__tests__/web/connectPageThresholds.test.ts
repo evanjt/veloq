@@ -1,197 +1,98 @@
 /**
- * Scenario: the athlete edits a threshold figure in the browser's table, which
- * shows each value with where the phone got it.
+ * Scenario: the browser's thresholds table shows each figure with the source
+ * it is read from and the value every other source gives.
  *
- * Expected behaviour: a changed positive number is the write that sets the
- * figure from today; a blank cell clears only a figure the athlete set, on the
- * day it holds from; a value the engine would refuse, or the value already
- * shown, is no write; undo restores the athlete's earlier figure when it held
- * from the day written, and otherwise clears that day. A sport's zone edges are
- * written as one list, a blank cell clears only edges the athlete set, and a
- * list the engine would refuse is no write.
+ * Expected behaviour: the figure in force comes first with its source, each
+ * other source's value follows in the order the phone listed them, a figure no
+ * source gives has no reading, and values are written in the unit system shown.
  */
 
 import {
-  thresholdUndo,
-  thresholdWrite,
-  zonesText,
-  zonesUndo,
-  zonesWrite,
+  thresholdReadings,
+  thresholdText,
+  thresholdUnit,
   type Figure,
 } from '../../../web/connect/thresholdSettings';
 
-const TODAY = '2026-03-14';
-const FILE_FTP: Figure = { field: 'ftp', value: 240, source: 'file', effectiveFrom: null };
-const OWN_FTP: Figure = {
+const RIDE_FTP: Figure = {
   field: 'ftp',
-  value: 262,
-  source: 'athlete',
-  effectiveFrom: '2026-01-01',
+  value: 250,
+  source: 'file',
+  others: [{ value: 260, source: 'garmin' }],
 };
 const RUN_PACE: Figure = {
   field: 'thresholdPace',
   value: 1000 / 285,
-  source: 'athlete',
-  effectiveFrom: '2026-01-01',
+  source: 'sportSettings',
+  others: [],
 };
-const NO_FTP: Figure = { field: 'ftp', value: null, source: null, effectiveFrom: null };
+const SWIM_PACE: Figure = {
+  field: 'thresholdPace',
+  value: 100 / 110,
+  source: 'sportSettings',
+  others: [],
+};
+const NO_FTP: Figure = { field: 'ftp', value: null, source: null, others: [] };
 
-describe('thresholdWrite', () => {
-  it('sets a changed positive number for the sport and field from today', () => {
-    expect(thresholdWrite(FILE_FTP, 'Ride', '255', TODAY)).toEqual({
-      ok: true,
-      method: 'settings.setThreshold',
-      params: { sport: 'Ride', field: 'ftp', value: 255, effectiveFrom: TODAY },
-    });
-    expect(thresholdWrite(OWN_FTP, 'Ride', '270', TODAY)).toEqual({
-      ok: true,
-      method: 'settings.setThreshold',
-      params: { sport: 'Ride', field: 'ftp', value: 270, effectiveFrom: TODAY },
-    });
+describe('thresholdReadings', () => {
+  it('lists the figure in force and then each other source in the phone order', () => {
+    expect(thresholdReadings(RIDE_FTP, 'Ride', 'metric')).toEqual([
+      { text: '250', source: 'file' },
+      { text: '260', source: 'garmin' },
+    ]);
   });
 
-  it('sets a figure no source gives yet', () => {
-    expect(thresholdWrite(NO_FTP, 'Run', ' 301.5 ', TODAY)).toEqual({
-      ok: true,
-      method: 'settings.setThreshold',
-      params: { sport: 'Run', field: 'ftp', value: 301.5, effectiveFrom: TODAY },
-    });
+  it('keeps a value equal to the figure in force', () => {
+    const same = { ...RIDE_FTP, others: [{ value: 250, source: 'garmin' as const }] };
+    expect(thresholdReadings(same, 'Ride', 'metric').map((r) => r.text)).toEqual(['250', '250']);
   });
 
-  it('clears a figure the athlete set, on the day it holds from, when the cell is blank', () => {
-    expect(thresholdWrite(OWN_FTP, 'Ride', '  ', TODAY)).toEqual({
-      ok: true,
-      method: 'settings.setThreshold',
-      params: { sport: 'Ride', field: 'ftp', value: null, effectiveFrom: '2026-01-01' },
-    });
+  it('has no reading for a figure no source gives', () => {
+    expect(thresholdReadings(NO_FTP, 'Ride', 'metric')).toEqual([]);
   });
 
-  it('writes nothing for a blank cell over a figure the athlete did not set', () => {
-    expect(thresholdWrite(FILE_FTP, 'Ride', '', TODAY)).toEqual({ ok: false, error: null });
-    expect(thresholdWrite(NO_FTP, 'Ride', '', TODAY)).toEqual({ ok: false, error: null });
+  it('lists another source when the figure in force is unset', () => {
+    const only = { ...NO_FTP, others: [{ value: 255, source: 'garmin' as const }] };
+    expect(thresholdReadings(only, 'Ride', 'metric')).toEqual([{ text: '255', source: 'garmin' }]);
   });
 
-  it('writes nothing for the value already shown', () => {
-    expect(thresholdWrite(FILE_FTP, 'Ride', '240', TODAY)).toEqual({ ok: false, error: null });
-    expect(thresholdWrite(OWN_FTP, 'Ride', '262.0', TODAY)).toEqual({ ok: false, error: null });
-  });
-
-  it.each(['0', '-5', 'abc', 'Infinity', '12 W'])('refuses %p with the page words', (raw) => {
-    expect(thresholdWrite(FILE_FTP, 'Ride', raw, TODAY)).toEqual({
-      ok: false,
-      error: 'connectPage.settings.thresholds.invalid',
-    });
+  it("writes another source's pace in the unit system shown", () => {
+    const pace = { ...RUN_PACE, others: [{ value: 1000 / 270, source: 'garmin' as const }] };
+    expect(thresholdReadings(pace, 'Run', 'metric').map((r) => r.text)).toEqual(['4:45', '4:30']);
   });
 });
 
-describe('thresholdWrite for a chosen day and a pace', () => {
-  it('sets the figure from the day given', () => {
-    const write = thresholdWrite(FILE_FTP, 'Ride', '255', '2025-11-02');
-    expect(write.ok && write.params.effectiveFrom).toBe('2025-11-02');
-  });
+describe('a body weight in pounds for an imperial athlete', () => {
+  const WEIGHT: Figure = {
+    field: 'weightKg',
+    value: 80,
+    source: 'garmin',
+    others: [],
+  };
 
-  it('writes 4:30 per kilometre as metres per second', () => {
-    const write = thresholdWrite(RUN_PACE, 'Run', '4:30', TODAY, 'metric');
-    expect(write.ok).toBe(true);
-    if (!write.ok) return;
-    expect(write.params.field).toBe('thresholdPace');
-    expect(write.params.value).toBeCloseTo(3.7037, 3);
-  });
-
-  it('reads a mile pace over the mile', () => {
-    const write = thresholdWrite(RUN_PACE, 'Run', '7:15', TODAY, 'imperial');
-    expect(write.ok && write.params.value).toBeCloseTo(1609.344 / 435, 2);
-  });
-
-  it('refuses a pace that is not minutes and seconds', () => {
-    expect(thresholdWrite(RUN_PACE, 'Run', '4.5', TODAY, 'metric')).toEqual({
-      ok: false,
-      error: 'connectPage.settings.thresholds.invalidPace',
-    });
-  });
-
-  it('writes nothing for the pace already shown', () => {
-    expect(thresholdWrite(RUN_PACE, 'Run', '4:45', TODAY, 'metric')).toEqual({
-      ok: false,
-      error: null,
-    });
-  });
-
-  it('clears a pace the athlete set on the day it holds from', () => {
-    expect(thresholdWrite(RUN_PACE, 'Run', '', TODAY, 'metric')).toEqual({
-      ok: true,
-      method: 'settings.setThreshold',
-      params: { sport: 'Run', field: 'thresholdPace', value: null, effectiveFrom: '2026-01-01' },
-    });
+  it('shows the stored kilograms as pounds', () => {
+    expect(thresholdText(WEIGHT, 'profile', 'imperial')).toBe('176.4');
+    expect(thresholdText(WEIGHT, 'profile', 'metric')).toBe('80');
   });
 });
 
-describe('thresholdUndo', () => {
-  it("restores the athlete's earlier figure when it held from the day written", () => {
-    expect(thresholdUndo('Ride', OWN_FTP, '2026-01-01')).toEqual({
-      method: 'settings.setThreshold',
-      params: { sport: 'Ride', field: 'ftp', value: 262, effectiveFrom: '2026-01-01' },
-    });
+describe('threshold pace of a swim', () => {
+  it('shows the stored speed as minutes and seconds per 100 m, and the same figure per 100 yd imperial', () => {
+    const stored = { ...SWIM_PACE, value: 100 / 105 };
+    expect(thresholdText(stored, 'Swim', 'metric')).toBe('1:45');
+    expect(thresholdText(stored, 'Swim', 'imperial')).toBe('1:36');
   });
 
-  it("clears the day written when the athlete's figure held from another day", () => {
-    expect(thresholdUndo('Ride', OWN_FTP, TODAY)).toEqual({
-      method: 'settings.setThreshold',
-      params: { sport: 'Ride', field: 'ftp', value: null, effectiveFrom: TODAY },
-    });
+  it('keeps a run pace per kilometre or mile', () => {
+    expect(thresholdText(RUN_PACE, 'Run', 'metric')).toBe('4:45');
+    expect(thresholdText(RUN_PACE, 'Run', 'imperial')).toBe('7:39');
   });
 
-  it('clears the day written when the earlier figure came from the files or the account', () => {
-    for (const source of ['file', 'sportSettings'] as const) {
-      expect(thresholdUndo('Ride', { ...FILE_FTP, source }, TODAY)).toEqual({
-        method: 'settings.setThreshold',
-        params: { sport: 'Ride', field: 'ftp', value: null, effectiveFrom: TODAY },
-      });
-    }
-    expect(thresholdUndo('Run', NO_FTP, TODAY).params.value).toBeNull();
-  });
-});
-
-describe('zonesWrite', () => {
-  const OWN = [50, 70, 85, 999];
-
-  it('sets the typed edges for the sport and kind, and clears only edges the athlete set', () => {
-    expect(zonesWrite('Ride', 'power', [55, 75, 999], 'sportSettings', '50 70; 85')).toEqual({
-      ok: true,
-      method: 'settings.setZones',
-      params: { sport: 'Ride', kind: 'power', upper: [50, 70, 85] },
-    });
-    expect(zonesWrite('Ride', 'power', OWN, 'athlete', ' ')).toEqual({
-      ok: true,
-      method: 'settings.setZones',
-      params: { sport: 'Ride', kind: 'power', upper: null },
-    });
-    expect(zonesWrite('Run', 'heartRate', [60, 70], 'default', '')).toEqual({
-      ok: false,
-      error: null,
-    });
-  });
-
-  it("is no write for the athlete's own edges as shown, open top left out", () => {
-    expect(zonesText(OWN, 'athlete')).toBe('50, 70, 85');
-    expect(zonesText(OWN, 'sportSettings')).toBe('');
-    expect(zonesWrite('Ride', 'power', OWN, 'athlete', '50, 70, 85')).toEqual({
-      ok: false,
-      error: null,
-    });
-  });
-
-  it('refuses a list the engine would refuse', () => {
-    for (const raw of ['90, 80', '50, 50', '0, 50', '-5', 'fast', '1 2 3 4 5 6 7 8 9 10 11']) {
-      expect(zonesWrite('Ride', 'heartRate', [], 'default', raw)).toEqual({
-        ok: false,
-        error: 'connectPage.settings.thresholds.zones.invalid',
-      });
-    }
-  });
-
-  it("undoes to the athlete's own edges, or to none", () => {
-    expect(zonesUndo('Ride', 'power', OWN, 'athlete').params.upper).toEqual(OWN);
-    expect(zonesUndo('Ride', 'power', [55, 999], 'default').params.upper).toBeNull();
+  it('is captioned with the unit a pace is shown in', () => {
+    expect(thresholdUnit('thresholdPace', 'Swim', 'metric')).toBe('/100m');
+    expect(thresholdUnit('thresholdPace', 'Swim', 'imperial')).toBe('/100yd');
+    expect(thresholdUnit('thresholdPace', 'Run', 'metric')).toBe('/km');
+    expect(thresholdUnit('thresholdPace', 'Run', 'imperial')).toBe('/mi');
+    expect(thresholdUnit('ftp', 'Ride', 'metric')).toBe('W');
   });
 });

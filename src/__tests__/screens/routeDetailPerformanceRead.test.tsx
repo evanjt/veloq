@@ -997,6 +997,7 @@ describe('routeDetailPerformanceRead', () => {
             largestN: 0,
             reading: 'none',
             demoted: false,
+            hrvSources: [],
           },
         ],
         correlationFloor: 8,

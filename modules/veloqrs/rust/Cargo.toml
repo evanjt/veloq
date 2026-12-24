@@ -34,6 +34,8 @@ thiserror = "2"
 str0m = { version = "0.25", default-features = false }
 tungstenite = "0.30"
 tempfile = "3.27"
+# The system calls the first-party crates make, through rustix's safe wrappers.
+rustix = { version = "1.1", default-features = false }
 
 # Cargo only honours a profile declared at the workspace root. These lived in
 # veloqrs/Cargo.toml, where cargo discarded them with `profiles for the non
@@ -58,6 +60,16 @@ tempfile = "3.27"
 lto = true
 codegen-units = 1
 strip = false
+
+# A sum on foreign bytes (archive sizes, offsets, frame lengths) wraps silently
+# in release unless checked. These two crates read untrusted input, so an
+# overflow there panics where the entry guard can catch it instead of
+# producing a wrong length.
+[profile.release.package.veloq-import]
+overflow-checks = true
+
+[profile.release.package.veloq-link]
+overflow-checks = true
 
 # Local iteration only. This profile is never shipped. With 16 codegen units,
 # rstar inlining into the section fold can vary and change warm-add timing.

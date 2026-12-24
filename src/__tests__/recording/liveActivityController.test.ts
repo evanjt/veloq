@@ -60,7 +60,7 @@ const mockNative = {
     };
   }),
   isSupported: jest.fn(() => true),
-  start: jest.fn(() => 'activity-1'),
+  start: jest.fn((_attributes: string, _state: string) => 'activity-1'),
   update: jest.fn(),
   end: jest.fn(),
   endAll: jest.fn(),
@@ -133,6 +133,7 @@ describe('liveActivityController', () => {
     beforeEach(() => {
       finishLiveActivity();
       dismissEndedLiveActivity();
+      endStrengthLiveActivity();
       jest.restoreAllMocks();
       jest.clearAllMocks();
       mockNative.isSupported.mockReturnValue(true);
@@ -295,6 +296,93 @@ describe('liveActivityController', () => {
 
       expect(() => beginLiveActivity()).not.toThrow();
       expect(() => refreshLiveActivity()).not.toThrow();
+    });
+
+    describe('one card on screen', () => {
+      interface FakeCard {
+        id: string;
+        attributes: string;
+        state: string;
+        active: boolean;
+      }
+
+      /**
+       * Scenario: a strength workout's card is up when a ride starts over it, and the
+       * ride's card has gone when the next strength set is pushed.
+       * Expected behaviour: the ride's card is on screen while it runs, and a strength
+       * card is on screen again once the ride's has gone.
+       */
+
+      let cards: FakeCard[] = [];
+
+      const onScreen = (): string | null => {
+        const card = cards.find((c) => c.active);
+        return card ? JSON.parse(card.attributes).activityType : null;
+      };
+
+      const pushStrength = () =>
+        pushStrengthLiveActivity(
+          {
+            kind: 'strength',
+            phase: 'set',
+            exercise: 'Row',
+            nextSet: null,
+            restEndsAt: null,
+            staleAt: 1,
+          },
+          'WeightTraining'
+        );
+
+      // Mirrors the native start: the card on screen is kept, any other is replaced.
+      beforeEach(() => {
+        cards = [];
+        let issued = 0;
+        mockNative.start.mockImplementation((attributes: string, state: string) => {
+          const same = cards.find((c) => c.active && c.attributes === attributes);
+          if (same) return same.id;
+          cards = [{ id: `card-${++issued}`, attributes, state, active: true }];
+          return cards[0].id;
+        });
+        mockNative.update.mockImplementation((state: string) => {
+          for (const card of cards) if (card.active) card.state = state;
+        });
+        mockNative.end.mockImplementation((final: string | null) => {
+          cards = final === null ? [] : cards.map((c) => ({ ...c, active: false, state: final }));
+        });
+        mockNative.endAll.mockImplementation(() => {
+          cards = [];
+        });
+      });
+
+      afterEach(() => {
+        mockNative.start.mockReset();
+        mockNative.update.mockReset();
+        mockNative.end.mockReset();
+        mockNative.endAll.mockReset();
+      });
+
+      it('puts the ride card on screen over a strength card, and the strength card back after', () => {
+        pushStrength();
+        startRide();
+        beginLiveActivity();
+
+        expect(onScreen()).toBe('Ride');
+
+        finishLiveActivity();
+        dismissEndedLiveActivity();
+        pushStrength();
+
+        expect(onScreen()).toBe('WeightTraining');
+      });
+
+      it('leaves the ride card on screen when the strength workout ends beside it', () => {
+        pushStrength();
+        startRide();
+        beginLiveActivity();
+        endStrengthLiveActivity();
+
+        expect(onScreen()).toBe('Ride');
+      });
     });
   });
 

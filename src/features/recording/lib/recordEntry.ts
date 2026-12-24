@@ -7,16 +7,17 @@
  * owns the screen.
  */
 import type { RoutePath } from '@/shared/app/navigation';
-import type { FfiStepBlock, FfiWeekPlanLine } from 'veloqrs';
+import type { FfiPlannedEvent, FfiStepBlock, FfiWeekPlanLine } from 'veloqrs';
 import type { PlanLine } from './planFollow';
 import type { ActivityType } from '@/types';
 import type { LocationPrecision } from '@/shared/app/permissions/locationGrant';
+import { isAnsweredLine, isAnsweredWorkout } from '@/features/home/light';
 
 import { ENTRY_SCREEN_ENTRY } from './armCountdown';
 import { gpsQuality } from './gpsQuality';
 
 /** The sports offered before the athlete has recorded anything. */
-export const DEFAULT_ENTRY_SPORTS: readonly ActivityType[] = ['Ride', 'Run', 'Walk', 'Hike'];
+const DEFAULT_ENTRY_SPORTS: readonly ActivityType[] = ['Ride', 'Run', 'Walk', 'Hike'];
 
 /** Chips shown beside More. Enough to hold a week's habits on a narrow phone. */
 const ENTRY_CHIP_COUNT = 4;
@@ -127,13 +128,19 @@ export function startableLines(
   lines: readonly FfiWeekPlanLine[],
   today: string
 ): FfiWeekPlanLine[] {
-  return lines.filter(
-    (line) => line.recordedActivityId == null && (line.day == null || line.day === today)
-  );
+  return lines.filter((line) => !isAnsweredLine(line) && (line.day == null || line.day === today));
+}
+
+/**
+ * The source's workouts the record screen offers with Start: those no activity has answered.
+ * A paired workout is done, and a second recording of it would name the same event.
+ */
+export function startableWorkouts(events: readonly FfiPlannedEvent[]): FfiPlannedEvent[] {
+  return events.filter((event) => !isAnsweredWorkout(event));
 }
 
 /** Where a strength session started from a line takes its sets from. */
-export interface LineStrengthStart {
+interface LineStrengthStart {
   kind: 'Workout' | 'Activity';
   id: string;
 }

@@ -18,21 +18,24 @@ export interface Corpora {
 /**
  * A key under `[env]` in the nearest cargo config at or above `from`, if any.
  * Cargo takes `KEY = "value"` and `KEY = { value = "...", relative = true }`,
- * and a relative value is read against the directory holding `.cargo`.
+ * and a relative value is read against the directory holding `.cargo`, after following a symlink.
  */
 function cargoConfigEnv(key: string, from: string): string | undefined {
   const fs = require('node:fs');
   const path = require('node:path');
   for (let dir = from; ; dir = path.dirname(dir)) {
-    const file = path.join(dir, '.cargo', 'config.toml');
-    if (fs.existsSync(file)) {
+    const link = path.join(dir, '.cargo', 'config.toml');
+    if (fs.existsSync(link)) {
+      // A symlinked config names its data beside the file it points to, not beside the link.
+      const file: string = fs.realpathSync(link);
+      const base = path.dirname(path.dirname(file));
       const text: string = fs.readFileSync(file, 'utf8');
       const plain = text.match(new RegExp(`^${key}\\s*=\\s*"([^"]+)"`, 'm'));
       if (plain) return plain[1];
       const table = text.match(new RegExp(`^${key}\\s*=\\s*\\{([^}]*)\\}`, 'm'));
       const value = table?.[1]?.match(/value\s*=\s*"([^"]+)"/)?.[1];
       if (value)
-        return /relative\s*=\s*true/.test(table?.[1] ?? '') ? path.resolve(dir, value) : value;
+        return /relative\s*=\s*true/.test(table?.[1] ?? '') ? path.resolve(base, value) : value;
     }
     if (path.dirname(dir) === dir) return undefined;
   }

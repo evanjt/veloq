@@ -87,7 +87,7 @@ fn every_released_library_keeps_its_rows_and_opens_with_a_feed_that_marks_the_fi
         // The open mints the library's own id, a settings write, and rebuilds
         // the calendar rows the activities domain carries. The library's
         // strength sets mark the strength domain. Resolving names the method
-        // of the two days' intervals.icu HRV, which changes those days.
+        // of the five days' intervals.icu HRV, which changes those days.
         // Storing where each section begins, which the release did not,
         // marks every section. The route line layer is redrawn at the
         // current layer version, which marks the routes domain. Nothing else
@@ -110,6 +110,9 @@ fn every_released_library_keeps_its_rows_and_opens_with_a_feed_that_marks_the_fi
                 ("wellness".to_string(), String::new()),
                 ("wellness".to_string(), "2025-10-21".to_string()),
                 ("wellness".to_string(), "2025-10-22".to_string()),
+                ("wellness".to_string(), "2025-10-23".to_string()),
+                ("wellness".to_string(), "2025-10-24".to_string()),
+                ("wellness".to_string(), "2025-10-25".to_string()),
             ])
             .collect();
         assert_eq!(marks, expected, "{}", release.name);

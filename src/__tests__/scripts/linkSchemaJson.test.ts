@@ -8,12 +8,13 @@
 
 import Ajv from 'ajv/dist/2020';
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { engineFarewellReasons } from '../__shared__/farewellReasons';
 import { demoResults } from '../__shared__/connectDemoLibrary';
+import { fileText } from '../__shared__/scriptFixture';
 
 const REPO = join(__dirname, '../../..');
 const SCRIPT = join(REPO, 'scripts/generate-link-schema.mjs');
@@ -47,8 +48,8 @@ beforeAll(() => {
     cpSync(join(REPO, file), join(root, file));
   }
   execFileSync('node', [SCRIPT, '--root', root], { stdio: 'pipe' });
-  table = JSON.parse(readFileSync(join(root, METHODS), 'utf8'));
-  schema = JSON.parse(readFileSync(join(root, 'web/connect/schema.json'), 'utf8'));
+  table = JSON.parse(fileText(join(root, METHODS)));
+  schema = JSON.parse(fileText(join(root, 'web/connect/schema.json')));
 });
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));

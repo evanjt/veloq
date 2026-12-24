@@ -140,6 +140,7 @@ fn test_extension_track_reports_the_stored_range_not_the_proximity_span() {
         .get_extension_track(section_id)
         .expect("extension track");
 
+    assert_eq!(track.activity_id, "source");
     assert_eq!(track.section_start_idx, lead as u32);
     assert_eq!(track.section_end_idx, (lead + POINTS) as u32 - 1);
 }

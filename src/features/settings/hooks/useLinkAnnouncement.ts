@@ -8,9 +8,9 @@ import { createLinkAnnouncement } from '../lib/deviceLink/linkAnnouncement';
 const POLL_MS = 2_000;
 
 /**
- * Announces the phone on the local network for as long as the calling screen
+ * Announces the public service of the phone on the local network for as long as the calling screen
  * is mounted and the app is in front, so a computer on the same network finds
- * it. Only Link a device calls this: announcing is what asks iOS for local
+ * it; the private names are kept by the app's remote link, not here. Only Link a device calls this: announcing is what asks iOS for local
  * network access, so the prompt comes where the athlete is linking a device.
  */
 export function useLinkAnnouncement(): void {

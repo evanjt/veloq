@@ -143,6 +143,11 @@ export interface SummaryComparison {
   /** Whether each period's activities are on the device, by the census. */
   currentCoverage: RangeCoverage;
   previousCoverage: RangeCoverage;
+  /**
+   * The activities of both periods with no recorded load. A load total counts them as
+   * zero, so this is the count a withheld load move is explained by.
+   */
+  loadless: number;
 }
 
 function move(trend: StatTrend | undefined): StatMove | null {
@@ -170,6 +175,7 @@ function comparison(read: EngineSummaryComparison): SummaryComparison {
     },
     currentCoverage: read.currentCoverage,
     previousCoverage: read.previousCoverage,
+    loadless: read.currentStats.loadlessCount + read.previousStats.loadlessCount,
   };
 }
 

@@ -12,7 +12,9 @@ import {
   nextResultSort,
   noRoomFree,
   outcomeCounts,
+  reasonKey,
   sortedEntries,
+  type RefusalReason,
   type ResultEntry,
 } from '../../../web/connect/importResult';
 import type { Methods } from '../../../web/connect/schema';
@@ -25,6 +27,7 @@ const entry = (index: number, name: string, start: number | null): ResultEntry =
   rideId: start === null ? null : `i${index}`,
   start,
   reason: null,
+  detail: null,
   rivals: [],
 });
 
@@ -86,28 +89,31 @@ describe('sortedEntries', () => {
 
 describe('failuresText', () => {
   const groups = [
-    { reason: 'the file is cut short', count: RESULT_PAGE_MAX + 1, names: [] },
-    { reason: '', count: 2, names: [] },
+    { reason: 'didNotDecode' as const, count: RESULT_PAGE_MAX + 1, names: [] },
+    { reason: null, count: 2, names: [] },
   ];
+  const label = (reason: RefusalReason) => reasonKey(reason);
 
   it('reads every page of every reason, so the files past the first page are copied', async () => {
-    const read = jest.fn(async (reason: string, offset: number, limit: number) => {
-      const total = reason === '' ? 2 : RESULT_PAGE_MAX + 1;
+    const read = jest.fn(async (reason: RefusalReason, offset: number, limit: number) => {
+      const total = reason === null ? 2 : RESULT_PAGE_MAX + 1;
       const count = Math.min(limit, total - offset);
       return Array.from({ length: count }, (_, at) =>
-        entry(offset + at, `${reason}#${offset + at}`, null)
+        entry(offset + at, `${reason ?? ''}#${offset + at}`, null)
       );
     });
-    const lines = (await failuresText(groups, read)).split('\n');
-    expect(lines[0]).toBe(`the file is cut short\t${RESULT_PAGE_MAX + 1}`);
+    const lines = (await failuresText(groups, read, label)).split('\n');
+    expect(lines[0]).toBe(`importReasons.didNotDecode\t${RESULT_PAGE_MAX + 1}`);
+    expect(lines).toContain('connectPage.import.refusalNoReason\t2');
     expect(lines).toHaveLength(2 + RESULT_PAGE_MAX + 1 + 2);
-    expect(lines).toContain(`\tthe file is cut short#${RESULT_PAGE_MAX}`);
+    expect(lines).toContain(`\tdidNotDecode#${RESULT_PAGE_MAX}`);
     expect(lines).toContain('\t#1');
-    expect(read).toHaveBeenCalledWith('the file is cut short', RESULT_PAGE_MAX, RESULT_PAGE_MAX);
+    expect(read).toHaveBeenCalledWith('didNotDecode', RESULT_PAGE_MAX, RESULT_PAGE_MAX);
+    expect(read).toHaveBeenCalledWith(null, 0, RESULT_PAGE_MAX);
   });
 
   it('copies nothing when nothing failed', async () => {
-    expect(await failuresText([], jest.fn())).toBe('');
+    expect(await failuresText([], jest.fn(), label)).toBe('');
   });
 });
 

@@ -102,8 +102,9 @@ jest.mock('@/features/settings/lib/autobackup', () => ({
   initWebdavConfig: jest.fn(async () => undefined),
 }));
 
+/** The layout opens the library through `openWithPath`, which ends in the blocking open. */
 function engine(overrides: Partial<MockEngine> = {}): MockEngine {
-  return {
+  const made: MockEngine = {
     initWithPath: jest.fn(() => true),
     initOutcome: jest.fn(() => 1),
     getSetting: jest.fn(() => 'i1'),
@@ -114,10 +115,13 @@ function engine(overrides: Partial<MockEngine> = {}): MockEngine {
     launchData: jest.fn(() => ({ activityCount: 5, libraryCount: 5 })),
     setSyncCredentials: jest.fn(),
     clearSyncCredentials: jest.fn(),
+    subscribe: jest.fn(() => jest.fn()),
     clear: jest.fn(async () => undefined),
     checkRecordZip: jest.fn(async () => ({})),
     ...overrides,
   };
+  made.openWithPath ??= jest.fn(async (path: string) => made.initWithPath(path));
+  return made;
 }
 
 /** Whether anything wrote a setting naming an account beside the library. */

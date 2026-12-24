@@ -9,6 +9,7 @@ import { Fragment, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { dayText, distanceUnit, distanceValue, totalClock } from './format';
+import { reasonKey } from './importResult';
 import { useSportName } from './names';
 import { write } from './router';
 import { Button } from './ui';
@@ -72,6 +73,16 @@ export function ImportPreviewPanel({ importId }: { importId: number }) {
           </li>
         ))}
       </ul>
+      {summary.totals.enhances > 0 ? (
+        <p id="import-fills-in-only" className="note">
+          {t('connectPage.import.fillsInOnly')}
+        </p>
+      ) : null}
+      {summary.totals.copies > 0 ? (
+        <p id="import-copies" className="note">
+          {t('connectPage.import.copies')} {summary.totals.copies}
+        </p>
+      ) : null}
       {summary.wellnessDays > 0 ? (
         <p id="import-wellness-days">
           {t('connectPage.import.wellnessDays', { count: summary.wellnessDays })}
@@ -90,7 +101,7 @@ export function ImportPreviewPanel({ importId }: { importId: number }) {
             {summary.refusals.map((refusal) => (
               <li key={`${refusal.kind}:${refusal.reason}`} className="import-refusal">
                 <span>{t('connectPage.import.refusalCount', { count: refusal.count })}</span>{' '}
-                <span>{refusal.reason || t('connectPage.import.refusalNoReason')}</span>
+                <span>{t(reasonKey(refusal.reason))}</span>
                 {refusal.names.length > 0 ? <span>{` (${refusal.names.join(', ')})`}</span> : null}
               </li>
             ))}
@@ -228,8 +239,10 @@ function Entries({ importId, kind }: { importId: number; kind: Class }) {
                   >
                     {`${entry.matched.name}${entry.matched.start === null ? '' : `, ${dayText(entry.matched.start)}`}`}
                   </a>
+                ) : entry.reason !== null ? (
+                  t(reasonKey(entry.reason))
                 ) : (
-                  (entry.reason ?? '')
+                  ''
                 )}
               </td>
             </tr>

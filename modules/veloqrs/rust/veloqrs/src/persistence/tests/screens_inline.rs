@@ -59,6 +59,7 @@ fn the_page_preview_names_the_faster_direction_and_the_newest_attempt() {
         best_reverse_is_pr: false,
         forward_stats: None,
         reverse_stats: None,
+        outing_copies: Vec::new(),
     };
     let preview = super::page_preview(&result);
     let best = preview.best.expect("best");
@@ -76,8 +77,36 @@ fn the_page_preview_names_the_faster_direction_and_the_newest_attempt() {
         best_reverse_is_pr: false,
         forward_stats: None,
         reverse_stats: None,
+        outing_copies: Vec::new(),
     });
     assert!(empty.best.is_none() && empty.latest.is_none());
+}
+
+/// Scenario: the newest visit covered only part of the section and has no
+/// counted lap, so its record carries a zero time.
+///
+/// Expected behaviour: the preview's latest is the newest visit that has a
+/// time, never a zero one.
+#[test]
+fn the_page_preview_never_offers_a_zero_time_as_the_latest() {
+    let counted = lap_record(10, 300.0);
+    let mut half = lap_record(1, 0.0);
+    half.direction = "partial".to_string();
+    half.best_pace = 0.0;
+    half.best_forward_time = None;
+    let result = crate::SectionPerformanceResult {
+        records: vec![counted.clone(), half],
+        best_forward_record: Some(counted.clone()),
+        best_reverse_record: None,
+        best_forward_is_pr: false,
+        best_reverse_is_pr: false,
+        forward_stats: None,
+        reverse_stats: None,
+        outing_copies: Vec::new(),
+    };
+    let latest = super::page_preview(&result).latest.expect("latest");
+    assert_eq!(latest.activity_id, counted.activity_id);
+    assert_eq!(latest.time_seconds, 300.0);
 }
 
 /// Scenario: a one-month range over a section with older laps.
@@ -307,21 +336,6 @@ fn days_engine() -> (tempfile::TempDir, crate::persistence::PersistentEngine) {
     (dir, engine)
 }
 
-fn set_days(
-    conn: &rusqlite::Connection,
-    field: crate::persistence::fitness::sport_settings::ThresholdField,
-    value: Option<f64>,
-    from: &str,
-) -> Result<(), String> {
-    crate::persistence::fitness::sport_settings::set_threshold_override(
-        conn,
-        "Ride",
-        field,
-        value,
-        Some(day(from)),
-    )
-}
-
 fn hold_intervals_icu_ride(conn: &rusqlite::Connection) {
     conn.execute(
         "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng,
@@ -345,13 +359,15 @@ fn hold_intervals_icu_ride(conn: &rusqlite::Connection) {
 }
 
 /// Scenario: intervals.icu served a day and was then removed, which keeps the
-/// day it served. The athlete sets 50 and 10 from a later date.
+/// day it served. An earlier build kept the 50 and 10 days the athlete typed
+/// from a later date.
 ///
-/// Expected behaviour: the thresholds read lists the pair as the athlete's and
-/// the fold takes it for a day after the served one.
+/// Expected behaviour: the fold takes the defaults, 42 and 7, for a day after
+/// the served one, the thresholds read names them as the defaults, and the
+/// athlete's rows stay in the table.
 #[test]
-fn a_removed_intervals_icu_leaves_the_days_to_the_athlete() {
-    use crate::persistence::fitness::sport_settings::ThresholdField::{FatigueDays, FitnessDays};
+fn the_athletes_stored_days_answer_nothing_once_intervals_icu_is_removed() {
+    use crate::persistence::fitness::sport_settings::place_threshold_row;
     let (_dir, engine) = days_engine();
     hold_intervals_icu_ride(&engine.db);
     engine
@@ -367,25 +383,53 @@ fn a_removed_intervals_icu_leaves_the_days_to_the_athlete() {
         20,
     )
     .unwrap();
-    set_days(&engine.db, FitnessDays, Some(50.0), "2026-03-01").unwrap();
-    set_days(&engine.db, FatigueDays, Some(10.0), "2026-03-01").unwrap();
+    let from = day("2026-03-01")
+        .and_time(chrono::NaiveTime::MIN)
+        .and_utc()
+        .timestamp();
+    for (field, value) in [("fitness_days", 50.0), ("fatigue_days", 10.0)] {
+        assert!(
+            place_threshold_row(
+                &engine.db,
+                "athlete",
+                "__athlete",
+                field,
+                value,
+                Some(from),
+                0
+            )
+            .unwrap()
+        );
+    }
 
     assert_eq!(
         super::stored_fitness_days_on(&engine.db, day("2026-04-10")),
-        (50, 10)
+        (42, 7)
     );
     let at = day("2026-04-10")
         .and_time(chrono::NaiveTime::MIN)
         .and_utc()
         .timestamp();
     let screen = super::thresholds_screen_at(&engine.db, at);
-    for field in [
-        crate::FfiThresholdField::FitnessDays,
-        crate::FfiThresholdField::FatigueDays,
+    for (field, value) in [
+        (crate::FfiThresholdField::FitnessDays, 42.0),
+        (crate::FfiThresholdField::FatigueDays, 7.0),
     ] {
         let figure = screen.profile.iter().find(|f| f.field == field).unwrap();
-        assert_eq!(figure.source, Some(crate::FfiThresholdSource::Athlete));
+        assert_eq!(
+            (figure.value, figure.source),
+            (Some(value), Some(crate::FfiThresholdSource::Default))
+        );
     }
+    let kept: i64 = engine
+        .db
+        .query_row(
+            "SELECT count(*) FROM athlete_thresholds WHERE source = 'athlete'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(kept, 2);
 }
 
 use super::*;
@@ -443,35 +487,23 @@ mod saved_hr_zones {
         hr: &[Option<f64>],
         times: &[u32],
     ) -> Option<Vec<crate::FfiHrZoneBand>> {
-        activity_hr_zones(Some(body), settings, &[], None, Some(hr), Some(times))
+        activity_hr_zones(Some(body), settings, None, Some(hr), Some(times))
     }
 
     #[test]
-    fn the_athletes_zones_band_a_ride_after_its_own_and_before_the_sport_settings() {
+    fn a_rides_own_zones_band_it_before_the_sport_settings() {
         let hr = [None, Some(150.0), Some(150.0)];
         let times = [0, 1, 2];
-        let athlete = [110.0, 130.0, 150.0, 165.0, 180.0];
-        let edges = |body: &str, athlete: &[f64]| -> Vec<u32> {
-            activity_hr_zones(
-                Some(body),
-                Some(SETTINGS),
-                athlete,
-                None,
-                Some(&hr),
-                Some(&times),
-            )
-            .expect("zones")
-            .iter()
-            .map(|band| band.max_bpm)
-            .collect()
+        let edges = |body: &str| -> Vec<u32> {
+            activity_hr_zones(Some(body), Some(SETTINGS), None, Some(&hr), Some(&times))
+                .expect("zones")
+                .iter()
+                .map(|band| band.max_bpm)
+                .collect()
         };
-        assert_eq!(edges(RIDE, &athlete), [110, 130, 150, 165, 180]);
-        assert_eq!(edges(RIDE, &[]), [140, 155, 170, 185, 200]);
+        assert_eq!(edges(RIDE), [140, 155, 170, 185, 200]);
         assert_eq!(
-            edges(
-                r#"{"type":"Ride","icu_hr_zones":[100,120,140,160,175]}"#,
-                &athlete
-            ),
+            edges(r#"{"type":"Ride","icu_hr_zones":[100,120,140,160,175]}"#),
             [100, 120, 140, 160, 175],
             "the activity's own zones stay first"
         );
@@ -500,8 +532,7 @@ mod saved_hr_zones {
     #[test]
     fn the_activitys_zone_times_are_used_without_a_stream() {
         let body = r#"{"type":"Ride","icu_hr_zone_times":[60,30,0,0,0]}"#;
-        let bands =
-            activity_hr_zones(Some(body), Some(SETTINGS), &[], None, None, None).expect("zones");
+        let bands = activity_hr_zones(Some(body), Some(SETTINGS), None, None, None).expect("zones");
         assert_eq!(bands[0].seconds, 60.0);
         assert!((bands[1].percent - 100.0 / 3.0).abs() < 1e-9);
         let shares: Vec<u32> = bands.iter().map(|b| b.share).collect();
@@ -511,8 +542,7 @@ mod saved_hr_zones {
     #[test]
     fn heart_rate_shares_total_one_hundred_where_each_rounded_alone_would_not() {
         let body = r#"{"type":"Ride","icu_hr_zone_times":[60,60,60,0,0]}"#;
-        let bands =
-            activity_hr_zones(Some(body), Some(SETTINGS), &[], None, None, None).expect("zones");
+        let bands = activity_hr_zones(Some(body), Some(SETTINGS), None, None, None).expect("zones");
         let shares: Vec<u32> = bands.iter().map(|b| b.share).collect();
         assert_eq!(shares, vec![34, 33, 33, 0, 0]);
     }
@@ -1408,7 +1438,62 @@ fn period(count: u32, total_duration: f64, total_tss: f64) -> crate::FfiPeriodSt
         total_duration,
         total_distance: 0.0,
         total_tss,
+        loadless_count: 0,
     }
+}
+
+fn period_missing_load(
+    count: u32,
+    loadless_count: u32,
+    total_duration: f64,
+    total_tss: f64,
+) -> crate::FfiPeriodStats {
+    crate::FfiPeriodStats {
+        loadless_count,
+        ..period(count, total_duration, total_tss)
+    }
+}
+
+/// Scenario: last week holds four one-hour activities at 60 load each; this
+/// week holds four of the same length, three of them with no load recorded.
+///
+/// Expected behaviour: the sums are not comparable, so the comparison is taken
+/// on moving time and reads flat rather than a fall of 75 %.
+#[test]
+fn a_week_missing_load_on_some_activities_is_compared_on_moving_time() {
+    let comparison = period_comparison(
+        &period_missing_load(4, 3, 14_400.0, 60.0),
+        &period_missing_load(4, 0, 14_400.0, 240.0),
+        0.0,
+    )
+    .expect("one");
+
+    assert!(matches!(comparison.metric, crate::FfiLoadMetric::Duration));
+    assert_eq!(comparison.direction, "flat");
+}
+
+#[test]
+fn one_unscored_activity_in_each_week_keeps_the_load_comparison() {
+    let comparison = period_comparison(
+        &period_missing_load(4, 1, 14_400.0, 180.0),
+        &period_missing_load(4, 1, 14_400.0, 240.0),
+        0.0,
+    )
+    .expect("one");
+
+    assert!(matches!(comparison.metric, crate::FfiLoadMetric::Tss));
+}
+
+#[test]
+fn weeks_mostly_unscored_in_both_are_compared_on_moving_time() {
+    let comparison = period_comparison(
+        &period_missing_load(4, 3, 14_400.0, 60.0),
+        &period_missing_load(4, 3, 14_400.0, 60.0),
+        0.0,
+    )
+    .expect("one");
+
+    assert!(matches!(comparison.metric, crate::FfiLoadMetric::Duration));
 }
 
 /// Scenario: a week is compared against the one before it.
@@ -1484,6 +1569,113 @@ fn the_chronic_window_is_averaged_over_four_weeks() {
     assert_eq!(average.count, 3);
     assert_eq!(average.total_duration, 5_000.0);
     assert_eq!(average.total_tss, 250.0);
+}
+
+const STRENGTH_DAY: i64 = 86_400;
+const STRENGTH_NOW: i64 = 1_700_200_000;
+
+fn strength_insight_params() -> crate::FfiInsightsParams {
+    let mut p = coverage_params();
+    p.strength_weeks = (0..4i64)
+        .map(|week| crate::FfiTimestampRange {
+            start_ts: (STRENGTH_NOW - (4 - week) * 7 * STRENGTH_DAY) as f64,
+            end_ts: (STRENGTH_NOW - (3 - week) * 7 * STRENGTH_DAY - 1) as f64,
+        })
+        .collect();
+    p
+}
+
+fn strength_insight_set(order: u32) -> crate::fit::FitExerciseSet {
+    crate::fit::FitExerciseSet {
+        set_order: order,
+        exercise_category: 0,
+        exercise_name: None,
+        set_type: crate::fit::STORED_ACTIVE,
+        repetitions: Some(8),
+        weight_kg: Some(60.0),
+        duration_secs: None,
+        start_time: None,
+        corrected_from: None,
+        side: None,
+    }
+}
+
+/// Four trailing weeks, one strength session each. The two newest have their
+/// FIT files parsed and sets stored; the two oldest are named upstream but
+/// their files have not arrived, so they hold no outcome and no sets.
+fn strength_insight_engine(
+    path: &str,
+    parsed_weeks: std::ops::Range<i64>,
+) -> crate::persistence::PersistentEngine {
+    let engine = crate::persistence::PersistentEngine::new(path).expect("engine");
+    for week in 0..4i64 {
+        let id = format!("strength-w{week}");
+        let date = STRENGTH_NOW - (4 - week) * 7 * STRENGTH_DAY + STRENGTH_DAY;
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
+                     elapsed_time, elevation_gain, sport_type)
+                 VALUES (?1, 'Bench day', ?2, 0, 0, 0, 0, 'WeightTraining')",
+                rusqlite::params![id, date],
+            )
+            .expect("strength metrics");
+        if parsed_weeks.contains(&week) {
+            engine
+                .store_exercise_sets(&id, &[strength_insight_set(0), strength_insight_set(1)])
+                .expect("sets");
+            engine
+                .mark_fit_outcome(&id, crate::persistence::strength::FitOutcome::Parsed)
+                .expect("outcome");
+        }
+    }
+    crate::persistence::ride_sources::hold_stored_rides(&engine.db);
+    engine
+}
+
+/// Scenario: an athlete who trained the same sets every week installs the app.
+/// The two newest weeks' FIT files have parsed, and the two oldest are still
+/// queued, so their sessions hold no sets yet.
+///
+/// Expected behaviour: while a session in the month is still owed its file,
+/// the insight bundle carries no strength series, so no progression, balance
+/// or snapshot card can read the unarrived weeks as a rise from nothing.
+#[test]
+fn test_strength_insights_are_withheld_while_a_session_in_the_month_is_owed() {
+    let dir = tempfile::TempDir::new().expect("directory");
+    let engine =
+        strength_insight_engine(dir.path().join("strength_owed.db").to_str().unwrap(), 2..4);
+
+    let data = pooled_insights_data(&engine, &strength_insight_params());
+
+    assert!(
+        data.strength_series.is_none(),
+        "no strength series may be read while sessions in the month are owed"
+    );
+}
+
+/// Scenario: the same four weeks as the withheld case, once the two older
+/// files have arrived and their sets are stored.
+///
+/// Expected behaviour: nothing is owed, so the strength series is read and
+/// carries a progression for each muscle the sets train.
+#[test]
+fn test_strength_insights_return_once_the_owed_sessions_have_their_sets() {
+    let dir = tempfile::TempDir::new().expect("directory");
+    let engine = strength_insight_engine(
+        dir.path().join("strength_settled.db").to_str().unwrap(),
+        0..4,
+    );
+
+    let data = pooled_insights_data(&engine, &strength_insight_params());
+
+    let series = data
+        .strength_series
+        .expect("a settled month reads its strength series");
+    assert!(
+        series.progressions.iter().any(|p| p.muscle_slug == "chest"),
+        "the bench sets progress the chest"
+    );
 }
 
 fn register_north_land_imagery() {
@@ -2352,6 +2544,89 @@ fn the_startup_bundle_carries_the_feed_card_stats_in_order() {
     crate::persistence::read_cache::close();
 }
 
+/// The day the feed's period tests read to.
+const FEED_TODAY: &str = "2026-03-01";
+
+/// A library holding `days` days of fitness ending on [`FEED_TODAY`], rising a
+/// tenth of a point a day from 20, with fatigue steady at 30.
+fn feed_engine(days: u32) -> crate::persistence::PersistentEngine {
+    let mut engine = crate::persistence::PersistentEngine::in_memory().expect("engine");
+    let today = chrono::NaiveDate::parse_from_str(FEED_TODAY, "%Y-%m-%d").unwrap();
+    let rows: Vec<_> = (0..days)
+        .map(|i| crate::persistence::wellness::WellnessRow {
+            date: (today - chrono::Duration::days(i64::from(days - 1 - i))).to_string(),
+            ctl: Some(20.0 + f64::from(i) / 10.0),
+            atl: Some(30.0),
+            ramp_rate: None,
+            hrv: None,
+            resting_hr: None,
+            weight: None,
+            sleep_secs: None,
+            sleep_score: None,
+            soreness: None,
+            fatigue: None,
+            stress: None,
+            mood: None,
+            motivation: None,
+            raw: None,
+        })
+        .collect();
+    engine.upsert_wellness(&rows).expect("the wellness");
+    engine
+}
+
+fn store_period(engine: &crate::persistence::PersistentEngine, period: &str) {
+    use crate::persistence::summary_card_choice::{default_choice, write};
+    write(
+        &engine.db,
+        crate::widget_snapshot::SummaryPrefs {
+            period: period.to_string(),
+            ..default_choice()
+        },
+    )
+    .expect("the choice");
+}
+
+/// Scenario: an athlete with over a year of fitness set the card to three
+/// months.
+///
+/// Expected behaviour: the feed's one read gives the last 90 days, and its
+/// limits and change are taken over those 90, not over the month it read
+/// before or the whole year.
+#[test]
+fn the_feed_reads_the_period_the_card_stored() {
+    let engine = feed_engine(400);
+
+    let month = pooled::feed_sparklines(&engine.db, FEED_TODAY).expect("a month");
+    assert_eq!(
+        month.fitness.len(),
+        30,
+        "with no choice stored the card reads a month"
+    );
+
+    store_period(&engine, "3m");
+    let read = pooled::feed_sparklines(&engine.db, FEED_TODAY).expect("three months");
+    assert_eq!(read.fitness.len(), 90);
+    assert_eq!(read.fitness_line.first(), Some(&51.0));
+    assert_eq!(read.fitness_line.last(), Some(&59.9));
+    assert_eq!(read.fitness_delta, Some(9));
+    let scale = read.fitness_scale.expect("limits");
+    assert_eq!((scale.low, scale.high), (51, 61));
+}
+
+/// Scenario: an athlete twelve days into their library set the card to three
+/// months.
+///
+/// Expected behaviour: the feed reads the twelve days there are.
+#[test]
+fn a_library_shorter_than_the_period_reads_the_days_it_has() {
+    let engine = feed_engine(12);
+    store_period(&engine, "3m");
+    let read = pooled::feed_sparklines(&engine.db, FEED_TODAY).expect("twelve days");
+    assert_eq!(read.fitness.len(), 12);
+    assert_eq!(read.fitness_delta, Some(1));
+}
+
 /// A ride of `moving_time` seconds over a fixed distance.
 fn widget_metric(id: &str, date: i64, moving_time: u32) -> crate::types::ActivityMetrics {
     crate::types::ActivityMetrics {
@@ -3141,4 +3416,159 @@ mod map_climb_filter {
         assert_eq!(steep.unmapped.downloading + steep.unmapped.without_gps, 0);
         crate::persistence::read_cache::close();
     }
+}
+
+#[test]
+fn test_stale_record_chart_holds_one_point_per_outing_in_the_record_direction() {
+    // Scenario: a ridden section whose record is forwards, an outing that also ran it
+    // backwards, and a faster lap estimated beside a timed one; the run on it is another sport.
+    // Expected behaviour: the chart's points are the rides' best forward time each, its minimum
+    // is the record, and no run, backward or estimated lap reaches it.
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = tempfile::TempDir::new().expect("directory");
+    let engine = ridden_and_run_section(&dir);
+    for (activity, direction, lap_time, projected) in [
+        ("Ride-0", "reverse", 400.0, None),
+        ("Ride-1", "same", 10.0, Some(120.0)),
+    ] {
+        engine
+            .db
+            .execute(
+                "INSERT INTO section_activities (section_id, activity_id, direction,
+                     start_index, end_index, distance_meters, lap_time, lap_pace, excluded,
+                     projected_m)
+                 VALUES ('auto1', ?1, ?2, 50, 90, 800.0, ?3, ?4, 0, ?5)",
+                rusqlite::params![activity, direction, lap_time, 800.0 / lap_time, projected],
+            )
+            .expect("traversal");
+    }
+    let series = crate::persistence::records::record_direction_series(&engine.db, "auto1", "Ride");
+    let times: Vec<f64> = series.iter().map(|p| p.time).collect();
+    assert_eq!(
+        times,
+        vec![200.0, 240.0, 300.0, 280.0, 260.0, 240.0, 220.0, 200.0]
+    );
+    let ids: Vec<&str> = series.iter().map(|p| p.activity_id.as_str()).collect();
+    assert!(ids.iter().all(|id| !id.starts_with("Run")));
+    assert_eq!(ids.len(), 8, "one point per outing");
+}
+
+fn ride_figure(
+    screen: &crate::FfiThresholdsScreenData,
+    field: crate::FfiThresholdField,
+) -> crate::FfiThresholdFigure {
+    screen
+        .sports
+        .iter()
+        .find(|s| s.sport == "Ride")
+        .and_then(|s| s.figures.iter().find(|f| f.field == field))
+        .cloned()
+        .unwrap()
+}
+
+/// Scenario: the sport settings give Ride an FTP of 250 and a Garmin row gives
+/// 260. Nothing gives a threshold heart rate, and only the sport settings give
+/// a maximum heart rate.
+///
+/// Expected behaviour: the FTP reads 250 from the sport settings and lists
+/// Garmin's 260 as another source; a figure one source gives, and one nothing
+/// gives, list no others.
+#[test]
+fn a_figure_lists_the_values_other_sources_give() {
+    use crate::persistence::fitness::sport_settings::{ThresholdField, record_source_threshold};
+    use crate::persistence::library::sources::FfiSourceKind;
+    let (_dir, engine) = days_engine();
+    hold_intervals_icu_ride(&engine.db);
+    engine
+        .db
+        .execute(
+            "INSERT INTO sport_settings (id, data, updated_at) VALUES ('current', ?, 0)",
+            [r#"[{"types":["Ride"],"ftp":250,"max_hr":190}]"#],
+        )
+        .unwrap();
+    record_source_threshold(
+        &engine.db,
+        FfiSourceKind::Garmin,
+        "Ride",
+        ThresholdField::Ftp,
+        260.0,
+        0,
+    )
+    .unwrap();
+
+    let screen = super::thresholds_screen_at(&engine.db, 86_400);
+    let ftp = ride_figure(&screen, crate::FfiThresholdField::Ftp);
+    assert_eq!(ftp.value, Some(250.0));
+    assert_eq!(ftp.source, Some(crate::FfiThresholdSource::SportSettings));
+    assert_eq!(
+        ftp.others,
+        vec![crate::FfiThresholdOther {
+            value: 260.0,
+            source: crate::FfiThresholdSource::Garmin,
+        }]
+    );
+    assert!(
+        ride_figure(&screen, crate::FfiThresholdField::MaxHr)
+            .others
+            .is_empty()
+    );
+    assert!(
+        ride_figure(&screen, crate::FfiThresholdField::ThresholdHr)
+            .others
+            .is_empty()
+    );
+}
+
+/// Scenario: an earlier build kept an FTP of 300 the athlete typed, while the
+/// sport settings say 250 and Garmin 250.
+///
+/// Expected behaviour: the sport settings' 250 is read, and Garmin's equal
+/// value is listed beside it; the athlete's 300 is not a source.
+#[test]
+fn an_athletes_stored_figure_is_neither_read_nor_listed() {
+    use crate::persistence::fitness::sport_settings::{
+        ThresholdField, place_threshold_row, record_source_threshold,
+    };
+    use crate::persistence::library::sources::FfiSourceKind;
+    let (_dir, engine) = days_engine();
+    hold_intervals_icu_ride(&engine.db);
+    engine
+        .db
+        .execute(
+            "INSERT INTO sport_settings (id, data, updated_at) VALUES ('current', ?, 0)",
+            [r#"[{"types":["Ride"],"ftp":250}]"#],
+        )
+        .unwrap();
+    record_source_threshold(
+        &engine.db,
+        FfiSourceKind::Garmin,
+        "Ride",
+        ThresholdField::Ftp,
+        250.0,
+        0,
+    )
+    .unwrap();
+    let from = day("2026-01-01")
+        .and_time(chrono::NaiveTime::MIN)
+        .and_utc()
+        .timestamp();
+    place_threshold_row(&engine.db, "athlete", "Ride", "ftp", 300.0, Some(from), 0).unwrap();
+
+    let at = day("2026-02-01")
+        .and_time(chrono::NaiveTime::MIN)
+        .and_utc()
+        .timestamp();
+    let ftp = ride_figure(
+        &super::thresholds_screen_at(&engine.db, at),
+        crate::FfiThresholdField::Ftp,
+    );
+    assert_eq!(ftp.value, Some(250.0));
+    assert_eq!(ftp.source, Some(crate::FfiThresholdSource::SportSettings));
+    assert_eq!(
+        ftp.others
+            .iter()
+            .map(|o| (o.value, o.source))
+            .collect::<Vec<_>>(),
+        vec![(250.0, crate::FfiThresholdSource::Garmin)]
+    );
 }

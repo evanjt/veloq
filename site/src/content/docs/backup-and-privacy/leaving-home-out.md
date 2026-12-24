@@ -1,6 +1,6 @@
 ---
 title: Leaving home out
-description: How to keep the start and end of your rides, where you live, out of a shared track.
+description: How to keep the start and end of your activities, where you live, out of a shared track.
 sidebar:
   order: 6
 claims:
@@ -16,7 +16,7 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#PrivacyTrim
 ---
 
-A ride that starts at your door shows your door. If you share the track, or post the file, that is where you live.
+An activity that starts at your door shows your door. If you share the track, or post the file, that is where you live.
 
 ## Setting it
 
@@ -24,15 +24,15 @@ Under **{{label backup.sectionExport}}**, open **{{label settings.exportPrivacyR
 
 {{walk backup-export}}
 
-Veloq looks at where most of your rides start. If one place stands out, it offers it, and **{{label settings.exportPrivacyConfirm}}** takes it as home. Or tap the map to put home where it belongs. Then pick a radius. Veloq says how many of your rides that shortens before you rely on it.
+Veloq looks at where most of your activities start. If one place stands out, it offers it, and **{{label settings.exportPrivacyConfirm}}** takes it as home. Or tap the map to put home where it belongs. Then pick a radius. Veloq says how many of your activities that shortens before you rely on it.
 
 {{walk backup-export-home}}
 
-With **{{label settings.exportPrivacyTitle}}** on, GPX and FIT files leave out every part of a track inside a circle around home, wherever in the ride it falls. That circle is not centred on your door: it is shifted off it by between a third and a half of the radius and made wider by the same amount, so the radius you chose is always inside it and files shared over time do not pin down where home is. The shift is fixed by a secret kept on the device and changes when you move home. The map shows this circle, and the count of shortened rides is taken against it, including rides that pass home part-way. Only the exported copy is shortened. Nothing in your library changes, and your sections and times are measured on the full tracks.
+With **{{label settings.exportPrivacyTitle}}** on, GPX and FIT files leave out every part of a track inside a circle around home, wherever in the activity it falls. That circle is not centred on your door: it is shifted off it by between a third and a half of the radius and made wider by the same amount, so the radius you chose is always inside it and files shared over time do not pin down where home is. The shift is fixed by a secret kept on the device and changes when you move home. The map shows this circle, and the count of shortened activities is taken against it, including activities that pass home part-way. Only the exported copy is shortened. Nothing in your library changes, and your sections and times are measured on the full tracks.
 
 ## What it covers
 
-- GPX and FIT files, whether you share one ride or export many.
+- GPX and FIT files, whether you share one activity or export many.
 - The same files made from the Connect page, which says on its Export page whether a trim is set.
 
 ## What it does not cover
@@ -40,6 +40,6 @@ With **{{label settings.exportPrivacyTitle}}** on, GPX and FIT files leave out e
 - The encrypted export and the decrypted export are whole copies. They keep your home location and your full tracks, because they are for moving or keeping your library, not for sharing.
 - A backup. It never holds your home coordinates at all. It holds only a note that you chose one, and after a restore Veloq asks you to set it again.
 
-## When a ride is too short to share
+## When an activity is too short to share
 
 If trimming leaves too little of a track, Veloq says nothing is left to export instead of writing a file.

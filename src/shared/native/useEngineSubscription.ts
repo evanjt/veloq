@@ -24,20 +24,23 @@ import { useEngineReady } from './useEngineReady';
  * into a ready one. `gpsTrackStored` is on it because a bulk download stores
  * tracks one at a time and announces nothing on `activities` until it ends.
  * `settings` is announced when a linked browser changes a setting the phone
- * hydrated once at launch.
+ * hydrated once at launch. `remoteConnections` is announced when a linked
+ * computer connects, disconnects or unlinks itself.
  */
 export type EngineEvent =
   | 'activities'
   | 'groups'
   | 'sections'
   | 'settings'
+  | 'calendar'
   | 'detectionApplied'
   | 'backfillPhase'
   | 'streamBackfillPhase'
   | 'fitParsed'
   | 'gpsTrackStored'
   | 'cutoverSettled'
-  | 'requestBudgetChanged';
+  | 'requestBudgetChanged'
+  | 'remoteConnections';
 
 /**
  * Returns a trigger value that changes when any subscribed event fires, and

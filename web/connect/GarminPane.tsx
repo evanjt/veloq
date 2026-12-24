@@ -3,7 +3,7 @@
 // athlete allows on the phone before anything is kept. The field is cleared as
 // the key is sent, and the key is held nowhere else on the page: not in the
 // read cache, a toast or an undo. The pane then shows where the connector
-// stands, with Disconnect. A held key also shows the Garmin pull's status and
+// stands, with Remove. A held key also shows the Garmin pull's status and
 // counts, in the words the settings screen uses.
 
 import { useCallback, useState } from 'react';
@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 
 import { GARMIN_KEY_PAGE } from '../../src/shared/net/garminKeyPage';
 import { formatPullMonth, garminPullKey } from '../../src/shared/net/garminPullKey';
-import { canSend, resultKey, wasKept } from './garminSettings';
+import { canSend, removalText, resultKey, wasKept } from './garminSettings';
 import { refusalText } from './notices';
 import type { FfiGarminPull } from './schema';
 import { Alert, Button, ConfirmDialog, ExternalLink, TextField } from './ui';
@@ -51,18 +51,23 @@ export function GarminPane() {
   const [notice, setNotice] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
   const [replacing, setReplacing] = useState(false);
+  const [replaced, setReplaced] = useState<number | null>(null);
 
   const connect = useCallback(async () => {
     if (!canSend(pasted)) return;
     const key = pasted;
     setPasted('');
     setNotice(null);
+    setReplaced(null);
     setWaiting(true);
     try {
       const { result } = await run('garmin.connectKey', { key }, { invalidates: ['garmin.state'] });
       const word = resultKey(result.status);
       setNotice(word && !wasKept(result) ? t(word) : null);
-      if (wasKept(result)) setReplacing(false);
+      if (wasKept(result)) {
+        setReplacing(false);
+        setReplaced(result.replaced ?? null);
+      }
     } catch (error) {
       setNotice(refusalText(error, t));
       state.retry();
@@ -110,15 +115,15 @@ export function GarminPane() {
           disabledReason={why}
           onClick={() => setConfirming(true)}
         >
-          {t('connectPage.settings.garmin.disconnect')}
+          {t('connectPage.settings.garmin.remove')}
         </Button>
       ) : null}
       {confirming ? (
         <ConfirmDialog
           open
-          title={t('connectPage.settings.garmin.disconnectTitle')}
-          description={t('connectPage.settings.garmin.disconnectBody')}
-          confirmLabel={t('connectPage.settings.garmin.disconnectConfirm')}
+          title={t('sources.removeTitle', { name: t('garmin.title') })}
+          description={removalText(t, standing?.removal)}
+          confirmLabel={t('connectPage.settings.garmin.remove')}
           cancelLabel={t('common.cancel')}
           onConfirm={() => void disconnect()}
           onClose={() => setConfirming(false)}
@@ -167,6 +172,22 @@ export function GarminPane() {
         <p id="garmin-waiting" role="status">
           {t('connectPage.settings.garmin.waiting')}
         </p>
+      ) : null}
+      {replaced !== null ? (
+        <Alert tone="info" id="garmin-replaced">
+          <strong>
+            {t('alerts.accountReplacedTitle', {
+              defaultValue: 'Library kept from another account',
+            })}
+          </strong>{' '}
+          {t('alerts.garminAccountReplacedMessage', {
+            count: replaced,
+            defaultValue_one:
+              'This library kept {{count}} activity from the other Garmin account. It stays on this phone and is no longer updated from Garmin. You can delete the library under Settings.',
+            defaultValue_other:
+              'This library kept {{count}} activities from the other Garmin account. They stay on this phone and are no longer updated from Garmin. You can delete the library under Settings.',
+          })}
+        </Alert>
       ) : null}
       {notice ? (
         <Alert tone="error" id="garmin-notice">

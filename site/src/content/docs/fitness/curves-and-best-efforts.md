@@ -6,15 +6,11 @@ sidebar:
 claims:
   - says: The power curve is best power for each duration, and the pace curve is best time for each distance.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs#POWER_DURATIONS
-  - says: Critical power is the slope of a straight-line fit through work against time, and a fit needs at least three points.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs#critical_fit
-  - says: eFTP is the critical power of the fit, or a share of the 20 minute best when no fit is supported.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs#eftp_of
-  - says: The FTP line on the power curve is the FTP in the intervals.icu sport settings, else the FTP the newest ride was judged against.
+  - says: The FTP line on the power curve is the cycling FTP the Thresholds page shows, from intervals.icu's sport settings or a file, never an estimate.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/sport_settings.rs#cycling_ftp
   - says: The chart tells you when its curve was worked out on the phone.
     proof: src/features/stats/components/PowerCurveChart.tsx
-  - says: The pace chart shows D' and R² beside its fit.
+  - says: The pace chart shows D' and R² beside the model intervals.icu serves.
     proof: src/features/stats/components/PaceCurveChart.tsx
   - says: The best efforts screen lists cycling, running and swimming records at set checkpoints.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/screens/bests.rs#POWER_CHECKPOINTS_S
@@ -34,12 +30,12 @@ Running has a **{{label stats.paceCurve}}** the same way, with distance in place
 
 Two things sit on the curve:
 
-- A dashed **FTP line**, labelled "FTP setting". It reads the FTP in your intervals.icu sport settings. If intervals.icu serves your cycling, a figure you type into **{{label thresholds.title}}** does not move this line. Where Veloq scores your activities, it follows your own figure.
-- A **model**, with critical power (CP) and W'. Where intervals.icu serves the curve, these are its models. With no intervals.icu, Veloq fits one straight line through your 3 to 20 minute bests and shows that as CP, with W' (D' for running) and how well the line fits.
+- A dashed **FTP line**, labelled "FTP setting". It reads the FTP in your intervals.icu sport settings.
+- A **model**, with critical power (CP) and W' (D' for running). These are intervals.icu's models, shown only where it serves the curve. Veloq fits none of its own, so a curve worked out on your phone shows your bests and no model.
 
-The chart says plainly when the curve was worked out on your phone from your own activities. A line fit through three bests is an estimate, and you should read it like one.
+The chart says plainly when the curve was worked out on your phone from your own activities.
 
-**Estimated FTP** (eFTP) is that critical power. With too few bests to fit a line, Veloq takes a share of your best 20 minutes.
+**Estimated FTP** (eFTP) is the figure intervals.icu served, and is blank without it.
 
 For running, a **grade adjusted pace** switch swaps in intervals.icu's curve. Veloq does not work out its own, so with no intervals.icu there is nothing to show.
 

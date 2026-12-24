@@ -6,7 +6,7 @@ import type { ParseKeys } from 'i18next';
 
 import { writeNotice } from './notices';
 import { type Matcher, type Optimistic, type WriteOptions } from './query';
-import type { ActivityEditFields } from './activityEdit';
+import type { ActivityEditField, ActivityEditFields } from './activityEdit';
 import type { FfiLabelChange, Methods } from './schema';
 
 export type Edit =
@@ -37,7 +37,14 @@ export type Edit =
   | { kind: 'renameLabel'; from: string; to: string; merges: boolean }
   /** `count` is how many activities carry the label, which the notice names. */
   | { kind: 'removeLabel'; label: string; count?: number }
-  | { kind: 'activityEdit'; activityId: string; edit: ActivityEditFields; was: ActivityEditFields };
+  | {
+      kind: 'activityEdit';
+      activityId: string;
+      edit: ActivityEditFields;
+      was: ActivityEditFields;
+      /** The fields the write sets; the others keep what the phone holds when it runs. */
+      changed: ActivityEditField[];
+    };
 
 export type Call = { method: keyof Methods; params: object };
 
@@ -115,7 +122,7 @@ export function callOf(edit: Edit): Call {
     case 'activityEdit':
       return {
         method: 'activity.setEdit',
-        params: { activityId: edit.activityId, edit: edit.edit },
+        params: { activityId: edit.activityId, edit: edit.edit, changed: edit.changed },
       };
     case 'heatmap':
     default:
@@ -484,8 +491,8 @@ export const WRITE_POLICY: Record<string, WritePolicy> = {
     reason: 'activity.readyMany starts it again over the same list',
   },
   'detection.setEnabled': {
-    safe: 'confirm',
-    reason: 'a change recuts every section and route, which no undo takes back',
+    safe: 'undo',
+    reason: 'one switch the athlete sends back, and the pane offers the Undo',
   },
   'detection.setStrictness': {
     safe: 'confirm',
@@ -522,14 +529,6 @@ export const WRITE_POLICY: Record<string, WritePolicy> = {
     reason: 'calendar.weekRemove takes off each line the fill added, after a preview lists them',
   },
   'settings.set': { safe: 'undo', reason: 'a setting is one value the athlete can set back' },
-  'settings.setThreshold': {
-    safe: 'undo',
-    reason: 'a threshold is one value the athlete can set back',
-  },
-  'settings.setZones': {
-    safe: 'undo',
-    reason: 'a list of zone edges is one value the athlete can set back',
-  },
   'strength.importSession': {
     safe: 'confirm',
     reason: 'the athlete reads what the file holds, chooses what it becomes and confirms',

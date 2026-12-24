@@ -333,9 +333,6 @@ export function BackupStatus({ reads }: { reads: Readonly<SettingsReads> }) {
   // A destination the phone names nothing for is shown by its id.
   const destinationName = (id: string) => (DESTINATION_NAMES[id] ? t(DESTINATION_NAMES[id]) : id);
   const state = latest === null ? 'never' : (screen?.monthsPending ?? 0) > 0 ? 'behind' : 'current';
-  // Each destination carries the library's state: a run in flight, months still to back up, or neither.
-  const heldState =
-    screen?.recordBackupRun != null ? 'running' : state === 'behind' ? 'behind' : 'current';
   const holding = Boolean(screen?.sealed && (screen?.ridesTotal ?? 0) > 0);
   const content = (
     <>
@@ -388,31 +385,39 @@ export function BackupStatus({ reads }: { reads: Readonly<SettingsReads> }) {
                 </tr>
               </thead>
               <tbody>
-                {screen.destinations.map((destination) => (
-                  <tr key={destination.id} id={`backup-destination-${destination.id}`}>
-                    <th scope="row">{destinationName(destination.id)}</th>
-                    <td>{localDateTime(destination.lastAt)}</td>
-                    {holding ? (
+                {screen.destinations.map((destination) => {
+                  // A run in flight is the library's; a place behind the newest backup is the engine's
+                  // word for that place, whatever months the library as a whole still owes.
+                  const heldState =
+                    screen.recordBackupRun != null
+                      ? 'running'
+                      : destination.behind
+                        ? 'behind'
+                        : 'current';
+                  return (
+                    <tr key={destination.id} id={`backup-destination-${destination.id}`}>
+                      <th scope="row">{destinationName(destination.id)}</th>
+                      <td>{localDateTime(destination.lastAt)}</td>
+                      {holding ? (
+                        <td>
+                          {t('connectPage.settings.backupBoard.destinationHolding', {
+                            backedUp: destination.ridesBackedUp,
+                            total: screen.ridesTotal,
+                          })}
+                        </td>
+                      ) : null}
                       <td>
-                        {t('connectPage.settings.backupBoard.destinationHolding', {
-                          backedUp: destination.ridesBackedUp,
-                          total: screen.ridesTotal,
-                        })}
+                        <span className="backup-held" data-held data-state={heldState}>
+                          {heldState === 'running'
+                            ? t('connectPage.settings.backupBoard.held.running')
+                            : heldState === 'behind'
+                              ? t('connectPage.settings.backupBoard.held.lagging')
+                              : t('connectPage.settings.backupBoard.held.current')}
+                        </span>
                       </td>
-                    ) : null}
-                    <td>
-                      <span className="backup-held" data-held data-state={heldState}>
-                        {heldState === 'running'
-                          ? t('connectPage.settings.backupBoard.held.running')
-                          : heldState === 'behind'
-                            ? t('connectPage.settings.backupBoard.held.behind', {
-                                count: screen.monthsPending,
-                              })
-                            : t('connectPage.settings.backupBoard.held.current')}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           ) : null}

@@ -1,0 +1,310 @@
+/**
+ * The Garmin watch page: where the link to the watch stands, which lift fields the watch holds,
+ * where to get the ones it lacks and how to put them on the Strength activity. Android only,
+ * where Garmin Connect carries the link. The status is the engine's, read from the phone's one
+ * link owner: this page holds that link open while it is on screen and reads it, during a lift
+ * as outside one. Garmin offers no way to add a data screen from the phone, so those steps are
+ * written ones.
+ */
+import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { Linking, PermissionsAndroid, StyleSheet, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
+import type { TranslationResource } from '@/i18n/types';
+import { FfiWatchAction, FfiWatchStage, type FfiWatchStatus } from 'veloqrs';
+
+import {
+  getStrengthWatchHistory,
+  getStrengthWatchView,
+  getWatchTest,
+  holdWatchLink,
+  restartWatchLink,
+  runWatchTest,
+  sendPlanNow,
+  subscribeStrengthWatch,
+  type WatchLinkEntry,
+  type WatchTestResult,
+} from '@/features/recording/light';
+import { FIELD_STORE_IDS, LIFT_FIELD_APP_ID } from '@/shared/native/garminLiftField';
+import { openWatchStore, type WatchUnavailableReason } from '@/shared/native/garminWatch';
+import { formatClockAt } from '@/shared/format/format';
+import { getIntlLocale } from '@/shared/format/locale';
+import { Button, InlineNotice, SectionTitle, Txt } from '@/shared/ui';
+import { Row } from '@/shared/ui/Row';
+import { RowGroup } from '@/shared/ui/RowGroup';
+import { spacing } from '@/theme';
+import { SettingsCard } from './SettingsCard';
+import { settingsStyles } from './settingsStyles';
+
+const FIELDS = [{ key: 'lift', id: LIFT_FIELD_APP_ID }] as const;
+
+const STAGE_KEYS: Record<FfiWatchStage, keyof TranslationResource['garminWatch']['stage']> = {
+  [FfiWatchStage.GarminConnectMissing]: 'garminConnectMissing',
+  [FfiWatchStage.GarminConnectNotAnswering]: 'garminConnectNotAnswering',
+  [FfiWatchStage.Starting]: 'starting',
+  [FfiWatchStage.NoWatch]: 'noWatch',
+  [FfiWatchStage.FieldNotInstalled]: 'fieldNotInstalled',
+  [FfiWatchStage.FieldNotOpen]: 'fieldNotOpen',
+  [FfiWatchStage.OpenNoLift]: 'openNoLift',
+  [FfiWatchStage.PlanOnItsWay]: 'planOnItsWay',
+  [FfiWatchStage.PlanOnWatch]: 'planOnWatch',
+  [FfiWatchStage.WatchGone]: 'watchGone',
+};
+
+/** The page's own refresh: the link is read again from a fresh start. */
+export function refreshWatchPage(): void {
+  restartWatchLink();
+}
+
+function clock(epochMs: number): string {
+  return formatClockAt(new Date(epochMs), getIntlLocale());
+}
+
+function entryText(t: TFunction, e: WatchLinkEntry) {
+  switch (e.kind) {
+    case 'state':
+      return t('garminWatch.history.state', { state: t(`garminWatch.history.states.${e.state}`) });
+    case 'send':
+      return t('garminWatch.history.send', {
+        result: t(`garminWatch.history.results.${e.result}`),
+      });
+    default:
+      return t('garminWatch.history.heard', {
+        kind: e.message || t('garminWatch.history.unknown'),
+      });
+  }
+}
+
+function testText(t: TFunction, result: WatchTestResult): string {
+  if (result.kind !== 'answered') return t(`garminWatch.test.${result.kind}`);
+  return result.version
+    ? t('garminWatch.test.answeredVersion', { ms: result.ms, version: result.version })
+    : t('garminWatch.test.answered', { ms: result.ms });
+}
+
+function actionLabelKey(
+  action: FfiWatchAction
+): keyof TranslationResource['garminWatch']['action'] | null {
+  switch (action) {
+    case FfiWatchAction.SendPlanAgain:
+      return 'sendPlanAgain';
+    case FfiWatchAction.TryAgain:
+      return 'tryAgain';
+    case FfiWatchAction.AllowNearby:
+      return 'nearby';
+    default:
+      return null;
+  }
+}
+
+export function GarminWatchPage() {
+  const { t } = useTranslation();
+  const [heldUnavailable, setHeldUnavailable] = useState<WatchUnavailableReason | null>(null);
+  useEffect(() => {
+    const held = holdWatchLink();
+    // The hold is made here, on mount, so what it reports is only known after the first render.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setHeldUnavailable(held.unavailable);
+    return held.release;
+  }, []);
+  const view = useSyncExternalStore(subscribeStrengthWatch, getStrengthWatchView);
+  const history = useSyncExternalStore(subscribeStrengthWatch, getStrengthWatchHistory);
+  const test = useSyncExternalStore(subscribeStrengthWatch, getWatchTest);
+  const [stepsToggled, setStepsToggled] = useState<boolean | null>(null);
+
+  const askNearby = useCallback(() => {
+    void PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT)
+      .then((answer) => {
+        if (answer === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) void Linking.openSettings();
+        else restartWatchLink();
+      })
+      .catch(() => {});
+  }, []);
+
+  const unavailable: WatchUnavailableReason | null = view.unavailableReason ?? heldUnavailable;
+  if (unavailable === 'notInstalled') {
+    return (
+      <InlineNotice
+        testID="watch-no-garmin-connect"
+        tone="warning"
+        icon="alert-circle-outline"
+        title={t('garminWatch.noGarminConnect')}
+        detail={t('garminWatch.noGarminConnectHint')}
+      />
+    );
+  }
+  if (unavailable === 'needsUpdate' || unavailable === 'failed') {
+    return (
+      <InlineNotice
+        testID="watch-garmin-connect-not-answering"
+        tone="warning"
+        icon="alert-circle-outline"
+        title={t('garminWatch.garminConnectNotAnswering')}
+        detail={t(
+          unavailable === 'needsUpdate' ? 'garminWatch.needsUpdate' : 'garminWatch.serviceFailed'
+        )}
+      />
+    );
+  }
+  const status: FfiWatchStatus | null = view.status;
+  if (!status) {
+    return <Txt style={styles.loading}>{t('garminWatch.reading')}</Txt>;
+  }
+
+  const fields = view.fields;
+  const allInstalled = FIELDS.every(({ id }) => fields?.installed[id] === true);
+  const stepsOpen = stepsToggled ?? (!allInstalled || status.stage === FfiWatchStage.FieldNotOpen);
+  const actionKey = actionLabelKey(status.action);
+  const linked =
+    status.stage === FfiWatchStage.PlanOnWatch ||
+    status.stage === FfiWatchStage.OpenNoLift ||
+    status.stage === FfiWatchStage.PlanOnItsWay ||
+    status.stage === FfiWatchStage.FieldNotOpen ||
+    status.stage === FfiWatchStage.FieldNotInstalled;
+  const act = () => {
+    if (status.action === FfiWatchAction.SendPlanAgain) sendPlanNow();
+    else if (status.action === FfiWatchAction.TryAgain) restartWatchLink();
+    else if (status.action === FfiWatchAction.AllowNearby) askNearby();
+    else if (status.action === FfiWatchAction.HowToAddScreens) setStepsToggled(true);
+  };
+
+  return (
+    <View testID="watch-page">
+      <SectionTitle level="group" style={settingsStyles.groupLabel}>
+        {t('garminWatch.linkTitle')}
+      </SectionTitle>
+      <SettingsCard>
+        <RowGroup>
+          <Row icon="watch-variant">
+            <Txt>{status.watchName ?? t('garminWatch.noWatch')}</Txt>
+            <Txt testID="watch-stage">{t(`garminWatch.stage.${STAGE_KEYS[status.stage]}`)}</Txt>
+          </Row>
+          <Row icon="clipboard-text-outline">
+            <Txt>{t('garminWatch.plan')}</Txt>
+            <Txt testID="watch-plan">
+              {status.planOnWatch ? t('garminWatch.planOnWatch') : t('garminWatch.planNotOnWatch')}
+            </Txt>
+          </Row>
+          <Row icon="clock-outline">
+            <Txt>{t('garminWatch.lastHeard')}</Txt>
+            <Txt testID="watch-last-heard">
+              {status.lastHeardAt == null
+                ? t('garminWatch.neverHeard')
+                : clock(Number(status.lastHeardAt) * 1000)}
+            </Txt>
+          </Row>
+          {actionKey !== null && status.action !== FfiWatchAction.HowToAddScreens ? (
+            <Row
+              icon="bluetooth"
+              behaviour="act"
+              onPress={act}
+              accessibilityLabel={t(`garminWatch.action.${actionKey}`)}
+              testID="watch-action"
+            >
+              <Txt style={settingsStyles.actionRowFill}>{t(`garminWatch.action.${actionKey}`)}</Txt>
+            </Row>
+          ) : null}
+        </RowGroup>
+      </SettingsCard>
+
+      <SectionTitle level="group" style={settingsStyles.groupLabel}>
+        {t('garminWatch.fieldsTitle')}
+      </SectionTitle>
+      <SettingsCard>
+        <RowGroup>
+          {FIELDS.map(({ key, id }) => {
+            const held = fields?.installed[id] === true;
+            const version = status.fieldVersion ?? fields?.versions[id] ?? null;
+            const storeId = FIELD_STORE_IDS[key];
+            const state = held
+              ? version == null
+                ? t('garminWatch.installed')
+                : t('garminWatch.installedVersion', { version })
+              : storeId === undefined
+                ? t('garminWatch.notInStore')
+                : linked
+                  ? t('garminWatch.notInstalled')
+                  : t('garminWatch.unknown');
+            return (
+              <Row
+                key={key}
+                action={
+                  held || storeId === undefined ? undefined : (
+                    <Button
+                      label={t('garminWatch.openStore')}
+                      variant="secondary"
+                      size="compact"
+                      onPress={() => openWatchStore(storeId)}
+                      testID={`watch-store-${key}`}
+                    />
+                  )
+                }
+              >
+                <Txt>{t(`garminWatch.field.${key}`)}</Txt>
+                <Txt testID={`watch-field-state-${key}`}>{state}</Txt>
+              </Row>
+            );
+          })}
+        </RowGroup>
+      </SettingsCard>
+
+      <SectionTitle level="group" style={settingsStyles.groupLabel}>
+        {t('garminWatch.testTitle')}
+      </SectionTitle>
+      <SettingsCard padding="md" gap={spacing.sm}>
+        <Button
+          label={t('garminWatch.test.send')}
+          variant="secondary"
+          onPress={() => void runWatchTest()}
+          testID="watch-test-send"
+        />
+        {test ? <Txt testID="watch-test-result">{testText(t, test)}</Txt> : null}
+      </SettingsCard>
+
+      <SettingsCard>
+        <RowGroup>
+          <Row
+            behaviour="act"
+            onPress={() => setStepsToggled(!stepsOpen)}
+            accessibilityLabel={t('garminWatch.stepsTitle')}
+            testID="watch-steps-toggle"
+          >
+            <Txt style={settingsStyles.actionRowFill}>{t('garminWatch.stepsTitle')}</Txt>
+          </Row>
+        </RowGroup>
+        {stepsOpen ? (
+          <View testID="watch-steps" style={styles.steps}>
+            {(['one', 'two', 'three', 'four'] as const).map((step, index) => (
+              <Txt key={step}>{`${index + 1}. ${t(`garminWatch.steps.${step}`)}`}</Txt>
+            ))}
+          </View>
+        ) : null}
+      </SettingsCard>
+
+      <SectionTitle level="group" style={settingsStyles.groupLabel}>
+        {t('garminWatch.historyTitle')}
+      </SectionTitle>
+      <SettingsCard>
+        <RowGroup>
+          {history.length === 0 ? (
+            <Row>
+              <Txt testID="watch-history-empty">{t('garminWatch.historyEmpty')}</Txt>
+            </Row>
+          ) : (
+            [...history].reverse().map((entry, index) => (
+              <Row key={`${entry.at}-${index}`} testID={`watch-history-${index}`}>
+                <Txt>{entryText(t, entry)}</Txt>
+                <Txt>{clock(entry.at)}</Txt>
+              </Row>
+            ))
+          )}
+        </RowGroup>
+      </SettingsCard>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  loading: { padding: spacing.md },
+  steps: { padding: spacing.md, gap: spacing.sm },
+});

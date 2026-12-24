@@ -53,6 +53,8 @@ interface SelectedAttemptCardProps {
   /** Every time stream is read, so the best attempt is the record. */
   recordsSettled: boolean;
   referenceActivityId?: string | undefined;
+  /** The reference was picked by the athlete, so it can be reset. An engine pick cannot. */
+  referenceChosen?: boolean | undefined;
   onSetAsReference?: ((activityId: string) => void) | undefined;
   onExcludeActivity?: ((activityId: string) => void) | undefined;
   onIncludeActivity?: ((activityId: string) => void) | undefined;
@@ -76,6 +78,7 @@ export function SelectedAttemptCard({
   progression,
   recordsSettled,
   referenceActivityId,
+  referenceChosen,
   onSetAsReference,
   onExcludeActivity,
   onIncludeActivity,
@@ -164,10 +167,16 @@ export function SelectedAttemptCard({
     });
   }
   if (onSetAsReference && canAct) {
+    // An engine pick stays disabled: the grouping would choose it again on a reset.
+    const referenceLabel = isReference
+      ? referenceChosen
+        ? t('sections.resetReference')
+        : t('sections.legendReference')
+      : t('sections.setAsReference');
     menu.push({
       key: 'reference',
-      label: isReference ? t('sections.legendReference') : t('sections.setAsReference'),
-      disabled: isReference,
+      label: referenceLabel,
+      disabled: isReference && referenceChosen !== true,
       onPress: () => onSetAsReference(activityId),
     });
   }

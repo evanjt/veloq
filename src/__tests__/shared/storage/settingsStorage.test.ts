@@ -138,7 +138,7 @@ const mockEngine = {
   setSetting: jest.fn(),
   setSettings: jest.fn(),
   deleteSetting: jest.fn(),
-  initWithPath: jest.fn(() => true),
+  openWithPath: jest.fn(async () => true),
 };
 
 function load(): {
@@ -330,7 +330,7 @@ describe('settingsStorage', () => {
         await storage.getSetting('veloq-debug-mode');
 
         mockSentinelPresent = false;
-        library.openLibrary(mockEngine, DB);
+        await library.openLibraryAsync(mockEngine, DB);
         mockGetItem.mockResolvedValueOnce('dark');
 
         await expect(storage.getSetting('veloq-theme-preference')).resolves.toBe('dark');
@@ -343,7 +343,7 @@ describe('settingsStorage', () => {
         await storage.getSetting('veloq-debug-mode');
 
         mockSentinelPresent = false;
-        library.openLibrary(mockEngine, DB);
+        await library.openLibraryAsync(mockEngine, DB);
         await storage.getSetting('veloq-theme-preference');
         expect(mockGetItem).toHaveBeenCalledTimes(1);
 
@@ -358,12 +358,29 @@ describe('settingsStorage', () => {
         const { storage, library } = load();
         await storage.getSetting('veloq-debug-mode');
 
-        library.openLibrary(mockEngine, DB);
+        await library.openLibraryAsync(mockEngine, DB);
         await storage.getSetting('veloq-theme-preference');
 
         expect(mockGetItem).not.toHaveBeenCalled();
       });
     });
+  });
+});
+
+describe('runSettingCommand', () => {
+  it('answers true for a write that holds and false, with one notice, for a refused one', () => {
+    const storage = loadStorage();
+    const refused = jest.fn();
+    storage.onSettingRefused(refused);
+
+    expect(storage.runSettingCommand(() => undefined)).toBe(true);
+    expect(refused).not.toHaveBeenCalled();
+    expect(
+      storage.runSettingCommand(() => {
+        throw new Error('database is locked');
+      })
+    ).toBe(false);
+    expect(refused).toHaveBeenCalledTimes(1);
   });
 });
 

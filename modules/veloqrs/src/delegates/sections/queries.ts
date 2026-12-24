@@ -108,17 +108,34 @@ export type { FfiSectionChartPoint } from '../../generated/veloqrs';
 export function getSectionExtensionTrack(
   host: DelegateHost,
   sectionId: string
-): { encodedTrack: ArrayBuffer; sectionStartIdx: number; sectionEndIdx: number } | null {
+): {
+  activityId: string;
+  encodedTrack: ArrayBuffer;
+  sectionStartIdx: number;
+  sectionEndIdx: number;
+} | null {
   if (!host.ready) return null;
   validateId(sectionId, 'section ID');
   return host.timed('getSectionExtensionTrack', () => {
     const result = host.engine.sections().getExtensionTrack(sectionId);
     return {
+      activityId: result.activityId,
       encodedTrack: result.encodedTrack,
       sectionStartIdx: result.sectionStartIdx,
       sectionEndIdx: result.sectionEndIdx,
     };
   });
+}
+
+/**
+ * The version of the line a section holds now, 0 when none is stored. A trim
+ * of the stored line sends it back, and the engine refuses the trim when a
+ * detection has replaced the line since.
+ */
+export function getLineVersion(host: DelegateHost, sectionId: string): number {
+  if (!host.ready) return 0;
+  validateId(sectionId, 'section ID');
+  return host.timed('getLineVersion', () => host.engine.sections().getLineVersion(sectionId));
 }
 
 export function getExcludedActivityIds(host: DelegateHost, sectionId: string): string[] {

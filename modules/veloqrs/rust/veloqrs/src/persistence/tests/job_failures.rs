@@ -13,6 +13,7 @@ use super::{
 use crate::persistence::PersistentEngine;
 use crate::persistence::TrackRefusalKind;
 use crate::persistence::attempts::{JobKey, Release};
+use crate::persistence::import_runs::{FfiImportReason as Import, Refusal};
 use crate::persistence::job_runs::BackgroundJob;
 use crate::persistence::start::FfiStartOutcome;
 
@@ -316,7 +317,7 @@ fn a_page_is_capped_at_fifty_rows() {
     assert_eq!(page.len(), 50);
 }
 
-fn failed_file(engine: &PersistentEngine, run: i64, idx: u64, path: &str, reason: &str) {
+fn failed_file(engine: &PersistentEngine, run: i64, idx: u64, path: &str, reason: Refusal) {
     use crate::persistence::import_runs::{EntryRecord, FileFacts, Outcome, record_entry};
     let entry = EntryRecord {
         idx,
@@ -325,9 +326,10 @@ fn failed_file(engine: &PersistentEngine, run: i64, idx: u64, path: &str, reason
         sha256: None,
         outcome: Outcome::Unreadable,
         activity_id: None,
-        reason: Some(reason.to_string()),
+        reason: Some(reason),
         facts: FileFacts::default(),
         rivals: Vec::new(),
+        copy_of: None,
     };
     record_entry(&engine.db, run, &entry, 1_000).unwrap();
 }
@@ -348,21 +350,21 @@ fn failed_import_files_read_by_reason_under_their_file_names() {
         run,
         0,
         "rides/a.fit",
-        "the original did not decode: eof",
+        Refusal::with(Import::DidNotDecode, "eof"),
     );
     failed_file(
         &engine,
         run,
         1,
         "rides/b.fit",
-        "the original did not decode: crc",
+        Refusal::with(Import::DidNotDecode, "crc"),
     );
     failed_file(
         &engine,
         run,
         2,
         "rides/c.fit",
-        "the activity did not store: no space left",
+        Refusal::with(Import::NotStored, "no space left"),
     );
 
     assert_eq!(
@@ -392,7 +394,7 @@ fn an_import_file_that_later_stored_reads_in_no_group() {
         first,
         0,
         "rides/a.fit",
-        "the original did not decode: eof",
+        Refusal::with(Import::DidNotDecode, "eof"),
     );
     let second = open_import_run(&engine, "d2");
     let stored = EntryRecord {
@@ -405,6 +407,7 @@ fn an_import_file_that_later_stored_reads_in_no_group() {
         reason: None,
         facts: FileFacts::default(),
         rivals: Vec::new(),
+        copy_of: None,
     };
     record_entry(&engine.db, second, &stored, 2_000).unwrap();
 
@@ -421,7 +424,7 @@ fn import_file_pages_neither_repeat_nor_skip() {
             run,
             idx,
             &format!("rides/f{idx}.fit"),
-            "the original did not decode: eof",
+            Refusal::with(Import::DidNotDecode, "eof"),
         );
     }
     let first = job_failure_activities(

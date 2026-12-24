@@ -10,6 +10,7 @@ import {
   formatFullDate,
   formatFullDateWithWeekday,
   formatEpochDayUtc,
+  formatEpochDayUtcWithYear,
   parseDayString,
 } from '@/shared/format/format';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
@@ -291,12 +292,39 @@ describe('dayStringsRenderTheirOwnDay', () => {
      * wall-clock day as though it were UTC. Reading it in local time is the same
      * off-by-one in the other direction, so the render is pinned to UTC.
      */
+    const REFERENCE = new Date(2026, 2, 20);
+
     it('renders its own day at the start of the UTC day', () => {
-      expect(formatEpochDayUtc(Date.UTC(2026, 2, 14) / 1000)).toBe('14 Mar');
+      expect(formatEpochDayUtc(Date.UTC(2026, 2, 14) / 1000, REFERENCE)).toBe('14 Mar');
     });
 
     it('renders its own day at the far end of the UTC day', () => {
-      expect(formatEpochDayUtc(Date.UTC(2026, 2, 14, 23, 59) / 1000)).toBe('14 Mar');
+      expect(formatEpochDayUtc(Date.UTC(2026, 2, 14, 23, 59) / 1000, REFERENCE)).toBe('14 Mar');
+    });
+
+    it.each([
+      [0, false],
+      [30, false],
+      [364, true],
+      [365, true],
+      [730, true],
+    ])('writes a short year when the day falls in another year: %i days back', (days, hasYear) => {
+      const reference = new Date(2026, 11, 22);
+      const stamp = Date.UTC(2026, 11, 22) / 1000 - days * 86_400;
+      const text = formatEpochDayUtc(stamp, reference);
+      expect(/'\d{2}/.test(text)).toBe(hasYear);
+    });
+
+    it.each([
+      [Date.UTC(2026, 0, 1), false],
+      [Date.UTC(2025, 11, 31), true],
+    ])('draws the year line at the new year, not at 365 days: %s', (ms, hasYear) => {
+      const reference = new Date(2026, 0, 2);
+      expect(/'\d{2}/.test(formatEpochDayUtc(ms / 1000, reference))).toBe(hasYear);
+    });
+
+    it('writes the year on every day when asked', () => {
+      expect(formatEpochDayUtcWithYear(Date.UTC(2026, 2, 14) / 1000)).toMatch(/2026/);
     });
   });
 });

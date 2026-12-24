@@ -13,6 +13,7 @@ import {
   type FfiControlReason,
   type FfiJobDetail,
   type FfiJobDetailRun,
+  type FfiLibraryRebuild,
 } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
@@ -21,7 +22,6 @@ import { navigateTo } from '@/shared/app/navigation';
 import { routeFromData } from '@/shared/app/entryRoutes';
 import {
   Button,
-  Card,
   EmptyState,
   ProgressBar,
   Row,
@@ -44,8 +44,11 @@ import { colors, darkColors, layout, spacing, typography } from '@/theme';
 import { useJobDetail } from '../hooks/useBackgroundJobs';
 import { useGarminAccountShown } from '../lib/experimental';
 import { JOB_ERROR_REASONS, jobErrorToken } from '../lib/jobErrorReasons';
+import { quarantineLossText } from '../lib/backup/quarantineNotice';
 import { runEndLine, runLeftLine } from '../lib/runEnd';
+import { runSettingCommand } from '@/shared/storage/settingsStorage';
 import { JobControls } from './JobControls';
+import { SettingsCard } from './SettingsCard';
 import {
   STATE_WORD_KEYS,
   jobIcon,
@@ -92,9 +95,9 @@ function Progress({ detail, title }: { detail: FfiJobDetail; title: string }) {
   const running = row.state === FfiJobState.Running;
 
   return (
-    <View testID="background-job-progress" style={styles.section}>
-      <SectionTitle level="section">{t('backgroundJobs.page.progress')}</SectionTitle>
-      <Card variant="flat" padding="md">
+    <View testID="background-job-progress">
+      <SectionTitle level="group">{t('backgroundJobs.page.progress')}</SectionTitle>
+      <SettingsCard padding="md">
         <Text style={styles.value} testID="background-job-state">
           {t(STATE_WORD_KEYS[row.state])}
         </Text>
@@ -129,7 +132,7 @@ function Progress({ detail, title }: { detail: FfiJobDetail; title: string }) {
             {timeLeftLabel(t, progress.secondsLeft)}
           </Text>
         ) : null}
-      </Card>
+      </SettingsCard>
     </View>
   );
 }
@@ -141,9 +144,9 @@ function Limits({ detail }: { detail: FfiJobDetail }) {
   const { dailyShare, holdCause, holdUntilMs, waitsBehind } = detail.limits;
 
   return (
-    <View testID="background-job-limits" style={styles.section}>
-      <SectionTitle level="section">{t('backgroundJobs.page.limits')}</SectionTitle>
-      <Card variant="flat" padding="md">
+    <View testID="background-job-limits">
+      <SectionTitle level="group">{t('backgroundJobs.page.limits')}</SectionTitle>
+      <SettingsCard padding="md">
         {dailyShare ? (
           <View testID="background-job-share">
             <ProgressBar
@@ -169,21 +172,23 @@ function Limits({ detail }: { detail: FfiJobDetail }) {
             {t(holdKey(holdCause), { time: formatClockOrDate(holdUntilMs) })}
           </Text>
         ) : null}
-      </Card>
+      </SettingsCard>
       {waitsBehind ? (
-        <RowGroup inset="edge">
-          <Row
-            testID="background-job-behind"
-            icon={jobIcon(waitsBehind)}
-            behaviour="navigate"
-            accessibilityLabel={t('backgroundJobs.page.waitsBehind', {
-              job: jobTitle(t, waitsBehind),
-            })}
-            onPress={() => navigateTo(jobPath(waitsBehind))}
-          >
-            <Text style={styles.value}>{jobTitle(t, waitsBehind)}</Text>
-          </Row>
-        </RowGroup>
+        <SettingsCard>
+          <RowGroup>
+            <Row
+              testID="background-job-behind"
+              icon={jobIcon(waitsBehind)}
+              behaviour="navigate"
+              accessibilityLabel={t('backgroundJobs.page.waitsBehind', {
+                job: jobTitle(t, waitsBehind),
+              })}
+              onPress={() => navigateTo(jobPath(waitsBehind))}
+            >
+              <Text style={styles.value}>{jobTitle(t, waitsBehind)}</Text>
+            </Row>
+          </RowGroup>
+        </SettingsCard>
       ) : null}
     </View>
   );
@@ -199,37 +204,81 @@ export function BackgroundJobErrors({
 }) {
   const { t } = useTranslation();
   return (
-    <View testID="background-job-errors" style={styles.section}>
-      <SectionTitle level="section">{t('backgroundJobs.errors.title')}</SectionTitle>
-      <RowGroup inset="edge">
-        {[...failures]
-          .sort((a, b) => b.activities - a.activities)
-          .map(({ reason, activities }) => {
-            const token = jobErrorToken(reason);
-            const sentence = t(JOB_ERROR_REASONS[token].key);
-            return (
-              <Row
-                key={token}
-                testID={`background-job-error-${token}`}
-                behaviour="navigate"
-                accessibilityLabel={sentence}
-                value={String(activities)}
-                onPress={() =>
-                  navigateTo(
-                    routeFromData({
-                      pathname: '/background-jobs/[job]/errors/[reason]',
-                      params: { job, reason: token },
-                    })
-                  )
-                }
-              >
-                <Text style={styles.value}>{sentence}</Text>
-              </Row>
-            );
-          })}
-      </RowGroup>
+    <View testID="background-job-errors">
+      <SectionTitle level="group">{t('backgroundJobs.errors.title')}</SectionTitle>
+      <SettingsCard>
+        <RowGroup inset="edge">
+          {[...failures]
+            .sort((a, b) => b.activities - a.activities)
+            .map(({ reason, activities }) => {
+              const token = jobErrorToken(reason);
+              const sentence = t(JOB_ERROR_REASONS[token].key);
+              return (
+                <Row
+                  key={token}
+                  testID={`background-job-error-${token}`}
+                  behaviour="navigate"
+                  accessibilityLabel={sentence}
+                  value={String(activities)}
+                  onPress={() =>
+                    navigateTo(
+                      routeFromData({
+                        pathname: '/background-jobs/[job]/errors/[reason]',
+                        params: { job, reason: token },
+                      })
+                    )
+                  }
+                >
+                  <Text style={styles.value}>{sentence}</Text>
+                </Row>
+              );
+            })}
+        </RowGroup>
+      </SettingsCard>
     </View>
   );
+}
+
+/** A kept rebuild of the library, read from its record whatever the notification permission. */
+function RebuildRow({ rebuild }: { rebuild: FfiLibraryRebuild }) {
+  const { t } = useTranslation();
+  const { isDark } = useTheme();
+  const secondary = { color: (isDark ? darkColors : colors).textSecondary };
+  const lost = quarantineLossText(rebuild.salvaged);
+  const line = [
+    formatClockOrDate(rebuild.at),
+    lost === null
+      ? t('backgroundJobs.page.rebuildKept')
+      : t('backgroundJobs.page.rebuildLost', { lost }),
+  ].join(' · ');
+  return (
+    <Row testID={`background-job-rebuild-${rebuild.at}`}>
+      <View style={styles.rowText}>
+        <Text style={[styles.detail, secondary]} numberOfLines={1}>
+          {line}
+        </Text>
+      </View>
+    </Row>
+  );
+}
+
+type RunListEntry =
+  | { kind: 'run'; at: number; entry: FfiJobDetailRun }
+  | { kind: 'rebuild'; at: number; rebuild: FfiLibraryRebuild };
+
+/** The runs and the kept rebuilds as one list, newest first. */
+function runList(detail: FfiJobDetail): RunListEntry[] {
+  const runs: RunListEntry[] = detail.runs.map((entry) => ({
+    kind: 'run',
+    at: entry.run.finishedAt,
+    entry,
+  }));
+  const rebuilds: RunListEntry[] = detail.rebuilds.map((rebuild) => ({
+    kind: 'rebuild',
+    at: rebuild.at,
+    rebuild,
+  }));
+  return [...runs, ...rebuilds].sort((a, b) => b.at - a.at);
 }
 
 function RunRow({ job, entry }: { job: string; entry: FfiJobDetailRun }) {
@@ -346,7 +395,8 @@ export function BackgroundJobPage({ job }: { job: string }) {
   const [refused, setRefused] = useState<FfiControlReason | null>(null);
 
   const send = (control: FfiJobControl) => {
-    const outcome = settings.jobCommand(job, control);
+    let outcome: ReturnType<typeof settings.jobCommand> | undefined;
+    if (!runSettingCommand(() => (outcome = settings.jobCommand(job, control)))) return;
     setRefused(outcome?.tag === FfiJobCommandOutcome_Tags.Refused ? outcome.inner.reason : null);
     reread();
   };
@@ -433,14 +483,20 @@ export function BackgroundJobPage({ job }: { job: string }) {
         {detail && detail.failures.length > 0 ? (
           <BackgroundJobErrors job={job} failures={detail.failures} />
         ) : null}
-        {detail && detail.runs.length > 0 ? (
-          <View testID="background-job-runs" style={styles.section}>
-            <SectionTitle level="section">{t('backgroundJobs.page.runs')}</SectionTitle>
-            <RowGroup inset="edge">
-              {detail.runs.map((entry) => (
-                <RunRow key={entry.run.id} job={job} entry={entry} />
-              ))}
-            </RowGroup>
+        {detail && (detail.runs.length > 0 || detail.rebuilds.length > 0) ? (
+          <View testID="background-job-runs">
+            <SectionTitle level="group">{t('backgroundJobs.page.runs')}</SectionTitle>
+            <SettingsCard>
+              <RowGroup inset="edge">
+                {runList(detail).map((item) =>
+                  item.kind === 'run' ? (
+                    <RunRow key={`run-${item.entry.run.id}`} job={job} entry={item.entry} />
+                  ) : (
+                    <RebuildRow key={`rebuild-${item.at}`} rebuild={item.rebuild} />
+                  )
+                )}
+              </RowGroup>
+            </SettingsCard>
           </View>
         ) : null}
       </ScreenScrollView>

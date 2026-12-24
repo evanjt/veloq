@@ -1,10 +1,20 @@
 import Foundation
 import HealthKit
 
-/// One reading with the offset of the zone it was taken in.
+/// One reading with the offset of the zone it was taken in, and the local day
+/// it was summed into when the store summed it by day.
 struct WellnessReading {
   let unix: Double
   let value: Double
+  let utcOffsetSecs: Int
+  var date: String? = nil
+}
+
+/// Days already read and cut by one zone: every day from `from` to `to`
+/// (YYYY-MM-DD), both included.
+struct WellnessZoneRun {
+  let from: String
+  let to: String
   let utcOffsetSecs: Int
 }
 
@@ -66,9 +76,12 @@ final class HealthWellnessReader {
 
   /// Readings from the local day `sinceDate` (YYYY-MM-DD) on, all of them when
   /// nil. The start is widened by a day so a reading taken in another zone is
-  /// not cut; the caller drops what falls before the day.
+  /// not cut; the caller drops what falls before the day. A day `zones` holds
+  /// has its steps summed by its held offset, so a read after a flight sums it
+  /// as the first read did.
   func read(
     sinceDate: String?,
+    zones: [WellnessZoneRun],
     _ done: @escaping (Result<(resting: [WellnessReading], sdnn: [WellnessReading], mass: [WellnessReading], sleep: [SleepInterval], steps: [WellnessReading]), Error>) -> Void
   ) {
     let start = Self.start(of: sinceDate)
@@ -109,7 +122,7 @@ final class HealthWellnessReader {
     quantity(Self.bodyMass, .gramUnit(with: .kilo)) { mass = $0 }
 
     group.enter()
-    dailySteps(from: start) { result in
+    dailySteps(from: start, zones: zones) { result in
       lock.lock()
       switch result {
       case let .success(found): steps = found
@@ -145,10 +158,80 @@ final class HealthWellnessReader {
     }
   }
 
-  /// One reading per local day, the day's step total. The store's own sum
-  /// counts steps two sources recorded once, which adding samples would not.
+  /// The start of the oldest reading of each wellness type that holds any, in unix seconds,
+  /// keyed as the read names the types. A type with nothing is left out.
+  func oldest(_ done: @escaping (Result<[String: Double], Error>) -> Void) {
+    let types: [(String, HKSampleType)] = [
+      ("restingHr", Self.restingHeartRate), ("sdnn", Self.heartRateVariability),
+      ("bodyMass", Self.bodyMass), ("sleep", Self.sleep), ("steps", Self.stepCount),
+    ]
+    let group = DispatchGroup()
+    let lock = NSLock()
+    var found: [String: Double] = [:]
+    var failure: Error?
+    for (name, type) in types {
+      group.enter()
+      let query = HKSampleQuery(
+        sampleType: type,
+        predicate: nil,
+        limit: 1,
+        sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)]
+      ) { _, samples, error in
+        lock.lock()
+        if let error { failure = failure ?? error }
+        else if let first = samples?.first { found[name] = first.startDate.timeIntervalSince1970 }
+        lock.unlock()
+        group.leave()
+      }
+      store.execute(query)
+    }
+    group.notify(queue: .global(qos: .utility)) {
+      if let failure { done(.failure(failure)) } else { done(.success(found)) }
+    }
+  }
+
+  /// One reading per local day, the day's step total, naming its day. The
+  /// store's own sum counts steps two sources recorded once, which adding
+  /// samples would not. A day `zones` holds is summed over its 24 hours at the
+  /// held offset, one query per run of days; any other day is a day of the
+  /// phone's calendar.
   private func dailySteps(
     from start: Date?,
+    zones: [WellnessZoneRun],
+    _ done: @escaping (Result<[WellnessReading], Error>) -> Void
+  ) {
+    let group = DispatchGroup()
+    let lock = NSLock()
+    var failure: Error?
+    var found: [WellnessReading] = []
+
+    func collect(_ result: Result<[WellnessReading], Error>) {
+      lock.lock()
+      switch result {
+      case let .success(days): found.append(contentsOf: days)
+      case let .failure(error): failure = failure ?? error
+      }
+      lock.unlock()
+      group.leave()
+    }
+
+    group.enter()
+    calendarSteps(from: start, skipping: zones, collect)
+    for run in zones {
+      group.enter()
+      heldSteps(run, collect)
+    }
+    group.notify(queue: .global(qos: .utility)) {
+      if let failure { return done(.failure(failure)) }
+      done(.success(found.sorted { $0.unix < $1.unix }))
+    }
+  }
+
+  /// The step totals of the phone's calendar days from `start`, leaving out the
+  /// days a run holds.
+  private func calendarSteps(
+    from start: Date?,
+    skipping zones: [WellnessZoneRun],
     _ done: @escaping (Result<[WellnessReading], Error>) -> Void
   ) {
     let calendar = Calendar.current
@@ -165,12 +248,63 @@ final class HealthWellnessReader {
       var found: [WellnessReading] = []
       collection?.enumerateStatistics(from: anchor, to: Date()) { stats, _ in
         guard let sum = stats.sumQuantity() else { return }
+        let parts = calendar.dateComponents([.year, .month, .day], from: stats.startDate)
+        guard let year = parts.year, let month = parts.month, let day = parts.day else { return }
+        let date = String(format: "%04ld-%02ld-%02ld", year, month, day)
+        if zones.contains(where: { $0.from <= date && date <= $0.to }) { return }
         let noon = stats.startDate.addingTimeInterval(12 * 3600)
         found.append(
           WellnessReading(
             unix: noon.timeIntervalSince1970,
             value: sum.doubleValue(for: .count()),
-            utcOffsetSecs: calendar.timeZone.secondsFromGMT(for: noon)
+            utcOffsetSecs: calendar.timeZone.secondsFromGMT(for: noon),
+            date: date
+          )
+        )
+      }
+      done(.success(found))
+    }
+    store.execute(query)
+  }
+
+  /// The step totals of the days of one run, each the 24 hours from its
+  /// midnight at the run's offset.
+  private func heldSteps(
+    _ run: WellnessZoneRun,
+    _ done: @escaping (Result<[WellnessReading], Error>) -> Void
+  ) {
+    guard let first = Self.utcMidnight(of: run.from), let last = Self.utcMidnight(of: run.to),
+      first <= last
+    else { return done(.success([])) }
+    let offset = TimeInterval(run.utcOffsetSecs)
+    let runStart = first.addingTimeInterval(-offset)
+    let runEnd = last.addingTimeInterval(86400 - offset)
+    let now = Date()
+    if runStart >= now { return done(.success([])) }
+    let query = HKStatisticsCollectionQuery(
+      quantityType: Self.stepCount,
+      quantitySamplePredicate: HKQuery.predicateForSamples(
+        withStart: runStart, end: runEnd, options: []),
+      options: .cumulativeSum,
+      anchorDate: runStart,
+      // Hours, not a calendar day: a held day is 24 hours at its offset.
+      intervalComponents: DateComponents(hour: 24)
+    )
+    query.initialResultsHandler = { _, collection, error in
+      if let error { return done(.failure(error)) }
+      var found: [WellnessReading] = []
+      let until = min(runEnd.addingTimeInterval(-1), now)
+      collection?.enumerateStatistics(from: runStart, to: until) { stats, _ in
+        guard let sum = stats.sumQuantity() else { return }
+        let index = Int((stats.startDate.timeIntervalSince(runStart) / 86400).rounded())
+        let midnight = first.addingTimeInterval(TimeInterval(index) * 86400)
+        guard midnight <= last else { return }
+        found.append(
+          WellnessReading(
+            unix: stats.startDate.addingTimeInterval(12 * 3600).timeIntervalSince1970,
+            value: sum.doubleValue(for: .count()),
+            utcOffsetSecs: run.utcOffsetSecs,
+            date: Self.dayFormat.string(from: midnight)
           )
         )
       }
@@ -195,15 +329,24 @@ final class HealthWellnessReader {
     store.execute(query)
   }
 
-  /// The UTC start of `sinceDate`, a day earlier. Nil for no date or one that
-  /// does not parse, which reads everything.
-  static func start(of sinceDate: String?) -> Date? {
-    guard let sinceDate else { return nil }
+  /// A day (YYYY-MM-DD) as the UTC midnight that starts it, and back.
+  static let dayFormat: DateFormatter = {
     let format = DateFormatter()
     format.locale = Locale(identifier: "en_US_POSIX")
     format.timeZone = TimeZone(secondsFromGMT: 0)
     format.dateFormat = "yyyy-MM-dd"
-    return format.date(from: sinceDate).map { $0.addingTimeInterval(-86400) }
+    return format
+  }()
+
+  static func utcMidnight(of date: String) -> Date? {
+    dayFormat.date(from: date)
+  }
+
+  /// The UTC start of `sinceDate`, a day earlier. Nil for no date or one that
+  /// does not parse, which reads everything.
+  static func start(of sinceDate: String?) -> Date? {
+    guard let sinceDate else { return nil }
+    return utcMidnight(of: sinceDate).map { $0.addingTimeInterval(-86400) }
   }
 
   /// The offset of the zone a sample was taken in: the zone its metadata

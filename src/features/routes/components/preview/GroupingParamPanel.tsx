@@ -33,6 +33,7 @@ import {
 import type { ParamEditorSheetInput } from '../../lib/paramEditorSheet';
 import { distanceEditorUnit, toEditorText, type EditorUnit } from '../../lib/paramUnits';
 import { Txt } from '@/shared/ui/Txt';
+import { SheetDragRegion } from '@/shared/ui/SheetDragRegion';
 
 interface GroupingParamPanelProps {
   params: GroupingParams;
@@ -137,17 +138,19 @@ function ParamRow({
   const { min, max, step } = GROUPING_PARAM_RANGES[paramKey];
   return (
     <View style={styles.paramRow}>
-      <Button
-        label={label}
-        icon="pencil"
-        variant="ghost"
-        size="sm"
-        onPress={onEdit}
-        disabled={disabled}
-        testID={`grouping-edit-${paramKey}`}
-        accessibilityHint={t('settings.sectionParamEditHint')}
-        style={styles.editRow}
-      />
+      <SheetDragRegion testID={`grouping-edit-${paramKey}-drag`}>
+        <Button
+          label={label}
+          icon="pencil"
+          variant="ghost"
+          size="sm"
+          onPress={onEdit}
+          disabled={disabled}
+          testID={`grouping-edit-${paramKey}`}
+          accessibilityHint={t('settings.sectionParamEditHint')}
+          style={styles.editRow}
+        />
+      </SheetDragRegion>
       <Slider
         testID={`grouping-slider-${paramKey}`}
         accessibilityLabel={label}

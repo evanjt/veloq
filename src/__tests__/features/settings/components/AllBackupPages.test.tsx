@@ -3,7 +3,14 @@ import { exportRecordBackupResult as mockExportRecordBackupResult } from '@/__te
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { AccessibilityInfo, Alert, Platform, StyleSheet } from 'react-native';
 import * as Notice from '@/shared/ui/Notice';
-import { SyncState, FfiSyncStep, FfiBackupScope, FfiSourceKind, sync } from 'veloqrs';
+import {
+  SyncState,
+  FfiSyncStep,
+  FfiBackupScope,
+  FfiSourceKind,
+  FfiRecordAccount,
+  sync,
+} from 'veloqrs';
 import {
   BackupDestinations,
   BackupDestinationsView,
@@ -140,6 +147,7 @@ jest.mock('veloqrs', () =>
           ...require('@/__tests__/__shared__/veloqrsStub').settings,
           getBackupScreenData: () => mockScreen(),
           getLibrarySources: () => mockSources,
+          getWellnessSource: () => mockWellnessSource,
           setBackupScope: (scope: unknown, on: boolean) => mockSetScope(scope, on),
         },
       }),
@@ -379,6 +387,7 @@ jest.mock('@/features/settings/lib/autobackup', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/features/settings/lib/autobackup', [
     () => ({
       readRetirementHolds: () => [],
+      destinationHoldsObjects: () => mockDestinationHoldsObjects(),
       isAutoBackupEnabled: () => mockAutoEnabled,
       isBackupPausedForRecoveryKey: () => false,
       subscribeBackupPausedForKey: () => () => {},
@@ -401,6 +410,7 @@ jest.mock('@/features/settings/lib/autobackup', () =>
         mockFolderName = null;
       },
       isSharedBackupFolder: () => mockSharedFolder,
+      isBackupFolderOnPhone: () => mockSharedFolder,
       stopBackupFolder: () => {
         mockStopFolder();
         mockFolderName = null;
@@ -464,6 +474,7 @@ jest.mock('@/features/settings/lib/autobackup', () =>
     }),
     () => ({
       readRetirementHolds: () => [],
+      destinationHoldsObjects: () => mockDestinationHoldsObjects(),
       isAutoBackupEnabled: () => false,
       isBackupPausedForRecoveryKey: () => false,
       subscribeBackupPausedForKey: () => () => {},
@@ -478,6 +489,7 @@ jest.mock('@/features/settings/lib/autobackup', () =>
       pickBackupFolder: jest.fn(),
       forgetBackupFolder: jest.fn(),
       isSharedBackupFolder: () => false,
+      isBackupFolderOnPhone: () => false,
       stopBackupFolder: jest.fn(),
       folderBackend: { id: 'folder', name: 'Folder' },
       failureMessageKey: () => 'backup.backupFailedMessage',
@@ -497,6 +509,7 @@ jest.mock('@/features/settings/lib/autobackup', () =>
     }),
     () => ({
       readRetirementHolds: () => [],
+      destinationHoldsObjects: () => mockDestinationHoldsObjects(),
       isAutoBackupEnabled: () => mockAutoBackupOn(),
       isBackupPausedForRecoveryKey: () => mockPausedForKey(),
       subscribeBackupPausedForKey: () => () => {},
@@ -511,6 +524,7 @@ jest.mock('@/features/settings/lib/autobackup', () =>
       pickBackupFolder: jest.fn(),
       forgetBackupFolder: jest.fn(),
       isSharedBackupFolder: () => false,
+      isBackupFolderOnPhone: () => false,
       stopBackupFolder: jest.fn(),
       folderBackend: { id: 'folder', name: 'Folder' },
       failureMessageKey: () => 'backup.backupFailedMessage',
@@ -530,6 +544,7 @@ jest.mock('@/features/settings/lib/autobackup', () =>
     }),
     () => ({
       readRetirementHolds: () => [],
+      destinationHoldsObjects: () => mockDestinationHoldsObjects(),
       isAutoBackupEnabled: () => false,
       isBackupPausedForRecoveryKey: () => false,
       subscribeBackupPausedForKey: () => () => {},
@@ -659,6 +674,8 @@ const mockPruneStamps = jest.fn();
 
 const mockSetScope = jest.fn();
 let mockSources: unknown[] | undefined;
+let mockWellnessSource:
+  { available: boolean; kind?: string; selfReport: boolean; fitnessHeld: boolean } | undefined;
 
 const mockDownload = jest.fn(async (_id: string, _path: string) => {});
 const mockDeleteBackup = jest.fn(async (_id: string) => {});
@@ -679,6 +696,10 @@ let mockGeneration = 0;
 let mockImporting = false;
 
 let mockWebdavUrl: string | null = null;
+
+/** Whether a folder, a server or a Google Drive account is set up: the destinations that hold objects. */
+const mockDestinationHoldsObjects = async () =>
+  mockWebdavUrl !== null || mockFolderName !== null || mockDriveAccount !== null;
 let mockWebdavUnread = false;
 
 let mockFolderName: string | null = null;
@@ -754,7 +775,8 @@ let mockSyncStatus: Record<string, unknown> | null = null;
 
 const mockCheckRecordBackup = jest.fn(async (_uri: string) => ({
   writtenAt: '2026-09-30T10:00:00.000Z',
-  namesAccount: true,
+  account: FfiRecordAccount.Matched,
+  accountKinds: [FfiSourceKind.Intervals],
   names: 1,
   settings: 4,
   decisions: 2,
@@ -773,7 +795,7 @@ function restorePointRowIds(): string[] {
   return screen
     .queryAllByTestId(/^backup-entry-/)
     .map((node) => String(node.props.testID))
-    .filter((id) => !/-(icon|title|kind|spinner)$/.test(id));
+    .filter((id) => !/-(icon|title|kind|spinner|delete)$/.test(id));
 }
 
 function acceptReplacement(alert: jest.SpyInstance) {
@@ -842,6 +864,7 @@ const mockStatus = {
   monthsTotal: 10,
   resealing: false,
   wellnessWrittenAt: null,
+  wellnessHeld: false,
   wellnessUnprotected: [],
   scopes: [FfiBackupScope.Metadata, FfiBackupScope.Activity],
 };
@@ -936,6 +959,7 @@ describe('BackupSection', () => {
       mockPruneStamps.mockReset();
       mockScreen.mockReset();
       mockSources = undefined;
+      mockWellnessSource = undefined;
       mockScreen.mockImplementation(() => ({
         notRestored: 0,
         namesNotRestored: 0,
@@ -1598,13 +1622,15 @@ describe('BackupSection', () => {
         expect(mockDeleteBackup).not.toHaveBeenCalled();
       });
 
-      it('offers no delete action on a snapshot that names an athlete or on a record zip', async () => {
+      it('offers a delete action on a record zip and none on a sealed copy', async () => {
         await openWith([
-          { ...snapshot, id: 'named.veloqdb', athleteId: 'i1' },
           { ...snapshot, id: 'veloq-2026-09-30.zip' },
+          { ...snapshot, id: 'veloq-2026-09-30.sealed' },
         ]);
-        expect(screen.queryByTestId('backup-entry-webdav-named.veloqdb-delete')).toBeNull();
-        expect(screen.queryByTestId('backup-entry-webdav-veloq-2026-09-30.zip-delete')).toBeNull();
+        expect(screen.getByTestId('backup-entry-webdav-veloq-2026-09-30.zip-delete')).toBeTruthy();
+        expect(
+          screen.queryByTestId('backup-entry-webdav-veloq-2026-09-30.sealed-delete')
+        ).toBeNull();
       });
     });
 
@@ -1636,6 +1662,30 @@ describe('BackupSection', () => {
         expect(restoreRecordBackup).not.toHaveBeenCalled();
       }
     );
+
+    it.each([
+      ['older.veloqdb', true],
+      ['veloq-2026-09-30.zip', false],
+    ])('says in the question whether %s is a database copy', async (id, databaseCopy) => {
+      mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
+      mockListBackups.mockResolvedValueOnce([
+        { id, timestamp: '2026-09-30T10:00:00.000Z', sizeBytes: 4096, appVersion: '0.3.0' },
+      ]);
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => {
+        (buttons as AlertButtons | undefined)?.find((b) => b.style === 'cancel')?.onPress?.();
+      });
+      await openHistory();
+      await act(async () => {
+        await fireEvent.press(screen.getByTestId(`backup-entry-webdav-${id}`));
+      });
+
+      const message = alert.mock.calls[0][1] as string;
+      if (databaseCopy) {
+        expect(message).toContain('backup.checkedDatabaseCopy');
+      } else {
+        expect(message).not.toContain('backup.checkedDatabaseCopy');
+      }
+    });
 
     describe('the restore history', () => {
       it('has a History row on the backup screen, with no restore point listed inline', async () => {
@@ -2212,13 +2262,40 @@ describe('BackupSection', () => {
       });
     });
 
+    describe('the wellness days no source gives back', () => {
+      it('names each source by the one table that names every kind, never files for an account', async () => {
+        mockFolderName = 'Records';
+        mockScreen.mockImplementation(() => ({
+          ...mockStatus,
+          wellnessUnprotected: [
+            { source: 'intervals', days: 4, oldestDate: '2025-01-02' },
+            { source: 'garmin', days: 2, oldestDate: '2025-02-03' },
+            { source: 'files', days: 1, oldestDate: '2025-03-04' },
+          ],
+        }));
+        await render(<BackupSection part="summary" />);
+
+        const line = screen.getByTestId('backup-last-run-text-wellness');
+        expect(line).toHaveTextContent(
+          /sources\.kind\.intervals, sources\.kind\.garmin, sources\.kind\.files/
+        );
+        expect(line).not.toHaveTextContent('backup.wellnessSourceFiles');
+      });
+    });
+
     describe('the months still to send', () => {
       const showStatus = (extra: Record<string, unknown>) =>
         mockScreen.mockImplementation(() => ({ ...mockStatus, ...extra }));
 
+      // Months are sent to a destination, so each case has a folder set up to send them.
+      beforeEach(() => {
+        mockFolderName = 'Records';
+      });
+
       it('reads a key change as months encrypted again, counting those every destination holds', async () => {
         showStatus({ monthsTotal: 60, monthsPending: 48, resealing: true });
         await render(<BackupSection part="summary" />);
+        await act(async () => {});
 
         expect(screen.getByTestId('backup-last-run-text-months-label')).toHaveTextContent(
           'backup.statusResealing'
@@ -2231,6 +2308,7 @@ describe('BackupSection', () => {
       it('names months owed with no key change plainly, while no run is going', async () => {
         showStatus({ monthsTotal: 24, monthsPending: 3, resealing: false });
         await render(<BackupSection part="summary" />);
+        await act(async () => {});
 
         expect(screen.getByTestId('backup-last-run-text-months-label')).toHaveTextContent(
           'backup.statusMonthsOwed'
@@ -2245,6 +2323,7 @@ describe('BackupSection', () => {
         mockFailures = { 'webdav:objects': { kind: 'quota', status: 507, at: Date.now() } };
         showStatus({ monthsTotal: 24, monthsPending: 3, resealing: false });
         await render(<BackupSection part="summary" />);
+        await act(async () => {});
 
         expect(screen.getByTestId('backup-last-run-text-full-webdav')).toHaveTextContent(
           /backup\.statusDestinationFull:\{"destination":.*"done":21,"total":24\}/
@@ -2257,6 +2336,7 @@ describe('BackupSection', () => {
         mockFailures = { 'webdav:objects': { kind: 'network', status: null, at: Date.now() } };
         showStatus({ monthsTotal: 24, monthsPending: 3, resealing: false });
         await render(<BackupSection part="summary" />);
+        await act(async () => {});
 
         expect(screen.queryByTestId('backup-last-run-text-full-webdav')).toBeNull();
         expect(screen.getByTestId('backup-last-run-text-months-counts')).toHaveTextContent(
@@ -2267,6 +2347,7 @@ describe('BackupSection', () => {
       it('shows no progress once every month is held', async () => {
         showStatus({ monthsTotal: 24, monthsPending: 0, resealing: false });
         await render(<BackupSection part="summary" />);
+        await act(async () => {});
 
         expect(screen.queryByTestId('backup-last-run-text-months-label')).toBeNull();
       });
@@ -2274,12 +2355,14 @@ describe('BackupSection', () => {
       it('shows no progress before the first backup while no run is going', async () => {
         showStatus({ lastBackupAt: undefined, monthsTotal: 24, monthsPending: 24 });
         await render(<BackupSection part="summary" />);
+        await act(async () => {});
 
         expect(screen.queryByTestId('backup-last-run-text-months-label')).toBeNull();
       });
     });
 
     describe('what is backed up', () => {
+      const ONE_DAY_MS = 24 * 60 * 60 * 1000;
       const withScopes = (scopes: FfiBackupScope[], extra: Record<string, unknown> = {}) =>
         mockScreen.mockImplementation(() => ({
           notRestored: 0,
@@ -2314,6 +2397,19 @@ describe('BackupSection', () => {
         expect(screen.queryByTestId('backup-icloud-earlier')).toBeNull();
       });
 
+      it('on iOS says iCloud Drive holds plain copies beside its sealed one', async () => {
+        mockIcloudSupported = true;
+        mockIcloudList.mockResolvedValue([
+          ...ICLOUD_BACKUPS,
+          { ...ICLOUD_BACKUPS[0], id: 'veloq-2026-10-04T06-00-00-000Z.zip' },
+          { ...ICLOUD_BACKUPS[0], id: 'veloq-2026-10-05T06-00-00-000Z.sealed' },
+        ]);
+        withScopes([FfiBackupScope.Metadata]);
+        await render(<BackupSection part="destinations" />);
+
+        expect(await screen.findByTestId('backup-plain-copies-icloud')).toBeTruthy();
+      });
+
       it.each([
         ['activity data', [FfiBackupScope.Metadata, FfiBackupScope.Activity]],
         ['wellness', [FfiBackupScope.Metadata, FfiBackupScope.Wellness]],
@@ -2337,6 +2433,25 @@ describe('BackupSection', () => {
         expect(screen.getByTestId('backup-scope-activity')).toBeTruthy();
         expect(screen.getByTestId('backup-scope-wellness')).toBeTruthy();
       });
+
+      it.each([
+        ['holds', true, true],
+        ['holds none', false, false],
+      ])(
+        'lists the wellness switch with no wellness source when the backup %s wellness',
+        async (_name, held, listed) => {
+          mockIcloudSupported = false;
+          mockWellnessSource = { available: false, selfReport: false, fitnessHeld: false };
+          withScopes([FfiBackupScope.Metadata], { wellnessHeld: held });
+          await render(<BackupSection part="destinations" />);
+
+          if (listed) {
+            expect(screen.getByTestId('backup-scope-wellness')).toBeTruthy();
+          } else {
+            expect(screen.queryByTestId('backup-scope-wellness')).toBeNull();
+          }
+        }
+      );
 
       it('sends one engine command when the activity switch is turned on', async () => {
         mockIcloudSupported = false;
@@ -2366,6 +2481,35 @@ describe('BackupSection', () => {
         expect(mockSetScope).toHaveBeenCalledWith(FfiBackupScope.Wellness, true);
       });
 
+      it('says nothing leaves the phone in the iCloud warning when no folder or server is set up', async () => {
+        mockIcloudSupported = true;
+        withScopes([FfiBackupScope.Metadata]);
+        await render(<BackupSection part="destinations" />);
+        await act(async () => {});
+
+        await fireEvent.press(screen.getByTestId('backup-scope-activity'));
+
+        expect(confirmAction).toHaveBeenCalledTimes(1);
+        expect((confirmAction as jest.Mock).mock.calls[0][0].message).toContain(
+          'backup.scopeIcloudStopsMessageNothing'
+        );
+      });
+
+      it('leaves that line out of the iCloud warning when a folder is set up', async () => {
+        mockIcloudSupported = true;
+        mockFolderName = 'Records';
+        withScopes([FfiBackupScope.Metadata]);
+        await render(<BackupSection part="destinations" />);
+        await act(async () => {});
+
+        await fireEvent.press(screen.getByTestId('backup-scope-activity'));
+
+        expect(confirmAction).toHaveBeenCalledTimes(1);
+        expect((confirmAction as jest.Mock).mock.calls[0][0].message).not.toContain(
+          'backup.scopeIcloudStopsMessageNothing'
+        );
+      });
+
       it('turns a scope off without asking', async () => {
         mockIcloudSupported = true;
         withScopes([FfiBackupScope.Metadata, FfiBackupScope.Activity]);
@@ -2377,10 +2521,10 @@ describe('BackupSection', () => {
         expect(mockSetScope).toHaveBeenCalledWith(FfiBackupScope.Activity, false);
       });
 
-      it('says how many rides intervals.icu does not hold while activity data is off', async () => {
+      it('says how many rides no connected source holds while activity data is off', async () => {
         mockIcloudSupported = false;
         mockSources = [{ kind: FfiSourceKind.Intervals, enabled: true }];
-        withScopes([FfiBackupScope.Metadata], { ridesNotOnIntervals: 7 });
+        withScopes([FfiBackupScope.Metadata], { ridesNoSourceReturns: 7 });
         await render(<BackupSection part="destinations" />);
 
         expect(screen.getByTestId('backup-scope-metadata-caption')).toHaveTextContent(
@@ -2388,10 +2532,21 @@ describe('BackupSection', () => {
         );
       });
 
+      it('names Garmin as the source that returns rides when only a Garmin key is connected', async () => {
+        mockIcloudSupported = false;
+        mockSources = [{ kind: FfiSourceKind.Garmin, enabled: true }];
+        withScopes([FfiBackupScope.Metadata], { ridesNoSourceReturns: 3 });
+        await render(<BackupSection part="destinations" />);
+
+        expect(screen.getByTestId('backup-scope-metadata-caption')).toHaveTextContent(
+          'backup.scopeMetadataCaptionLost:{"count":3,"source":"sources.kind.garmin"}'
+        );
+      });
+
       it('names no source that returns rides when the library holds only files', async () => {
         mockIcloudSupported = false;
         mockSources = [{ kind: FfiSourceKind.Files, enabled: true }];
-        withScopes([FfiBackupScope.Metadata], { ridesNotOnIntervals: 7 });
+        withScopes([FfiBackupScope.Metadata], { ridesNoSourceReturns: 7 });
         await render(<BackupSection part="destinations" />);
 
         expect(screen.getByTestId('backup-scope-metadata-caption')).toHaveTextContent(
@@ -2412,7 +2567,7 @@ describe('BackupSection', () => {
 
       it('says the automatic backup leaves out the rides no connected source returns', async () => {
         mockSources = [{ kind: FfiSourceKind.Files, enabled: true }];
-        withScopes([FfiBackupScope.Metadata], { ridesNotOnIntervals: 12 });
+        withScopes([FfiBackupScope.Metadata], { ridesNoSourceReturns: 12 });
         await render(<BackupSection part="all" />);
 
         expect(screen.getByTestId('backup-holds')).toHaveTextContent(
@@ -2420,14 +2575,60 @@ describe('BackupSection', () => {
         );
       });
 
-      it('says the automatic backup holds the rides when activity data is on', async () => {
+      it('says the automatic backup holds the rides when activity data is on and a folder is set up', async () => {
         mockSources = [{ kind: FfiSourceKind.Files, enabled: true }];
-        withScopes([FfiBackupScope.Metadata, FfiBackupScope.Activity], { ridesNotOnIntervals: 12 });
+        mockFolderName = 'Records';
+        withScopes([FfiBackupScope.Metadata, FfiBackupScope.Activity], {
+          ridesNoSourceReturns: 12,
+        });
         await render(<BackupSection part="all" />);
+        await act(async () => {});
 
         expect(screen.getByTestId('backup-holds')).toHaveTextContent(
           /^backup\.autoBackupScopeRides$/
         );
+      });
+
+      /**
+       * Scenario: activity data is on and no folder or server is set up. iCloud Drive takes the
+       * record alone, so nothing else holds the activities.
+       * Expected behaviour: the switch says the activities are not backed up, and the months still to
+       * send are not shown, since no destination is sending them.
+       */
+      it('says the activities are not backed up when activity data is on and no folder or server is set up', async () => {
+        mockSources = [{ kind: FfiSourceKind.Files, enabled: true }];
+        withScopes([FfiBackupScope.Metadata, FfiBackupScope.Activity]);
+        await render(<BackupSection part="summary" />);
+        await act(async () => {});
+
+        expect(screen.getByTestId('backup-holds')).toHaveTextContent(
+          /^backup\.autoBackupScopeNone$/
+        );
+      });
+
+      it('shows no months still to send when activity data is on and no folder or server is set up', async () => {
+        withScopes([FfiBackupScope.Metadata, FfiBackupScope.Activity], {
+          lastBackupAt: Date.now() - ONE_DAY_MS,
+          monthsTotal: 24,
+          monthsPending: 3,
+        });
+        await render(<BackupSection part="summary" />);
+        await act(async () => {});
+
+        expect(screen.queryByTestId('backup-last-run-text-months-label')).toBeNull();
+      });
+
+      it('shows the months still to send when activity data is on and a folder is set up', async () => {
+        mockFolderName = 'Records';
+        withScopes([FfiBackupScope.Metadata, FfiBackupScope.Activity], {
+          lastBackupAt: Date.now() - ONE_DAY_MS,
+          monthsTotal: 24,
+          monthsPending: 3,
+        });
+        await render(<BackupSection part="summary" />);
+        await act(async () => {});
+
+        expect(screen.getByTestId('backup-last-run-text-months-label')).toBeTruthy();
       });
 
       it('says the automatic backup holds names and settings when no ride is left out', async () => {
@@ -2715,7 +2916,7 @@ describe('BackupSection', () => {
         );
       });
 
-      it("says an earlier install's backups are in Documents/Veloq and opens Import backup", async () => {
+      it("says an earlier install's backups are in Documents/Veloq and opens the folder picker", async () => {
         mockFolderBackups = [];
         await openHistory();
 
@@ -2723,9 +2924,31 @@ describe('BackupSection', () => {
           /backup\.sharedFolderRestoreHint/
         );
         await act(async () => {
-          await fireEvent.press(screen.getByTestId('backup-shared-folder-import'));
+          await fireEvent.press(screen.getByTestId('backup-shared-folder-choose'));
         });
-        expect(mockImportBackup).toHaveBeenCalledTimes(1);
+        expect(mockPickFolder).toHaveBeenCalledTimes(1);
+        expect(mockImportBackup).not.toHaveBeenCalled();
+      });
+
+      it('lists the earlier backups once the folder is picked, and drops the hint', async () => {
+        mockFolderBackups = [];
+        mockPickFolder.mockImplementationOnce(async (): Promise<string | null> => {
+          mockSharedFolder = false;
+          mockFolderName = 'Documents/Veloq';
+          mockFolderBackups = FOLDER_BACKUPS;
+          return 'Documents/Veloq';
+        });
+        await openHistory();
+
+        await act(async () => {
+          await fireEvent.press(screen.getByTestId('backup-shared-folder-choose'));
+        });
+        for (let turn = 0; turn < 5; turn++) {
+          await act(async () => {});
+        }
+
+        expect(screen.queryByTestId('backup-shared-folder-hint')).toBeNull();
+        expect(screen.getByTestId('backup-group-folder')).toBeTruthy();
       });
 
       it('gives no shared folder hint for a picked folder', async () => {
@@ -2877,7 +3100,7 @@ describe('BackupSectionParts', () => {
     await renderScreen();
 
     await act(async () => fireEvent.press(screen.getByTestId('backup-export-button')));
-    expect(mockOpenSheet).toHaveBeenCalledWith('sheets/export-form', null);
+    expect(mockOpenSheet).toHaveBeenCalledWith('sheets/export-form', { keySaved: true });
     expect(mockExportRecordBackup).toHaveBeenCalledTimes(1);
     expect(mockExportRecordBackup).toHaveBeenCalledWith('decrypted');
   });
@@ -2893,15 +3116,18 @@ describe('BackupSectionParts', () => {
     expect(mockExportRecordBackup).not.toHaveBeenCalled();
   });
 
-  it('leads the export with Save recovery key first, and opens no form, while the key is unsaved', async () => {
-    mockOpenSheet.mockReset();
+  it('leads the export with Export while the key is unsaved, and the form sheet offers the plain file only', async () => {
+    mockExportRecordBackup.mockClear();
+    mockOpenSheet.mockReset().mockResolvedValue({ kind: 'selected', value: 'decrypted' });
+    mockRecoveryStatus.mockResolvedValue({ saved: false });
     await renderScreen();
 
     expect(
-      within(screen.getByTestId('backup-export-button')).getByText('backup.exportSaveKeyFirst')
+      within(screen.getByTestId('backup-export-button')).getByText('backup.exportBackup')
     ).toBeTruthy();
     await act(async () => fireEvent.press(screen.getByTestId('backup-export-button')));
-    expect(mockOpenSheet).not.toHaveBeenCalledWith('sheets/export-form', null);
+    expect(mockOpenSheet).toHaveBeenCalledWith('sheets/export-form', { keySaved: false });
+    expect(mockExportRecordBackup).toHaveBeenCalledWith('decrypted');
   });
 
   it('renders Back up now, the switch, and the export, import and history controls', async () => {

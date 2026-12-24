@@ -210,20 +210,17 @@ pub(crate) fn running() -> bool {
 /// every open.
 pub fn start_backfill() -> crate::persistence::start::FfiStartOutcome {
     use crate::persistence::start::FfiStartOutcome;
-    use std::sync::atomic::Ordering;
     match crate::error::with_reader(owed_count) {
         Ok(Ok(0)) => return FfiStartOutcome::NotOwed,
         Ok(Ok(_)) => {}
         _ => return FfiStartOutcome::NotReady,
     }
-    if RUNNING
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
+    let Some(slot) = crate::threads::JobSlot::claim(&RUNNING) else {
         return FfiStartOutcome::Busy;
-    }
+    };
     let install = crate::persistence::engine_install();
     crate::threads::spawn_named("veloq-temp", move || {
+        let _slot = slot;
         let _mark = crate::persistence::job_now::begin(
             crate::persistence::job_runs::BackgroundJob::TemperatureBackfill,
         );
@@ -254,7 +251,6 @@ pub fn start_backfill() -> crate::persistence::start::FfiStartOutcome {
         if !total.added.is_empty() {
             crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
         }
-        RUNNING.store(false, Ordering::SeqCst);
     });
     FfiStartOutcome::Started
 }

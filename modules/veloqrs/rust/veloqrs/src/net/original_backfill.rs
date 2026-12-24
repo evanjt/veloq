@@ -127,14 +127,12 @@ const REENCODE_BATCH: usize = 8;
 /// the background, a few activities at a time so the engine is free between
 /// batches. A pass already running is not doubled.
 fn autostart_reencode() {
-    if REENCODING
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
+    let Some(slot) = crate::threads::JobSlot::claim(&REENCODING) else {
         return;
-    }
+    };
     let install = engine_install();
     crate::threads::spawn_background("veloq-reencode", move || {
+        let _slot = slot;
         let mut after = String::new();
         loop {
             let Some(Ok(pass)) = with_persistent_engine_for(install, |engine| {
@@ -151,7 +149,6 @@ fn autostart_reencode() {
                 None => break,
             }
         }
-        REENCODING.store(false, Ordering::SeqCst);
     });
 }
 
@@ -497,7 +494,14 @@ pub fn autostart_original_backfill() -> bool {
     let settleable = climbs.iter().any(|climb| climb.local);
     let climbs_may = climbs_may_start(waiting, permission);
     let hold = crate::net::resume::original_files_hold().map(|hold| hold.until);
-    match start_of(whole || climbs_may, settleable, hold) {
+    let asks = whole || climbs_may;
+    // A hold with files owed must leave a wake behind: an earlier wake may have
+    // fired and cleared the schedule, and nothing else restarts the download at
+    // the reset.
+    if let (true, Some(until)) = (asks, hold) {
+        crate::net::resume::resume_at(until);
+    }
+    match start_of(asks, settleable, hold) {
         Start::No => return false,
         Start::SettleOnly => {
             settle_local_climbs(engine_install());
@@ -508,19 +512,16 @@ pub fn autostart_original_backfill() -> bool {
     let Some(Ok(session)) = crate::net::sync::current_session() else {
         return false;
     };
-    if RUNNING
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
+    let Some(slot) = crate::threads::JobSlot::claim(&RUNNING) else {
         return false;
-    }
+    };
     let install = engine_install();
     crate::threads::spawn_background("veloq-originals", move || {
+        let _slot = slot;
         let _mark = crate::persistence::job_now::begin(
             crate::persistence::job_runs::BackgroundJob::OriginalFiles,
         );
         run_pass(install, &session, whole, permission);
-        RUNNING.store(false, Ordering::SeqCst);
     });
     true
 }

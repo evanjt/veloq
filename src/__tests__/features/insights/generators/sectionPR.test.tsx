@@ -2,7 +2,8 @@ import { generateSectionPRInsights } from '@/features/insights/generators/sectio
 import { generatePeriodComparisonInsights } from '@/features/insights/generators/periodComparison';
 import { generateEfficiencyTrendInsights } from '@/features/insights/generators/efficiencyTrend';
 import { generateFitnessMilestoneInsights } from '@/features/insights/generators/fitnessMilestone';
-import { historyRange } from '@/features/insights/lib/sparkline';
+import { historyRange, markedActivity } from '@/features/insights/lib/sparkline';
+import { markedIndex } from '@/features/insights/components/InsightHistoryChart';
 import type { InsightHistory, SectionPR, SectionTrendData } from '@/features/insights/types';
 import type { EfficiencyTrend } from 'veloqrs';
 import { render } from '@testing-library/react-native';
@@ -163,7 +164,7 @@ describe('insightHistory', () => {
             ],
           },
         ],
-        mark: { date: DAY * 2 },
+        mark: { date: DAY * 2, activityId: 'ride-2' },
         target: '/section/ridge?activityId=ride-2',
       });
       expect(printedEdges(card.supportingData?.history)).toEqual({ top: '4:00', bottom: '4:20' });
@@ -359,6 +360,48 @@ describe('sectionPrInsightLines', () => {
     mockT = (key, params) => translate(key, params);
   });
 
+  describe('the record row', () => {
+    const NOW_SECS = NOW / 1000;
+    const record: SectionPR = {
+      ...RUN_PR,
+      achievedDate: NOW_SECS,
+      standingCount: 7,
+      deltaSeconds: 12,
+    };
+
+    it('says how many efforts the record is the fastest of', () => {
+      const [insight] = generateSectionPRInsights([record], NOW, tSectionPrInsightLines);
+      expect(insight.line).toContain('fastest of 7');
+    });
+
+    it('names the month and year of a previous best over 365 days old', () => {
+      const [insight] = generateSectionPRInsights(
+        [{ ...record, previousBestTime: 312, previousBestDate: NOW_SECS - 500 * DAY }],
+        NOW,
+        tSectionPrInsightLines
+      );
+      expect(insight.line).toContain('last best Jul 2022');
+    });
+
+    it('leaves the previous best unnamed when it is within a year', () => {
+      const [insight] = generateSectionPRInsights(
+        [{ ...record, previousBestTime: 312, previousBestDate: NOW_SECS - 365 * DAY }],
+        NOW,
+        tSectionPrInsightLines
+      );
+      expect(insight.line).not.toContain('last best');
+    });
+
+    it('says nothing of efforts when the engine counted one', () => {
+      const [insight] = generateSectionPRInsights(
+        [{ ...record, standingCount: 1 }],
+        NOW,
+        tSectionPrInsightLines
+      );
+      expect(insight.line).not.toContain('fastest of');
+    });
+  });
+
   describe('the efficiency subtitle', () => {
     function trend(overrides: Partial<EfficiencyTrend>): EfficiencyTrend {
       return {
@@ -367,6 +410,15 @@ describe('sectionPrInsightLines', () => {
         sportType: 'Run',
         points: [],
         hrChangeIntervalBpm: 2,
+        comparison: {
+          recentCount: 5,
+          baselineCount: 10,
+          recentFrom: 1_700_000_000,
+          baselineFrom: 1_690_000_000,
+          recentHrBpm: 150,
+          baselineHrBpm: 156,
+          isNew: false,
+        },
         effortsNeeded: 0,
         direction: 0,
         hrChangeBpm: -6.2,
@@ -401,7 +453,7 @@ describe('sectionPrInsightLines', () => {
   describe('the Today banner record count', () => {
     it('prints the engine count, past the five rows the workout list holds', async () => {
       const { getByText } = await render(
-        <TodayRows form={null} recentPrCounts={{ Run: 7 }} recentRecordDays={7} />
+        <TodayRows recentPrCounts={{ Run: 7 }} recentRecordDays={7} />
       );
 
       expect(getByText('7 section PRs in the last 7 days')).toBeTruthy();
@@ -409,7 +461,7 @@ describe('sectionPrInsightLines', () => {
 
     it('prints one record in the singular', async () => {
       const { getByText } = await render(
-        <TodayRows form={null} recentPrCounts={{ Run: 1 }} recentRecordDays={7} />
+        <TodayRows recentPrCounts={{ Run: 1 }} recentRecordDays={7} />
       );
 
       expect(getByText('1 section PR in the last 7 days')).toBeTruthy();
@@ -591,5 +643,19 @@ describe('sectionSportLabels', () => {
         sectionRowKey({ sectionId: 'cedar', sportType: 'Ride' })
       );
     });
+  });
+});
+
+describe('the record mark', () => {
+  it('stands on the record activity when two samples share a date', () => {
+    const points = [
+      { value: 300, date: DAY, activityId: 'ride-1' },
+      { value: 250, date: DAY * 2, activityId: 'ride-2' },
+      { value: 240, date: DAY * 2, activityId: 'ride-3' },
+    ];
+    const mark = markedActivity(points, 'ride-3');
+    expect(mark).toEqual({ date: DAY * 2, activityId: 'ride-3' });
+    expect(markedIndex(points, mark)).toBe(2);
+    expect(markedIndex(points, { date: DAY * 2 })).toBe(1);
   });
 });

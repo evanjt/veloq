@@ -28,7 +28,7 @@ export const JOB_ERROR_REASONS = {
   other: { reason: FfiJobFailureReason.Other, key: 'backgroundJobs.errors.reason.other' },
 } as const;
 
-export type JobErrorToken = keyof typeof JOB_ERROR_REASONS;
+type JobErrorToken = keyof typeof JOB_ERROR_REASONS;
 
 /** The token a reason travels as in a route. */
 export function jobErrorToken(reason: FfiJobFailureReason): JobErrorToken {

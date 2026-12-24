@@ -1,5 +1,5 @@
 import type { RoutePath } from '@/shared/app/navigation';
-import { useMemo, useCallback, useState } from 'react';
+import { useMemo, useCallback, useRef, useState } from 'react';
 import { summaryCardFtp } from '@/features/home/lib/summaryCardFtp';
 import {
   dayReading,
@@ -19,10 +19,12 @@ import {
   hrvShortLabel,
   useHasWellnessSource,
   useWellnessGeneration,
+  trendSourceKind,
   useWellnessSource,
   wellnessSourceKind,
 } from '@/features/wellness';
 import type { FormZone } from '@/features/fitness';
+import type { PlotScale } from '../lib/plotScale';
 import { summaryFormZoneColor, summarySeriesColor } from '@/features/home/lib/summaryMetricColour';
 import {
   shownSupportingMetrics,
@@ -36,11 +38,17 @@ import { formatWeightCompact } from '@/shared/format/weight';
 import { localizeFormText } from '@/shared/format/number';
 import { ABSENT } from '@/shared/format/absent';
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
-import { fitness, type FfiSummaryCardData, type WellnessSparklines } from 'veloqrs';
+import {
+  fitness,
+  type FfiSourceKind,
+  type FfiSummaryCardData,
+  type WellnessSparklines,
+} from 'veloqrs';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { useResolvedColorScheme } from '@/shared/app/ThemeProvider';
 import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
 import type { TrendGlyph } from '@/shared/format/trend';
+import { PERIOD_DAYS, type SpanPeriod } from '@/shared/app/period';
 import {
   summaryMetricLabel,
   type SummaryTrendBaseline,
@@ -84,6 +92,13 @@ interface SummaryCardData {
   fitnessDelta?: number | null | undefined;
   fitnessRiseDays?: number[] | undefined;
   fatigueData?: number[] | undefined;
+  fitnessLine?: number[] | undefined;
+  fatigueLine?: number[] | undefined;
+  fitnessScale?: PlotScale | undefined;
+  fatigueScale?: PlotScale | undefined;
+  showFatigueLine: boolean;
+  /** The period the plot covers, which names its change. */
+  period: SpanPeriod;
   formData?: number[] | undefined;
   /** Beside `formData`: the engine's zone and printed text for each day's form. */
   formZoneData?: (FormZone | null)[] | undefined;
@@ -117,12 +132,6 @@ function useStableArray<T extends number | boolean>(arr: T[] | undefined): T[] |
   return useStableBy(arr, arr === undefined ? 'none' : arr.join(','));
 }
 
-/**
- * The window the card draws, and the one the engine bundles. Kept beside the
- * fallback read so a caller without a bundle asks for the same month.
- */
-const FEED_SPARKLINE_DAYS = 30;
-
 /** What a metric with no reading behind it draws, everywhere on the card. */
 const PLACEHOLDER = ABSENT;
 
@@ -133,6 +142,7 @@ const PLACEHOLDER = ABSENT;
 const WELLNESS_WITHHELD_WITHOUT_SOURCE = {
   hrv: undefined,
   hrvTrend: undefined,
+  hrvSource: undefined,
   hrvPrevious: undefined,
   hrvPreviousDate: undefined,
   rhr: undefined,
@@ -217,6 +227,7 @@ export function useSummaryCardData(
       formTrend: undefined as TrendGlyph | undefined,
       hrv: null as number | null,
       hrvTrend: undefined as TrendGlyph | undefined,
+      hrvSource: undefined as FfiSourceKind | undefined,
       rhr: null as number | null,
       rhrTrend: undefined as TrendGlyph | undefined,
       weight: null as number | null,
@@ -299,6 +310,7 @@ export function useSummaryCardData(
       formTrend: w.formTrend as TrendGlyph | undefined,
       hrv: w.hrv ?? null,
       hrvTrend: w.hrvTrend as TrendGlyph | undefined,
+      hrvSource: w.hrvSource,
       rhr: w.rhr ?? null,
       rhrTrend: w.rhrTrend as TrendGlyph | undefined,
       weight: w.weight ?? null,
@@ -444,7 +456,13 @@ export function useSummaryCardData(
       summaryCard.heroMetric === 'hrv'
         ? {
             value: quickStats.hrv ?? PLACEHOLDER,
-            label: hrvShortLabel(wellnessKind, t),
+            label: hrvShortLabel(
+              trendSourceKind(
+                quickStats.hrvSource ? [quickStats.hrvSource] : undefined,
+                wellnessKind
+              ),
+              t
+            ),
             keyColor: summarySeriesColor('hrv', isDark),
             trend: quickStats.hrvTrend,
           }
@@ -473,17 +491,25 @@ export function useSummaryCardData(
   // coalescing, form as rounded ctl minus rounded atl, and HRV/RHR forward-fill in one round-trip.
   // The reader is keyed on the wellness generation and the refresh tick, so
   // the memo refreshes after each wellness sync and each pull-to-refresh.
-  const readSparklines = useEngineRead([], [wellnessGeneration, refreshTick]);
+  const period = summaryCard.period;
+  const readSparklines = useEngineRead([], [wellnessGeneration, refreshTick, period]);
+  // The bundle is read over the period stored when it arrived. A press stores another, and the
+  // card reads that span itself until a newer bundle comes.
+  const bundleRead = useRef({ bundle: precomputedSparklines as unknown, period });
+  if (bundleRead.current.bundle !== precomputedSparklines) {
+    bundleRead.current = { bundle: precomputedSparklines, period };
+  }
+  const bundleHoldsPeriod = bundleRead.current.period === period;
   const sparklines = useMemo(() => {
     if (!summaryCard.showSparkline) return null;
     const series = (() => {
-      if (precomputedSparklines !== undefined) return precomputedSparklines;
+      if (precomputedSparklines !== undefined && bundleHoldsPeriod) return precomputedSparklines;
       // The feed's bundle has not answered: draw no series rather than read a second time.
-      if (awaitPrecomputed) return null;
+      if (awaitPrecomputed && precomputedSparklines === undefined) return null;
       return (
         readSparklines(() => {
           try {
-            return fitness.getWellnessSparklines(FEED_SPARKLINE_DAYS);
+            return fitness.getWellnessSparklines(PERIOD_DAYS[period]);
           } catch {
             // empty-on-error: sparklines under the card's headline numbers, which come from the startup bundle; the card draws without them.
             return null;
@@ -496,14 +522,20 @@ export function useSummaryCardData(
     summaryCard.showSparkline,
     hasWellnessSource,
     precomputedSparklines,
+    bundleHoldsPeriod,
     awaitPrecomputed,
     readSparklines,
+    period,
   ]);
 
   const fitnessData = sparklines?.fitness;
   const fitnessDelta = sparklines?.fitnessDelta ?? null;
   const fitnessRiseDays = sparklines?.fitnessRiseDays;
   const fatigueData = sparklines?.fatigue;
+  const fitnessLine = sparklines?.fitnessLine;
+  const fatigueLine = sparklines?.fatigueLine;
+  const fitnessScale = sparklines?.fitnessScale;
+  const fatigueScale = sparklines?.fatigueScale;
   const formData = sparklines?.form;
   // The engine's zone and printed text for each day, beside `formData`.
   const formZoneData = useMemo(
@@ -671,6 +703,12 @@ export function useSummaryCardData(
       fitnessDelta,
       fitnessRiseDays: stableRiseDays,
       fatigueData: stableFatigueData,
+      fitnessLine,
+      fatigueLine,
+      fitnessScale,
+      fatigueScale,
+      showFatigueLine: summaryCard.showFatigueLine,
+      period: summaryCard.period,
       formData: stableFormData,
       formZoneData,
       formTextData,
@@ -692,6 +730,12 @@ export function useSummaryCardData(
       fitnessDelta,
       stableRiseDays,
       stableFatigueData,
+      fitnessLine,
+      fatigueLine,
+      fitnessScale,
+      fatigueScale,
+      summaryCard.showFatigueLine,
+      summaryCard.period,
       stableFormData,
       formZoneData,
       formTextData,

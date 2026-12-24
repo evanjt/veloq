@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import {
   strength,
@@ -11,9 +11,10 @@ import {
 
 import {
   discardStrengthSession,
-  endStrengthSurfaces,
+  settleStrengthSurfaces,
 } from '@/features/recording/lib/strengthSurfaces';
 import { strengthWatchChanged } from '@/features/recording/lib/strengthWatch';
+import { getEngine } from '@/shared/native/engine';
 
 const nowSeconds = () => Date.now() / 1000;
 
@@ -24,15 +25,27 @@ export interface LiveStrengthSessionHandle {
   focus: FfiFocusState | null;
   /** For the exercise just added with sets from an earlier session, the whole days since. */
   prefilledDaysAgo: number | null;
+  /** The later sets, from zero, that the last change carried its value to. */
+  carriedTo: number[];
   /** The engine refused the last change and kept the session as it was. */
   refused: boolean;
   /** Start the session from a source. False when the engine refused. */
   start: (from: StrengthStart) => FfiLiveStrengthSession | null | false;
-  /** Start the session from the lines of a planned workout. False when the engine refused. */
-  startFromPlan: (lines: string[]) => FfiLiveStrengthSession | null | false;
+  /**
+   * Start the session from the lines of a planned workout, paired to its event and kept with its
+   * week plan line when given. False when the engine refused.
+   */
+  startFromPlan: (
+    lines: string[],
+    pairedEventId?: number,
+    lineId?: string
+  ) => FfiLiveStrengthSession | null | false;
   /** Make one change. Answers the session after it, or false when the engine refused. */
   edit: (change: LiveStrengthEdit) => FfiLiveStrengthSession | null | false;
-  /** Draw a change the engine made from elsewhere, such as a press on the watch. */
+  /**
+   * Draw a change the engine made from elsewhere, such as a press on the watch. Drawing is all it
+   * does: the watch link's owner applies the change to the lock screen and the link.
+   */
   take: (outcome: FfiLiveStrengthOutcome) => void;
   discard: () => void;
   /** Read the session from the engine again, after another screen changed it. */
@@ -53,6 +66,7 @@ export function useLiveStrengthSession(): LiveStrengthSessionHandle {
     session ? strength.getLiveFocusState() : null
   );
   const [prefilledDaysAgo, setPrefilledDaysAgo] = useState<number | null>(null);
+  const [carriedTo, setCarriedTo] = useState<number[]>([]);
   const [refused, setRefused] = useState(false);
 
   const answer = useCallback((next: FfiLiveStrengthSession | null, nextFocus?: FfiFocusState) => {
@@ -66,6 +80,7 @@ export function useLiveStrengthSession(): LiveStrengthSessionHandle {
         const started = run();
         setRefused(false);
         setPrefilledDaysAgo(null);
+        setCarriedTo([]);
         answer(started);
         return started;
       } catch {
@@ -82,8 +97,10 @@ export function useLiveStrengthSession(): LiveStrengthSessionHandle {
   );
 
   const startFromPlan = useCallback(
-    (lines: string[]) =>
-      begin(() => strength.startLiveStrengthSessionFromPlan(lines, nowSeconds())),
+    (lines: string[], pairedEventId?: number, lineId?: string) =>
+      begin(() =>
+        strength.startLiveStrengthSessionFromPlan(lines, pairedEventId, lineId, nowSeconds())
+      ),
     [begin]
   );
 
@@ -91,9 +108,8 @@ export function useLiveStrengthSession(): LiveStrengthSessionHandle {
     (outcome: FfiLiveStrengthOutcome) => {
       setRefused(false);
       setPrefilledDaysAgo(outcome.prefilledDaysAgo ?? null);
+      setCarriedTo(outcome.carriedTo);
       answer(outcome.session, outcome.focus);
-      // A stopped workout neither counts nor alerts. Carrying on draws the surfaces again.
-      if (outcome.session.endedAt != null) endStrengthSurfaces();
     },
     [answer]
   );
@@ -104,6 +120,10 @@ export function useLiveStrengthSession(): LiveStrengthSessionHandle {
         const outcome = strength.editLiveStrengthSession(change, nowSeconds());
         if (!outcome) return null;
         take(outcome);
+        // A stopped workout neither counts nor alerts. Carrying on draws the surfaces again. The
+        // link to the watch stays up through the review, which saves or discards the lift and
+        // sends the watch its `over` before the link closes.
+        settleStrengthSurfaces(outcome.session, { keepLink: true });
         strengthWatchChanged();
         return outcome.session;
       } catch {
@@ -118,15 +138,30 @@ export function useLiveStrengthSession(): LiveStrengthSessionHandle {
     discardStrengthSession();
     answer(null);
     setPrefilledDaysAgo(null);
+    setCarriedTo([]);
     setRefused(false);
   }, [answer]);
 
-  const refresh = useCallback(() => answer(strength.getLiveStrengthSession()), [answer]);
+  const refresh = useCallback(() => {
+    const next = strength.getLiveStrengthSession();
+    answer(next);
+    // A workout a linked browser stopped is ended here as it is when the phone stops it.
+    settleStrengthSurfaces(next);
+  }, [answer]);
+
+  // A linked browser changed the live workout: the set, the rest and the alert drawn from it are
+  // stale until the engine is read again. The engine announces that write on this channel.
+  useEffect(() => {
+    const engine = getEngine();
+    if (!engine) return undefined;
+    return engine.subscribe('strength', refresh);
+  }, [refresh]);
 
   return {
     session,
     focus,
     prefilledDaysAgo,
+    carriedTo,
     refused,
     start,
     startFromPlan,

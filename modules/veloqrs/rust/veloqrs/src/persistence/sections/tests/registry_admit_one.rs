@@ -1,13 +1,6 @@
-//! Handing one auto section back to the registry, which a reset, an enable
-//! and a reset of the reference all do, must cost the one section and not the
-//! registry. Planning it against every held row is a step over the whole
-//! catalogue on a tap, and the cost grows with the library.
-//!
-//! Scenario: forty auto sections held by the registry, and one more, with an
-//! excluded member, that the registry let go and is now asked to readmit.
-//! Expected behaviour: no identity plan runs, every held entry is exactly as
-//! it was, and the readmitted section is held under its own real id with its
-//! excluded member.
+//! Fixtures the registry admit tests share: a line of GPS points, a portion of
+//! an activity along it, and an auto section built from them. It holds no test
+//! of its own.
 
 use tracematch::GpsPoint;
 

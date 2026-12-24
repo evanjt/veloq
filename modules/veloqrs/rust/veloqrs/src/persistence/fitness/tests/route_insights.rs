@@ -12,6 +12,7 @@ use tracematch::Direction;
 use crate::persistence::fitness::derivations::highlights::{
     self, Effort, GroupView, RouteInsightWindow,
 };
+use crate::persistence::records::{OutingSpan, Outings};
 
 const DAY: i64 = 86_400;
 const NOW: i64 = 1_760_000_000;
@@ -51,6 +52,15 @@ fn read(
     non_attempts: &[&str],
     window: &RouteInsightWindow,
 ) -> Vec<crate::FfiRouteInsight> {
+    read_among(attempts, non_attempts, window, &Outings::none())
+}
+
+fn read_among(
+    attempts: &[Attempt],
+    non_attempts: &[&str],
+    window: &RouteInsightWindow,
+    outings: &Outings,
+) -> Vec<crate::FfiRouteInsight> {
     let ids: Vec<String> = attempts.iter().map(|a| a.id.clone()).collect();
     let groups = [GroupView {
         group_id: "g",
@@ -80,6 +90,7 @@ fn read(
             })
         },
         window,
+        outings,
     )
 }
 
@@ -116,6 +127,41 @@ fn a_trend_carries_its_change_in_seconds_recent_median_minus_previous() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].trend, 1);
     assert_eq!(rows[0].trend_seconds, Some(-100.0));
+    assert_eq!(rows[0].trend_since, Some((NOW - 6 * DAY) as f64));
+}
+
+/// Scenario: a route run three times about five years ago and three times this
+/// month, all quicker now, and one run three times a year ago and three times
+/// this month.
+///
+/// Expected behaviour: the five-year-old runs are past the reach, so the first
+/// route has no trend and no card; the second compares with last year and
+/// names the oldest run it compared.
+#[test]
+fn a_trend_counts_back_only_as_far_as_the_reach() {
+    let long_ago = 5 * 365;
+    let attempts = [
+        run("then0", long_ago + 2, 1000),
+        run("then1", long_ago + 1, 1000),
+        run("then2", long_ago, 1000),
+        run("now0", 3, 900),
+        run("now1", 2, 900),
+        run("now2", 1, 900),
+    ];
+    assert!(read(&attempts, &[], &window()).is_empty());
+
+    let attempts = [
+        run("then0", 367, 1000),
+        run("then1", 366, 1000),
+        run("then2", 365, 1000),
+        run("now0", 3, 900),
+        run("now1", 2, 900),
+        run("now2", 1, 900),
+    ];
+    let rows = read(&attempts, &[], &window());
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].trend, 1);
+    assert_eq!(rows[0].trend_since, Some((NOW - 367 * DAY) as f64));
 }
 
 #[test]
@@ -179,4 +225,36 @@ fn the_trend_deadband_is_the_one_the_window_carries() {
         ..window()
     };
     assert!(read(&attempts, &[], &strict).is_empty());
+}
+
+/// Scenario: the newest two attempts are copies of one outing, tied fastest,
+/// over three older and slower outings.
+/// Expected behaviour: the route holds a recent record, and the copies count as
+/// one attempt. Read as two outings they would be a tie and hold none.
+#[test]
+fn copies_of_one_outing_hold_the_recent_record_and_count_once() {
+    let mut attempts = series(&[1100, 1090, 1080, 900, 900], 1);
+    attempts[3].days_ago = 2;
+    attempts[4].days_ago = 2;
+    let copies = Outings::from_spans(&[
+        OutingSpan {
+            activity_id: "a3".to_string(),
+            family: "run".to_string(),
+            start: 1_000,
+            elapsed: 3_000,
+        },
+        OutingSpan {
+            activity_id: "a4".to_string(),
+            family: "run".to_string(),
+            start: 1_100,
+            elapsed: 3_000,
+        },
+    ]);
+
+    let apart = read(&attempts, &[], &window());
+    assert!(apart.iter().all(|row| !row.is_recent_record));
+
+    let rows = read_among(&attempts, &[], &window(), &copies);
+    assert!(rows[0].is_recent_record);
+    assert_eq!(rows[0].attempt_count, 4);
 }

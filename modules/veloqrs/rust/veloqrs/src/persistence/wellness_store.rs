@@ -3,7 +3,8 @@
 //!
 //! intervals.icu's days sit in `wellness_intervals` as served, a Garmin key's
 //! and a health platform's in `wellness_upstream` under their source, and the
-//! fitness series and eFTP Veloq works out in `wellness_computed`. Each writer
+//! fitness series and eFTP earlier builds worked out in `wellness_computed`,
+//! which the pass at open clears. Each writer
 //! replaces its own rows and resolves the dates it touched in the same
 //! savepoint, so a source never overwrites another's value and `wellness` is
 //! never a mix of the two halves of a write. A day is written to `wellness`
@@ -40,13 +41,13 @@ pub(crate) struct UpstreamDay {
     pub raw: Option<String>,
 }
 
-/// One figure Veloq worked out of a day.
+/// One figure an earlier build worked out of a day, which tests plant to stand
+/// for a library that build left.
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Computed {
     /// Fitness, fatigue and ramp rate folded from the day's loads.
     Load { ctl: f64, atl: f64, ramp_rate: f64 },
-    /// The cycling eFTP of the day.
-    Eftp(f64),
 }
 
 fn finite(v: Option<f64>) -> Option<f64> {
@@ -242,9 +243,11 @@ pub(crate) fn write_merged_days(
     write_upstream_days(conn, source, &merged)
 }
 
-/// Store the figures Veloq worked out, each replacing the same figure of that
-/// day and leaving the day's other computed figure as it is, and resolve them.
+/// Store figures as an earlier build worked them out, each replacing the same
+/// figure of that day, and resolve them. Nothing writes them now; tests plant
+/// them to stand for a library that build left.
 /// Answers the dates whose shown day changed.
+#[cfg(test)]
 pub(crate) fn write_computed_days(
     conn: &Connection,
     days: &[(String, Computed)],
@@ -262,34 +265,25 @@ pub(crate) fn write_computed_days(
                 ramp_rate = excluded.ramp_rate,
                 updated_at = excluded.updated_at",
         )?;
-        let mut eftp = conn.prepare_cached(
-            "INSERT INTO wellness_computed (date, eftp, updated_at)
-             VALUES (?1, ?2, strftime('%s', 'now'))
-             ON CONFLICT(date) DO UPDATE SET
-                eftp = excluded.eftp,
-                updated_at = excluded.updated_at",
-        )?;
         for (date, figure) in days {
-            match *figure {
-                Computed::Load {
-                    ctl,
-                    atl,
-                    ramp_rate,
-                } => load.execute(params![
-                    date,
-                    finite(Some(ctl)),
-                    finite(Some(atl)),
-                    finite(Some(ramp_rate))
-                ])?,
-                Computed::Eftp(value) => eftp.execute(params![date, finite(Some(value))])?,
-            };
+            let Computed::Load {
+                ctl,
+                atl,
+                ramp_rate,
+            } = *figure;
+            load.execute(params![
+                date,
+                finite(Some(ctl)),
+                finite(Some(atl)),
+                finite(Some(ramp_rate))
+            ])?;
         }
         resolve_dates(conn, days.iter().map(|(date, _)| date.as_str()))
     })
 }
 
-/// Remove the fitness, fatigue and ramp rate Veloq worked out for `dates`,
-/// keeping each day's eFTP, and resolve those days.
+/// Remove the fitness, fatigue and ramp rate an earlier build worked out for
+/// `dates`, keeping each day's eFTP, and resolve those days.
 pub(crate) fn clear_computed_load(conn: &Connection, dates: &[String]) -> SqlResult<Vec<String>> {
     if dates.is_empty() {
         return Ok(Vec::new());
@@ -310,8 +304,8 @@ pub(crate) fn clear_computed_load(conn: &Connection, dates: &[String]) -> SqlRes
     })
 }
 
-/// Remove the eFTP Veloq worked out for `dates`, keeping their load figures,
-/// and resolve those days.
+/// Remove the eFTP an earlier build worked out for `dates`, keeping their load
+/// figures, and resolve those days.
 pub(crate) fn clear_computed_eftp_on(
     conn: &Connection,
     dates: &[String],
@@ -334,64 +328,6 @@ pub(crate) fn clear_computed_eftp_on(
         }
         resolve_dates(conn, dates.iter().map(String::as_str))
     })
-}
-
-/// The fitness and fatigue intervals.icu served on a day, each absent where
-/// it gave none.
-pub(crate) type ServedLoad = (Option<f64>, Option<f64>);
-
-/// Every day intervals.icu gave any load figure, with what it gave.
-pub(crate) fn served_load(conn: &Connection) -> SqlResult<HashMap<chrono::NaiveDate, ServedLoad>> {
-    let mut stmt = conn.prepare(
-        "SELECT date, ctl, atl FROM wellness_intervals
-          WHERE ctl IS NOT NULL OR atl IS NOT NULL OR ramp_rate IS NOT NULL",
-    )?;
-    let rows = stmt.query_map([], |row| {
-        Ok((row.get::<_, String>(0)?, row.get(1)?, row.get(2)?))
-    })?;
-    let mut served = HashMap::new();
-    for row in rows {
-        let (date, ctl, atl) = row?;
-        if let Ok(date) = chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d") {
-            served.insert(date, (finite(ctl), finite(atl)));
-        }
-    }
-    Ok(served)
-}
-
-/// Fitness, fatigue and ramp rate as stored, each absent where none is.
-pub(crate) type StoredLoad = (Option<f64>, Option<f64>, Option<f64>);
-
-/// Veloq's stored fitness, fatigue and ramp rate of each day in the inclusive
-/// window, by date.
-pub(crate) fn computed_load(
-    conn: &Connection,
-    first: &str,
-    last: &str,
-) -> SqlResult<HashMap<String, StoredLoad>> {
-    let mut stmt = conn.prepare(
-        "SELECT date, ctl, atl, ramp_rate FROM wellness_computed
-          WHERE date BETWEEN ?1 AND ?2",
-    )?;
-    let rows = stmt.query_map(params![first, last], |row| {
-        Ok((row.get(0)?, (row.get(1)?, row.get(2)?, row.get(3)?)))
-    })?;
-    rows.collect()
-}
-
-/// The days outside `first` to `last` that hold a computed load figure.
-pub(crate) fn computed_load_outside(
-    conn: &Connection,
-    first: &str,
-    last: &str,
-) -> SqlResult<Vec<String>> {
-    let mut stmt = conn.prepare(
-        "SELECT date FROM wellness_computed
-          WHERE (date < ?1 OR date > ?2)
-            AND (ctl IS NOT NULL OR atl IS NOT NULL OR ramp_rate IS NOT NULL)",
-    )?;
-    stmt.query_map(params![first, last], |row| row.get(0))?
-        .collect()
 }
 
 /// Resolve every day any table holds, once, after the migration that split
@@ -501,7 +437,7 @@ fn day_sources(conn: &Connection, date: &str) -> SqlResult<DaySources> {
         .prepare_cached(
             "SELECT ctl, atl, ramp_rate, hrv, resting_hr, weight, sleep_secs, sleep_score,
                     soreness, fatigue, stress, mood, motivation, steps, vo2max, body_fat,
-                    raw, updated_at
+                    raw, updated_at, departed_at IS NOT NULL
                FROM wellness_intervals WHERE date = ?1",
         )?
         .query_row([date], |r| {
@@ -525,6 +461,7 @@ fn day_sources(conn: &Connection, date: &str) -> SqlResult<DaySources> {
                 body_fat: r.get(15)?,
                 raw: r.get(16)?,
                 updated_at: r.get(17)?,
+                departed: r.get(18)?,
                 ..SourceDay::default()
             })
         })

@@ -480,6 +480,33 @@ describe('accountChange', () => {
         for (const line of deletedLinesAsShown()) expect(message).toContain(line);
       });
     });
+
+    describe('accountChangeTitle', () => {
+      beforeAll(async () => {
+        await initialiseI18n('en-GB');
+      });
+
+      beforeEach(() => {
+        Platform.OS = 'android';
+        jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      });
+
+      afterEach(() => {
+        Platform.OS = originalOs;
+        jest.restoreAllMocks();
+      });
+
+      it('titles the demo confirm for the library on the phone, not for another account', () => {
+        void confirmAccountChange();
+
+        const title = (Alert.alert as jest.Mock).mock.calls.at(-1)?.[0];
+        expect(title).toBe('Your library is on this phone');
+        expect(shownMessage()).toContain(
+          'Demo mode permanently deletes it. To keep it, go back and open it first.'
+        );
+        expect(shownMessage()).not.toContain('another account');
+      });
+    });
   });
 
   describe('libraryIdentity', () => {

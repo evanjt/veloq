@@ -11,14 +11,16 @@ use crate::persistence::climb_bests::in_connection_write_txn;
 use crate::persistence::strength::saved::SavedError;
 use crate::persistence::strength::saved::saved_workouts;
 use crate::persistence::strength::signature::{RECENT_GROUP_LIMIT, exercises_of, recent};
-use crate::persistence::strength_live::{keep_heart_rate, last_times};
+use crate::persistence::strength_live::last_times;
 use crate::persistence::strength_sessions::{StrengthSession, athlete_weight_unit_on};
 use crate::strength::live_edit::LiveError;
 use crate::strength::live_edit::StartFrom;
 use crate::strength::muscles::exercise_display_name;
 use crate::strength::watch_link::{
-    LinkState, Meaning, Owed, StartChoice, StartEntry, StartKind, WatchSet, ack_message,
-    apply_event, plan_sets, read_message, read_start, start_list_message,
+    HeldPlan, Hello, LinkFacts, LinkState, Meaning, Owed, StartChoice, StartEntry, StartKind,
+    WatchPause, WatchReading, WatchSet, WatchStatus, ack_message, apply_event, over_message,
+    plan_sets, read_hello, read_message, read_reading, read_start, start_list_message,
+    watch_status,
 };
 
 /// What a message from the watch did.
@@ -30,16 +32,21 @@ pub struct WatchAnswer {
     /// The live session after the message, none when no session is live.
     pub session: Option<StrengthSession>,
     pub changed: bool,
+    /// Whether the watch is owed a plan or a place after the message, which
+    /// `watch_owed` hands over.
+    pub owed: bool,
 }
 
 fn read_link(conn: &Connection, session_id: &str) -> SqlResult<Option<LinkState>> {
     conn.query_row(
-        "SELECT last_seq, place_no, plan_rev, plan, place, owed
+        "SELECT last_seq, place_no, plan_rev, plan, place, owed, paused_at, heard_at,
+                address_no, addresses
          FROM strength_watch_link WHERE session_id = ?1",
         [session_id],
         |row| {
             let plan: String = row.get(3)?;
             let place: String = row.get(4)?;
+            let addresses: String = row.get(9)?;
             Ok(LinkState {
                 last_seq: row.get(0)?,
                 place_no: row.get(1)?,
@@ -47,6 +54,10 @@ fn read_link(conn: &Connection, session_id: &str) -> SqlResult<Option<LinkState>
                 plan: serde_json::from_str(&plan).unwrap_or_default(),
                 place: serde_json::from_str(&place).unwrap_or_default(),
                 owed: Owed::from_code(row.get(5)?),
+                paused_at: row.get(6)?,
+                heard_at: row.get(7)?,
+                address_no: row.get(8)?,
+                addresses: serde_json::from_str(&addresses).unwrap_or_default(),
             })
         },
     )
@@ -59,8 +70,9 @@ fn write_link(conn: &Connection, session_id: &str, link: &LinkState) -> SqlResul
     };
     conn.execute(
         "INSERT OR REPLACE INTO strength_watch_link
-             (session_id, last_seq, place_no, plan_rev, plan, place, owed)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+             (session_id, last_seq, place_no, plan_rev, plan, place, owed,
+              paused_at, heard_at, address_no, addresses)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             session_id,
             link.last_seq,
@@ -69,9 +81,27 @@ fn write_link(conn: &Connection, session_id: &str, link: &LinkState) -> SqlResul
             text(serde_json::to_string(&link.plan))?,
             text(serde_json::to_string(&link.place))?,
             link.owed.code(),
+            link.paused_at,
+            link.heard_at,
+            link.address_no,
+            text(serde_json::to_string(&link.addresses))?,
         ],
     )?;
     Ok(())
+}
+
+/// The pause the watch holds `session` in at `now`, none when no watch follows it.
+pub(crate) fn watch_pause(
+    conn: &Connection,
+    session: &StrengthSession,
+    now: i64,
+) -> SqlResult<Option<WatchPause>> {
+    Ok(read_link(conn, &session.id)?.and_then(|link| link.pause(session, now)))
+}
+
+/// Whether a watch follows `session_id`.
+pub(crate) fn is_followed(conn: &Connection, session_id: &str) -> SqlResult<bool> {
+    Ok(read_link(conn, session_id)?.is_some())
 }
 
 /// Drop the link of every session but `live`: a finished or discarded
@@ -88,7 +118,13 @@ pub(crate) fn forget_other_links(conn: &Connection, live: Option<&str>) -> SqlRe
 /// done last time from the history the live screen reads.
 fn plan_now(conn: &Connection, session: &StrengthSession) -> SqlResult<Vec<WatchSet>> {
     let unit = athlete_weight_unit_on(conn)?;
-    Ok(plan_sets(session, unit, &last_times(conn, session)?))
+    let setup = crate::persistence::strength::equipment::read(conn)?;
+    Ok(plan_sets(
+        session,
+        unit,
+        &last_times(conn, session)?,
+        &setup,
+    ))
 }
 
 /// Take a change the phone made to the live session, when a watch follows
@@ -143,9 +179,12 @@ impl PersistentEngine {
     /// place, as the messages to send. With no lift live, the answer is the
     /// start list the watch chooses from.
     pub fn watch_join(&self, now: i64) -> Result<Vec<Value>, LiveError> {
-        in_connection_write_txn(&self.db, |_| {
+        let messages = in_connection_write_txn(&self.db, |_| {
             let Some(session) = self.live_strength_session()? else {
-                return Ok(Ok(vec![start_list_message(&start_entries(&self.db)?, now)]));
+                return Ok(Ok::<_, LiveError>(vec![start_list_message(
+                    &start_entries(&self.db)?,
+                    now,
+                )]));
             };
             forget_other_links(&self.db, Some(&session.id))?;
             let mut link = read_link(&self.db, &session.id)?.unwrap_or_default();
@@ -153,7 +192,10 @@ impl PersistentEngine {
             let messages = link.take_owed(&session, now);
             write_link(&self.db, &session.id, &link)?;
             Ok(Ok(messages))
-        })?
+        })??;
+        // After the transaction, as a press takes the two in that order.
+        self.live_undo().joined_at = Some(now);
+        Ok(messages)
     }
 
     /// The messages the phone owes the watch after its own changes, which are
@@ -173,6 +215,17 @@ impl PersistentEngine {
         .map_err(LiveError::from)
     }
 
+    /// The `over` the watch is owed after the phone finished or discarded the
+    /// lift it followed: one message, then no longer owed. Empty otherwise.
+    pub fn watch_over(&self, now: i64) -> Result<Vec<Value>, LiveError> {
+        Ok(self
+            .live_undo()
+            .over
+            .take()
+            .map(|id| vec![over_message(&id, now)])
+            .unwrap_or_default())
+    }
+
     /// Start the lift a watch chose from the start list, once: while a lift is
     /// live, or when the entry is gone, nothing starts. The new lift owes the
     /// watch its plan.
@@ -184,6 +237,7 @@ impl PersistentEngine {
                     reply: None,
                     session: Some(session),
                     changed: false,
+                    owed: false,
                 }));
             }
             let started = match choice.kind {
@@ -201,9 +255,10 @@ impl PersistentEngine {
             };
             let Ok(session) = started else {
                 return Ok(Ok(WatchAnswer {
-                    reply: None,
+                    reply: Some(start_list_message(&start_entries(&self.db)?, now)),
                     session: None,
                     changed: false,
+                    owed: false,
                 }));
             };
             let mut link = LinkState::default();
@@ -213,22 +268,120 @@ impl PersistentEngine {
                 reply: None,
                 session: Some(session),
                 changed: true,
+                owed: true,
             }))
         })?
+    }
+
+    /// Keep what a field's hello says of itself, and owe the live plan to a
+    /// field that names another. It is never answered.
+    fn watch_hello(&self, hello: Hello, now: i64) -> Result<WatchAnswer, LiveError> {
+        let answer = in_connection_write_txn(&self.db, |_| {
+            let session = self.live_strength_session()?;
+            let mut owed = false;
+            if !hello.sets_field
+                && let Some(session) = &session
+                && let Some(mut link) = read_link(&self.db, &session.id)?
+                && link.hello_holds(&session.id, &hello)
+            {
+                write_link(&self.db, &session.id, &link)?;
+                owed = true;
+            }
+            Ok(WatchAnswer {
+                reply: None,
+                session,
+                changed: false,
+                owed,
+            })
+        })
+        .map_err(LiveError::from)?;
+        self.live_undo().heard.hello(hello, now);
+        Ok(answer)
+    }
+
+    /// The link's status from the facts only the phone's link has, what was
+    /// heard from the watch, and the live lift's plan.
+    pub fn watch_status(&self, facts: &LinkFacts) -> Result<WatchStatus, LiveError> {
+        let live = match self.live_strength_session()? {
+            Some(session) => {
+                let rev = read_link(&self.db, &session.id)?.map_or(0, |link| link.plan_rev);
+                Some(HeldPlan {
+                    session_id: session.id,
+                    rev,
+                })
+            }
+            None => None,
+        };
+        let heard = self.live_undo().heard.clone();
+        Ok(watch_status(facts, &heard, live.as_ref()))
+    }
+
+    /// Keep a heart rate reading the watch sent between presses, by the rule a
+    /// strap's reading is kept, when it is for the live lift and newer than
+    /// every reading already on it. It is never answered.
+    fn watch_reading(&self, reading: &WatchReading) -> Result<WatchAnswer, LiveError> {
+        // Taken before the transaction, in the order a press takes the two.
+        let undo = self.live_undo();
+        in_connection_write_txn(&self.db, |_| {
+            let session = self.live_strength_session()?;
+            let kept = match &session {
+                Some(session)
+                    if session.id == reading.session_id
+                        && session
+                            .heart_rate
+                            .last()
+                            .is_none_or(|last| reading.at > last.at) =>
+                {
+                    self.keep_watch_heart_rate(&undo, session, reading.bpm, reading.at)?
+                }
+                _ => false,
+            };
+            Ok(WatchAnswer {
+                reply: None,
+                session: if kept {
+                    self.live_strength_session()?
+                } else {
+                    session
+                },
+                changed: kept,
+                owed: false,
+            })
+        })
+        .map_err(LiveError::from)
     }
 
     /// Apply one message from the watch and answer the acknowledgement to send
     /// with the session after it. A press keeps the watch's heart rate as a
     /// sensor reading is kept.
     pub fn watch_message(&self, text: &str) -> Result<WatchAnswer, LiveError> {
+        self.watch_message_at(text, chrono::Utc::now().timestamp())
+    }
+
+    /// [`Self::watch_message`] for a message that arrived at `now`. Any message
+    /// counts as hearing the watch, even one this engine cannot read.
+    pub(crate) fn watch_message_at(&self, text: &str, now: i64) -> Result<WatchAnswer, LiveError> {
+        let read = read_hello(text);
+        if !matches!(&read, Ok(Some(hello)) if hello.sets_field) {
+            self.live_undo().heard.message(now);
+        }
+        let hello = read.map_err(|e| LiveError::WatchMessage(e.0))?;
+        if let Some(hello) = hello {
+            return self.watch_hello(hello, now);
+        }
         if let Some(choice) = read_start(text).map_err(|e| LiveError::WatchMessage(e.0))? {
             return self.watch_start(&choice);
         }
-        let Some(event) = read_message(text).map_err(|e| LiveError::WatchMessage(e.0))? else {
+        if let Some(reading) = read_reading(text).map_err(|e| LiveError::WatchMessage(e.0))? {
+            return self.watch_reading(&reading);
+        }
+        let unit = athlete_weight_unit_on(&self.db)?;
+        let Some(event) = read_message(text, unit).map_err(|e| LiveError::WatchMessage(e.0))?
+        else {
             return Ok(WatchAnswer {
                 reply: None,
                 session: self.live_strength_session()?,
                 changed: false,
+                owed: false,
             });
         };
         // Taken before the transaction, in the order a phone edit takes them.
@@ -239,21 +392,33 @@ impl PersistentEngine {
                     reply: Some(ack_message(&event.session_id, event.seq)),
                     session: None,
                     changed: false,
+                    owed: false,
                 });
             };
             let before = session.clone();
             let mut link = read_link(&self.db, &session.id)?.unwrap_or_default();
             let applied = apply_event(&mut session, &mut link, &event);
+            // A press made before the watch last joined was waiting while the join's place went
+            // out, which the watch took or dropped without it: the place after it is owed.
+            if applied.changed && undo.joined_at.is_some_and(|joined| event.at <= joined) {
+                link.owed = link.owed.max(Owed::Place);
+            }
+            // Whatever the link owes after the press, a stale one's plan included, goes now.
+            let owed = link.owed != Owed::Nothing;
             if applied.changed {
                 self.save_strength_session(&session)?;
                 undo.edits += 1;
                 let edits = undo.edits;
                 // A stop ends the lift and the link with it, so there is no watch left to move.
-                undo.watch = (event.meaning != Meaning::Stop).then_some((edits, before));
+                undo.watch = (!matches!(
+                    event.meaning,
+                    Meaning::Stop | Meaning::Pause | Meaning::Resume
+                ))
+                .then_some((edits, before));
             }
             if applied.taken {
                 if let Some(bpm) = event.heart_rate {
-                    keep_heart_rate(&self.db, &session, bpm, event.at)?;
+                    self.keep_watch_heart_rate(&undo, &session, bpm, event.at)?;
                 }
                 write_link(&self.db, &session.id, &link)?;
             }
@@ -261,6 +426,7 @@ impl PersistentEngine {
                 reply: Some(ack_message(&event.session_id, applied.ack)),
                 session: Some(session),
                 changed: applied.changed,
+                owed,
             })
         })
         .map_err(LiveError::from)

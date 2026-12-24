@@ -1,17 +1,8 @@
-//! Contract suite for the registry adoption seam (D2): the visible registry
-//! mirrors the pure hysteresis layer's held ground. An agreement carry adopts
-//! the batch payload immediately; a material re-cut keeps the prior geometry
-//! for the debounce window and adopts when it fires. Adoption takes the
-//! batch's coherent geometry family (polyline, distance, consensus state,
-//! portions) while carrying the row's identity: id, created_at, name.
-//!
-//! The gates were written first and red-baselined against the frozen
-//! registry, then ungated when adoption landed.
-//! Membership monotonicity across adoption is carried by the lifecycle
-//! stability gates, not duplicated here. The pure layer's own adoption
-//! behaviour (agreement threshold, k-streak firing) is covered by tracematch
-//! unit tests; this suite tests only the registry mirroring and its
-//! persistence.
+//! Registry adoption seam (D2): a section the registry holds keeps the
+//! created_at it had across a restore. This suite tests only the registry
+//! mirroring and its persistence. The pure layer's adoption behaviour
+//! (agreement threshold, k-streak firing) is covered by tracematch unit tests,
+//! and membership monotonicity across adoption by the lifecycle stability gates.
 
 use tracematch::GpsPoint;
 use tracematch::scenarios::LifecycleActivity;

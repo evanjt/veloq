@@ -11,12 +11,20 @@ type PageAsk = Methods['import.resultPage']['params'];
 
 export type ResultEntry = Methods['import.resultPage']['result']['entries'][number];
 
+/** Why the phone refused a file, null when it recorded no reason. */
+export type RefusalReason = Result['failures'][number]['reason'];
+
+/** The locale key of the sentence a refused file's reason is shown as. */
+export const reasonKey = (reason: RefusalReason) =>
+  reason === null ? 'connectPage.import.refusalNoReason' : (`importReasons.${reason}` as const);
+
 /** The outcomes the phone pages, the order the filter lists them in. */
 export const RESULT_FILTERS = [
   'stored',
   'possibleDuplicate',
   'linked',
   'held',
+  'notActivity',
   'failed',
 ] as const satisfies readonly PageAsk['filter'][];
 export type ResultFilter = (typeof RESULT_FILTERS)[number];
@@ -27,6 +35,7 @@ export const outcomeCounts = (result: Result): Record<ResultFilter, number> => (
   possibleDuplicate: result.possibleDuplicates,
   linked: result.linked,
   held: result.held,
+  notActivity: result.notActivity,
   failed: result.failed,
 });
 
@@ -64,17 +73,23 @@ export function sortedEntries(entries: readonly ResultEntry[], sort: ResultSort)
 export const RESULT_PAGE_MAX = 500;
 
 /**
- * What Copy failures puts on the clipboard: each reason with its count, then its files one a line
- * under it. `readFiles` reads the failed files of one reason, `limit` at a time from `offset`,
- * and the pages are read until the reason's count is reached or a page comes back short.
+ * What Copy failures puts on the clipboard: each reason as `label` words it, with its count, then
+ * its files one a line under it. `readFiles` reads the failed files of one reason, `limit` at a
+ * time from `offset`, and the pages are read until the reason's count is reached or a page comes
+ * back short.
  */
 export async function failuresText(
   failures: Result['failures'],
-  readFiles: (reason: string, offset: number, limit: number) => Promise<readonly ResultEntry[]>
+  readFiles: (
+    reason: RefusalReason,
+    offset: number,
+    limit: number
+  ) => Promise<readonly ResultEntry[]>,
+  label: (reason: RefusalReason) => string
 ): Promise<string> {
   const lines: string[] = [];
   for (const group of failures) {
-    lines.push(`${group.reason}\t${group.count}`);
+    lines.push(`${label(group.reason)}\t${group.count}`);
     for (let offset = 0; offset < group.count;) {
       const page = await readFiles(group.reason, offset, RESULT_PAGE_MAX);
       for (const entry of page) lines.push(`\t${entry.name}`);

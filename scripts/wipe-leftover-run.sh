@@ -28,6 +28,12 @@ if [ -z "${ANDROID_SERIAL:-}" ]; then
   export ANDROID_SERIAL
 fi
 
+# One thing at a time against one handset: the install and the launch kill whatever another
+# session is measuring on it.
+if [ -z "${VELOQ_DEVICE_LOCK_HELD:-}" ]; then
+  exec "$PWD/scripts/with-device-lock.sh" "$PWD/scripts/wipe-leftover-run.sh" "$@"
+fi
+
 name=${VELOQ_WIPE_MARKER_NAME:-Zebra Quartz Lane}
 lat=${VELOQ_WIPE_MARKER_LAT:-47.2915}
 work=$(mktemp -d)

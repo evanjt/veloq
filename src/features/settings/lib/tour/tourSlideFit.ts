@@ -29,7 +29,7 @@ export function tourSlideAreaHeight(windowHeight: number, chromeHeight: number):
 }
 
 /** The height a slide's picture may take under its icon, title and body. */
-export function tourPictureSpace(slideHeight: number, headerHeight: number): number {
+function tourPictureSpace(slideHeight: number, headerHeight: number): number {
   return Math.max(0, slideHeight - TOUR_SLIDE_PADDING_TOP - headerHeight - TOUR_PICTURE_GAP);
 }
 
@@ -37,7 +37,7 @@ export function tourPictureSpace(slideHeight: number, headerHeight: number): num
  * The scale that fits a picture into its space: never larger than its own
  * size, and shrunk to exactly the space when it is taller.
  */
-export function tourPictureScale(naturalHeight: number, space: number): number {
+function tourPictureScale(naturalHeight: number, space: number): number {
   if (naturalHeight <= 0) return 1;
   return Math.min(1, Math.max(0, space / naturalHeight));
 }
@@ -46,7 +46,7 @@ export function tourPictureScale(naturalHeight: number, space: number): number {
  * The least share of its own height a picture is drawn at. Below it the
  * picture would be a sliver, so it holds here and the title and body scroll.
  */
-export const TOUR_PICTURE_FLOOR = 0.5;
+const TOUR_PICTURE_FLOOR = 0.5;
 
 interface TourSlideLayout {
   pictureScale: number;

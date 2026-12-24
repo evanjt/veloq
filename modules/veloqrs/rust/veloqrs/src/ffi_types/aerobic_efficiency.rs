@@ -80,4 +80,39 @@ pub struct FfiEfficiencyTrend {
     /// series has no spread to measure against.
     /// Unit: standard_deviation.
     pub signal_delta: Option<f64>,
+    /// The two blocks of activities the insight compared, present only on
+    /// the insight's comparison. A section or route page reads the range the
+    /// athlete chose and carries none.
+    pub comparison: Option<FfiEfficiencyComparison>,
+}
+
+/// The insight's comparison of one section's most recent activities against
+/// the ones before them: one effort per activity, the newest fifteen at most
+/// within 760 days, the newest five (fewer under fifteen activities) against
+/// up to ten before them, with heart rate regressed on the block and the load
+/// together.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiEfficiencyComparison {
+    /// Activities in the recent block.
+    /// Unit: count.
+    pub recent_count: u32,
+    /// Activities in the earlier block the recent one is compared against.
+    /// Unit: count.
+    pub baseline_count: u32,
+    /// The oldest effort of the recent block.
+    /// Unit: epoch_second.
+    pub recent_from: f64,
+    /// The oldest effort of the earlier block.
+    /// Unit: epoch_second.
+    pub baseline_from: f64,
+    /// The recent block's mean heart rate at the reference load.
+    /// Unit: beat_per_minute.
+    pub recent_hr_bpm: f64,
+    /// The earlier block's mean heart rate at the reference load.
+    /// Unit: beat_per_minute.
+    pub baseline_hr_bpm: f64,
+    /// Whether the claim is new: an effort landed in the 28 days before the
+    /// read, and the rule did not call the same direction 28 days earlier.
+    pub is_new: bool,
 }

@@ -110,6 +110,7 @@ pub fn encode_chart_streams_in_shape(
         no_elevation: !parsed.latlng.is_empty()
             && parsed.altitude.is_empty()
             && !crate::sport::is_virtual(sport),
+        elevation_owed: false,
     }
 }
 

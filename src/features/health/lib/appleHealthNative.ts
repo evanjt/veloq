@@ -11,6 +11,7 @@ function createAppleHealthPlatform(native: VeloqHealthModule): AppleNativePlatfo
   return {
     readPage: ({ anchor, limit }) => native.readPage(anchor, limit),
     readWorkouts: (uuids) => native.readWorkouts(uuids),
+    oldestWorkoutUnix: () => native.oldestWorkout(),
   };
 }
 
@@ -18,6 +19,7 @@ function createAppleHealthPlatform(native: VeloqHealthModule): AppleNativePlatfo
 export const appleHealthEngine: HealthConnectEngine = {
   recentHealthSessions: async (source, now) => activities.recentHealthSessions(source, now),
   storeHealthSession: async (source, json) => activities.storeHealthSession(source, json),
+  storeHealthSessions: async (source, jsons) => activities.storeHealthSessions(source, jsons),
   removeHealthSession: async (source, id) => activities.removeHealthSession(source, id),
 };
 

@@ -139,6 +139,8 @@ function argumentsOf(source) {
   }
   if (stack.length > 0) return null;
   args.push(source.slice(start).trim());
+  // A trailing comma, as rustfmt writes one, leaves an empty last argument.
+  if (args.length > 1 && args[args.length - 1] === '') args.pop();
   return args;
 }
 

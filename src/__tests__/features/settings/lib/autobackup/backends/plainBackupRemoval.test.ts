@@ -114,10 +114,18 @@ describe('database snapshots an older build left', () => {
     return athleteId === undefined ? entry(id, false) : { ...entry(id, false), athleteId };
   }
 
-  it('deletes a snapshot whose sidecar names this athlete', async () => {
+  it('keeps a snapshot that names this athlete when this install did not write or restore it', async () => {
     const { backend, deleted } = carrier([snapshot(SNAPSHOT, 'i123')]);
 
     await removePlainBackups(backend, [], 'i123');
+
+    expect(deleted).toEqual([]);
+  });
+
+  it('deletes a snapshot this install owns when its sidecar names this athlete', async () => {
+    const { backend, deleted } = carrier([snapshot(SNAPSHOT, 'i123')]);
+
+    await removePlainBackups(backend, [SNAPSHOT], 'i123');
 
     expect(deleted).toEqual([SNAPSHOT]);
   });
@@ -129,7 +137,7 @@ describe('database snapshots an older build left', () => {
       snapshot('veloq-2026-03-03T06-30-00-000Z.veloqdb', undefined),
     ]);
 
-    await removePlainBackups(backend, [], 'i123');
+    await removePlainBackups(backend, [SNAPSHOT], 'i123');
 
     expect(deleted).toEqual([]);
   });
@@ -137,7 +145,7 @@ describe('database snapshots an older build left', () => {
   it('keeps every snapshot when no athlete is signed in', async () => {
     const { backend, deleted } = carrier([snapshot(SNAPSHOT, 'i123')]);
 
-    await removePlainBackups(backend, [], null);
+    await removePlainBackups(backend, [SNAPSHOT], null);
 
     expect(deleted).toEqual([]);
   });

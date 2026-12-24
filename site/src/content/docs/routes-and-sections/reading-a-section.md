@@ -12,6 +12,10 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/progress.rs#BEST_EFFORTS
   - says: With six or more efforts the trend compares the median of the latest three with the median of the three before. With three to five it compares the latest with the first.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/progress.rs#improvement_signal
+  - says: The trend on the page reads the efforts in the chosen range and names the month of the oldest one it compared.
+    proof: src/features/routes/lib/sectionProgress.ts
+  - says: The section's trend on Insights counts only efforts within a number of days of the latest.
+    proof: modules/veloqrs/rust/veloqrs/src/stats/trend.rs#TREND_REACH_DAYS
   - says: A pass that is further from a gate than the matcher's slack has no time and is never ranked.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/lap_timing.rs
 ---
@@ -37,6 +41,8 @@ The page lists the quickest {{fact sections.bestEfforts}} efforts for each direc
 ## The trend
 
 The trend says how the latest efforts compare with the ones before. With six or more efforts it sets the median of the latest three against the median of the three before. With three to five it sets the latest against the first. With fewer than three it says nothing, since two points are not a trend. <!-- figure: the sentence counts efforts, not a constant -->
+
+The page reads the efforts in the range you chose, and the sentence names the month of the oldest effort it compared, such as "back to December 2025". The section's card on Insights counts back the same way but stops at {{fact routes.trendReachDays}} days before the latest effort, so a section ridden a lot years ago and once this month is not called faster on the strength of those years.
 
 ## Confidence
 

@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 import { getMapCameraState } from '@/features/maps/lib/storage/mapCameraState';
 
-export interface RegionalCamera {
+interface RegionalCamera {
   center: [number, number];
   zoom: number;
 }

@@ -85,6 +85,22 @@ impl PersistentEngine {
         })
     }
 
+    /// Take a ride's laps out, with what marked them a file's, when the series
+    /// they addressed have been replaced by a source that holds none.
+    pub(crate) fn drop_file_laps(&mut self, id: &str) -> SqlResult<()> {
+        super::in_write_txn(&self.db, || {
+            self.db.execute(
+                "DELETE FROM interval_bodies WHERE activity_id = ?1",
+                params![id],
+            )?;
+            self.db.execute(
+                "UPDATE file_track_checks SET laps_from_file = 0 WHERE activity_id = ?1",
+                params![id],
+            )?;
+            super::ride_parts::clear(&self.db, id, Part::Laps)
+        })
+    }
+
     /// The check recorded for a ride, if a file of it was read.
     pub fn file_track_check(&self, id: &str) -> Option<FileTrackCheck> {
         self.db

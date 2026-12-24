@@ -68,6 +68,8 @@ fn session() -> StrengthSession {
         current_set: None,
         rest_started_at: None,
         rest_target_secs: None,
+        paired_event_id: None,
+        line_id: None,
         heart_rate: Vec::new(),
         notes: Vec::new(),
     }

@@ -56,7 +56,7 @@ function useOfferedKinds(): FfiSourceKind[] | undefined {
 }
 
 /** The connected provider of `kind`, or undefined when the library has none. */
-export function providerOf(
+function providerOf(
   data: FfiAccountScreenData | undefined,
   kind: FfiSourceKind
 ): FfiProvider | undefined {

@@ -7,7 +7,6 @@ import {
   wellnessSourceNow,
 } from '@/features/wellness/light';
 import { debug } from '@/shared/debug/debug';
-import { libraryOriginNow } from '@/shared/app/source/useLibraryOrigin';
 
 import { fitness, type InsightsData } from 'veloqrs';
 
@@ -49,7 +48,6 @@ export function computeInsightsFromData(
     routeMatchingOn: isRouteMatchingEnabled(),
     wellnessOn: hasWellnessSourceNow(),
     wellnessKind: wellnessSourceKind(wellnessSourceNow()),
-    intervalsServed: libraryOriginNow().intervals,
     ledgerDate,
     log: devLog,
     strength: {

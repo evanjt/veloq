@@ -31,7 +31,7 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
-const VERSION = '5.19.0';
+const VERSION = '5.24.2';
 const PACKAGE = `https://unpkg.com/maplibre-gl@${VERSION}`;
 const ORIGIN = `${PACKAGE}/dist`;
 

@@ -6,7 +6,7 @@
 //! a recent check is not due again, and a clean re-check does not clear a
 //! damaged state until a repair does.
 
-use super::{RECHECK_AFTER, check_due, clear_damaged, last_check, run_check};
+use super::{RECHECK_AFTER, check_due, clear_damaged, integrity_check, last_check, run_check};
 use crate::persistence::PersistentEngine;
 use crate::persistence::job_runs::{BackgroundJob, job_runs};
 use crate::persistence::screens::library_status;
@@ -217,4 +217,180 @@ fn a_check_is_not_started_again_while_one_runs_or_has_just_run() {
         !super::claim_corruption_check(path),
         "a check that just finished is not repeated at once"
     );
+}
+
+fn lines(report: &[&str]) -> Vec<String> {
+    report.iter().map(|line| (*line).to_string()).collect()
+}
+
+#[test]
+fn each_kind_of_report_line_has_its_verdict() {
+    use super::{Verdict, verdict_of_report};
+    let table: [(&[&str], fn(&Verdict) -> bool); 7] = [
+        (&["ok"], |v| *v == Verdict::Clean),
+        (
+            &[
+                "*** in database main ***",
+                "Tree 4 page 9: btreeInitPage() returns error code 11",
+            ],
+            |v| matches!(v, Verdict::Damaged(_)),
+        ),
+        (&["Freelist: invalid page number 99"], |v| {
+            matches!(v, Verdict::Damaged(_))
+        }),
+        (&["row 3 missing from index idx_a"], |v| {
+            matches!(v, Verdict::Damaged(_))
+        }),
+        (&["NULL value in activities.name"], |v| {
+            matches!(v, Verdict::Constraint(_))
+        }),
+        (&["CHECK constraint failed in activities"], |v| {
+            matches!(v, Verdict::Constraint(_))
+        }),
+        (
+            &["NULL value in activities.name", "Tree 4 page 9: bad"],
+            |v| matches!(v, Verdict::Damaged(r) if r == "Tree 4 page 9: bad"),
+        ),
+    ];
+    for (report, holds) in table {
+        let verdict = verdict_of_report(&lines(report));
+        assert!(holds(&verdict), "{report:?} gave {verdict:?}");
+    }
+}
+
+#[test]
+fn a_check_that_cannot_run_leaves_the_library_undamaged_and_owed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = library(dir.path());
+    let conn = Connection::open(&path).unwrap();
+
+    let missing = dir.path().join("gone.db").to_string_lossy().into_owned();
+    run_check(&conn, &missing);
+
+    assert_eq!(last_check(&conn).unwrap(), None);
+    assert!(check_due(&conn, crate::persistence::attempts::now_ms()));
+    let runs: Vec<_> = job_runs(&conn)
+        .unwrap()
+        .into_iter()
+        .filter(|run| run.job == BackgroundJob::LibraryCheck)
+        .collect();
+    assert_eq!(runs.len(), 1, "the run is recorded with its reason");
+    assert!(runs[0].ended_because.is_some());
+    let engine = PersistentEngine::new(&path).unwrap();
+    assert!(last_check(&engine.db).unwrap().is_none());
+}
+
+#[test]
+fn a_healthy_library_held_under_an_exclusive_lock_is_not_run_and_not_damaged() {
+    use super::Verdict;
+    let dir = tempfile::tempdir().unwrap();
+    let path = library(dir.path());
+    let holder = Connection::open(&path).unwrap();
+    // A rollback-journal file, where an exclusive lock turns readers away.
+    holder
+        .query_row("PRAGMA journal_mode = DELETE", [], |_| Ok(()))
+        .unwrap();
+    holder.execute_batch("BEGIN EXCLUSIVE").unwrap();
+
+    let verdict = integrity_check(&path, std::time::Duration::from_millis(50));
+
+    assert!(matches!(verdict, Verdict::NotRun { .. }), "{verdict:?}");
+    holder.execute_batch("ROLLBACK").unwrap();
+    assert_eq!(
+        integrity_check(&path, std::time::Duration::from_millis(50)),
+        Verdict::Clean
+    );
+}
+
+/// Leave `idx_activity_streams_activity` without the entry of one row, with
+/// the schema still saying the index is whole.
+fn drop_index_entry(path: &str) {
+    let conn = Connection::open(path).unwrap();
+    conn.execute_batch(
+        "DROP INDEX idx_activity_streams_activity;
+         CREATE INDEX idx_activity_streams_activity ON activity_streams(activity_id)
+             WHERE activity_id <> 'a7';
+         PRAGMA writable_schema = ON;
+         UPDATE sqlite_master
+            SET sql = 'CREATE INDEX idx_activity_streams_activity ON activity_streams(activity_id)'
+          WHERE name = 'idx_activity_streams_activity';
+         PRAGMA writable_schema = OFF;",
+    )
+    .unwrap();
+}
+
+#[test]
+fn an_index_missing_a_row_is_repaired_in_the_file_and_the_library_is_not_rebuilt() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = library(dir.path());
+    drop_index_entry(&path);
+    assert_ne!(
+        integrity_check(&path, std::time::Duration::from_secs(1)),
+        super::Verdict::Clean,
+        "the damage is real"
+    );
+
+    let conn = Connection::open(&path).unwrap();
+    let check = run_check(&conn, &path).expect("the check ran");
+
+    assert!(!check.damaged, "{check:?}");
+    assert_eq!(
+        crate::persistence::schema_info::get(&conn, "library_repaired_indexes")
+            .unwrap()
+            .as_deref(),
+        Some("idx_activity_streams_activity")
+    );
+    let run = job_runs(&conn)
+        .unwrap()
+        .into_iter()
+        .find(|run| run.job == BackgroundJob::LibraryCheck)
+        .unwrap();
+    assert_eq!(
+        (run.outcome, run.changed),
+        (crate::persistence::job_runs::RunOutcome::Complete, 1)
+    );
+    let found: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM activity_streams INDEXED BY idx_activity_streams_activity
+              WHERE activity_id = 'a7'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(found, 1);
+    drop(conn);
+    let engine = PersistentEngine::new(&path).unwrap();
+    assert!(!last_check(&engine.db).unwrap().unwrap().damaged);
+    let quarantined = std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter(|e| {
+            e.as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .contains("corrupt")
+        })
+        .count();
+    assert_eq!(quarantined, 0);
+}
+
+#[test]
+fn only_a_report_of_index_lines_is_repairable() {
+    use super::repairable_indexes;
+    let some = |r: &[&str]| repairable_indexes(&lines(r));
+    assert_eq!(
+        some(&[
+            "row 3 missing from index idx_a",
+            "row 9 missing from index idx_a",
+            "wrong # of entries in index idx_a",
+            "non-unique entry in index idx_b",
+        ]),
+        Some(vec!["idx_a".to_string(), "idx_b".to_string()])
+    );
+    assert_eq!(
+        some(&["row 3 missing from index idx_a", "Tree 4 page 9: bad"]),
+        None
+    );
+    assert_eq!(some(&["Freelist: invalid page number 99"]), None);
+    assert_eq!(some(&["ok"]), None);
 }

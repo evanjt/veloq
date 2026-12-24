@@ -8,7 +8,7 @@
  * down the middle, and a series with no time to spread over is spaced evenly.
  */
 
-import { sparklinePlacement } from '@/shared/charts/sparklinePlacement';
+import { pointsInSpan, sparklinePlacement } from '@/shared/charts/sparklinePlacement';
 
 const DAY = 86_400;
 const BOX = { width: 106, height: 32, pad: 3 };
@@ -52,5 +52,20 @@ describe('sparklinePlacement', () => {
 
     expect(points[0]!.y).toBe(BOX.pad);
     expect(points[1]!.y).toBe(BOX.height - BOX.pad);
+  });
+
+  it('picks the points of a span by date, the end open so two blocks never share a point', () => {
+    const dates = [100, 200, 300, 400];
+    const { points } = sparklinePlacement([1, 2, 3, 4], dates, BOX);
+
+    expect(pointsInSpan(points, dates, 100, 300)).toEqual([points[0], points[1]]);
+    expect(pointsInSpan(points, dates, 300, Infinity)).toEqual([points[2], points[3]]);
+    expect(pointsInSpan(points, dates, 500, 600)).toEqual([]);
+  });
+
+  it('marks no span on points without dates', () => {
+    const { points } = sparklinePlacement([1, 2], undefined, BOX);
+
+    expect(pointsInSpan(points, undefined, 0, Infinity)).toEqual([]);
   });
 });

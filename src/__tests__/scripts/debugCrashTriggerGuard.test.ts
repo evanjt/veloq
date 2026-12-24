@@ -11,11 +11,12 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { gitFreeEnv } from '../__shared__/gitFixture';
+import { fileText } from '../__shared__/scriptFixture';
 
 const REPO = join(__dirname, '../../..');
 const SCRIPT = join(REPO, 'scripts/check-debug-crash-trigger.mjs');
@@ -35,7 +36,7 @@ afterAll(() => {
 });
 
 function real(path: string): string {
-  return readFileSync(join(REPO, path), 'utf8');
+  return fileText(join(REPO, path));
 }
 
 /** A git root holding the repository's trigger files, with `changes` laid over them. */

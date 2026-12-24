@@ -19,5 +19,3 @@ mod heatmap_tile_on_request;
 mod heatmap_tile_set;
 
 mod heatmap_work_is_cancellable;
-
-mod tile_pass_slot;

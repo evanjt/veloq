@@ -10,30 +10,19 @@ import { useTheme } from '@/shared/app';
 import { colors, darkColors, iconSize, spacing } from '@/theme';
 import { inform } from '@/shared/ui/dialog';
 import { describeBackupFailure } from '@/features/settings/lib/backup/backupFailure';
-import { useImportDatabaseBackup } from '@/features/settings/hooks/exportIndex';
 import {
-  folderBackend,
-  getBackupFolderName,
   useWebdavConfigState,
-  icloudBackend,
-  isIcloudSupported,
   isSharedBackupFolder,
-  localBackend,
-  webdavBackend,
+  pickBackupFolder,
   type RestoreSource,
   type BackupEntry,
 } from '@/features/settings/lib/autobackup';
 import {
-  googleDriveBackend,
-  isGoogleDriveSupported,
-  loadGoogleDriveAccount,
-} from '@/features/settings/lib/autobackup/backends/googleDriveBackend';
-import {
   carrierName,
   listRestorePoints,
-  type RestorePointCandidate,
   type RestorePointGroup,
 } from '@/features/settings/lib/backup/restorePoints';
+import { restorePointCandidates } from '@/features/settings/lib/backup/restorePointCandidates';
 import { useRestoredPacks } from '@/features/settings/hooks/useRestoredPacks';
 import { restoreBackendEntry } from '@/features/settings/lib/backup/restoreBackendEntry';
 import { showRestoreNotice } from '@/features/settings/lib/backup/restoreNotice';
@@ -43,9 +32,10 @@ import { BackupEntryRow } from './BackupEntryRow';
 /**
  * Every restore point the carriers list, newest first under each carrier's
  * name. A tap restores that point through the same checked path the backup
- * screen used, and the listing is read again once the restore has run.
+ * screen used, and the listing is read again once the restore has run. With a
+ * carrier named, only that destination is shown.
  */
-export function BackupHistoryScreen() {
+export function BackupHistoryScreen({ carrier }: { carrier?: string | undefined } = {}) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const [groups, setGroups] = useState<RestorePointGroup[] | null>(null);
@@ -54,7 +44,6 @@ export function BackupHistoryScreen() {
   const [restoreGeneration, setRestoreGeneration] = useState(0);
   const restoreRunning = useRef(false);
   const { packCard, onPackOffer } = useRestoredPacks();
-  const { importDatabaseBackup, importing: dbImporting } = useImportDatabaseBackup();
 
   const describeBackupError = useCallback(
     (error: unknown): string => {
@@ -70,16 +59,7 @@ export function BackupHistoryScreen() {
   useEffect(() => {
     let active = true;
     (async () => {
-      const icloudSupported = isIcloudSupported();
-      const driveAccount = isGoogleDriveSupported() ? await loadGoogleDriveAccount() : null;
-      const candidates: RestorePointCandidate[] = [
-        ...(webdavSet ? [{ backend: webdavBackend, quiet: false }] : []),
-        ...(getBackupFolderName() ? [{ backend: folderBackend, quiet: false }] : []),
-        ...(driveAccount ? [{ backend: googleDriveBackend, quiet: false }] : []),
-        // The backups an earlier build wrote to iCloud Drive are still there, read only.
-        ...(icloudSupported ? [{ backend: icloudBackend, quiet: true }] : []),
-        { backend: localBackend, quiet: false },
-      ];
+      const candidates = await restorePointCandidates(webdavSet);
       const listing = await listRestorePoints(candidates, { t });
       if (!active) return;
       setGroups(listing.groups);
@@ -119,13 +99,20 @@ export function BackupHistoryScreen() {
     [describeBackupError, t, onPackOffer]
   );
 
-  const handleImportBackup = useCallback(async () => {
-    await importDatabaseBackup();
-    setRestoreGeneration((generation) => generation + 1);
-  }, [importDatabaseBackup]);
+  const handleChooseSharedFolder = useCallback(async () => {
+    try {
+      const picked = await pickBackupFolder();
+      if (picked !== null) setRestoreGeneration((generation) => generation + 1);
+    } catch (error) {
+      inform({ title: t('backup.folderNotChosenTitle'), message: describeBackupError(error) });
+    }
+  }, [describeBackupError, t]);
 
   const anyBusy = restoringEntry !== null;
-  const shown = groups?.filter((group) => group.entries.length > 0) ?? [];
+  const shown =
+    groups?.filter(
+      (group) => group.entries.length > 0 && (!carrier || group.backend.id === carrier)
+    ) ?? [];
   const sharedFolder = isSharedBackupFolder();
   const divider = <RowDivider />;
   const iconColor = isDark ? darkColors.textSecondary : colors.textSecondary;
@@ -187,12 +174,11 @@ export function BackupHistoryScreen() {
               </Txt>
               <View style={styles.actions}>
                 <Button
-                  testID="backup-shared-folder-import"
-                  label={t('backup.importBackup')}
+                  testID="backup-shared-folder-choose"
+                  label={t('backup.carrierFolderChoose')}
                   variant="secondary"
                   size="sm"
-                  onPress={handleImportBackup}
-                  disabled={dbImporting}
+                  onPress={handleChooseSharedFolder}
                 />
               </View>
             </View>

@@ -1,4 +1,4 @@
-import type { FfiLayoutBlock } from 'veloqrs';
+import type { FfiLayoutBlock, FfiSourceKind, FitSource } from 'veloqrs';
 
 import type { Explanation } from '@/shared/ui/explanation';
 
@@ -45,4 +45,8 @@ export type ExportSheetInput =
       hasSamples: boolean;
       /** The engine holds strength sets for the activity, which JSON and CSV are written from. */
       hasSets: boolean;
+      /** Where the FIT file comes from, so its row says whether it is the kept original. */
+      fitSource?: FitSource | null;
+      /** The source the kept original came from, so the row names where the file was recorded. */
+      fitKeptFrom?: FfiSourceKind | null;
     };

@@ -48,6 +48,7 @@ const totals = (count: number, duration = 0) => ({
   distance: 0,
   climb: 0,
   load: 0,
+  loadlessCount: 0,
 });
 
 const trend = { glyph: '▲', percent: 12.4, change: 3 };

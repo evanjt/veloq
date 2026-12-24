@@ -26,7 +26,7 @@ import {
 import { i18n } from '@/i18n';
 import { debug } from '@/shared/debug/debug';
 import { saveToDevice } from '@/shared/native/backupFolder';
-import { EXPORTS_DIR, exportFileUri } from '@/shared/storage/cacheFiles';
+import { EXPORTS_DIR } from '@/shared/storage/cacheFiles';
 import { chooseAction } from '@/shared/ui/dialog';
 import { SharingUnavailableError } from '@/shared/ui/shareFailure';
 
@@ -92,9 +92,13 @@ function fileNameFor(name: string, kind: ShareKind): string {
   return name.toLowerCase().endsWith(extension) ? name : `${name}${extension}`;
 }
 
-/** `name` with the characters a file system or share target refuses replaced. */
+/**
+ * `name` with the characters a file system or share target refuses replaced. A share URI reads
+ * `#` as the start of a fragment and `%` as an escape, so a name with either would reach the
+ * target cut short or not at all.
+ */
 function readableFileName(name: string): string {
-  return name.replace(/[\u0000-\u001f/\\:*?"<>|]/g, '_').trim() || 'veloq';
+  return name.replace(/[\u0000-\u001f/\\:*?"<>|#%]/g, '_').trim() || 'veloq';
 }
 
 interface ShareFileParams {
@@ -139,16 +143,65 @@ export async function shareFileBytes({
   );
 }
 
-/** Write the export under its name in the export folder, then send it. */
+/**
+ * How long an export stays in the exports folder before a sweep may delete it. A share's target
+ * can read the file well after the share returns, so the age is measured from the last change,
+ * not from the share.
+ */
+const STALE_EXPORT_MS = 60 * 60 * 1000;
+
+/** The prefix of each folder a shared export is written into, followed by a random name. */
+const EXPORT_FOLDER_PREFIX = 'share-';
+
+/** The prefix of each name Veloq gives a file it writes itself: backups, exports, temporaries. */
+const VELOQ_NAME_PREFIX = 'veloq-';
+
+/** Write the export under its name in its own folder in the export folder, then send it. */
 async function writeAndShare(
   name: string,
   kind: ShareKind,
   anchor: ShareAnchor | undefined,
   write: (fileUri: string) => Promise<void>
 ): Promise<void> {
-  const fileUri = await exportFileUri(fileNameFor(readableFileName(name), kind));
+  await sweepStaleExports();
+  const cacheDir = FileSystem.cacheDirectory;
+  if (!cacheDir) throw new Error('Device storage not available');
+  const folder = `${cacheDir}${EXPORTS_DIR}${randomFolderName(EXPORT_FOLDER_PREFIX)}/`;
+  await FileSystem.makeDirectoryAsync(folder, { intermediates: true });
+  const fileUri = `${folder}${fileNameFor(readableFileName(name), kind)}`;
   await write(fileUri);
   await shareExistingFile(fileUri, kind, { anchor });
+}
+
+/**
+ * Delete what the exports folder holds that was last changed over `STALE_EXPORT_MS` ago. A name
+ * Veloq writes at the root is a backup or an export, which the backup sweep deletes by name, so it
+ * is left to that sweep. A folder a secret share is still holding is left alone. Runs before each
+ * new export, and at each launch.
+ */
+export async function sweepStaleExports(): Promise<void> {
+  const cacheDir = FileSystem.cacheDirectory;
+  if (!cacheDir) return;
+  const exportsDir = `${cacheDir}${EXPORTS_DIR}`;
+  let names: string[];
+  try {
+    names = await FileSystem.readDirectoryAsync(exportsDir);
+  } catch (error) {
+    log.warn('Could not list exports:', error);
+    return;
+  }
+  const cutoff = Date.now() / 1000 - STALE_EXPORT_MS / 1000;
+  for (const name of names.filter((entry) => !entry.startsWith(VELOQ_NAME_PREFIX))) {
+    try {
+      const info = await FileSystem.getInfoAsync(`${exportsDir}${name}`);
+      if (!info.exists) continue;
+      const target = info.isDirectory ? `${exportsDir}${name}/` : `${exportsDir}${name}`;
+      if (liveSecretFolders.has(target) || info.modificationTime > cutoff) continue;
+      await FileSystem.deleteAsync(target, { idempotent: true });
+    } catch (error) {
+      log.warn('Could not delete a stale export:', error);
+    }
+  }
 }
 
 /**
@@ -259,8 +312,8 @@ const liveSecretFolders = new Map<string, number | null>();
 
 let foregroundSubscription: { remove(): void } | null = null;
 
-function randomFolderName(): string {
-  return `${SECRET_FOLDER_PREFIX}${Math.random().toString(36).slice(2, 12)}`;
+function randomFolderName(prefix: string): string {
+  return `${prefix}${Math.random().toString(36).slice(2, 12)}`;
 }
 
 async function deleteSecretFolder(folder: string): Promise<void> {
@@ -312,7 +365,7 @@ export async function shareSecretText({
 }: ShareSecretTextParams): Promise<void> {
   const cacheDir = FileSystem.cacheDirectory;
   if (!cacheDir) throw new Error('Device storage not available');
-  const folder = `${cacheDir}${EXPORTS_DIR}${randomFolderName()}/`;
+  const folder = `${cacheDir}${EXPORTS_DIR}${randomFolderName(SECRET_FOLDER_PREFIX)}/`;
   const fileUri = `${folder}${fileNameFor(readableFileName(name), 'text')}`;
   liveSecretFolders.set(folder, null);
   let destination: Destination;

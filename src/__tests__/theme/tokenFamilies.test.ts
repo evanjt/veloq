@@ -12,6 +12,8 @@ import {
   spacing,
   typography,
 } from '@/theme';
+import { BRAND_FAMILIES } from '@/theme/tokenFamilies';
+import { brand } from '@/theme/colors';
 import { colourTokens } from '@/theme/colourTokens.generated';
 import { raised, shadows } from '@/theme/shadows';
 import { strokeWidths } from '@/theme/strokeWidths';
@@ -136,5 +138,17 @@ describe('the theme reads the design token file', () => {
         curve: value(file.easing.tokens, `easing-${name}`),
       });
     }
+  });
+});
+
+/**
+ * Scenario: the ground-token-text rule reads `BRAND_FAMILIES` from the source to know which brand
+ * hues may colour a word, and a sweep of unused exports deleted the table, leaving the rule with
+ * nothing to read.
+ * Expected behaviour: the table exists and names every key of `brand`, and no more.
+ */
+describe('BRAND_FAMILIES', () => {
+  it('classifies every brand hue and only those', () => {
+    expect(Object.keys(BRAND_FAMILIES).sort()).toEqual(Object.keys(brand).sort());
   });
 });

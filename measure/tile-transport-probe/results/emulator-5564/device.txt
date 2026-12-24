@@ -1,0 +1,4 @@
+28
+  Current WebView package (name, version): (com.android.chrome, 69.0.3497.100)
+ 01:03:38 up 59 days, 16:58,  4 users,  load average: 6.33, 8.18, 10.16
+ 01:04:04 up 59 days, 16:58,  4 users,  load average: 6.79, 8.19, 10.11

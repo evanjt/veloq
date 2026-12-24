@@ -8,7 +8,7 @@ import { languageLabel } from '@/shared/app/LanguageStore';
 import { navigateTo } from '@/shared/app/navigation';
 import { type ThemePreference } from '@/shared/app/ThemeProvider';
 import { type UnitPreference, type ResolvedUnitSystem } from '@/shared/app/UnitPreferenceStore';
-import { NavRow, SwitchRow, ToggleButtonRow, Txt } from '@/shared/ui';
+import { NavRow, ToggleButtonRow, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { SettingsCard } from './SettingsCard';
@@ -24,9 +24,6 @@ interface DisplaySettingsProps {
   onUnitChange: (value: string) => void;
   formDisplay: FormDisplay;
   onFormDisplayChange: (value: string) => void;
-  /** Whether Veloq's own fitness, fatigue and form figures are shown. */
-  computedFigures: boolean;
-  onComputedFiguresChange: (value: boolean) => void;
   /** What `auto` reads form as: the stored profile's flag, null with no profile. */
   profileFormAsPercent: boolean | null;
   /** What `auto` resolved to, from the engine's profile record. */
@@ -43,8 +40,6 @@ function DisplaySettingsComponent({
   onUnitChange,
   formDisplay,
   onFormDisplayChange,
-  computedFigures,
-  onComputedFiguresChange,
   profileFormAsPercent,
   resolvedUnitSystem,
   primarySport,
@@ -162,16 +157,6 @@ function DisplaySettingsComponent({
           })}
         </Txt>
       ) : null}
-
-      <SwitchRow
-        title={t('settings.computedFigures')}
-        description={t('settings.computedFiguresDescription')}
-        value={computedFigures}
-        onValueChange={onComputedFiguresChange}
-        testID="settings-computed-figures"
-      />
-
-      <RowDivider inset="edge" />
 
       {/* Primary sport */}
       <View style={styles.subsectionHeader}>

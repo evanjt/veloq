@@ -25,6 +25,8 @@ import {
   stopBackupFolder,
 } from '@/features/settings/lib/autobackup/backends/folderBackend';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+import { SEALED_KEY_ID, sealedRecordSeal } from '@/__tests__/__shared__/sealedRecord';
+import { setBackupSealSource } from '@/features/settings/lib/backup/backupSeal';
 import { NET_DEADLINE_MS } from '@/shared/net/fetchWithDeadline';
 import {
   getGoogleDriveAccount,
@@ -32,6 +34,11 @@ import {
   googleDriveBackend,
   signInToGoogleDrive,
 } from '@/features/settings/lib/autobackup/backends/googleDriveBackend';
+
+// Every run seals under the key the mocked record reads back as.
+beforeEach(() => {
+  setBackupSealSource(async () => sealedRecordSeal());
+});
 
 const mockStagesNothing = {
   runPackBackup: async () => ({ staged: [] }),
@@ -79,6 +86,7 @@ jest.mock('@/shared/native/engine', () =>
         setSettings: (pairs: { key: string; value: string }[]) =>
           pairs.forEach((pair) => mockSettings.set(pair.key, pair.value)),
         // Rust holds one backup slot and refuses a second.
+        ...mockSealedRecord,
         runRecordBackup: (path: string) => {
           mockStartBackup(path);
           if (mockStartBackup.mock.calls.length > 1 && !mockSettled) {
@@ -108,6 +116,7 @@ jest.mock('@/shared/native/engine', () =>
           pairs.forEach((pair) => mockSettings.set(pair.key, pair.value)),
         deleteSetting: (key: string) => mockSettings.delete(key),
         engineInstall: () => 1,
+        ...mockSealedRecord,
         runRecordBackup: async (path: string, scope: number) => {
           mockFiles.set(
             `file://${path.replace(/\.zip$/, '.sealed')}`,
@@ -448,6 +457,8 @@ const mockSettings = new Map<string, string>();
 
 const mockStartBackup = jest.fn();
 
+const mockSealedRecord = { sealedKeyId: async () => SEALED_KEY_ID };
+
 let mockSettled = false;
 
 const mockCarriers: BackupBackend[] = [];
@@ -596,6 +607,7 @@ interface DriveFile {
   parents: string[];
   createdTime: string;
   bytes: Uint8Array;
+  appProperties?: Record<string, string>;
 }
 
 const mockDrive = {
@@ -670,18 +682,24 @@ function mockDriveAnswer(
         name: f.name,
         createdTime: f.createdTime,
         size: String(f.bytes.length),
+        ...(f.appProperties ? { appProperties: f.appProperties } : {}),
       }));
     return json(200, { files });
   }
   if (method === 'POST' && path === '/drive/v3/files') {
     if (mockDrive.refuseCreate) return mockDrive.refuseCreate;
-    const meta = JSON.parse(String(body)) as { name: string; parents?: string[] };
+    const meta = JSON.parse(String(body)) as {
+      name: string;
+      parents?: string[];
+      appProperties?: Record<string, string>;
+    };
     const id = `drive-${mockDrive.nextId++}`;
     mockDrive.files.set(id, {
       name: meta.name,
       parents: meta.parents ?? ['root'],
       createdTime: new Date(Date.now() + mockDrive.nextId).toISOString(),
       bytes: new Uint8Array(),
+      ...(meta.appProperties ? { appProperties: meta.appProperties } : {}),
     });
     return json(200, { id, name: meta.name });
   }
@@ -857,6 +875,12 @@ describe('autoBackupInFlight', () => {
       forgetBackupCarrier();
       expect(mockSettings.has('__backup_icloud_notice_answered')).toBe(false);
     });
+
+    it("forgets the answer that let a key's carrier rides go", () => {
+      mockSettings.set('__pack_rides_released', 'ab12');
+      forgetBackupCarrier();
+      expect(mockSettings.has('__pack_rides_released')).toBe(false);
+    });
   });
 
   describe('folderBackupCarrier', () => {
@@ -967,6 +991,21 @@ describe('autoBackupInFlight', () => {
         expect(result.carriers.webdav).toEqual({ status: 'written' });
         expect(JSON.parse(mockSettings.get('__backup_owed_carriers') ?? '[]')).toEqual(['folder']);
         expect([...mockFiles.keys()].filter((uri) => uri.startsWith('file:///cache/'))).toEqual([]);
+        expect([...mockFolder.files.keys()]).toEqual([]);
+        expect(mockSettings.get('__backup_copy_in_hand') ?? '').toBe('');
+      });
+
+      it('removes the copy a killed run left under its name before the next run uploads', async () => {
+        const stale = backupFileName('2026-03-13T06:30:00.000Z', true);
+        mockFolder.files.set(stale, new Uint8Array());
+        mockSettings.set('__backup_copy_in_hand', JSON.stringify({ folder: stale }));
+
+        const result = await performBackup(true);
+
+        expect(result.carriers.folder).toEqual({ status: 'written' });
+        expect(mockFolder.files.has(stale)).toBe(false);
+        expect([...mockFolder.files.keys()]).toHaveLength(1);
+        expect(mockSettings.get('__backup_copy_in_hand') ?? '').toBe('');
       });
 
       it('keeps the first zip when a second run adds its own', async () => {
@@ -1475,6 +1514,31 @@ describe('googleDriveBackupCarrier', () => {
     beforeEach(async () => {
       onPlatform('android');
       await expect(signInToGoogleDrive()).resolves.toBe(ACCOUNT);
+    });
+
+    it('lists the device that wrote each backup, so two phones on one account read apart', async () => {
+      const Constants = jest.requireActual('expo-constants').default;
+      Object.defineProperty(Constants, 'deviceName', { value: 'Pixel 8', configurable: true });
+      await performBackup(true);
+      mockDrive.files.set('tablet', {
+        name: 'veloq-backup-2020-01-02-030405.sealed',
+        parents: ['appDataFolder'],
+        createdTime: new Date(2020, 0, 2).toISOString(),
+        bytes: MOCK_ZIP_BYTESGoogleDriveBackupCarrier,
+        appProperties: { deviceName: 'Pixel Tablet' },
+      });
+      mockDrive.files.set('bare', {
+        name: 'veloq-backup-2020-01-01-030405.sealed',
+        parents: ['appDataFolder'],
+        createdTime: new Date(2020, 0, 1).toISOString(),
+        bytes: MOCK_ZIP_BYTESGoogleDriveBackupCarrier,
+      });
+
+      const entries = await googleDriveBackend.listBackups();
+      const byId = new Map(entries.map((e) => [e.id, e.deviceName]));
+      expect(byId.get('veloq-backup-2020-01-02-030405.sealed')).toBe('Pixel Tablet');
+      expect(byId.get('veloq-backup-2020-01-01-030405.sealed')).toBeUndefined();
+      expect([...byId.values()]).toContain('Pixel 8');
     });
 
     it('holds the account the sign-in chose, for the row label', () => {

@@ -34,6 +34,7 @@ export {
   mapStylePreview,
   verdict,
   verdictColor,
+  trophyMetal,
   verdictFill,
   insightToneColor,
   recording,
@@ -75,6 +76,7 @@ export { gapBetweenTargets, minTapTarget, slopToMinTapTarget } from './tapTarget
 export { typography, scaledType } from './typography';
 export { faceWeight } from './typography';
 export {
+  BRAND_FAMILIES,
   FAMILY_BARS,
   FAMILY_EXEMPTIONS,
   TOKEN_FAMILIES,

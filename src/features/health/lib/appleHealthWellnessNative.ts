@@ -9,7 +9,8 @@ import type { AppleWellnessEngine, AppleWellnessPlatform } from './appleHealthWe
 function createAppleWellnessPlatform(native: VeloqHealthModule): AppleWellnessPlatform {
   return {
     wellnessGranted: () => native.wellnessGranted(),
-    readWellness: ({ sinceDate }) => native.readWellness(sinceDate),
+    readWellness: ({ sinceDate, zones }) => native.readWellness(sinceDate, zones),
+    oldestWellness: () => native.oldestWellness(),
   };
 }
 

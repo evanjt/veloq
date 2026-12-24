@@ -38,7 +38,7 @@ export async function importBackupFile(
     // Signed out, the backup waits for the sign-in that lets it land. Holding
     // it runs the checks that need no engine, so the question comes after.
     if (await holdImportWhileSignedOut(fileUri, fileName)) {
-      if (!(await confirmRestore(null, t))) {
+      if (!(await confirmRestore(null, t, false, backupExtension(fileName) === '.veloqdb'))) {
         await discardHeldImport();
         return null;
       }

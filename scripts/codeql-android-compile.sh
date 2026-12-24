@@ -35,8 +35,10 @@ PROJECTS=(
   :veloq-widget
   :veloq-accessibility
   :veloq-locale
+  :veloq-health
   :veloq-discovery
   :veloq-watch
+  :veloq-app-lock
 )
 
 # The shipped variant's source set is the one analysed.

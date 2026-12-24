@@ -42,8 +42,57 @@ export function expoHeaders(accessToken: string | undefined): Record<string, str
 
 export interface PushSent {
   outcome: PushResult;
+  /**
+   * A failure that says nothing about the push itself: a transport error, a 429,
+   * a 5xx or an unreadable answer, still failing after the retries. A refused
+   * ticket is `failed` without it.
+   */
+  transient?: boolean;
   /** The ticket id of an accepted push. */
   ticketId?: string;
+}
+
+/** Attempts at one message, the first included. */
+const SEND_ATTEMPTS = 3;
+const RETRY_WAIT_MS = 250;
+const RETRY_WAIT_CAP_MS = 2000;
+
+/** The wait before the next attempt: the `Retry-After` seconds, capped, else a short step. */
+function retryWait(response: Response | null, attempt: number): number {
+  const seconds = Number(response?.headers.get('Retry-After'));
+  if (response && Number.isFinite(seconds) && seconds >= 0 && response.headers.has('Retry-After')) {
+    return Math.min(seconds * 1000, RETRY_WAIT_CAP_MS);
+  }
+  return Math.min(RETRY_WAIT_MS * attempt, RETRY_WAIT_CAP_MS);
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Posts one message, retrying a transport error, a 429 and a 5xx a few times
+ * inside the request. A transport error after the request left may have been
+ * accepted, so a retry can send the push twice.
+ */
+async function postWithRetry(
+  message: Record<string, unknown>,
+  context: PushContext
+): Promise<{ response: Response | null; name?: string }> {
+  let last: { response: Response | null; name?: string } = { response: null };
+  for (let attempt = 1; attempt <= SEND_ATTEMPTS; attempt += 1) {
+    try {
+      const response = await fetch(EXPO_SEND_URL, {
+        method: 'POST',
+        headers: expoHeaders(context.accessToken),
+        body: JSON.stringify(message),
+      });
+      last = { response };
+      if (response.status !== 429 && response.status < 500) return last;
+    } catch (err) {
+      last = { response: null, name: errorName(err) };
+    }
+    if (attempt < SEND_ATTEMPTS) await sleep(retryWait(last.response, attempt));
+  }
+  return last;
 }
 
 /**
@@ -55,21 +104,15 @@ export async function sendPush(
   message: Record<string, unknown>,
   context: PushContext
 ): Promise<PushSent> {
-  let response: Response;
-  try {
-    response = await fetch(EXPO_SEND_URL, {
-      method: 'POST',
-      headers: expoHeaders(context.accessToken),
-      body: JSON.stringify(message),
-    });
-  } catch (err) {
-    reportFault({ kind: 'push_failed', path: context.path, name: errorName(err) });
-    return { outcome: 'failed' };
+  const { response, name } = await postWithRetry(message, context);
+  if (!response) {
+    reportFault({ kind: 'push_failed', path: context.path, name });
+    return { outcome: 'failed', transient: true };
   }
 
   if (!response.ok) {
     reportFault({ kind: 'push_failed', path: context.path, status: response.status });
-    return { outcome: 'failed' };
+    return { outcome: 'failed', transient: true };
   }
 
   let ticket: ExpoOutcome | undefined;
@@ -80,7 +123,7 @@ export async function sendPush(
   }
   if (!ticket) {
     reportFault({ kind: 'push_failed', path: context.path, status: response.status });
-    return { outcome: 'failed' };
+    return { outcome: 'failed', transient: true };
   }
 
   const refusal = pushRefusal('ticket', ticket, context);

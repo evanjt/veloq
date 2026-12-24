@@ -74,7 +74,14 @@ describe('useSyncHealth', () => {
       failed: [],
       settled: false,
       capabilities: [],
-      rides: { returning: 0, forGood: 0, imported: 0 },
+      rides: {
+        returning: 0,
+        fromGarmin: 0,
+        fromHealthStore: 0,
+        recorded: 0,
+        forGood: 0,
+        imported: 0,
+      },
       ...extra,
     };
   }
@@ -112,6 +119,28 @@ describe('useSyncHealth', () => {
       { kind: FfiSourceKind.Garmin, reason: FfiSyncErrorReason.Unauthorized },
     ]);
     expect(result.current.lastSuccessAt).toBe('2026-08-01T10:00:00.000Z');
+  });
+
+  it("answers again when a failed source's own last success moves and its failure does not", async () => {
+    const channels = new Map<string, () => void>();
+    mockGetEngine.mockReturnValue({
+      setSetting,
+      subscribe: (event: string, listener: () => void) => {
+        channels.set(event, listener);
+        return () => {};
+      },
+    } as unknown as ReturnType<typeof getEngine>);
+    mockStatus = status(SyncState.Idle);
+    const refused = { kind: FfiSourceKind.Garmin, reason: FfiSyncErrorReason.Unauthorized };
+    mockState = library({ failed: [{ ...refused, lastSuccessAt: 1_785_578_400 }] });
+
+    const { result } = await renderHook(() => useSyncHealth());
+    expect(result.current.failed[0]?.lastSuccessAt).toBe(1_785_578_400);
+
+    mockState = library({ failed: [{ ...refused, lastSuccessAt: 1_785_665_000 }] });
+    await act(async () => channels.get('sync')?.());
+
+    expect(result.current.failed[0]?.lastSuccessAt).toBe(1_785_665_000);
   });
 
   const notifies = (availability: FfiAvailability) =>

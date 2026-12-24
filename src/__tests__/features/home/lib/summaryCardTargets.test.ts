@@ -101,6 +101,19 @@ describe('the summary card form bar', () => {
     expect(rects[2].x + rects[2].width - 0.5).toBe(100);
   });
 
+  it('joins neighbouring days in one zone and draws no divider when asked', () => {
+    const { rects, transitions } = formBarLayout(
+      ['optimal', 'optimal', 'greyZone', 'greyZone', 'greyZone'],
+      100,
+      { joined: true }
+    );
+
+    expect(rects.map((r) => r.zone)).toEqual(['optimal', 'greyZone']);
+    expect(rects[0].x).toBe(0);
+    expect(rects[1].x + rects[1].width - 0.5).toBe(100);
+    expect(transitions).toEqual([]);
+  });
+
   it('lays out one rect per day when each sits in another zone', () => {
     const { rects } = formBarLayout(
       ['highRisk', 'optimal', 'greyZone', 'fresh', 'transition'],

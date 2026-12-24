@@ -32,11 +32,12 @@ pub struct FfiFitnessScreenData {
     /// The fatigue time constant in days in effect today
     /// Unit: day.
     pub fatigue_days: u32,
-    /// The cycling FTP the athlete set, in watts, else the one the newest
-    /// cycling activity was analysed against.
+    /// The cycling FTP the athlete or a source gave, in watts, as the
+    /// Thresholds page shows it. Unset when only an estimate would answer.
     /// Unit: watt.
     pub cycling_ftp_setting: Option<f64>,
-    /// The running LTHR the athlete set, in bpm.
+    /// The running LTHR the athlete or a source gave, in bpm, as the
+    /// Thresholds page shows it. Unset when only an estimate would answer.
     /// Unit: beat_per_minute.
     pub running_lthr: Option<f64>,
     /// The decoupling ride of each span the read was asked for, in that order.
@@ -74,31 +75,9 @@ pub struct FfiFitnessScreenData {
     pub season_months: Vec<FfiSummaryComparison>,
     /// The weekly card's periods to now, each against the same span before.
     pub comparisons: FfiSummaryComparisons,
-    /// The imported rides the server does not serve whose load Veloq worked
-    /// out on the phone and adds to every fitness, fatigue and form day. Zero
-    /// for a Garmin-only library, whose own fold counts every ride.
-    /// Unit: count.
-    pub counted_imports: u32,
-    /// The imported rides no figures cover, with no streams or no threshold
-    /// to score them: shown as rides, and in no curve, best effort or fitness
-    /// day. Zero for a Garmin-only library.
-    /// Unit: count.
-    pub uncounted_imports: u32,
-    /// Whether the figures switch is off in a library with no intervals.icu
-    /// figures, so Veloq's own fold, the only fitness, fatigue and form it
-    /// holds, is withheld and the plot is empty for that reason.
-    pub figures_withheld: bool,
-    /// The window of recent days whose fitness moved from Veloq's own figures
-    /// to intervals.icu's when the library first held its figures, carried on
-    /// every read until the athlete acknowledges it. `None` when there is no
-    /// such change to show.
-    pub fitness_source_change: Option<FfiFitnessSourceChange>,
     /// The tab's cards in the order the athlete's layout draws them, hidden
     /// ones included. Each page draws the cards that belong to it, in this order.
     pub blocks: Vec<FfiLayoutBlock>,
-    /// The rides of the longest span whose load Veloq scored.
-    /// Unit: count.
-    pub veloq_scored_rides: u32,
     /// The rides of the longest span whose load intervals.icu served.
     /// Unit: count.
     pub served_rides: u32,
@@ -245,15 +224,4 @@ pub struct FfiSportMix {
     /// "Cycling", "Running" or "Swimming", whichever counts the most. `None`
     /// for an empty library or a tie, which is no evidence for either sport.
     pub dominant: Option<String>,
-}
-
-/// The first and last day of a window of fitness that moved from Veloq's own
-/// figures to intervals.icu's. Both are `YYYY-MM-DD`.
-#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
-#[serde(rename_all = "camelCase")]
-pub struct FfiFitnessSourceChange {
-    /// The earliest day that moved.
-    pub first: String,
-    /// The latest day that moved.
-    pub last: String,
 }

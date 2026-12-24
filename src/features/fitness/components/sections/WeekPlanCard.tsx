@@ -1,5 +1,5 @@
-import React, { useCallback, useMemo, useReducer } from 'react';
-import { Pressable, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useReducer } from 'react';
+import { View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import {
   fitness,
@@ -15,14 +15,32 @@ import { useTheme } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { formatShortDateWithWeekday } from '@/shared/format/format';
+import { getEngine } from '@/shared/native/engine';
+import { BODY_STORED_CHANNEL, payloadKind } from '@/shared/native/engineChannels';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { addLocalDays, formatLocalDate, parseDay } from '@/shared/time/localDay';
 import { dayEndEpochSeconds, dayStartEpochSeconds } from '@/shared/time/startDate';
-import { Button, CardHeader, Icon, IconButton, Stack, textTone, Txt } from '@/shared/ui';
+import {
+  Button,
+  CardHeader,
+  Icon,
+  IconButton,
+  PressTarget,
+  Stack,
+  textTone,
+  Txt,
+} from '@/shared/ui';
 import { showNotice } from '@/shared/ui/Notice';
 import { iconSize, spacing } from '@/theme';
 
-import { undoOf, weekOf, weekPlanView, type WeekPlanEntry } from '../../lib/weekPlanView';
+import {
+  lineName,
+  sportName,
+  undoOf,
+  weekOf,
+  weekPlanView,
+  type WeekPlanEntry,
+} from '../../lib/weekPlanView';
 
 interface WeekPlanCardProps {
   /** The athlete's local day now, which names the week the card draws. */
@@ -46,7 +64,17 @@ export function WeekPlanCard({ today, activities }: WeekPlanCardProps) {
   const { isDark } = useTheme();
   const [version, refresh] = useReducer((n: number) => n + 1, 0);
   const { monday, sunday } = useMemo(() => weekOf(today), [today]);
-  const read = useEngineRead(['settings'], [monday, version]);
+  const read = useEngineRead(['settings', 'calendar'], [monday, version]);
+
+  // A source's planned workouts that sync in are announced by kind, which a read of
+  // channels alone does not hear.
+  useEffect(() => {
+    const engine = getEngine();
+    if (!engine) return undefined;
+    return engine.subscribe(BODY_STORED_CHANNEL, (payload) => {
+      if (payloadKind(payload) === 'calendar') refresh();
+    });
+  }, []);
   const view = useMemo(
     () =>
       read(() =>
@@ -67,6 +95,15 @@ export function WeekPlanCard({ today, activities }: WeekPlanCardProps) {
     return change;
   }, []);
 
+  /** Tells the athlete the engine refused a change, which leaves the plan as it was. */
+  const refuse = useCallback(
+    (error: unknown) => {
+      const reason = error instanceof Error ? error.message : String(error);
+      showNotice({ message: t('weekPlan.notSaved', { reason }) });
+    },
+    [t]
+  );
+
   const undo = useCallback(
     (change: FfiWeekPlanChange) => {
       const { remove, restore } = undoOf(change);
@@ -80,7 +117,14 @@ export function WeekPlanCard({ today, activities }: WeekPlanCardProps) {
 
   const run = useCallback(
     (commands: readonly FfiWeekPlanCommand[], message: string) => {
-      const changes = commands.map(write);
+      const changes: FfiWeekPlanChange[] = [];
+      try {
+        for (const command of commands) changes.push(write(command));
+      } catch (error) {
+        refresh();
+        refuse(error);
+        if (changes.length === 0) return;
+      }
       showNotice({
         message,
         action: {
@@ -91,7 +135,7 @@ export function WeekPlanCard({ today, activities }: WeekPlanCardProps) {
         },
       });
     },
-    [t, undo, write]
+    [refuse, t, undo, write]
   );
 
   const savedWorkouts = () =>
@@ -109,7 +153,7 @@ export function WeekPlanCard({ today, activities }: WeekPlanCardProps) {
       });
       if (answer.kind !== 'selected' || answer.value.length === 0) return;
       const removed = answer.value.some((c) => c.tag === 'Remove');
-      const text = line ? lineText(line) : '';
+      const text = line ? lineName(line, t) : '';
       run(
         answer.value,
         t(removed ? 'weekPlan.removed' : line ? 'weekPlan.saved' : 'weekPlan.added', { text })
@@ -132,17 +176,23 @@ export function WeekPlanCard({ today, activities }: WeekPlanCardProps) {
 
   const moveOneDay = useCallback(
     (line: FfiWeekPlanLine) => {
-      const change = write(FfiWeekPlanCommand.Move.new({ id: line.id, days: 1, withLater: false }));
+      let change: FfiWeekPlanChange;
+      try {
+        change = write(FfiWeekPlanCommand.Move.new({ id: line.id, days: 1, withLater: false }));
+      } catch (error) {
+        refuse(error);
+        return;
+      }
       const moved = change.after[0];
       showNotice({
         message: t('weekPlan.moved', {
-          text: lineText(line),
+          text: lineName(line, t),
           day: moved?.day ? formatShortDateWithWeekday(moved.day) : '',
         }),
         action: { label: t('common.undo'), onPress: () => undo(change) },
       });
     },
-    [t, undo, write]
+    [refuse, t, undo, write]
   );
 
   const empty = view.undated.length === 0 && view.days.length === 0;
@@ -151,21 +201,21 @@ export function WeekPlanCard({ today, activities }: WeekPlanCardProps) {
   const renderLine = (line: FfiWeekPlanLine, recorded: DayActivity | undefined) => (
     <View key={line.id}>
       <Stack row align="center" gap="sm" testID={`week-plan-line-${line.id}`}>
-        <Pressable
+        <PressTarget
           style={{ flex: 1 }}
           testID={`week-plan-open-${line.id}`}
           accessibilityRole="button"
           onPress={() => void openLine(line)}
         >
-          <Txt role="bodyBold">{lineText(line)}</Txt>
+          <Txt role="bodyBold">{lineName(line, t)}</Txt>
           <Txt role="caption" tone="secondary">
-            {line.sport}
+            {sportName(line.sport, t)}
           </Txt>
-        </Pressable>
+        </PressTarget>
         {line.day != null ? (
           <IconButton
             testID={`week-plan-move-${line.id}`}
-            accessibilityLabel={t('weekPlan.moveOneDay', { text: lineText(line) })}
+            accessibilityLabel={t('weekPlan.moveOneDay', { text: lineName(line, t) })}
             onPress={() => moveOneDay(line)}
           >
             <Icon name="arrow-right" size={iconSize.md} color={ink} />
@@ -182,7 +232,7 @@ export function WeekPlanCard({ today, activities }: WeekPlanCardProps) {
 
   const renderEntry = (entry: WeekPlanEntry) =>
     entry.kind === 'source' ? (
-      <Pressable
+      <PressTarget
         key={`source-${entry.key}`}
         testID={`week-plan-source-${entry.key}`}
         accessibilityRole="text"
@@ -191,7 +241,7 @@ export function WeekPlanCard({ today, activities }: WeekPlanCardProps) {
         <Txt role="caption" tone="secondary">
           {t('weekPlan.source')}
         </Txt>
-      </Pressable>
+      </PressTarget>
     ) : (
       renderLine(entry.line, entry.recorded)
     );
@@ -227,7 +277,7 @@ export function WeekPlanCard({ today, activities }: WeekPlanCardProps) {
               <Txt role="captionBold" tone="secondary">
                 {t('weekPlan.anyDay')}
               </Txt>
-              {view.undated.map((line) => renderLine(line, undefined))}
+              {view.undated.map(({ line, recorded }) => renderLine(line, recorded))}
             </View>
           ) : null}
           {view.days.map((day) => (
@@ -237,14 +287,14 @@ export function WeekPlanCard({ today, activities }: WeekPlanCardProps) {
               </Txt>
               {day.entries.map(renderEntry)}
               {day.activities.map((activity) => (
-                <Pressable
+                <PressTarget
                   key={activity.id}
                   testID={`week-plan-activity-${activity.id}`}
                   accessibilityRole="button"
                   onPress={() => navigateTo(`/activity/${activity.id}`)}
                 >
                   <Txt role="body">{activity.name}</Txt>
-                </Pressable>
+                </PressTarget>
               ))}
             </View>
           ))}
@@ -252,8 +302,4 @@ export function WeekPlanCard({ today, activities }: WeekPlanCardProps) {
       )}
     </View>
   );
-}
-
-function lineText(line: FfiWeekPlanLine): string {
-  return line.text !== '' ? line.text : (line.savedWorkoutName ?? line.sport);
 }

@@ -13,6 +13,10 @@
 
 #![allow(dead_code)]
 
+#[allow(
+    unsafe_code,
+    reason = "the bitwise baseline's counting allocator is an unsafe impl of GlobalAlloc"
+)]
 #[path = "../../../tracematch/tests/bitwise/mod.rs"]
 pub mod bitwise;
 #[path = "../../../tracematch/tests/corpus/mod.rs"]

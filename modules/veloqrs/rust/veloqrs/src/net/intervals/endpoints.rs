@@ -772,6 +772,30 @@ pub async fn update_activity_rpe(
     Ok(())
 }
 
+/// `PUT /activity/{id}` setting the description, and nothing else.
+pub async fn update_activity_description(
+    t: &Transport,
+    activity_id: &str,
+    description: &str,
+    dispatch: impl Into<Dispatch>,
+) -> Result<(), NetError> {
+    t.put_json(
+        &format!("/activity/{}", activity_id),
+        &serde_json::json!({ "description": description }),
+        dispatch,
+    )
+    .await?;
+    Ok(())
+}
+
+/// `DELETE /disconnect-app`: end the athlete's link between intervals.icu and
+/// the application the bearer token belongs to, which ends every token the
+/// application holds for them and the webhooks it registered.
+pub async fn disconnect_app(t: &Transport, dispatch: impl Into<Dispatch>) -> Result<(), NetError> {
+    t.delete("/disconnect-app", dispatch).await?;
+    Ok(())
+}
+
 /// `POST /athlete/{id}/activities/manual` with a JSON body for an entry with no file.
 pub async fn create_activity(
     t: &Transport,
@@ -917,6 +941,42 @@ mod tests {
         assert_eq!(rows[0].moving_time, Some(5400.0));
         assert_eq!(rows[1].name, "");
         assert_eq!(rows[1].distance, None);
+    }
+
+    /// Expected behaviour: ending the link sends one DELETE to the path with
+    /// the bearer token and no body.
+    #[test]
+    fn disconnecting_sends_one_delete_with_the_token_and_no_body() {
+        let server = MockServer::start();
+        let mock = server.mock(|when, then| {
+            when.method(DELETE)
+                .path("/disconnect-app")
+                .header("Authorization", "Bearer tok")
+                .body("");
+            then.status(200);
+        });
+        let gov = Arc::new(Governor::new(1000, Box::new(NoopPolicy)));
+        let t =
+            Transport::with_governor(server.base_url(), AuthMethod::Bearer("tok"), gov).unwrap();
+
+        crate::runtime::block_on(disconnect_app(&t, Lane::Interactive)).unwrap();
+
+        mock.assert_calls(1);
+    }
+
+    /// Expected behaviour: a server error is the HTTP error.
+    #[test]
+    fn a_refused_disconnect_is_an_http_error() {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(DELETE).path("/disconnect-app");
+            then.status(500).body("down");
+        });
+        let t = fast_transport(server.base_url());
+
+        let refused = crate::runtime::block_on(disconnect_app(&t, Lane::Interactive));
+
+        assert!(matches!(refused, Err(NetError::Http { status: 500, .. })));
     }
 
     /// Expected behaviour: a refused limit is the HTTP error, not an empty list.

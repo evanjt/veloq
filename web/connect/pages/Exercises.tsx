@@ -67,7 +67,7 @@ function Preview({
       <LinkButton
         size="sm"
         variant="primary"
-        href={write({ screen: 'exercise', id: String(row.category), query: [] })}
+        href={write({ screen: 'exercise', id: row.id, query: [] })}
       >
         {t('connectPage.exercises.open')}
       </LinkButton>
@@ -247,8 +247,8 @@ export function ExercisesPage({ route }: PageProps) {
                   }}
                   columns={columns}
                   rows={rows}
-                  rowKey={(row) => String(row.category)}
-                  href={(row) => write({ screen: 'exercise', id: String(row.category), query: [] })}
+                  rowKey={(row) => row.id}
+                  href={(row) => write({ screen: 'exercise', id: row.id, query: [] })}
                   rowAction="preview"
                   selectable
                   bulkActions={[exercisesCompareAction(t)]}

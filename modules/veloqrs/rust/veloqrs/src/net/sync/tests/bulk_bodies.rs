@@ -5,9 +5,8 @@
 //! Expected behaviour: both bodies arrive through the bulk activities endpoint,
 //! at most 200 ids a request, matched to their rows by id. What the bulk
 //! answer leaves out costs one single interval request to confirm before
-//! anything is recorded as absent, a chunk that times out is retried in
-//! halves, and the stored bodies are the bodies the single endpoints answer,
-//! byte for byte.
+//! anything is recorded as absent, and the stored bodies are the bodies the
+//! single endpoints answer, byte for byte.
 
 use super::*;
 use crate::net::governor::{Governor, NoopPolicy};

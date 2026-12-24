@@ -188,10 +188,18 @@ pub(crate) trait PullStore: Send + Sync {
     /// Garmin's original, or served in full by intervals.icu. Read once per
     /// window, off the engine's write lock.
     fn completed(&self, listed: &[ListedActivity]) -> HashSet<i64>;
-    /// Store one original. Its scores, the curves and the fitness series are
-    /// owed to the window it belongs to, which settles them with
+    /// Store one original. Its zone times and the curves are owed to the
+    /// window it belongs to, which settles them with
     /// [`PullStore::finish`] once it has walked.
     fn ingest(&self, listed: &ListedActivity, fit: &[u8]) -> Result<Ingested, IngestError>;
+    /// Store an activity typed in on Garmin from its list record, which has no
+    /// original to download. Settled with [`PullStore::finish`] like any other.
+    fn ingest_typed(&self, listed: &ListedActivity) -> Result<Ingested, IngestError>;
+    /// Follow the name, and the sport when Garmin's type for it changed, of the
+    /// listed activities the library holds under their Garmin keys. What the
+    /// athlete edited in Veloq is left. A held activity absent from the list is
+    /// never removed.
+    fn follow(&self, listed: &[&ListedActivity]);
     /// Work out what the rides stored since the last call owe the library,
     /// once for all of them.
     fn finish(&self, keys: &[String]);
@@ -290,10 +298,22 @@ impl PullStore for InstallStore {
         super::ingest::ingest_original_in_batch(self.0, listed, fit, keep_for_upload, false)
     }
 
+    fn ingest_typed(&self, listed: &ListedActivity) -> Result<Ingested, IngestError> {
+        super::ingest::ingest_typed(self.0, listed)
+    }
+
+    fn follow(&self, listed: &[&ListedActivity]) {
+        super::ingest::follow_listed(self.0, listed);
+    }
+
     fn finish(&self, keys: &[String]) {
         if !super::ingest::finish_batch_for(self.0, keys) {
             log::warn!("veloqrs: [garmin] a window's rides were not settled: the engine closed");
+            return;
         }
+        // The feed re-reads on this and on nothing a Garmin-only pull raises
+        // otherwise, once for the window.
+        crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
     }
 
     fn notifications_on(&self) -> bool {
@@ -330,7 +350,16 @@ impl PullStore for InstallStore {
         match crate::persistence::with_persistent_engine_for(self.0, |e| {
             e.store_garmin_vitals(days)
         }) {
-            Some(Ok(_)) => true,
+            Some(Ok(changed)) => {
+                // Once for the write, and none when it moved no shown day.
+                if !changed.is_empty() {
+                    crate::observer::notify(crate::observer::Announcement::BodyStored {
+                        kind: "wellness".to_string(),
+                        activity_id: String::new(),
+                    });
+                }
+                true
+            }
             Some(Err(e)) => {
                 log::warn!("veloqrs: [garmin] wellness days did not store: {e}");
                 false
@@ -648,6 +677,7 @@ async fn pull_window(
     let mut stored = 0u32;
     let mut stored_keys: Vec<String> = Vec::new();
     let mut stored_rides: Vec<&ListedActivity> = Vec::new();
+    let mut followed: Vec<&ListedActivity> = Vec::new();
     let mut failures = 0u32;
     // Rides whose download failed in this pass, with the count they held
     // before it, so a pass that halts on an outage can hand the counts back.
@@ -661,8 +691,9 @@ async fn pull_window(
             outcome = Err(Halt::Cancelled);
             break;
         }
-        if ride.manual_activity == Some(true) || held.contains(&ride.activity_id) {
+        if held.contains(&ride.activity_id) {
             skipped.remove(&ride.activity_id);
+            followed.push(ride);
             continue;
         }
         if !walk.fetches(ride) {
@@ -682,41 +713,48 @@ async fn pull_window(
             skipped.insert(ride.activity_id, passes + 1);
             *settled &= passes + 1 >= SKIPS_TO_GIVE_UP;
         };
-        let fit = match client.download_original(ride.activity_id, dispatch()).await {
-            Ok(Some(fit)) => fit,
-            Ok(None) => {
-                // Garmin answered and holds no FIT for this ride, so the ride is
-                // given up on this pass rather than after the third.
-                failures = 0;
-                skipped.insert(ride.activity_id, SKIPS_TO_GIVE_UP);
-                continue;
-            }
-            Err(e) => {
-                if let Some(halt) = halt_of(&e) {
-                    outcome = Err(halt);
-                    break;
+        let ingested = if ride.manual_activity == Some(true) {
+            // An activity typed in on Garmin has no file: its list record is
+            // all there is of it.
+            store.ingest_typed(ride)
+        } else {
+            let fit = match client.download_original(ride.activity_id, dispatch()).await {
+                Ok(Some(fit)) => fit,
+                Ok(None) => {
+                    // Garmin answered and holds no FIT for this ride, so the ride is
+                    // given up on this pass rather than after the third.
+                    failures = 0;
+                    skipped.insert(ride.activity_id, SKIPS_TO_GIVE_UP);
+                    continue;
                 }
-                log::warn!("veloqrs: [garmin] an original did not download: {e}");
-                failures += 1;
-                download_failed.push((ride.activity_id, passes));
-                skip(&mut settled);
-                if failures >= FAILURES_TO_STOP {
-                    // Five downloads in a row failing is an outage, not five
-                    // bad rides, so the pass does not count against them.
-                    for (id, prior) in download_failed.drain(..) {
-                        if prior == 0 {
-                            skipped.remove(&id);
-                        } else {
-                            skipped.insert(id, prior);
-                        }
+                Err(e) => {
+                    if let Some(halt) = halt_of(&e) {
+                        outcome = Err(halt);
+                        break;
                     }
-                    outcome = Err(Halt::Unreachable);
-                    break;
+                    log::warn!("veloqrs: [garmin] an original did not download: {e}");
+                    failures += 1;
+                    download_failed.push((ride.activity_id, passes));
+                    skip(&mut settled);
+                    if failures >= FAILURES_TO_STOP {
+                        // Five downloads in a row failing is an outage, not five
+                        // bad rides, so the pass does not count against them.
+                        for (id, prior) in download_failed.drain(..) {
+                            if prior == 0 {
+                                skipped.remove(&id);
+                            } else {
+                                skipped.insert(id, prior);
+                            }
+                        }
+                        outcome = Err(Halt::Unreachable);
+                        break;
+                    }
+                    continue;
                 }
-                continue;
-            }
+            };
+            store.ingest(ride, &fit)
         };
-        match store.ingest(ride, &fit) {
+        match ingested {
             Ok(Ingested::Stored { .. }) => {
                 stored += 1;
                 stored_keys.push(crate::persistence::origin::garmin_source_key(
@@ -730,7 +768,11 @@ async fn pull_window(
                 failures = 0;
                 skipped.remove(&ride.activity_id);
             }
-            Err(IngestError::EngineClosed) => {
+            // A library that cannot be written fails every ride alike, so the
+            // pass stops with nothing counted against this one: once there is
+            // room the same rides store. A file that cannot be read is the
+            // ride's own fault, and is counted below.
+            Err(IngestError::EngineClosed | IngestError::Storage(_)) => {
                 outcome = Err(Halt::Unstorable);
                 break;
             }
@@ -739,6 +781,9 @@ async fn pull_window(
                 skip(&mut settled);
             }
         }
+    }
+    if !followed.is_empty() {
+        store.follow(&followed);
     }
     if walk.counts_skips && skipped != before {
         write_skipped(store, &skipped);
@@ -1129,21 +1174,36 @@ async fn backfill(
     Ok(())
 }
 
+/// The next sleep of a hold's wait, or `None` once `until` has passed.
+fn next_sleep(until: DateTime<Utc>, now: DateTime<Utc>) -> Option<std::time::Duration> {
+    if until <= now {
+        return None;
+    }
+    Some((until - now).to_std().unwrap_or(WAIT_STEP).min(WAIT_STEP))
+}
+
 /// Sleep out `until`, in steps a stop is heard within. `false` when stopped.
-async fn wait_out(until: DateTime<Utc>, cancel: &AtomicBool) -> bool {
-    let mut left = (until - Utc::now()).to_std().unwrap_or_default();
-    while !left.is_zero() {
+///
+/// The time left is read from the clock at every step. A sleep does not count
+/// the time the device was suspended, so counting steps down from the first
+/// read would sleep past the hold's end.
+async fn wait_out(
+    until: DateTime<Utc>,
+    cancel: &AtomicBool,
+    now: impl Fn() -> DateTime<Utc>,
+) -> bool {
+    loop {
         if cancel.load(Ordering::SeqCst) {
             return false;
         }
         if RESUME_NOW.swap(false, Ordering::SeqCst) {
             return true;
         }
-        let step = left.min(WAIT_STEP);
+        let Some(step) = next_sleep(until, now()) else {
+            return !cancel.load(Ordering::SeqCst);
+        };
         crate::net::governor::pause(step).await;
-        left -= step;
     }
-    !cancel.load(Ordering::SeqCst)
 }
 
 /// A pull that has ended, as its run record keeps it.
@@ -1192,12 +1252,15 @@ pub(crate) fn record_pull_run(conn: &rusqlite::Connection, run: &PullRun) {
 }
 
 /// [`run_pass`] again after each pause Garmin asks for, until the pull is
-/// done or something other than a pause stops it.
-pub(crate) async fn run_settled(
+/// done or something other than a pause stops it. A pass sleeping out a pause
+/// writes nothing, so it gives up the writer claim for the sleep and takes it
+/// back before its next request.
+async fn run_settled(
     client: &GarminClient,
     store: &dyn PullStore,
     today: impl Fn() -> NaiveDate,
     cancel: &AtomicBool,
+    lane: &mut Active,
 ) -> Result<(), Halt> {
     let started_at = crate::persistence::attempts::now_ms();
     let before = progress(store);
@@ -1205,7 +1268,8 @@ pub(crate) async fn run_settled(
         match run_pass(client, store, today(), cancel).await {
             Err(Halt::Paused { until }) => {
                 set_state(PullState::Paused { until });
-                if !wait_out(until, cancel).await {
+                lane.release_claim();
+                if !wait_out(until, cancel, Utc::now).await || !lane.reclaim(cancel).await {
                     break Err(Halt::Cancelled);
                 }
                 set_state(PullState::Running);
@@ -1225,17 +1289,46 @@ pub(crate) async fn run_settled(
     end
 }
 
-/// Holds the Garmin lane. Clears the running mark however the pass ends, a
-/// panic or a refused thread included, and a state still reading Running or
-/// Paused then reads Idle, since no verdict was reached.
+/// Whether a pass holds the Garmin lane, running or sleeping out a pause. It is
+/// apart from the writer claim, which a sleeping pass gives up.
+static LANE: AtomicBool = AtomicBool::new(false);
+
+/// Holds the Garmin lane, and the writer claim while the pass writes. Clears
+/// the running mark however the pass ends, a panic or a refused thread
+/// included, and a state still reading Running or Paused then reads Idle, since
+/// no verdict was reached.
 struct Active {
-    _claim: crate::net::writer::Claim,
+    claim: Option<crate::net::writer::Claim>,
 }
 
 impl Active {
-    /// The lane, or who holds the library's writer claim.
+    /// The lane, or who holds the library's writer claim or the lane.
     fn take() -> Result<Self, FfiWriterHolder> {
-        crate::net::writer::claim(FfiWriterHolder::GarminPull).map(|_claim| Self { _claim })
+        let claim = crate::net::writer::claim(FfiWriterHolder::GarminPull)?;
+        if LANE.swap(true, Ordering::SeqCst) {
+            return Err(FfiWriterHolder::GarminPull);
+        }
+        Ok(Self { claim: Some(claim) })
+    }
+
+    /// Give up the writer claim while the pass sleeps, keeping the lane.
+    fn release_claim(&mut self) {
+        self.claim = None;
+    }
+
+    /// Take the writer claim back, waiting for whoever holds it. `false` when
+    /// `cancel` is set first.
+    async fn reclaim(&mut self, cancel: &AtomicBool) -> bool {
+        loop {
+            if cancel.load(Ordering::SeqCst) {
+                return false;
+            }
+            if let Ok(claim) = crate::net::writer::claim(FfiWriterHolder::GarminPull) {
+                self.claim = Some(claim);
+                return true;
+            }
+            tokio::time::sleep(CLAIM_POLL).await;
+        }
     }
 }
 
@@ -1246,6 +1339,75 @@ impl Drop for Active {
             *state = PullState::Idle;
         }
         drop(state);
+        LANE.store(false, Ordering::SeqCst);
+    }
+}
+
+/// How often a waiter looks again for the writer claim.
+const CLAIM_POLL: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// How long a restore waits for a running pass to stop at its next activity.
+const RESTORE_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The writer claim a record restore holds. A pass it stopped starts again
+/// when the restore ends.
+#[derive(Debug)]
+pub(crate) struct RestoreClaim {
+    claim: Option<crate::net::writer::Claim>,
+    restart: Option<u64>,
+}
+
+impl Drop for RestoreClaim {
+    fn drop(&mut self) {
+        self.claim = None;
+        if let Some(install) = self.restart {
+            let _ = start(install);
+        }
+    }
+}
+
+/// The writer claim for a record restore at `install`. A running pass is asked
+/// to stop at its next activity and waited for, since its checkpoints keep
+/// what it did; a pass asleep in a hold holds no claim and is not stopped.
+/// Any other holder is named in the refusal.
+pub(crate) async fn claim_for_restore(install: u64) -> Result<RestoreClaim, FfiWriterHolder> {
+    claim_for(FfiWriterHolder::RecordRestore, install).await
+}
+
+/// The writer claim for `holder`, a bulk writer of the library at `install`
+/// that may wait for the Garmin pass: the pass is asked to stop at its next
+/// activity and waited for, and starts again when the returned claim drops.
+pub(crate) async fn claim_for(
+    holder: FfiWriterHolder,
+    install: u64,
+) -> Result<RestoreClaim, FfiWriterHolder> {
+    use crate::net::writer::claim;
+    let held = match claim(holder) {
+        Ok(claim) => {
+            return Ok(RestoreClaim {
+                claim: Some(claim),
+                restart: None,
+            });
+        }
+        Err(held) => held,
+    };
+    if held != FfiWriterHolder::GarminPull {
+        return Err(held);
+    }
+    stop();
+    let deadline = std::time::Instant::now() + RESTORE_WAIT;
+    loop {
+        tokio::time::sleep(CLAIM_POLL).await;
+        match claim(holder) {
+            Ok(claim) => {
+                return Ok(RestoreClaim {
+                    claim: Some(claim),
+                    restart: Some(install),
+                });
+            }
+            Err(held) if std::time::Instant::now() >= deadline => return Err(held),
+            Err(_) => {}
+        }
     }
 }
 
@@ -1261,26 +1423,30 @@ pub(crate) enum Refused {
 /// Start a pass for the library open at `install` on a thread of its own, or
 /// say why not.
 pub(crate) fn start(install: u64) -> Result<(), Refused> {
+    if wake_lapsed_hold(Utc::now()) {
+        return Ok(());
+    }
     let client = crate::net::garmin_key::GARMIN_KEY
         .client()
         .ok_or(Refused::NoKey)?;
-    let active = Active::take().map_err(Refused::Held)?;
+    let mut active = Active::take().map_err(Refused::Held)?;
     CANCEL.store(false, Ordering::SeqCst);
     RESUME_NOW.store(false, Ordering::SeqCst);
     set_state(PullState::Running);
     crate::threads::spawn_named("veloq-garmin", move || {
-        let _active = active;
         let end = crate::runtime::block_on(run_settled(
             &client,
             &InstallStore(install),
             || chrono::Local::now().date_naive(),
             &CANCEL,
+            &mut active,
         ));
         set_state(match end {
             Ok(()) => PullState::Done,
             Err(Halt::Cancelled) => PullState::Idle,
             Err(halt) => PullState::Stopped(halt),
         });
+        drop(active);
     });
     Ok(())
 }
@@ -1358,7 +1524,7 @@ fn run_light(
 
 /// Whether a pass holds the Garmin lane now, running or paused.
 pub(crate) fn is_active() -> bool {
-    crate::net::writer::holder() == Some(FfiWriterHolder::GarminPull)
+    LANE.load(Ordering::SeqCst)
 }
 
 /// Ask a paused pass to go on now rather than at the end of the pause. Garmin's
@@ -1366,6 +1532,16 @@ pub(crate) fn is_active() -> bool {
 /// lifted.
 pub(crate) fn request_resume() {
     RESUME_NOW.store(true, Ordering::SeqCst);
+}
+
+/// Wake a paused pass whose hold has lapsed, so a start does not wait out the
+/// rest of its step. Answers whether a pass was woken.
+fn wake_lapsed_hold(now: DateTime<Utc>) -> bool {
+    let lapsed = matches!(state(), PullState::Paused { until } if until <= now);
+    if lapsed {
+        request_resume();
+    }
+    lapsed
 }
 
 /// The athlete's pull now: a paused pass goes on at once, and a stopped or
@@ -1408,6 +1584,21 @@ pub(crate) fn pull_for_webhook(install: u64, activity_id: &str) -> bool {
 /// Stop the pass at its next ride. The checkpoints stay.
 pub(crate) fn stop() {
     CANCEL.store(true, Ordering::SeqCst);
+}
+
+/// Stop the pass and wait, without holding a thread, until it has let go of
+/// the lane, so nothing it would write lands after the caller's own write. A
+/// pass asleep in a hold hears the stop within a step of its sleep. Answers
+/// whether a pass held the lane when it was asked, so the caller can start one
+/// again once it has written.
+pub(crate) async fn stop_and_wait() -> bool {
+    let was_active = is_active();
+    stop();
+    let deadline = std::time::Instant::now() + RESTORE_WAIT;
+    while is_active() && std::time::Instant::now() < deadline {
+        tokio::time::sleep(CLAIM_POLL).await;
+    }
+    was_active
 }
 
 #[cfg(test)]

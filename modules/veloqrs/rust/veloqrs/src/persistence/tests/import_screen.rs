@@ -16,12 +16,16 @@ use crate::ffi_types::{
 };
 use crate::persistence::PersistentEngine;
 use crate::persistence::import_runs::{
-    Class, EntryRecord, FileFacts, Origin, Outcome, RunState, ScannedEntry, confirm_run, end_run,
-    end_scan, open_scan, record_entry, record_scanned,
+    Class, EntryRecord, FfiImportReason, FileFacts, Origin, Outcome, Refusal, RunState,
+    ScannedEntry, confirm_run, end_run, end_scan, open_scan, record_entry, record_scanned,
 };
 use rusqlite::Connection;
 
 const HOUR: i64 = 3600;
+
+/// The two reasons the fixtures refuse files for.
+const DID_NOT_DECODE: FfiImportReason = FfiImportReason::DidNotDecode;
+const CUT_SHORT: FfiImportReason = FfiImportReason::Unreadable;
 
 fn entry(idx: u64, class: Class) -> ScannedEntry {
     ScannedEntry {
@@ -36,6 +40,7 @@ fn entry(idx: u64, class: Class) -> ScannedEntry {
         rivals: Vec::new(),
         facts: FileFacts::default(),
         listed_name: None,
+        copy_of: None,
     }
 }
 
@@ -62,10 +67,10 @@ fn ride(
     }
 }
 
-fn refused(idx: u64, class: Class, name: &str, reason: &str) -> ScannedEntry {
+fn refused(idx: u64, class: Class, name: &str, reason: Option<FfiImportReason>) -> ScannedEntry {
     ScannedEntry {
         path: name.to_string(),
-        reason: Some(reason.to_string()),
+        reason: reason.map(Refusal::of),
         ..entry(idx, class)
     }
 }
@@ -139,9 +144,9 @@ fn collection() -> Vec<ScannedEntry> {
         ),
         entry(6, Class::Enhances),
         ride(7, Class::Held, 1_736_942_400, 10, "cycling", 1_000.0, None),
-        refused(8, Class::Unreadable, "a.fit", "the file did not decode"),
-        refused(9, Class::Unreadable, "b.fit", "the file did not decode"),
-        refused(10, Class::Unreadable, "c.fit", "the file is cut short"),
+        refused(8, Class::Unreadable, "a.fit", Some(DID_NOT_DECODE)),
+        refused(9, Class::Unreadable, "b.fit", Some(DID_NOT_DECODE)),
+        refused(10, Class::Unreadable, "c.fit", Some(CUT_SHORT)),
     ]
 }
 
@@ -198,13 +203,13 @@ fn one_read_answers_what_the_import_would_do() {
     assert_eq!(months(1), [(11, (1, 0, 0)), (3, (2, 1, 0))]);
     assert_eq!(counts(summary.undated), (0, 1, 0));
 
-    let refusals: Vec<(FfiImportClass, &str, u32, Vec<&str>)> = summary
+    let refusals: Vec<(FfiImportClass, Option<FfiImportReason>, u32, Vec<&str>)> = summary
         .refusals
         .iter()
         .map(|r| {
             (
                 r.kind,
-                r.reason.as_str(),
+                r.reason,
                 r.count,
                 r.names.iter().map(String::as_str).collect(),
             )
@@ -215,13 +220,13 @@ fn one_read_answers_what_the_import_would_do() {
         [
             (
                 FfiImportClass::Unreadable,
-                "the file did not decode",
+                Some(DID_NOT_DECODE),
                 2,
                 vec!["a.fit", "b.fit"]
             ),
             (
                 FfiImportClass::Unreadable,
-                "the file is cut short",
+                Some(CUT_SHORT),
                 1,
                 vec!["c.fit"]
             ),
@@ -239,14 +244,7 @@ fn an_import_that_does_not_exist_answers_nothing() {
 fn refusals_name_only_the_first_three_files_of_a_reason() {
     let engine = PersistentEngine::in_memory().unwrap();
     let entries: Vec<ScannedEntry> = (0..5)
-        .map(|i| {
-            refused(
-                i,
-                Class::Unsupported,
-                &format!("note-{i}.txt"),
-                "not a ride file",
-            )
-        })
+        .map(|i| refused(i, Class::Unsupported, &format!("note-{i}.txt"), None))
         .collect();
     let run = scanned(&engine.db, &entries);
 
@@ -342,6 +340,7 @@ fn walked(
             reason: None,
             facts: e.facts.clone(),
             rivals: e.rivals.clone(),
+            copy_of: None,
         };
         record_entry(conn, run, &record, 1_700_000_100).unwrap();
     }
@@ -350,16 +349,12 @@ fn walked(
 fn failures(first: u32, second: u32) -> Vec<ScannedEntry> {
     let mut entries = Vec::new();
     for n in 0..first + second {
-        let reason = if n < first {
-            "the file did not decode"
-        } else {
-            "the file is cut short"
-        };
+        let reason = if n < first { DID_NOT_DECODE } else { CUT_SHORT };
         entries.push(refused(
             u64::from(n),
             Class::Unreadable,
             &format!("bad-{n}.fit"),
-            reason,
+            Some(reason),
         ));
     }
     entries
@@ -408,12 +403,12 @@ fn a_confirmed_run_answers_what_it_did() {
         (20, 5, 2)
     );
     assert_eq!((result.failed, result.skipped), (403, 0));
-    let groups: Vec<(&str, u32, Vec<&str>)> = result
+    let groups: Vec<(Option<FfiImportReason>, u32, Vec<&str>)> = result
         .failures
         .iter()
         .map(|g| {
             (
-                g.reason.as_str(),
+                g.reason,
                 g.count,
                 g.names.iter().map(String::as_str).collect(),
             )
@@ -423,12 +418,12 @@ fn a_confirmed_run_answers_what_it_did() {
         groups,
         [
             (
-                "the file did not decode",
+                Some(DID_NOT_DECODE),
                 400,
                 vec!["bad-0.fit", "bad-1.fit", "bad-2.fit"]
             ),
             (
-                "the file is cut short",
+                Some(CUT_SHORT),
                 3,
                 vec!["bad-400.fit", "bad-401.fit", "bad-402.fit"]
             ),
@@ -487,13 +482,13 @@ fn a_failed_page_narrows_to_one_reason() {
         conn,
         run,
         FfiImportOutcomeFilter::Failed,
-        Some("the file is cut short".to_string()),
+        Some(CUT_SHORT),
         0,
         50,
     );
 
     assert_eq!((all.len(), one.len()), (7, 3));
-    assert_eq!(one[0].reason.as_deref(), Some("the file is cut short"));
+    assert_eq!(one[0].reason, Some(CUT_SHORT));
 }
 
 #[test]
@@ -704,6 +699,7 @@ fn stored_doubt(conn: &Connection, rivals: &[&str]) -> i64 {
             reason: None,
             facts: FileFacts::default(),
             rivals: rivals.iter().map(|id| id.to_string()).collect(),
+            copy_of: None,
         },
         1_700_000_002,
     )
@@ -821,7 +817,7 @@ fn a_reason_filter_answers_only_that_reasons_entries() {
         run,
         FfiImportFilter {
             kind: FfiImportFilterKind::Unreadable,
-            reason: Some("the file is cut short".to_string()),
+            reason: Some(CUT_SHORT),
         },
         0,
         10,
@@ -830,10 +826,7 @@ fn a_reason_filter_answers_only_that_reasons_entries() {
     assert_eq!(indexes(&cut), [10]);
     assert_eq!(cut.count, 1);
     assert_eq!(cut.entries[0].name, "c.fit");
-    assert_eq!(
-        cut.entries[0].reason.as_deref(),
-        Some("the file is cut short")
-    );
+    assert_eq!(cut.entries[0].reason, Some(CUT_SHORT));
 }
 
 #[test]

@@ -18,14 +18,13 @@ use rusqlite::{Connection, Result as SqlResult};
 use std::collections::HashMap;
 
 use super::curves_local::{
-    POWER_DURATIONS, RideCurve, Sense, best_of, finite_clock, local_stamp, resample_1hz,
+    POWER_DURATIONS, RideCurve, Sense, best_of, finite_clock, held_per_second, local_stamp,
     rides_ending, stream_values,
 };
 use crate::net::offline_prefetch::ALL_TIME_CURVE_DAYS;
 use crate::net::types::StreamDto;
 use crate::persistence::curves::FfiCurveActivity;
-use crate::persistence::fitness::fitness_series::stored_ride_sql;
-use crate::persistence::fitness::ride_metrics::hold_by_own_spacing;
+use crate::persistence::ride_sources::stored_ride_sql;
 
 /// The `activity_curves.kind` of an activity's heart-rate figures.
 pub(crate) const KIND: &str = "hr";
@@ -110,49 +109,8 @@ pub(crate) fn best_mean_unbroken(per_second: &[f64], durations: &[u32]) -> Vec<f
 pub(crate) fn heart_rate_points(streams: &[StreamDto]) -> Option<Vec<f32>> {
     let readings = stream_values(streams, "heartrate")?;
     let clock = finite_clock(streams);
-    let readings = match clock.as_deref() {
-        Some(clock) => hold_by_own_spacing(clock, &readings),
-        None => readings,
-    };
-    let mut per_second = resample_1hz(clock.as_deref(), &readings);
-    if let Some(clock) = clock.as_deref() {
-        hold_across_cadence(clock, &mut per_second);
-    }
+    let per_second = held_per_second(clock.as_deref(), &readings);
     Some(best_mean_unbroken(&per_second, &POWER_DURATIONS))
-}
-
-/// A sensor that reads every few seconds holds each reading until the next
-/// one: a stream whose usual spacing is `n` seconds has each reading stand for
-/// the `n` seconds it opens, so a steady ten-second stream is unbroken. A gap
-/// longer than the usual spacing is still a dropout and stays nought.
-fn hold_across_cadence(clock: &[f64], per_second: &mut [f64]) {
-    let first = clock.first().copied().unwrap_or(0.0);
-    let seconds: Vec<Option<usize>> = clock
-        .iter()
-        .map(|t| {
-            let at = (t - first).round();
-            (at >= 0.0 && (at as usize) < per_second.len()).then_some(at as usize)
-        })
-        .collect();
-    let mut steps: Vec<usize> = seconds
-        .windows(2)
-        .filter_map(|pair| pair[1]?.checked_sub(pair[0]?))
-        .filter(|step| *step > 0)
-        .collect();
-    if steps.is_empty() {
-        return;
-    }
-    steps.sort_unstable();
-    let cadence = steps[steps.len() / 2];
-    for pair in seconds.windows(2) {
-        let (Some(from), Some(to)) = (pair[0], pair[1]) else {
-            continue;
-        };
-        if to > from + 1 && to - from <= cadence {
-            let held = per_second[from];
-            per_second[from + 1..to].fill(held);
-        }
-    }
 }
 
 /// Activities of `sport`'s family dated within the window whose heart-rate

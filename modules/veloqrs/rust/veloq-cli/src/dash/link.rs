@@ -176,7 +176,9 @@ impl State {
                 "Veloq is in the background on the phone. Waiting for it to come back.".into()
             }
             Self::Away(Absent::Silent) => {
-                "Waiting for Veloq: it seems closed, or the phone is out of reach. Retrying.".into()
+                "Waiting for Veloq: it seems closed, the phone is out of reach, or the versions differ and \
+                 Veloq or this client needs an update. Retrying."
+                    .into()
             }
             Self::Away(Absent::NoPath) => {
                 "The phone answered, but no path to it opened. Try one network or VPN. Retrying."

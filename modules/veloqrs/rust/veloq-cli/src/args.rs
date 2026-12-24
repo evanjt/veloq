@@ -1,7 +1,7 @@
 //! The command line.
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use chrono::NaiveDate;
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -157,8 +157,13 @@ pub enum Command {
         no_copy: bool,
     },
     /// Serve the library to an agent: a Model Context Protocol server on stdio, reads only.
-    /// Pair first with `veloq pair`.
-    Agent,
+    /// Pair the agent first with `veloq agent --pair`, which keeps its pairing apart from the
+    /// command's.
+    Agent {
+        /// Link the agent to the phone for reading alone, then stop, instead of serving.
+        #[arg(long)]
+        pair: bool,
+    },
     /// List every method, the right it needs and what it does.
     Methods,
     /// Serve the Connect page on this computer and open it in the browser.
@@ -194,6 +199,25 @@ pub struct RelayCli {
     /// The address and port to listen on. 0.0.0.0 takes every network address of this computer.
     #[arg(long, default_value = RELAY_LISTEN, value_name = "ADDR:PORT")]
     pub listen: String,
+    /// A PEM certificate chain. With --key, the relay serves wss:// and not ws://.
+    #[arg(long, value_name = "FILE")]
+    pub cert: Option<PathBuf>,
+    /// The PEM private key for --cert.
+    #[arg(long, value_name = "FILE")]
+    pub key: Option<PathBuf>,
+}
+
+impl RelayCli {
+    /// The certificate and key to serve TLS with, none when neither was given. One without the
+    /// other is refused with the name of the missing option.
+    pub fn tls_files(&self) -> Result<Option<(&Path, &Path)>, String> {
+        match (&self.cert, &self.key) {
+            (Some(cert), Some(key)) => Ok(Some((cert, key))),
+            (None, None) => Ok(None),
+            (Some(_), None) => Err("--cert needs --key: give the private key file too".to_owned()),
+            (None, Some(_)) => Err("--key needs --cert: give the certificate file too".to_owned()),
+        }
+    }
 }
 
 /// The help each command prints, by the id the docs name it with: `cli.veloq` for the command,

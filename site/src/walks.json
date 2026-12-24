@@ -836,7 +836,8 @@
         "label": "backgroundJobs.title"
       }
     ],
-    "route": "background-jobs/[job]"
+    "route": "background-jobs/[job]",
+    "title": "backgroundJobs.jobTitle.detection"
   },
   "background-job-run": {
     "steps": [
@@ -845,6 +846,7 @@
         "label": "backgroundJobs.run.title"
       }
     ],
-    "route": "background-jobs/[job]/runs/[id]"
+    "route": "background-jobs/[job]/runs/[id]",
+    "title": "backgroundJobs.jobTitle.detection"
   }
 }

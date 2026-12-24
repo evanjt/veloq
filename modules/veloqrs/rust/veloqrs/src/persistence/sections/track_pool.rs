@@ -1,6 +1,5 @@
 //! Chunked GPS track loading for read-only detection pools.
 
-use crate::GpsPoint;
 use crate::persistence::codec::TrackRead;
 use crate::persistence::sql::{
     ChunkedReadError, FailedChunk, TrackChunkEvent, question_marks, read_track_chunks,
@@ -8,6 +7,7 @@ use crate::persistence::sql::{
 use rusqlite::Connection;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+use tracematch::{PoolView, TrackColumns};
 
 use super::super::SectionDetectionProgress;
 
@@ -22,8 +22,9 @@ pub(crate) struct CorruptTrack {
 
 /// One chunked pool load: the tracks in input order plus the load census.
 pub(crate) struct LoadedPool {
-    /// Non-empty tracks in `ids` order.
-    pub tracks: Vec<(String, Vec<GpsPoint>)>,
+    /// Non-empty tracks in `ids` order, each held as columns: sixteen bytes
+    /// a point, and eight more only where the track carries elevation.
+    pub tracks: Vec<(String, TrackColumns)>,
     /// Ids whose row was missing or decoded to no points.
     pub empty: u32,
     /// Rows whose blob failed to decode, named. The detector logs these ids
@@ -62,7 +63,7 @@ pub(crate) fn load_tracks_chunked(
     let mut empty: u32 = 0;
     let mut corrupt: Vec<CorruptTrack> = Vec::new();
     let mut readable: usize = 0;
-    let mut loaded: HashMap<String, Vec<GpsPoint>> = HashMap::with_capacity(ids.len());
+    let mut loaded: HashMap<String, TrackColumns> = HashMap::with_capacity(ids.len());
 
     let read = read_track_chunks(
         conn,
@@ -109,7 +110,9 @@ pub(crate) fn load_tracks_chunked(
             match TrackRead::of_row(conn, &id, &blob) {
                 TrackRead::Present(track) => {
                     readable += 1;
-                    loaded.insert(id, track);
+                    // Converted as each row decodes, so only one track is ever
+                    // held as whole points.
+                    loaded.insert(id, TrackColumns::from_points(&track));
                 }
                 TrackRead::Missing => {}
                 TrackRead::Corrupt(reason) => corrupt.push(CorruptTrack {
@@ -131,7 +134,7 @@ pub(crate) fn load_tracks_chunked(
 
     // Preserve the original `ids` order, tick per-track progress, and
     // classify empty vs loaded. Ids missing from the result count as empty.
-    let tracks: Vec<(String, Vec<GpsPoint>)> = ids
+    let tracks: Vec<(String, TrackColumns)> = ids
         .iter()
         .filter_map(|id| {
             progress.increment();
@@ -207,19 +210,18 @@ pub(crate) fn load_time_streams_chunked(
 /// yield an empty row, which is how the detector reads "untimed" for that
 /// track alone. `bodies.rs` applies the same rule before serving a stream to
 /// the scrubber, and `lift_spans_tuned` applies it again on the far side.
-pub(crate) fn load_seconds_chunked(
+pub(crate) fn load_seconds_chunked<'a>(
     conn: &Connection,
-    tracks: &[(String, Vec<GpsPoint>)],
-) -> Vec<Vec<f64>> {
-    let ids: Vec<&str> = tracks.iter().map(|(id, _)| id.as_str()).collect();
+    tracks: impl Into<PoolView<'a>>,
+) -> Vec<Vec<u32>> {
+    let tracks = tracks.into();
+    let ids: Vec<&str> = tracks.iter().map(|(id, _)| id).collect();
     let mut streams = load_time_streams_chunked(conn, &ids);
 
     tracks
         .iter()
         .map(|(id, points)| match streams.remove(id) {
-            Some(times) if times.len() == points.len() => {
-                times.into_iter().map(f64::from).collect()
-            }
+            Some(times) if times.len() == points.len() => times,
             _ => Vec::new(),
         })
         .collect()
@@ -227,13 +229,14 @@ pub(crate) fn load_seconds_chunked(
 
 /// Borrowed view of [`load_seconds_chunked`]'s rows, the shape the detector
 /// takes. Separate because the owned rows have to outlive the view.
-pub(crate) fn seconds_view(seconds: &[Vec<f64>]) -> Vec<&[f64]> {
+pub(crate) fn seconds_view(seconds: &[Vec<u32>]) -> Vec<&[u32]> {
     seconds.iter().map(Vec::as_slice).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::GpsPoint;
     use crate::persistence::PersistentEngine;
 
     fn track(id: &str, points: usize) -> (String, Vec<GpsPoint>) {
@@ -289,6 +292,101 @@ mod tests {
                 rusqlite::params![id, blob],
             )
             .unwrap();
+    }
+
+    /// Scenario: the worker holds the seconds of every pool track through the
+    /// fold, one stream per track.
+    ///
+    /// Expected behaviour: they are held as stored, four bytes a point. A copy
+    /// widened to `f64` would double the bytes the fold carries for nothing.
+    #[test]
+    fn the_seconds_are_held_as_stored() {
+        const TRACKS: usize = 100;
+        const POINTS: usize = 3_600;
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        let ids: Vec<String> = (0..TRACKS).map(|i| format!("t{i}")).collect();
+        let times: Vec<u32> = (0..POINTS as u32).collect();
+        let streams: Vec<(&str, &[u32])> = ids
+            .iter()
+            .map(|id| (id.as_str(), times.as_slice()))
+            .collect();
+        store(&mut engine, &streams);
+        let tracks: Vec<_> = ids.iter().map(|id| track(id, POINTS)).collect();
+
+        let (held, peak) =
+            crate::test_alloc::peak_live_during(|| load_seconds_chunked(&engine.db, &tracks));
+
+        assert_eq!(held.len(), TRACKS);
+        assert!(held.iter().all(|row| row.len() == POINTS));
+        assert!(
+            peak < 1_600_000,
+            "holding the seconds took {peak} bytes, four a point is {}",
+            TRACKS * POINTS * 4
+        );
+    }
+
+    /// The pool's live bytes for `TRACKS` stored tracks of `POINTS` points,
+    /// each point carrying elevation or not.
+    fn pool_peak(elevated: bool) -> usize {
+        const TRACKS: usize = 100;
+        const POINTS: usize = 3_600;
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        let ids: Vec<String> = (0..TRACKS).map(|i| format!("t{i}")).collect();
+        for id in &ids {
+            let points: Vec<GpsPoint> = (0..POINTS)
+                .map(|i| {
+                    let (lat, lng) = (40.0 + i as f64 * 0.0001, 10.0 + i as f64 * 0.00005);
+                    if elevated {
+                        GpsPoint::with_elevation(lat, lng, 300.0 + (i % 50) as f64)
+                    } else {
+                        GpsPoint::new(lat, lng)
+                    }
+                })
+                .collect();
+            engine
+                .add_activity(id.clone(), points, "Ride".to_string())
+                .unwrap();
+        }
+        let progress = SectionDetectionProgress::default();
+        let cancel = AtomicBool::new(false);
+
+        let (pool, peak) = crate::test_alloc::peak_live_during(|| {
+            load_tracks_chunked(&engine.db, &ids, &progress, &cancel).unwrap()
+        });
+
+        assert_eq!(pool.tracks.len(), TRACKS);
+        assert!(pool.tracks.iter().all(|(_, t)| t.len() == POINTS));
+        peak
+    }
+
+    /// Scenario: the pool holds every planned track through the fold, so its
+    /// bytes a point are the floor under the whole run.
+    ///
+    /// Expected behaviour: a point is held as its two coordinates, sixteen
+    /// bytes, and a track with no elevation pays nothing for one. A point
+    /// held whole pays thirty-two, half of it the elevation's tag and padding.
+    #[test]
+    fn a_pool_with_no_elevation_holds_sixteen_bytes_a_point() {
+        let peak = pool_peak(false);
+        assert!(
+            peak < 6_500_000,
+            "the pool took {peak} bytes, sixteen a point is {}",
+            100 * 3_600 * 16
+        );
+    }
+
+    /// Scenario: every point of the pool carries an elevation.
+    ///
+    /// Expected behaviour: the elevation is held beside the coordinates as
+    /// eight bytes a point, with no tag, so a point costs twenty-four.
+    #[test]
+    fn a_pool_with_elevation_holds_it_beside_the_coordinates() {
+        let peak = pool_peak(true);
+        assert!(
+            peak < 9_500_000,
+            "the pool took {peak} bytes, twenty-four a point is {}",
+            100 * 3_600 * 24
+        );
     }
 
     /// Scenario: the pool load is the one corpus both the detector and the
@@ -478,7 +576,7 @@ mod tests {
         let pool = vec![track("a1", 3), track("a2", 3)];
         let seconds = load_seconds_chunked(&engine.db, &pool);
 
-        assert_eq!(seconds, vec![vec![0.0, 7.0, 14.0], vec![0.0, 5.0, 10.0]]);
+        assert_eq!(seconds, vec![vec![0, 7, 14], vec![0, 5, 10]]);
     }
 
     /// A stream is fetched separately from its track, so a shorter or longer
@@ -504,7 +602,7 @@ mod tests {
             seconds[1].is_empty(),
             "four times cannot index three points"
         );
-        assert_eq!(seconds[2], vec![0.0, 5.0, 10.0]);
+        assert_eq!(seconds[2], vec![0, 5, 10]);
     }
 
     /// The ids are queried in `CHUNK_SIZE` batches, so a pool that straddles
@@ -527,7 +625,7 @@ mod tests {
 
         assert_eq!(seconds.len(), count);
         for (i, row) in seconds.iter().enumerate() {
-            assert_eq!(row, &vec![0.0, i as f64 + 1.0], "row {i} out of step");
+            assert_eq!(row, &vec![0, i as u32 + 1], "row {i} out of step");
         }
     }
 }

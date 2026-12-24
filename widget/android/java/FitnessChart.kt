@@ -11,10 +11,9 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Renders the fitness trend chart to a Bitmap for RemoteViews. Mirrors the in-app
- * feed summary-card sparkline: monotone-cubic fitness and fatigue lines over a
- * shared domain, fatigue dashed, and a per-day form zone bar underneath. Adds a y-axis rail (min/max training-load values with gridlines) so
- * the scale is readable, as on intervals.icu. Values are oldest-first.
+ * Renders the summary charts to a Bitmap for RemoteViews: one measure's monotone-cubic line
+ * between the limits the snapshot carries for it, with a y-axis rail so the scale is readable,
+ * and a per-day form zone chart. Values are oldest-first.
  */
 object FitnessChart {
   /** What the trend chart paints with: its lines, fatigue's dash in dp, the gridlines and the labels. */
@@ -117,56 +116,37 @@ object FitnessChart {
     return bmp
   }
 
-  /** Feed-style chart: fitness + fatigue lines, axis rail. */
-  fun fitnessBitmap(
-    fitness: List<Float>,
-    fatigue: List<Float>,
-    widthPx: Int,
-    heightPx: Int,
-    density: Float,
-    labelPx: Float,
-    colors: ChartColors,
-  ): Bitmap {
-    val w = max(1, widthPx)
-    val h = max(1, heightPx)
-    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-    if (fitness.size < 2 && fatigue.size < 2) return bmp
-    val canvas = Canvas(bmp)
+  /** The plot height, in dp, from which the midpoint gets its gridline and label. */
+  const val MID_FROM_DP = 64
 
-    val all = fitness + fatigue
-    val rawMin = all.min()
-    val rawMax = all.max()
-    val plot = layoutPlot(canvas, w, h, density, labelPx, colors, rawMin, rawMax)
-
-    if (fatigue.size >= 2) {
-      drawLine(canvas, plot, fatigue, colors.fatigue, ChartStroke.fatigue(density, colors.fatigueDashDp))
-    }
-    if (fitness.size >= 2) {
-      drawLine(canvas, plot, fitness, colors.fitness, ChartStroke.solid(density))
-    }
-    return bmp
-  }
-
-  /** Single-series variant (HRV): one line with a faint fill, same axis rail. */
-  fun singleBitmap(
+  /**
+   * One measure: gridlines and labels at both limits of [scale], and at its midpoint from
+   * [MID_FROM_DP] of plot height, the line between them and a dot on today. No fill. [dashed]
+   * strokes it as fatigue is stroked beside fitness.
+   */
+  fun lineBitmap(
     values: List<Float>,
+    scale: PlotScale,
     lineColor: Int,
     widthPx: Int,
     heightPx: Int,
     density: Float,
     labelPx: Float,
     colors: ChartColors,
-    fillAlpha: Int = 38,
+    dashed: Boolean = false,
   ): Bitmap {
     val w = max(1, widthPx)
     val h = max(1, heightPx)
     val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-    if (values.size < 2) return bmp
+    if (values.size < 2 || scale.high <= scale.low) return bmp
     val canvas = Canvas(bmp)
 
-    val plot = layoutPlot(canvas, w, h, density, labelPx, colors, values.min(), values.max())
-    drawFill(canvas, plot, values, lineColor, fillAlpha)
-    drawLine(canvas, plot, values, lineColor, ChartStroke.solid(density))
+    val plot = layoutPlot(canvas, w, h, density, labelPx, colors, scale)
+    val stroke =
+      if (dashed) ChartStroke.fatigue(density, colors.fatigueDashDp) else ChartStroke.solid(density)
+    drawLine(canvas, plot, values, lineColor, stroke)
+    val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lineColor }
+    canvas.drawCircle(plot.right, plot.yOf(values.last()), stroke.width * 1.6f, dot)
     return bmp
   }
 
@@ -183,8 +163,8 @@ object FitnessChart {
     fun yOf(v: Float): Float = top + (1f - (v - domainMin) / (domainMax - domainMin)) * (bottom - top)
   }
 
-  // Draws the axis rail (gridlines + value labels in the left gutter) and returns
-  // the remaining plot rect.
+  // Draws the axis rail (gridlines + value labels in the left gutter) at the scale's limits and
+  // its midpoint, and returns the remaining plot rect. The domain is the scale itself.
   private fun layoutPlot(
     canvas: Canvas,
     w: Int,
@@ -192,8 +172,7 @@ object FitnessChart {
     density: Float,
     labelPx: Float,
     colors: ChartColors,
-    rawMin: Float,
-    rawMax: Float,
+    scale: PlotScale,
   ): Plot {
     val text =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -207,26 +186,26 @@ object FitnessChart {
         strokeWidth = 1f
       }
 
-    val minLabel = rawMin.roundToInt().toString()
-    val maxLabel = rawMax.roundToInt().toString()
-    val gutter = max(text.measureText(minLabel), text.measureText(maxLabel)) + 4f * density
-
-    val pad = 2f * density
-    val bottom = h - pad
-    val range = (rawMax - rawMin).takeIf { it > 0f } ?: 1f
+    val textH = text.fontMetrics.let { it.descent - it.ascent }
+    val ticks = listOf(scale.high, scale.low)
+    val gutter = ticks.maxOf { text.measureText(it.toString()) } + 4f * density
+    // Room for the line's stroke and the dot at each limit, and for half a label top and bottom.
+    val pad = max(3f * density, textH / 2f)
     val plot =
       Plot(
         left = gutter,
         top = pad,
-        right = w - pad,
-        bottom = bottom,
-        domainMin = rawMin - range * 0.06f,
-        domainMax = rawMax + range * 0.04f,
+        right = w - 3f * density,
+        bottom = h - pad,
+        domainMin = scale.low.toFloat(),
+        domainMax = scale.high.toFloat(),
       )
 
-    val textH = text.fontMetrics.let { it.descent - it.ascent }
-    for ((value, label) in listOf(rawMax to maxLabel, rawMin to minLabel)) {
-      val y = plot.yOf(value)
+    val showMid = scale.mid != null && (plot.bottom - plot.top) / density >= MID_FROM_DP
+    val shown = if (showMid) ticks + scale.mid!! else ticks
+    for (value in shown) {
+      val label = value.toString()
+      val y = plot.yOf(value.toFloat())
       canvas.drawLine(plot.left, y, plot.right, y, grid)
       val baseline = (y + textH / 2f - text.fontMetrics.descent).coerceIn(textH * 0.8f, h - 2f)
       canvas.drawText(label, gutter - 4f * density - text.measureText(label), baseline, text)
@@ -260,23 +239,6 @@ object FitnessChart {
       strokeJoin = Paint.Join.ROUND
       stroke.dash?.let { pathEffect = DashPathEffect(it.toFloatArray(), 0f) }
     }
-
-  private fun drawFill(canvas: Canvas, plot: Plot, values: List<Float>, colorInt: Int, alpha: Int) {
-    if (alpha <= 0) return
-    val xs = xPositions(plot, values.size)
-    val ys = FloatArray(values.size) { plot.yOf(values[it]) }
-    val path = monotonePath(xs, ys)
-    path.lineTo(xs.last(), plot.bottom)
-    path.lineTo(xs.first(), plot.bottom)
-    path.close()
-    val paint =
-      Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = colorInt
-        style = Paint.Style.FILL
-      }
-    paint.alpha = alpha
-    canvas.drawPath(path, paint)
-  }
 
   // d3-shape curveMonotoneX port, so the widget curve matches the in-app chart.
   private fun sign(x: Float) = if (x < 0f) -1f else 1f

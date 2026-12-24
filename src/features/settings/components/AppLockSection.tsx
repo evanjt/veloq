@@ -13,7 +13,7 @@ import {
   appUnlock,
   deviceHasScreenLock,
   type DeviceUnlockResult,
-} from '@/features/settings/lib/deviceAuthentication';
+} from '@/shared/app/deviceAuthentication';
 import {
   requestUnlock,
   screenshotsBlockedWhileOn,
@@ -29,7 +29,7 @@ const MINUTE = 60_000;
 const DEFAULT_ASK_AFTER_MS = MINUTE;
 
 /** The choices for how long Veloq may stay in the background before it asks again. */
-export const ASK_AFTER_CHOICES = [
+const ASK_AFTER_CHOICES = [
   { id: 'every', ms: 0 },
   { id: '1m', ms: MINUTE },
   { id: '5m', ms: 5 * MINUTE },

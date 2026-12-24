@@ -7,6 +7,7 @@ import type { TFunction } from 'i18next';
 
 import { compareAction } from './compareAction';
 import { exerciseCompareHref, MAX_EXERCISES } from './exerciseCompare';
+import { exerciseId } from './strengthView';
 import { queryValue, withQuery, type Route } from './router';
 import type { Methods } from './schema';
 import { nextOrder, orderRows, readTableOrder, writeTableOrder } from './tableOrder';
@@ -102,6 +103,8 @@ export function sortedBy(view: ExercisesView, column: ExerciseColumn): Exercises
 }
 
 export type ExerciseListRow = {
+  /** The exercise's route id. */
+  id: string;
   category: number;
   name: string;
   primary: string[];
@@ -115,6 +118,7 @@ export type ExerciseListRow = {
 };
 
 const rowOf = (row: IndexRow, equipment: ReadonlyMap<number, string>): ExerciseListRow => ({
+  id: exerciseId({ category: row.exerciseCategory, name: row.exerciseNameId }),
   category: row.exerciseCategory,
   name: row.exerciseName,
   primary: row.primaryMuscles,
@@ -174,7 +178,7 @@ export function equipmentByCategory(
 
 /** The Compare entry of the table's bulk bar: two to four exercises. */
 export const exercisesCompareAction = (t: TFunction) =>
-  compareAction<{ category: number }>(t, {
+  compareAction<{ id: string }>(t, {
     max: MAX_EXERCISES,
-    href: (chosen) => exerciseCompareHref(chosen.map((row) => String(row.category))),
+    href: (chosen) => exerciseCompareHref(chosen.map((row) => row.id)),
   });

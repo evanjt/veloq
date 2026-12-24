@@ -18,15 +18,18 @@ import {
 } from '@/theme';
 
 import { useExerciseSets } from '../hooks/useExerciseSets';
+import { exerciseHistoryPath } from '../lib/exerciseHistoryPath';
 import { formatBestSet, formatReps, strengthSessionLine } from '../lib/formatting';
 import { formatWeight } from '@/shared/format/weight';
 import { ABSENT, absentLabel } from '@/shared/format/absent';
+import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
 import { denseExtent } from '@/shared/ui/DenseText';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import type { FfiExerciseGroup, FfiExerciseSet } from 'veloqrs';
 import {
   Button,
   Card,
+  chromeMenuIcon,
   ErrorState,
   IconButton,
   PressTarget,
@@ -53,6 +56,8 @@ interface ExerciseTableProps {
   athleteSex?: string | undefined;
   exerciseGroups?: FfiExerciseGroup[] | undefined;
 }
+
+const SELECT_ACTION = 'select';
 
 export function ExerciseTable({
   activityId,
@@ -237,7 +242,7 @@ export function ExerciseTable({
         key: 'remove',
         testID: `exercise-set-remove-${set.setOrder}`,
         label: t('strength.editSet.remove'),
-        icon: 'delete-outline',
+        ...chromeMenuIcon('delete'),
         destructive: true,
         onPress: () => edit.mutate({ kind: 'Remove', setOrder: set.setOrder }),
       });
@@ -276,6 +281,20 @@ export function ExerciseTable({
         </View>
       ) : null}
 
+      <Txt role="caption" tone="secondary" testID="exercise-edit-destination">
+        {t(phone && session.uploaded ? 'strength.editsToIntervals' : 'strength.editsStayLocal')}
+      </Txt>
+      {session.replacementOwed ? (
+        <Txt role="caption" tone="secondary" testID="exercise-edit-pending">
+          {t('strength.editsPending')}
+        </Txt>
+      ) : null}
+      {session.replacementParked ? (
+        <Txt role="caption" tone="secondary" testID="exercise-edit-parked">
+          {t('strength.editsParked', { reason: session.replacementParked })}
+        </Txt>
+      ) : null}
+
       {correct.isError || revert.isError || edit.isError ? (
         <ErrorState
           variant="inline"
@@ -299,7 +318,9 @@ export function ExerciseTable({
               groupIdx={groupIdx}
               name={group.name}
               isDark={isDark}
-              onOpenHistory={() => navigateTo(`/exercise/${group.exerciseCategory}`)}
+              onOpenHistory={() =>
+                navigateTo(exerciseHistoryPath(group.exerciseCategory, group.sets[0]?.exerciseName))
+              }
               onChange={() => void openPicker(groupIdx)}
               onRevert={
                 revertable.length > 0
@@ -360,11 +381,18 @@ export function ExerciseTable({
                   accessibilityRole="button"
                   onLongPress={() => toggle(set.setOrder)}
                   onPress={onPress}
-                  accessibilityLabel={
+                  accessibilityLabel={composeAccessibilityLabel(
                     phone && !selecting
                       ? t('strength.editSet.actions', { n: setIdx + 1 })
-                      : t('strength.selectSets')
-                  }
+                      : setTitle,
+                    set.repetitions != null && t('strength.repsCount', { count: set.repetitions }),
+                    set.weightKg != null && weight,
+                    set.durationSecs != null && time
+                  )}
+                  accessibilityActions={[{ name: SELECT_ACTION, label: t('strength.selectSets') }]}
+                  onAccessibilityAction={(event) => {
+                    if (event.nativeEvent.actionName === SELECT_ACTION) toggle(set.setOrder);
+                  }}
                   accessibilityState={{ selected: isSelected }}
                   hitSlop={SET_ROW_SLOP}
                   style={[

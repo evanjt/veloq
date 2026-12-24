@@ -17,4 +17,6 @@ If you have never opened it, read these in order. Each takes a couple of minutes
 - [The demo](the-demo/): a sample library to poke at before you commit to anything.
 - [A first look round](a-first-look-round/): the five tabs, and what lives on each.
 
+Updating from 0.4? [Coming from 0.4](coming-from-0-4/) lists what changed and where each change is explained.
+
 Once you are in, the other topics go further: [routes and sections](../routes-and-sections/), [maps and charts](../maps-and-charts/), [recording](../recording/) and [your data](../data/).

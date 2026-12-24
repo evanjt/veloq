@@ -34,12 +34,12 @@ class BasemapAssetPathTest {
   @Test
   fun the_versioned_renderer_resolves_under_the_asset_root() {
     assertEquals(
-      "basemap/renderer/maplibre-gl-5.19.0.js",
-      BasemapAssetPath.resolve("renderer/maplibre-gl-5.19.0.js")
+      "basemap/renderer/maplibre-gl-5.24.2.js",
+      BasemapAssetPath.resolve("renderer/maplibre-gl-5.24.2.js")
     )
     assertEquals(
-      "basemap/renderer/maplibre-gl-5.19.0.css",
-      BasemapAssetPath.resolve("renderer/maplibre-gl-5.19.0.css")
+      "basemap/renderer/maplibre-gl-5.24.2.css",
+      BasemapAssetPath.resolve("renderer/maplibre-gl-5.24.2.css")
     )
   }
 
@@ -76,14 +76,14 @@ class BasemapAssetPathTest {
     assertEquals("application/json", BasemapAssetPath.mimeFor("basemap/sprites/a/ofm.json"))
     assertEquals("image/png", BasemapAssetPath.mimeFor("basemap/sprites/a/ofm.png"))
     assertEquals("application/x-protobuf", BasemapAssetPath.mimeFor("basemap/fonts/a/0-255.pbf"))
-    assertEquals("text/javascript", BasemapAssetPath.mimeFor("basemap/renderer/maplibre-gl-5.19.0.js"))
-    assertEquals("text/css", BasemapAssetPath.mimeFor("basemap/renderer/maplibre-gl-5.19.0.css"))
+    assertEquals("text/javascript", BasemapAssetPath.mimeFor("basemap/renderer/maplibre-gl-5.24.2.js"))
+    assertEquals("text/css", BasemapAssetPath.mimeFor("basemap/renderer/maplibre-gl-5.24.2.css"))
   }
 
   @Test
   fun the_renderer_is_read_as_utf8_and_binary_files_name_no_charset() {
-    assertEquals("utf-8", BasemapAssetPath.encodingFor("basemap/renderer/maplibre-gl-5.19.0.js"))
-    assertEquals("utf-8", BasemapAssetPath.encodingFor("basemap/renderer/maplibre-gl-5.19.0.css"))
+    assertEquals("utf-8", BasemapAssetPath.encodingFor("basemap/renderer/maplibre-gl-5.24.2.js"))
+    assertEquals("utf-8", BasemapAssetPath.encodingFor("basemap/renderer/maplibre-gl-5.24.2.css"))
     assertNull(BasemapAssetPath.encodingFor("basemap/sprites/a/ofm.png"))
     assertNull(BasemapAssetPath.encodingFor("basemap/fonts/a/0-255.pbf"))
   }
@@ -92,7 +92,7 @@ class BasemapAssetPathTest {
   fun only_the_versioned_renderer_may_be_kept() {
     assertEquals(
       "public, max-age=31536000, immutable",
-      BasemapAssetPath.cacheControlFor("basemap/renderer/maplibre-gl-5.19.0.js")
+      BasemapAssetPath.cacheControlFor("basemap/renderer/maplibre-gl-5.24.2.js")
     )
     assertEquals("no-store", BasemapAssetPath.cacheControlFor("basemap/sprites/a/ofm.json"))
     assertEquals("no-store", BasemapAssetPath.cacheControlFor("basemap/fonts/a/0-255.pbf"))

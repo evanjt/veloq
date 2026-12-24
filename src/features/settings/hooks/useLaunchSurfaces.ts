@@ -1,10 +1,10 @@
 import { useEffect } from 'react';
 import Constants from 'expo-constants';
 
-import { useEngineStatus } from '@/shared/native/engineStatus';
 import { useAuthStore } from '@/shared/app/AuthStore';
 
 import { getSlidesSince, slideHolds } from '../components/whatsNew/slides';
+import { useGarminSignInUseful } from './useGarminSignInUseful';
 import { useBackupKeyUnsaved } from './useBackupKeyUnsaved';
 import { useSurfaceShown } from '../lib/experimental';
 import { launchSurfaces, quietPeriod, type LaunchSurfaces } from '../lib/launchSurfaces';
@@ -30,9 +30,9 @@ export function useLaunchSurfaces(): LaunchSurfaces {
   const takeSessionAsk = useWhatsNewStore((s) => s.takeSessionAsk);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const isDemoMode = useAuthStore((s) => s.isDemoMode);
-  const libraryRebuilt = useEngineStatus((s) => s.quarantineReport !== null);
   const shown = useSurfaceShown();
   const backupKeyUnsaved = useBackupKeyUnsaved();
+  const garminSignInUseful = useGarminSignInUseful();
   const currentVersion = Constants.expoConfig?.version ?? '';
 
   const surfaces = launchSurfaces({
@@ -44,10 +44,9 @@ export function useLaunchSurfaces(): LaunchSurfaces {
     currentVersion,
     missedSlideCount: lastSeenVersion
       ? getSlidesSince(lastSeenVersion).filter(
-          (slide) => shown(slide) && slideHolds(slide, { backupKeyUnsaved })
+          (slide) => shown(slide) && slideHolds(slide, { backupKeyUnsaved, garminSignInUseful })
         ).length
       : 0,
-    libraryRebuilt,
     restoreOffered,
     tourOpen,
     firstSyncSettled,

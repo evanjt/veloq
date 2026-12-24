@@ -11,7 +11,7 @@ interface CaptureAxes {
   locales: readonly string[];
 }
 
-export const DEFAULT_CAPTURE_AXES: CaptureAxes = {
+const DEFAULT_CAPTURE_AXES: CaptureAxes = {
   themes: ['light', 'dark'],
   scales: [1, 1.3, DENSE_TEXT_SCALE],
   locales: ['en-AU', 'de'],

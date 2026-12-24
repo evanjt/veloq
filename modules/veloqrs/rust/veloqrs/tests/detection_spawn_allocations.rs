@@ -48,6 +48,10 @@ fn count(bytes: usize) {
 
 struct Counting;
 
+#[allow(
+    unsafe_code,
+    reason = "the counting allocator is an unsafe impl of GlobalAlloc"
+)]
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         count(layout.size());

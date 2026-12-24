@@ -13,7 +13,7 @@ import { getEngine } from '@/shared/native/engine';
 import { useEngineStatus } from '@/shared/native/engineStatus';
 import type { EngineEvent } from '@/shared/native/useEngineSubscription';
 
-export interface SharedEngineRead<T> {
+interface SharedEngineRead<T> {
   /**
    * Counts the announcements on the channels, for as long as a reader is
    * mounted. It is declared ahead of the reader's own subscription, so the

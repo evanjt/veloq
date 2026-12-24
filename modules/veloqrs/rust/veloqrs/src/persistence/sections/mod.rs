@@ -70,7 +70,7 @@ pub(crate) use anchoring::anchoring_owed;
 pub use history::{
     DetectorGeneration, KIND_ARCHIVED, KIND_RESTORED, KIND_REVERTED, RetiredSection,
     SOURCE_CONSENSUS, SOURCE_EXACT, SOURCE_ORPHANED, SalvageCounts, SectionChange,
-    SectionGeometryVersion, SectionHistoryEvent, SectionLineage,
+    SectionGeometryVersion, SectionHistoryEvent, SectionLineage, UnreadCounts,
 };
 pub(crate) use identity::DurableSectionsHeld;
 pub(crate) use identity::SECTION_IDENTITY_KEY;
@@ -492,6 +492,17 @@ thread_local! {
 }
 
 impl PersistentEngine {
+    /// Set the user-made flag back on a drawn section a reset reference left
+    /// demoted. Such a row falls out of memory at the next detection, so rides
+    /// recorded after it never join it. A no-op once every drawn row is set.
+    pub(super) fn repair_drawn_sections_user_made(&self) -> SqlResult<usize> {
+        self.db.execute(
+            "UPDATE sections SET is_user_defined = 1
+             WHERE section_type = 'custom' AND is_user_defined = 0",
+            [],
+        )
+    }
+
     /// Load sections from database.
     pub(super) fn load_sections(&mut self) -> SqlResult<()> {
         self.sections.clear();
@@ -848,13 +859,18 @@ impl PersistentEngine {
     /// Evict specific activity IDs from the processed set (DB + in memory) so a
     /// GPS mutation forces the next detect to re-analyse just those activities,
     /// leaving the rest processed. A no-op for IDs not currently processed (e.g.
-    /// brand-new adds). Mirrors `clear_processed_activity_ids`: the in-memory set
+    /// brand-new adds), and it leaves the evidence cache alone when no id was
+    /// processed or folded into it, since a cut made without that activity
+    /// cannot be stale for it. Mirrors `clear_processed_activity_ids`: the in-memory set
     /// is only mutated when the DB delete commits, so memory can't disagree with
     /// disk after a failed write.
     pub(crate) fn evict_processed_activity_ids(&mut self, activity_ids: &[String]) {
         if activity_ids.is_empty() {
             return;
         }
+        let touches_cache = activity_ids.iter().any(|id| {
+            self.processed_activity_ids.contains(id) || self.cache_folded_ids.contains(id)
+        });
         let tx = match crate::persistence::WriteTxn::begin(&self.db) {
             Ok(tx) => tx,
             Err(e) => {
@@ -880,8 +896,11 @@ impl PersistentEngine {
             }
             // A mutated activity's cluster in the evidence cache is now stale and
             // the cache cannot drop one member surgically, so clear the whole
-            // cache; the next detect cold-rebatches the correct pool.
-            self.invalidate_evidence_cache();
+            // cache; the next detect cold-rebatches the correct pool. An id the
+            // cache never folded has no cluster in it, so the cache stays.
+            if touches_cache {
+                self.invalidate_evidence_cache();
+            }
         } else {
             log::warn!("veloqrs: processed-id eviction failed; in-memory set left intact");
         }
@@ -1926,6 +1945,40 @@ mod tests {
             })
             .unwrap();
         assert_eq!(remaining, 0);
+    }
+
+    /// Scenario: an eviction names ids in each combination of processed and
+    /// folded into the evidence cache, as the ingest path does for new adds.
+    /// Expected behaviour: the cache drops when any id was processed or
+    /// folded, and stays warm for ids in neither or for an empty list.
+    #[test]
+    fn eviction_drops_the_evidence_cache_only_for_ids_it_holds() {
+        let cases: [(&str, &[&str], bool, bool, bool); 5] = [
+            ("processed and folded", &["a"], true, true, false),
+            ("folded, not processed", &["a"], false, true, false),
+            ("processed, not folded", &["a"], true, false, false),
+            ("neither", &["a"], false, false, true),
+            ("empty list", &[], true, true, true),
+        ];
+        for (name, ids, processed, folded, kept) in cases {
+            let mut engine = crate::persistence::PersistentEngine::in_memory().unwrap();
+            if processed {
+                engine
+                    .save_processed_activity_ids(&["a".to_string()])
+                    .unwrap();
+                engine.processed_activity_ids.insert("a".to_string());
+            }
+            engine.evidence_cache_folded_count();
+            if folded {
+                std::sync::Arc::make_mut(&mut engine.cache_folded_ids).insert("a".to_string());
+            }
+            // A bystander folded id proves the cache is kept, not just empty.
+            std::sync::Arc::make_mut(&mut engine.cache_folded_ids).insert("other".to_string());
+            let ids: Vec<String> = ids.iter().map(|s| s.to_string()).collect();
+            engine.evict_processed_activity_ids(&ids);
+            let kept_now = engine.evidence_cache_folded_count() > 0;
+            assert_eq!(kept_now, kept, "{name}");
+        }
     }
 }
 

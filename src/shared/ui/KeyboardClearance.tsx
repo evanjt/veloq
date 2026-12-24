@@ -10,6 +10,8 @@ import {
   StyleSheet,
   View,
   type KeyboardEvent,
+  type StyleProp,
+  type ViewStyle,
   type ViewInstance,
 } from 'react-native';
 import { useWindowInsets } from '@/shared/app/TopSafeAreaContext';
@@ -49,6 +51,43 @@ export function useKeyboardUp(): boolean {
     };
   }, []);
   return up;
+}
+
+/** The height of the keyboard while it is up, on either platform, and 0 otherwise. */
+export function useKeyboardHeight(): number {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    const shown = Keyboard.addListener('keyboardDidShow', (event) =>
+      setHeight(event.endCoordinates.height)
+    );
+    const hidden = Keyboard.addListener('keyboardDidHide', () => setHeight(0));
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, []);
+  return height;
+}
+
+/**
+ * Lifts a bottom sheet by the keyboard's height on both platforms. A sheet drawn in a transparent
+ * modal is no navigator sheet, so nothing else moves it clear of the keyboard.
+ */
+export function KeyboardLift({
+  children,
+  testID,
+  style,
+}: {
+  children: ReactNode;
+  testID?: string;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const height = useKeyboardHeight();
+  return (
+    <View testID={testID} style={[style, { paddingBottom: height }]}>
+      {children}
+    </View>
+  );
 }
 
 function KeyboardPadding({ children }: { children: ReactNode }) {

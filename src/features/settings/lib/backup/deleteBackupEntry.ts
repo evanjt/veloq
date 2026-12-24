@@ -1,7 +1,9 @@
 /**
- * Delete one listed backup the athlete chose, after a confirm. Only an entry
- * that `isUnattributedSnapshot` names is offered this, and only on a carrier
- * that can delete; the clean-up after a sign-in leaves such an entry alone.
+ * Delete one listed backup the athlete chose, after a confirm. Any entry that
+ * is not sealed is offered this, and only on a carrier that can delete: a plain
+ * record zip an earlier release left, or a snapshot `isUnattributedSnapshot`
+ * names, which the clean-up after a sign-in leaves alone. Nothing here deletes
+ * without the athlete's word.
  */
 
 import type { TFunction } from 'i18next';
@@ -10,6 +12,7 @@ import { confirmAction, inform } from '@/shared/ui/dialog';
 
 import type { BackupEntry, RestoreSource } from '../autobackup/backends';
 import { describeBackupFailure } from './backupFailure';
+import { isSealedBackupName } from './backupFileKind';
 import { isUnattributedSnapshot } from './backupEntryLabel';
 
 /** The delete handler for a row, or undefined when the row offers no delete. */
@@ -20,11 +23,14 @@ export function deleteActionFor(
   onDeleted: () => void
 ): (() => void) | undefined {
   const remove = backend.deleteBackup?.bind(backend);
-  if (!remove || !isUnattributedSnapshot(entry)) return undefined;
+  if (!remove || isSealedBackupName(entry.id)) return undefined;
+  const message = isUnattributedSnapshot(entry)
+    ? t('backup.deleteEntryMessage', { place: backend.name })
+    : t('backup.deletePlainEntryMessage', { place: backend.name });
   return () =>
     confirmAction({
       title: t('backup.deleteEntryTitle'),
-      message: t('backup.deleteEntryMessage', { place: backend.name }),
+      message,
       confirmLabel: t('backup.deleteEntryConfirm'),
       cancelLabel: t('common.cancel'),
       destructive: true,

@@ -59,4 +59,35 @@ describe('backupEntryLabel', () => {
     expect(backupEntryParts(bare, i18n.t).details).toBe('');
     expect(backupEntryLabel(bare, i18n.t)).toBe(formatDateTime(bare.timestamp));
   });
+
+  it('names the device that wrote the backup when the entry carries one', () => {
+    const fromTablet = { ...evening, deviceName: 'Pixel Tablet' };
+    expect(backupEntryLabel(fromTablet, i18n.t, 'Pixel 8')).toContain('Pixel Tablet');
+    expect(backupEntryParts(fromTablet, i18n.t, 'Pixel 8').details).toContain('Pixel Tablet');
+  });
+
+  it('says this phone when the entry was written by the device reading it', () => {
+    const mine = { ...evening, deviceName: 'Pixel 8' };
+    const label = backupEntryLabel(mine, i18n.t, 'Pixel 8');
+    expect(label).toContain('This phone');
+    expect(label).not.toContain('Pixel 8');
+  });
+
+  it('does not call another phone of the same name this phone, and tells the two apart', () => {
+    const other = { ...evening, deviceName: 'iPhone', installId: 'b2c3d4e5f6a7' };
+    const label = backupEntryLabel(other, i18n.t, 'iPhone', 'a1b2c3d4e5f6');
+    expect(label).not.toContain('This phone');
+    expect(label).toContain('iPhone');
+    expect(label).toContain('b2c3');
+  });
+
+  it('says this phone for an entry that carries this install id, whatever name it holds', () => {
+    const mine = { ...evening, deviceName: 'Old name', installId: 'a1b2c3d4e5f6' };
+    expect(backupEntryLabel(mine, i18n.t, 'New name', 'a1b2c3d4e5f6')).toContain('This phone');
+  });
+
+  it('shows no device for an entry written before the name was recorded', () => {
+    expect(backupEntryLabel(evening, i18n.t, 'Pixel 8')).toBe(backupEntryLabel(evening, i18n.t));
+    expect(backupEntryLabel(evening, i18n.t, 'Pixel 8')).not.toContain('This phone');
+  });
 });

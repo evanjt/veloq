@@ -37,6 +37,10 @@ pub struct FfiSectionCorrelation {
     /// A mover that did not hold after adjusting for the family: its interval
     /// excludes zero but Holm's step-down did not keep it.
     pub demoted: bool,
+    /// On the `hrv` row, the sources that gave the HRV of this direction's
+    /// attempts, so the card names them rather than the library's source.
+    /// Empty on every other row, and where no attempt read an HRV.
+    pub hrv_sources: Vec<crate::persistence::library_sources::FfiSourceKind>,
 }
 
 /// A correlation, or the reason there is none. An enum so a coefficient cannot

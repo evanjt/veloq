@@ -70,6 +70,9 @@ impl Phone {
 }
 
 impl Gate for Phone {
+    fn waits_on_phone(&self, _request: &str) -> bool {
+        false
+    }
     fn is_pinned(&self, fingerprint: &str) -> bool {
         self.linked.lock().unwrap().iter().any(|f| f == fingerprint)
     }
@@ -345,8 +348,8 @@ mod engine {
     use super::*;
     use crate::persistence::linked_devices;
     use crate::remote::service::{
-        certificate, direct_address, direct_announcement, direct_listen_on, direct_names,
-        direct_refused, disconnect, now, set_in_front,
+        certificate, direct_address, direct_addresses, direct_announcement, direct_listen_on,
+        direct_names, direct_refused, disconnect, now, rooms_connected_directly, set_in_front,
     };
     use serde_json::{Value, json};
     use veloq_link::request::hello_params;
@@ -421,6 +424,31 @@ mod engine {
         assert!(feed(&mut connection));
         direct_listen_on(false, loopback);
         assert_eq!(direct_address(), None);
+    }
+
+    /// Scenario: the phone listens on two addresses, as it does over a VPN.
+    /// Expected behaviour: the read returns both, in the order the system
+    /// listed them, and none once the listener closes.
+    #[test]
+    fn every_address_the_listeners_hold_is_returned() {
+        let _serial = crate::test_globals::serial_global_state();
+        fn two() -> Result<Vec<IpAddr>, String> {
+            Ok(vec![
+                "127.0.0.1".parse().unwrap(),
+                "127.0.0.2".parse().unwrap(),
+            ])
+        }
+        let dir = tempfile::TempDir::new().unwrap();
+        let client = Identity::generate().unwrap();
+        // The listeners open only while a linked device is held.
+        let _library = library(&dir, &[&client]);
+        let first = direct_listen_on(true, two).expect("the listeners open");
+        let held = direct_addresses();
+        assert_eq!(held.len(), 2, "both listeners are shown");
+        assert_eq!(held[0], first);
+        assert_eq!(held[1].ip(), "127.0.0.2".parse::<IpAddr>().unwrap());
+        direct_listen_on(false, two);
+        assert!(direct_addresses().is_empty());
     }
 
     /// Scenario: a direct client begins a connection while the registry holds an
@@ -709,17 +737,14 @@ mod engine {
             now(),
             [9; veloq_link::setup::NONCE_LEN],
         );
-        let answer = crate::remote::service::accept_offer_prepared(
-            &crate::remote::pairing::room_for(&SECRET, &browser, &phone),
-            &sealed,
-            |_| {
-                Ok((
-                    certificate().unwrap(),
-                    vec!["127.0.0.1".parse().unwrap()],
-                    None,
-                ))
-            },
-        )
+        let room = crate::remote::pairing::room_for(&SECRET, &browser, &phone);
+        let answer = crate::remote::service::accept_offer_prepared(&room, &sealed, |_| {
+            Ok((
+                certificate().unwrap(),
+                vec!["127.0.0.1".parse().unwrap()],
+                None,
+            ))
+        })
         .expect("the offer is answered");
         let answer = veloq_link::setup::open(
             &veloq_link::setup::setup_key(
@@ -759,6 +784,7 @@ mod engine {
         assert_ne!(both[0].id, both[1].id);
         let routes: Vec<_> = both.iter().map(|c| c.route.as_str()).collect();
         assert_eq!(routes, ["direct", "relay"]);
+        assert_eq!(rooms_connected_directly().unwrap(), [room.clone()]);
         assert!(both.iter().all(|c| c.since > 0.0));
         assert_eq!(both[0].remote_address.as_deref(), Some("127.0.0.1"));
 
@@ -774,6 +800,10 @@ mod engine {
         }
         assert_eq!(live()[0].id, both[1].id);
         assert!(feed(&mut second));
+        assert!(
+            rooms_connected_directly().unwrap().is_empty(),
+            "a relayed connection names no room"
+        );
         assert!(matches!(
             first.ask("feed.page", &json!({ "limit": 1 }), WAIT),
             Err(veloq_link::client::Error::Lost(Some(
@@ -785,6 +815,40 @@ mod engine {
         let deadline = Instant::now() + Duration::from_secs(3);
         while !live().is_empty() {
             assert!(Instant::now() < deadline, "still counted after ending");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        direct_listen_on(false, loopback);
+    }
+
+    /// Scenario: two clients are linked and only one of them dials the
+    /// listener.
+    /// Expected behaviour: the read names that client's room alone, the same
+    /// room the phone would wait in for it, and none once its connection ends.
+    #[test]
+    fn only_the_room_of_a_client_connected_to_the_listener_is_named() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let (near, far) = (Identity::generate().unwrap(), Identity::generate().unwrap());
+        let (phone, _) = library(&dir, &[&near, &far]);
+        let address = direct_listen_on(true, loopback).expect("opens");
+        assert!(rooms_connected_directly().unwrap().is_empty());
+
+        let mut connection = dial(&near, &phone, address, &SECRET, WAIT, utc_day(now())).unwrap();
+        assert!(feed(&mut connection));
+        let room = crate::remote::pairing::room_for(&SECRET, &near.fingerprint(), &phone);
+        assert_eq!(rooms_connected_directly().unwrap(), [room.clone()]);
+        let linked = crate::remote::service::linked_rooms().unwrap();
+        assert_eq!(linked.len(), 2);
+        assert!(
+            linked.contains(&room),
+            "the room named is one the phone waits in"
+        );
+
+        let id = crate::remote::service::live_connections()[0].1.id;
+        assert!(crate::remote::service::disconnect_connection(id));
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !rooms_connected_directly().unwrap().is_empty() {
+            assert!(Instant::now() < deadline, "still named after ending");
             std::thread::sleep(Duration::from_millis(20));
         }
         direct_listen_on(false, loopback);

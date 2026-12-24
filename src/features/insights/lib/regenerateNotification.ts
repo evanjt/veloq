@@ -13,7 +13,7 @@ interface RegenerateNotificationDeps {
 }
 
 /** The text posted, or null when the engine has nothing to say about the activity. */
-export async function regenerateNotification(
+async function regenerateNotification(
   activityId: string,
   name: string,
   deps: RegenerateNotificationDeps

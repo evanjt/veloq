@@ -14,7 +14,7 @@
  * one of those a run writes nothing. The key never passes through a log.
  */
 
-import { engine, type FfiBackupKey, type FfiSeal } from 'veloqrs';
+import { engine, settings, type FfiBackupKey, type FfiSeal } from 'veloqrs';
 
 import { platformKey } from '@/features/settings/lib/platformKey';
 import {
@@ -22,7 +22,7 @@ import {
   setBackupSealSource,
   setHeldBackupKeyIdSource,
 } from '@/features/settings/lib/backup/backupSeal';
-import { deviceAuthenticator } from '@/features/settings/lib/deviceAuthentication';
+import { deviceAuthenticator } from '@/shared/app/deviceAuthentication';
 import { inBackupSlot } from '@/features/settings/lib/backup/backupSlot';
 import { backupCarriers } from '@/features/settings/lib/autobackup/backends/carriers';
 import { retireBackupKey } from '@/features/settings/lib/autobackup/ridePacks';
@@ -32,6 +32,7 @@ import {
   RestoreRefusedError,
 } from '@/features/settings/lib/backup/restoreRefusal';
 import { appKeychainVault, secureStoreIo } from '@/shared/app/credentialKeychain';
+import { isEngineReady } from '@/shared/native/engine';
 import { readLibraryId } from '@/shared/native/libraryId';
 import { formatLocalDate } from '@/shared/time/localDay';
 import { fromHex, toHex } from '@/shared/format/hex';
@@ -47,6 +48,60 @@ export const backupKeyVault: BackupKeyVault = appKeychainVault(
   secureStoreIo,
   BACKUP_KEY_STORAGE_KEY
 );
+
+/**
+ * The engine setting naming the key id of the entry the keychain last held. It is
+ * kept outside the keychain so that a keystore that loses its key, and with it
+ * the entry, leaves a word that a key was held. Under `__`, so no record backup
+ * carries it and a restore never places it.
+ */
+export const BACKUP_KEY_ID_SETTING = '__backup_key_id';
+
+/**
+ * Where the marker is kept: the key id of the held entry and nothing else, so it
+ * opens nothing. Each call throws when the library cannot be read.
+ */
+export interface BackupKeyMarker {
+  read(): string | null;
+  write(keyId: string): void;
+  clear(): void;
+}
+
+function requireEngine(): void {
+  if (!isEngineReady()) throw new Error('The library is not open');
+}
+
+/** The marker in the open library's settings. */
+export const backupKeyMarker: BackupKeyMarker = {
+  read: () => {
+    requireEngine();
+    return settings.getSetting(BACKUP_KEY_ID_SETTING) || null;
+  },
+  write: (keyId) => {
+    requireEngine();
+    settings.setSetting(BACKUP_KEY_ID_SETTING, keyId);
+  },
+  clear: () => {
+    requireEngine();
+    settings.deleteSetting(BACKUP_KEY_ID_SETTING);
+  },
+};
+
+/**
+ * The keychain answers no entry while the marker names a key it held: the
+ * keystore lost the key, and no new key is made until the athlete asks for one.
+ */
+export class BackupKeyLostError extends Error {
+  constructor() {
+    super('The backup key this phone held is gone from its keychain');
+    this.name = 'BackupKeyLostError';
+  }
+}
+
+/** Whether a refusal is the keychain having lost the key it held. */
+export function isBackupKeyLost(error: unknown): boolean {
+  return error instanceof BackupKeyLostError;
+}
 
 const GROUP = 4;
 
@@ -72,10 +127,11 @@ interface PlatformKeys {
 
 /**
  * What a restore did about this phone's recovery key: `adopted` kept the one the athlete typed,
- * `older` made a new one because the record opened was not the newest, `platform` made a new one
+ * `older` made a new one because the record opened was not the newest, `unlisted` made a new one
+ * because the file names no destination to be the newest at, `platform` made a new one
  * because the platform key opened the restore, `unchanged` left a saved key alone.
  */
-export type AdoptOutcome = 'adopted' | 'older' | 'platform' | 'unchanged';
+export type AdoptOutcome = 'adopted' | 'older' | 'unlisted' | 'platform' | 'unchanged';
 
 /** How the athlete marked the recovery key saved: typed back, or declared. */
 export type SavedBy = 'typed' | 'declared';
@@ -218,7 +274,15 @@ export interface BackupKeyState {
   seal: FfiSeal | undefined;
   /** The recovery key is not yet saved, so no wrap is confirmed recoverable. */
   recoveryRequired: boolean;
+  /**
+   * The keychain lost the key it held, so none is sealed under until the
+   * athlete makes a new one.
+   */
+  lost: boolean;
 }
+
+/** The answer while the keychain has lost the key it held. */
+const LOST_STATE: BackupKeyState = { seal: undefined, recoveryRequired: true, lost: true };
 
 export function createBackupKeyOwner(deps: {
   engine: BackupKeyEngine;
@@ -250,6 +314,11 @@ export function createBackupKeyOwner(deps: {
    * Absent, the entry names no library and no key is changed for one.
    */
   libraryId?: (() => string | null) | undefined;
+  /**
+   * Names the key id the keychain holds, outside the keychain. Absent, an
+   * empty keychain is read as one that never held a key.
+   */
+  marker?: BackupKeyMarker | undefined;
 }) {
   const {
     engine,
@@ -262,6 +331,7 @@ export function createBackupKeyOwner(deps: {
     retireKey,
     inSlot,
     libraryId,
+    marker,
   } = deps;
   /** The key id of the entry last read or written, hex, or null while none is held. */
   let currentKeyId: string | null = null;
@@ -270,7 +340,11 @@ export function createBackupKeyOwner(deps: {
 
   /**
    * A read that throws is not an empty keychain: it is let through, so a
-   * locked or damaged entry never leads to a new key written over it.
+   * locked or damaged entry never leads to a new key written over it. Nor is
+   * every null one: an Android keystore that loses its key answers null for the
+   * entry it can no longer decrypt, so null means no entry is readable, and the
+   * marker says whether one was held. An entry that is read names itself in the
+   * marker, which repairs one an earlier build never wrote.
    */
   async function readEntry(): Promise<Entry | null> {
     const text = await vault.read();
@@ -278,13 +352,37 @@ export function createBackupKeyOwner(deps: {
       currentKeyId = null;
       return null;
     }
+    let entry: Entry;
     try {
-      const entry = JSON.parse(text) as Entry;
-      currentKeyId = entry.seal.keyId;
-      return entry;
+      entry = JSON.parse(text) as Entry;
     } catch {
       throw new Error('The backup key entry in the keychain could not be read');
     }
+    currentKeyId = entry.seal.keyId;
+    keepMarker(entry.seal.keyId);
+    return entry;
+  }
+
+  /**
+   * Name `keyId` in the marker unless it already does. A marker that cannot be
+   * written leaves the entry as it is: the next read tries again.
+   */
+  function keepMarker(keyId: string): void {
+    if (!marker) return;
+    try {
+      if (marker.read() !== keyId) marker.write(keyId);
+    } catch {
+      // empty-on-error: the entry is held either way, and the next read writes the marker.
+    }
+  }
+
+  /**
+   * Whether the keychain lost a key it held: the marker names one while no
+   * entry is readable. A marker that cannot be read throws, so no key is made
+   * over one that may be lost.
+   */
+  function heldKeyLost(): boolean {
+    return marker ? marker.read() !== null : false;
   }
 
   const listeners = new Set<() => void>();
@@ -292,6 +390,7 @@ export function createBackupKeyOwner(deps: {
   async function writeEntry(entry: Entry): Promise<void> {
     await vault.write(JSON.stringify(entry));
     currentKeyId = entry.seal.keyId;
+    keepMarker(entry.seal.keyId);
     holdForLinkExport?.(entry.savedOn === null ? null : deserialise(entry.seal));
     for (const listener of listeners) listener();
   }
@@ -305,13 +404,15 @@ export function createBackupKeyOwner(deps: {
   }
 
   function stateOf(entry: Entry): BackupKeyState {
-    return { seal: deserialise(entry.seal), recoveryRequired: entry.savedOn === null };
+    return { seal: deserialise(entry.seal), recoveryRequired: entry.savedOn === null, lost: false };
   }
 
   /**
    * The held key, or a new one: the data key and key id, the platform key where
    * the device keeps one, and the recovery key, written together. A second call
-   * returns the same key.
+   * returns the same key. When the keychain lost the key it held, the answer is
+   * lost and nothing is made: a key made then would seal backups under a
+   * recovery key the athlete never saw, while they believe theirs is saved.
    */
   let making: Promise<BackupKeyState> | null = null;
 
@@ -333,6 +434,7 @@ export function createBackupKeyOwner(deps: {
     const held = await readEntry();
     const library = readLibrary();
     if (held) return stateOf(await keyForLibrary(held, library));
+    if (heldKeyLost()) return LOST_STATE;
     const made = await makeSealedKey();
     const entry: Entry = {
       seal: serialise(made.seal),
@@ -404,6 +506,17 @@ export function createBackupKeyOwner(deps: {
     await ensureBackupKey();
   }
 
+  /**
+   * The seal a record run writes under, for the run's seal source: the held key
+   * once its recovery key is saved, `withheld` until then and while the key is
+   * lost. A run happens only with a carrier on, so a run with no key held is
+   * the upgrade from a plain backup.
+   */
+  async function runSeal(): Promise<FfiSeal | typeof SEAL_WITHHELD> {
+    await upgradeExistingBackup({ carrierOn: true });
+    return (await sealForRun()) ?? SEAL_WITHHELD;
+  }
+
   async function recoveryStatus(): Promise<RecoveryStatus> {
     const held = await readEntry();
     if (!held?.savedOn) return { saved: false };
@@ -432,11 +545,13 @@ export function createBackupKeyOwner(deps: {
    * The recovery key as the screen shows it, once the device's authentication
    * agrees. A library with no key yet gets one here, as its first run would
    * make it, so the key can be saved before that run. Null when the
-   * authentication refuses.
+   * authentication refuses. Refuses with `BackupKeyLostError` when the
+   * keychain lost the key it held, so the screen says so rather than showing
+   * a new key as if it were the one saved.
    */
   async function showRecoveryKey(): Promise<ShownRecoveryKey | null> {
     if (!(await authenticate())) return null;
-    if (!(await readEntry())) await ensureBackupKey();
+    if (!(await readEntry()) && (await ensureBackupKey()).lost) throw new BackupKeyLostError();
     const held = await readEntry();
     if (!held) return null;
     const shown = held.pending ?? held;
@@ -448,10 +563,12 @@ export function createBackupKeyOwner(deps: {
   }
 
   /**
-   * A new key for a phone whose entry cannot be read, asked behind the device's
-   * authentication and only on the athlete's tap. The unreadable entry is kept
-   * until the new one is written, and nothing is retired because its key id is
-   * unknown. Null when the device refuses. The new key is not saved yet.
+   * A new key for a phone whose entry cannot be read, or whose keychain lost
+   * it, asked behind the device's authentication and only on the athlete's
+   * tap. The unreadable entry is kept until the new one is written. Nothing is
+   * retired: an unreadable entry's key id is unknown, and a lost key's backups
+   * still open with the recovery key the athlete wrote down. Null when the
+   * device refuses. The new key is not saved yet.
    */
   async function makeNewKeyForUnreadable(): Promise<ShownRecoveryKey | null> {
     if (!(await authenticate())) return null;
@@ -615,7 +732,7 @@ export function createBackupKeyOwner(deps: {
    * never adopted, so two phones never write the same key id's months.
    *
    * The key is kept only when the record it opened is the newest at its
-   * destination (`newest`): a key typed from an older restore point may belong to
+   * destination (`newest`, undefined for a file that names no destination, which is never adopted): a key typed from an older restore point may belong to
    * a retired or leaked record, and making it this phone's key would carry it
    * forward. Then, and when no key was typed (a restore the platform key opened),
    * this phone makes a new key at its first run, which the athlete saves. A held
@@ -623,7 +740,10 @@ export function createBackupKeyOwner(deps: {
    * Nothing changes when the held key is already saved or the keychain cannot be
    * read.
    */
-  async function adoptTypedRecoveryKey(keyId: string, newest: boolean): Promise<AdoptOutcome> {
+  async function adoptTypedRecoveryKey(
+    keyId: string,
+    newest: boolean | undefined
+  ): Promise<AdoptOutcome> {
     const typed = opened.get(keyId);
     const run = inSlot ?? (<T>(write: () => Promise<T>) => write());
     return run(async () => {
@@ -635,6 +755,7 @@ export function createBackupKeyOwner(deps: {
       }
       if (held?.savedOn) return 'unchanged';
       if (typed === undefined) return 'platform';
+      if (newest === undefined) return 'unlisted';
       if (!newest) return 'older';
       const recoveryKey = normalise(typed);
       await writeEntry({
@@ -657,23 +778,37 @@ export function createBackupKeyOwner(deps: {
     return currentKeyId;
   }
 
-  /** Remove the entry, as sign-out and a wipe do. Archives keep their wraps. */
+  /**
+   * Remove the entry, as sign-out and a wipe do. Archives keep their wraps. The
+   * marker goes first, so a removal that stops half way leaves an entry the next
+   * read names again. A marker that cannot be cleared is a closed library's,
+   * and the wipe that closed it takes its settings with it.
+   */
   async function removeBackupKey(): Promise<void> {
     opened.clear();
     currentKeyId = null;
+    try {
+      marker?.clear();
+    } catch {
+      // empty-on-error: a wipe removes the library's settings with it, and the entry still goes.
+    }
     await vault.remove();
     holdForLinkExport?.(null);
     for (const listener of listeners) listener();
   }
 
-  /** The recovery keys held for a key id: one that opened it this session, or this library's own. */
+  /**
+   * The recovery keys held for a key id: one that opened it this session, or this library's own.
+   * The library's key is offered for any id, since adopting a typed key gives the phone a new key
+   * id under the same recovery key, so a ledger still naming the old id has to find it. The
+   * engine refuses a key that does not open the record.
+   */
   async function heldRecoveryKeys(keyId: string): Promise<string[]> {
     // empty-on-error: an unreadable keychain only skips the silent try.
     const held = await readEntry().catch(() => null);
-    const known = [
-      opened.get(keyId),
-      held && held.seal.keyId === keyId ? held.recoveryKey : undefined,
-    ].filter((key): key is string => key !== undefined);
+    const known = [opened.get(keyId), held?.recoveryKey].filter(
+      (key): key is string => key !== undefined
+    );
     return [...new Set(known)];
   }
 
@@ -749,6 +884,7 @@ export function createBackupKeyOwner(deps: {
     ensureBackupKey,
     sealForRun,
     upgradeExistingBackup,
+    runSeal,
     recoveryStatus,
     recoveryTypedBack,
     recoverySetupDue,
@@ -788,15 +924,14 @@ export const backupKey = createBackupKeyOwner({
   inSlot: inBackupSlot,
   retireKey: (keyId) => retireBackupKey(keyId, backupCarriers),
   libraryId: readLibraryId,
+  marker: backupKeyMarker,
   now: () => new Date(),
   holdForLinkExport: (seal) => engine.holdLinkExportSeal(seal),
 });
 
 /**
  * Make every record run write under the held key, or write nothing until the
- * recovery key is saved, and Show ask the device's lock. A run happens only
- * with a carrier on, so a run with no key held is the upgrade from a plain
- * backup.
+ * recovery key is saved or while the key is lost, and Show ask the device's lock.
  */
 export function installBackupKey(): void {
   setRecoveryKeyAuthenticator(deviceAuthenticator);
@@ -808,8 +943,5 @@ export function installBackupKey(): void {
     // empty-on-error: a failed read holds no key, which refuses the sealed export.
     .catch(() => undefined);
   setHeldBackupKeyIdSource(() => backupKey.heldKeyId());
-  setBackupSealSource(async () => {
-    await backupKey.upgradeExistingBackup({ carrierOn: true });
-    return (await backupKey.sealForRun()) ?? SEAL_WITHHELD;
-  });
+  setBackupSealSource(() => backupKey.runSeal());
 }

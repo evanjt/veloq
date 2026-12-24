@@ -45,6 +45,8 @@ export type { ChartConfig, ChartTypeId } from './lib/chartConfig';
 export {
   activityEditForm,
   activityEditOf,
+  activityEditSourceForm,
+  changedActivityEditFields,
   isActivityEdited,
   saveActivityEdit,
 } from './lib/activityEdit';
@@ -100,3 +102,4 @@ declare module '@/shared/app/sheetRequest' {
     'sheets/stat-detail': { input: StatDetail; result: never };
   }
 }
+export { IntervalsAddsSheet } from './components/stats/IntervalsAddsSheet';

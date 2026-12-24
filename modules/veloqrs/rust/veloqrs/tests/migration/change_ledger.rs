@@ -539,16 +539,7 @@ pub const EVERY_OPEN: &[Change] = &[
 /// Each migration's file name, in the order the chain applies them, read from
 /// the list the engine compiles in.
 pub fn migration_names() -> Vec<&'static str> {
-    const SCHEMA: &str = include_str!("../../src/persistence/schema.rs");
-    let list = SCHEMA
-        .split("const MIGRATION_SQL: &[&str] = &[")
-        .nth(1)
-        .and_then(|rest| rest.split("];").next())
-        .expect("the migration list");
-    list.split("include_str!(\"../migrations/")
-        .skip(1)
-        .map(|entry| entry.split('"').next().expect("a file name"))
-        .collect()
+    veloqrs::PersistentEngine::migration_names()
 }
 
 /// Whether the ledger names what a carry loss reports, its table and column,

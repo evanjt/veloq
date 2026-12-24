@@ -1,8 +1,10 @@
 //! `veloq`: see `veloq --help`.
 
+#![forbid(unsafe_code)]
+
 use std::io::{BufRead, IsTerminal, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -10,7 +12,7 @@ use std::time::Duration;
 use clap::Parser;
 use serde_json::{Value, json};
 use veloq_cli::agent::Agent;
-use veloq_cli::args::{Cli, Command, Global, RELAY_LISTEN, RelayCli, moment};
+use veloq_cli::args::{Cli, Command, Global, RelayCli, moment};
 use veloq_cli::commands::{self, Answer, ExportAsk};
 use veloq_cli::copy::{self, HeldCopy};
 use veloq_cli::link::{self, Link};
@@ -20,7 +22,7 @@ use veloq_cli::serve::{DEFAULT_PORT, Phones, Site, bind, serve};
 use veloq_cli::watch::{self, Linked, Watch, notifier};
 use veloq_link::discovery::browse;
 use veloq_link::driver::{Driver, Options};
-use veloq_link::relay::{Notice, Observer};
+use veloq_link::relay::{Notice, Observer, Tls};
 use veloq_link_client::cli::clock;
 use veloq_link_client::saved::Saved;
 use veloq_link_client::ws::WsRelay;
@@ -35,7 +37,7 @@ fn main() -> ExitCode {
         let relay = RelayCli::parse_from(
             std::iter::once("veloq relay".to_owned()).chain(args.into_iter().skip(2)),
         );
-        return finish(relay_command(&relay.listen, relay.json), relay.json);
+        return finish(relay_command(&relay), relay.json);
     }
     let cli = Cli::parse();
     let json = cli.global.json;
@@ -67,13 +69,17 @@ fn state(global: &Global) -> PathBuf {
 
 /// The link over the kept pairing.
 fn kept(global: &Global) -> Result<Link<WsRelay>, String> {
-    let path = state(global);
-    let saved = link::load(&path)?;
+    kept_at(global, &state(global))
+}
+
+/// The link over the pairing kept at `path`.
+fn kept_at(global: &Global, path: &Path) -> Result<Link<WsRelay>, String> {
+    let saved = link::load(path)?;
     let (settings, endpoints) = global.reach().settings()?;
     let relay = WsRelay {
         base: endpoints.relay_base().into(),
     };
-    Ok(Link::new(relay, settings, saved, Some(path)))
+    Ok(Link::new(relay, settings, saved, Some(path.to_path_buf())))
 }
 
 /// The driver over the kept pairing, waiting at most `--wait-limit`.
@@ -169,29 +175,40 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Dash { no_mouse, no_copy } => dash(global, !no_mouse, no_copy),
-        Command::Agent => agent(global),
+        Command::Agent { pair } => agent(global, pair),
         Command::Methods => {
             list_methods(global.json);
             Ok(ExitCode::SUCCESS)
         }
         Command::Connect { port, no_open } => connect(port, no_open),
-        Command::Relay => relay_command(RELAY_LISTEN, global.json),
+        Command::Relay => relay_command(&RelayCli::parse_from(["veloq relay"])),
     }
 }
 
 /// Listen as a relay, saying what it is and how to reach it, then serve until the process ends.
-fn relay_command(listen: &str, json: bool) -> Result<ExitCode, String> {
+fn relay_command(options: &RelayCli) -> Result<ExitCode, String> {
+    let (listen, json) = (options.listen.as_str(), options.json);
+    let tls = match options.tls_files()? {
+        Some((cert, key)) => {
+            let read = |path: &Path| {
+                std::fs::read(path).map_err(|e| format!("could not read {}: {e}", path.display()))
+            };
+            Some(Tls::from_pem(&read(cert)?, &read(key)?)?)
+        }
+        None => None,
+    };
+    let secure = tls.is_some();
     let listener =
         TcpListener::bind(listen).map_err(|e| format!("could not listen on {listen}: {e}"))?;
     let bound = listener.local_addr().map_err(|e| e.to_string())?;
-    let address = relay_address(bound, network_address());
+    let address = relay_address(bound, network_address(), secure);
     if json {
         println!(
             "{}",
             json!({ "event": "listening", "listen": bound.to_string(), "address": address })
         );
     } else {
-        print!("{}", guidance(bound, address.as_deref()));
+        print!("{}", guidance(bound, address.as_deref(), secure));
         println!("Press Ctrl-C to stop.");
     }
     let observe: Observer = Arc::new(move |notice| {
@@ -208,7 +225,7 @@ fn relay_command(listen: &str, json: bool) -> Result<ExitCode, String> {
             println!("{words}");
         }
     });
-    veloq_link::relay::serve_forever_observed(listener, observe).map_err(|e| e.to_string())?;
+    veloq_link::relay::serve_forever_with(listener, observe, tls).map_err(|e| e.to_string())?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -225,8 +242,12 @@ fn network_address() -> Option<Ipv4Addr> {
 
 /// The relay address a phone or another computer dials for a relay bound to `bound`: `ws://` and
 /// the path a room id is appended to. A listener on every interface is dialled at this computer's
-/// network address, and when there is none, no address is named.
-fn relay_address(bound: SocketAddr, network: Option<Ipv4Addr>) -> Option<String> {
+/// network address, and when there is none, no address is named. A relay serving TLS is dialled
+/// by the name its certificate is for, which is not known here, so none is named.
+fn relay_address(bound: SocketAddr, network: Option<Ipv4Addr>, secure: bool) -> Option<String> {
+    if secure {
+        return None;
+    }
     let dial = if bound.ip().is_unspecified() {
         SocketAddr::new(IpAddr::V4(network?), bound.port())
     } else {
@@ -237,7 +258,7 @@ fn relay_address(bound: SocketAddr, network: Option<Ipv4Addr>) -> Option<String>
 
 /// What `veloq relay` says before it serves: what a relay is, the address to give the phone, the
 /// steps on the phone in its own words, and the command that pairs through it.
-fn guidance(bound: SocketAddr, address: Option<&str>) -> String {
+fn guidance(bound: SocketAddr, address: Option<&str>, secure: bool) -> String {
     let mut lines = vec![
         "This relay introduces a phone and a computer to each other. It carries no library data and writes nothing down.".to_owned(),
         String::new(),
@@ -252,6 +273,19 @@ fn guidance(bound: SocketAddr, address: Option<&str>) -> String {
             String::new(),
             "The address works on this network only. To reach this relay from elsewhere, put a TLS proxy in front of it and give the phone a wss:// address the internet can reach.".to_owned(),
         ]),
+        None if secure => {
+            let path = veloq_link::relay::PATH;
+            let port = bound.port();
+            lines.extend([
+                format!(
+                    "This relay serves TLS on port {port}. Give the phone its address as wss://NAME:{port}{path}, where NAME is a name the certificate is for."
+                ),
+                "On the phone, open Settings, then Linked devices, then Advanced. Under Relay address, type that address and tap Save addresses.".to_owned(),
+                String::new(),
+                "Then pair this computer through the relay:".to_owned(),
+                format!("    veloq pair --relay wss://NAME:{port}{path}"),
+            ]);
+        }
         None => {
             let path = veloq_link::relay::PATH;
             let port = bound.port();
@@ -264,14 +298,45 @@ fn guidance(bound: SocketAddr, address: Option<&str>) -> String {
     lines.iter().map(|line| format!("{line}\n")).collect()
 }
 
-/// Answer an agent on stdio until it closes the pipe.
-fn agent(global: &Global) -> Result<ExitCode, String> {
-    link::load(&state(global))?;
-    Agent::new(|| kept(global))
+/// Answer an agent on stdio until it closes the pipe, or with `pair`, link the
+/// agent to the phone for reading and stop.
+fn agent(global: &Global, pair: bool) -> Result<ExitCode, String> {
+    let path = link::agent_path(&state(global));
+    if pair {
+        return agent_pair(global, &path);
+    }
+    link::load_agent(&path)?;
+    Agent::new(|| kept_at(global, &path))
         .serve(std::io::stdin().lock(), std::io::stdout().lock(), || {
             clock().1
         })
         .map_err(|e| e.to_string())?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Show the invitation for the agent to read the library, and keep the agent's
+/// pairing at `path`.
+fn agent_pair(global: &Global, path: &Path) -> Result<ExitCode, String> {
+    let (settings, endpoints) = global.reach().settings()?;
+    let mut relay = WsRelay {
+        base: endpoints.relay_base().into(),
+    };
+    let show = |text: &str| {
+        eprintln!(
+            "Scan this in Veloq, Linked devices, within two minutes. It lets an agent read your library:\n"
+        );
+        eprintln!(
+            "{}",
+            veloq_link_client::qr::render(text).unwrap_or_else(|e| e)
+        );
+    };
+    let hello = link::pair_agent(&mut relay, settings, clock().0, path, show)?;
+    let device = hello.device.unwrap_or_else(|| "the phone".into());
+    println!(
+        "Paired the agent with {device} (Veloq {}), reading only. The pairing is kept in {}.",
+        hello.app,
+        path.display()
+    );
     Ok(ExitCode::SUCCESS)
 }
 
@@ -509,7 +574,7 @@ mod tests {
     #[test]
     fn a_listener_on_every_interface_is_dialled_at_this_computers_address() {
         let bound: SocketAddr = "0.0.0.0:8787".parse().unwrap();
-        let address = relay_address(bound, Some(LAN)).unwrap();
+        let address = relay_address(bound, Some(LAN), false).unwrap();
         assert_eq!(address, "ws://192.0.2.10:8787/link/");
         assert!(!address.contains("0.0.0.0"));
         assert!(veloq_link::endpoints::valid_relay(&address));
@@ -518,7 +583,7 @@ mod tests {
     #[test]
     fn a_listener_on_one_address_is_dialled_there() {
         let bound: SocketAddr = "198.51.100.4:9000".parse().unwrap();
-        let address = relay_address(bound, None).unwrap();
+        let address = relay_address(bound, None, false).unwrap();
         assert_eq!(address, "ws://198.51.100.4:9000/link/");
         assert!(veloq_link::endpoints::valid_relay(&address));
     }
@@ -526,13 +591,13 @@ mod tests {
     #[test]
     fn without_a_network_address_none_is_named_rather_than_guessed() {
         let bound: SocketAddr = "0.0.0.0:8787".parse().unwrap();
-        assert_eq!(relay_address(bound, None), None);
+        assert_eq!(relay_address(bound, None, false), None);
     }
 
     #[test]
     fn the_guidance_names_the_phone_steps_and_the_pair_command() {
         let bound: SocketAddr = "0.0.0.0:8787".parse().unwrap();
-        let text = guidance(bound, Some("ws://192.0.2.10:8787/link/"));
+        let text = guidance(bound, Some("ws://192.0.2.10:8787/link/"), false);
         let shared: Value = serde_json::from_str(include_str!(
             "../../veloqrs/examples/link/relay-guidance.json"
         ))
@@ -556,8 +621,32 @@ mod tests {
     #[test]
     fn with_no_network_address_the_guidance_says_so() {
         let bound: SocketAddr = "0.0.0.0:8787".parse().unwrap();
-        let text = guidance(bound, None);
+        let text = guidance(bound, None, false);
         assert!(text.contains("No network address"), "{text}");
         assert!(!text.contains("0.0.0.0"), "{text}");
+    }
+
+    #[test]
+    fn a_relay_serving_tls_names_wss_and_no_plain_address() {
+        let bound: SocketAddr = "0.0.0.0:8787".parse().unwrap();
+        assert_eq!(relay_address(bound, Some(LAN), true), None);
+        let text = guidance(bound, None, true);
+        assert!(text.contains("wss://NAME:8787/link/"), "{text}");
+        assert!(!text.contains("ws://"), "{text}");
+        assert!(!text.contains("0.0.0.0"), "{text}");
+    }
+
+    #[test]
+    fn one_of_cert_and_key_without_the_other_is_refused_by_name() {
+        let parse = |args: &[&str]| {
+            RelayCli::parse_from(std::iter::once("veloq relay").chain(args.iter().copied()))
+        };
+        let missing_key = parse(&["--cert", "chain.pem"]).tls_files().unwrap_err();
+        assert!(missing_key.contains("--key"), "{missing_key}");
+        let missing_cert = parse(&["--key", "key.pem"]).tls_files().unwrap_err();
+        assert!(missing_cert.contains("--cert"), "{missing_cert}");
+        assert_eq!(parse(&[]).tls_files(), Ok(None));
+        let both = parse(&["--cert", "a.pem", "--key", "b.pem"]);
+        assert!(both.tls_files().unwrap().is_some());
     }
 }

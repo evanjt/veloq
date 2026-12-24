@@ -11,7 +11,7 @@ import React from 'react';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { RetiredKeyHolds } from '@/features/settings/components/backup/RetiredKeyHolds';
 import { RetiredKeyDestinations } from '@/features/settings/components/RetiredKeyDestinations';
-import { confirmAction } from '@/shared/ui/dialog';
+import { confirmAction, inform } from '@/shared/ui/dialog';
 
 const mockHolds = jest.fn();
 const mockGetBack = jest.fn(async (_keyId: string, _destination: string) => true);
@@ -72,6 +72,20 @@ describe('the retired key holds on the backup page', () => {
 
     await waitFor(() => expect(mockGetBack).toHaveBeenCalledWith('0102', 'webdav'));
     await waitFor(() => expect(queryByTestId('backup-retired-holds')).toBeNull());
+  });
+
+  it('says why when Get them back could not restore anything', async () => {
+    mockGetBack.mockResolvedValueOnce(false);
+    const { getByTestId } = render(<RetiredKeyHolds />);
+
+    fireEvent.press(getByTestId('backup-retired-get-back-0102-webdav'));
+
+    await waitFor(() =>
+      expect(inform).toHaveBeenCalledWith({
+        title: 'backup.retiredHoldFailed',
+        message: 'backup.retiredGetBackFailed:{"destination":"name:webdav"}',
+      })
+    );
   });
 
   it('deletes the old set only after the athlete confirms', async () => {

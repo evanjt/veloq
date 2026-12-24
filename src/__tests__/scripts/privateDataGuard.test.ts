@@ -47,7 +47,13 @@ function commit(root: string, message: string) {
 
 function run(cmd: string, args: string[], root: string, input = ''): number {
   try {
-    execFileSync(cmd, args, { cwd: root, env: gitFreeEnv(), input, stdio: 'pipe' });
+    // The push gate has its own suite, so a push of main here must not run it.
+    execFileSync(cmd, args, {
+      cwd: root,
+      env: { ...gitFreeEnv(), VELOQ_PUSH_GATE_BRANCH: 'no-such-branch' },
+      input,
+      stdio: 'pipe',
+    });
     return 0;
   } catch (error) {
     return (error as { status: number }).status;
@@ -335,6 +341,10 @@ describe('pre-push', () => {
     copyFileSync(
       join(ROOT, 'scripts/check-submodule-pin-pushed.sh'),
       join(root, 'scripts/check-submodule-pin-pushed.sh')
+    );
+    copyFileSync(
+      join(ROOT, 'scripts/check-push-gate.sh'),
+      join(root, 'scripts/check-push-gate.sh')
     );
     commit(root, 'hook');
     return root;

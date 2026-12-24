@@ -9,7 +9,8 @@
  * reaches the engine apart from the others, in milliseconds, with no samples
  * joined here; a sync state saved before the series went apart reads as a
  * first read once; a series type granted after sessions were stored, or one
- * no saved state records, reads every session again once, after the changes.
+ * no saved state records, reads every session again once, after the changes;
+ * the history grant added later reads every session again once, with no bound.
  *
  * Over two nights of sleep sessions, resting heart rate, RMSSD and body
  * weight, each local day is handed over once, HRV carries the method `rmssd`,
@@ -77,6 +78,11 @@ function fixture(overrides: Partial<HealthPlatform> = {}) {
   const stored: { source: FfiSourceKind; json: Stored }[] = [];
   const removed: { source: FfiSourceKind; id: string }[] = [];
   const engine = {
+    storeHealthSessions: jest.fn(async (source: FfiSourceKind, jsons: string[]) => {
+      const outcomes: unknown[] = [];
+      for (const json of jsons) outcomes.push(await engine.storeHealthSession(source, json));
+      return outcomes;
+    }),
     storeHealthSession: jest.fn(async (source: FfiSourceKind, json: string) => {
       stored.push({ source, json: JSON.parse(json) as Stored });
     }),
@@ -84,6 +90,9 @@ function fixture(overrides: Partial<HealthPlatform> = {}) {
       removed.push({ source, id });
     }),
     recentHealthSessions: jest.fn(async (_source: FfiSourceKind, _now: number) => [] as string[]),
+    settleUnseenHealthSessions: jest.fn(
+      async (_source: FfiSourceKind, _seen: string[], _from: number, _to: number) => 0
+    ),
   };
   let memory: HealthSyncState = { token: null, lastSessionStart: null };
   const state = {
@@ -95,6 +104,7 @@ function fixture(overrides: Partial<HealthPlatform> = {}) {
   const platform: HealthPlatform = {
     routeGranted: async () => true,
     seriesGranted: async () => [],
+    historyGranted: async () => false,
     requestRoute: jest.fn(async () => null),
     readSession: jest.fn(async (id: string) => session(id, 1000)),
     changesToken: jest.fn(async () => 'token-1'),
@@ -122,6 +132,20 @@ describe('syncHealthConnect', () => {
     await syncHealthConnect(f.platform, f.engine, f.state);
     expect(f.stored.map((s) => s.json.recordId)).toEqual(['a', 'b', 'c']);
     expect(f.stored.every((s) => s.source === HEALTH_CONNECT_SOURCE)).toBe(true);
+    expect(f.memory()).toEqual({ token: 'token-1', lastSessionStart: 3000 });
+  });
+
+  it('stores a page of sessions with no changed key on any, and moves the token', async () => {
+    const f = fixture({
+      readSessions: jest.fn(async () => ({
+        sessions: [session('a', 1000), session('b', 2000), session('c', 3000)],
+        nextPageToken: undefined,
+      })),
+    });
+    await syncHealthConnect(f.platform, f.engine, f.state);
+    expect(f.engine.storeHealthSessions).toHaveBeenCalledTimes(1);
+    expect(f.stored.map((s) => s.json.recordId)).toEqual(['a', 'b', 'c']);
+    expect(f.stored.some((s) => 'changed' in s.json)).toBe(false);
     expect(f.memory()).toEqual({ token: 'token-1', lastSessionStart: 3000 });
   });
 
@@ -184,6 +208,40 @@ describe('syncHealthConnect', () => {
     expect(f.memory()).toEqual({ token: 'token-3', lastSessionStart: 4000 });
   });
 
+  it('sends a reported change with the ids deleted in the same report, and a repeat read without', async () => {
+    const f = fixture({
+      readChanges: jest.fn(async () => ({
+        upserted: [session('d', 4000)],
+        deletedIds: ['old'],
+        nextToken: 'token-3',
+        expired: false,
+      })),
+    });
+    await f.state.save({ token: 'token-2', lastSessionStart: 3000 });
+    await syncHealthConnect(f.platform, f.engine, f.state);
+    expect(f.stored.map((s) => s.json)).toEqual([
+      expect.objectContaining({ recordId: 'd', changed: ['old'] }),
+    ]);
+
+    const g = fixture({
+      readChanges: jest.fn(async () => ({
+        upserted: [session('e', 4000)],
+        deletedIds: [],
+        nextToken: 'token-3',
+        expired: false,
+      })),
+    });
+    await g.state.save({ token: 'token-2', lastSessionStart: 3000 });
+    await syncHealthConnect(g.platform, g.engine, g.state);
+    expect(g.stored[0]?.json).toHaveProperty('changed', []);
+
+    const h = fixture({
+      readSessions: jest.fn(async () => ({ sessions: [session('a', 1000)] })),
+    });
+    await syncHealthConnect(h.platform, h.engine, h.state);
+    expect(h.stored[0]?.json).not.toHaveProperty('changed');
+  });
+
   it('reaches the engine with a deletion by id', async () => {
     const f = fixture({
       readChanges: jest.fn(async () => ({
@@ -215,7 +273,7 @@ describe('syncHealthConnect', () => {
     expect(f.memory().token).toBe('token-3');
   });
 
-  it('re-reads from the last stored session start when the token expired', async () => {
+  it('re-reads from well before the last stored session start when the token expired', async () => {
     const readSessions = jest.fn(async () => ({
       sessions: [session('c', 3000)],
       nextPageToken: undefined,
@@ -229,13 +287,119 @@ describe('syncHealthConnect', () => {
         expired: true,
       })),
     });
-    await f.state.save({ token: 'old', lastSessionStart: 3000 });
+    await f.state.save({ token: 'old', lastSessionStart: 100 * 86400 });
     await syncHealthConnect(f.platform, f.engine, f.state);
     expect(readSessions).toHaveBeenCalledWith(
-      expect.objectContaining({ fromUnix: 3000, includeRoute: true })
+      expect.objectContaining({ fromUnix: 10 * 86400, includeRoute: true })
     );
     expect(f.stored.map((s) => s.json.recordId)).toEqual(['c']);
     expect(f.memory().token).toBe('token-1');
+  });
+
+  it('settles held sessions an expired-token read did not see and reads a late, earlier one', async () => {
+    const lastStart = 100 * 86400;
+    const late = session('late', lastStart - 20 * 86400);
+    const readSessions = jest.fn(async () => ({
+      sessions: [late, session('kept', lastStart)],
+      nextPageToken: undefined,
+    }));
+    const f = fixture({
+      historyGranted: async () => true,
+      readSessions,
+      readChanges: jest.fn(async () => ({
+        upserted: [],
+        deletedIds: [],
+        nextToken: '',
+        expired: true,
+      })),
+    });
+    await f.state.save({
+      token: 'old',
+      lastSessionStart: lastStart,
+      seriesGranted: ['ReadHealthDataHistory'],
+    });
+    await syncHealthConnect(f.platform, f.engine, f.state);
+
+    const query = (readSessions.mock.calls[0] as unknown as [SessionQuery])[0];
+    expect(query.fromUnix).toBeLessThan(late.startUnix);
+    expect(f.stored.map((s) => s.json.recordId)).toEqual(['late', 'kept']);
+    const [source, seen, from] = f.engine.settleUnseenHealthSessions.mock.calls[0];
+    expect(source).toBe(HEALTH_CONNECT_SOURCE);
+    expect(seen).toEqual(['late', 'kept']);
+    expect(from).toBe(query.fromUnix);
+  });
+
+  it('settles nothing on a first read with no token, even with the history grant and an empty page', async () => {
+    const f = fixture({
+      historyGranted: async () => true,
+      readSessions: jest.fn(async () => ({ sessions: [], nextPageToken: undefined })),
+    });
+    await syncHealthConnect(f.platform, f.engine, f.state);
+    expect(f.engine.settleUnseenHealthSessions).not.toHaveBeenCalled();
+  });
+
+  it('settles nothing on a first read with no token that delivered sessions', async () => {
+    const f = fixture({
+      historyGranted: async () => true,
+      readSessions: jest.fn(async () => ({
+        sessions: [session('a', 5000)],
+        nextPageToken: undefined,
+      })),
+    });
+    await syncHealthConnect(f.platform, f.engine, f.state);
+    expect(f.engine.settleUnseenHealthSessions).not.toHaveBeenCalled();
+  });
+
+  it('settles nothing when an expired-token read delivered nothing', async () => {
+    const f = fixture({
+      historyGranted: async () => true,
+      readSessions: jest.fn(async () => ({ sessions: [], nextPageToken: undefined })),
+      readChanges: jest.fn(async () => ({
+        upserted: [],
+        deletedIds: [],
+        nextToken: '',
+        expired: true,
+      })),
+    });
+    await f.state.save({ token: 'old', lastSessionStart: 5000 });
+    await syncHealthConnect(f.platform, f.engine, f.state);
+    expect(f.engine.settleUnseenHealthSessions).not.toHaveBeenCalled();
+  });
+
+  it('settles nothing below the first session a read without the history grant delivered', async () => {
+    const f = fixture({
+      readChanges: jest.fn(async () => ({
+        upserted: [],
+        deletedIds: [],
+        nextToken: '',
+        expired: true,
+      })),
+      readSessions: jest.fn(async () => ({
+        sessions: [session('a', 5000), session('b', 9000)],
+        nextPageToken: undefined,
+      })),
+    });
+    await f.state.save({ token: 'old', lastSessionStart: 9000 });
+    await syncHealthConnect(f.platform, f.engine, f.state);
+    const [, , from] = f.engine.settleUnseenHealthSessions.mock.calls[0];
+    expect(from).toBe(5000);
+  });
+
+  it('settles nothing from a read that resumed part way through the history', async () => {
+    const f = fixture({
+      historyGranted: async () => true,
+      readSessions: jest.fn(async () => ({
+        sessions: [session('c', 3000)],
+        nextPageToken: undefined,
+      })),
+    });
+    await f.state.save({
+      token: 'old',
+      lastSessionStart: 3000,
+      resume: { token: 'token-0', fromUnix: null, pageToken: 'p2' },
+    });
+    await syncHealthConnect(f.platform, f.engine, f.state);
+    expect(f.engine.settleUnseenHealthSessions).not.toHaveBeenCalled();
   });
 
   it('stores a session without a route when the route permission is denied', async () => {
@@ -346,6 +510,28 @@ describe('syncHealthConnect', () => {
     expect(f.memory().token).toBe('token-2');
   });
 
+  it('stores the page reached after each page, before the next is asked for', async () => {
+    const pages = new Map<string | undefined, SessionPage>([
+      [undefined, { sessions: [session('a', 1000)], nextPageToken: 'p2' }],
+      ['p2', { sessions: [session('b', 2000)], nextPageToken: 'p3' }],
+      ['p3', { sessions: [session('c', 3000)], nextPageToken: undefined }],
+    ]);
+    const heldWhenAsked = new Map<string | undefined, HealthSyncState>();
+    const f = fixture();
+    f.platform.readSessions = jest.fn(async ({ pageToken }: SessionQuery) => {
+      heldWhenAsked.set(pageToken, structuredClone(f.memory()));
+      return pages.get(pageToken)!;
+    });
+    await syncHealthConnect(f.platform, f.engine, f.state);
+    expect(heldWhenAsked.get('p2')).toMatchObject({
+      token: null,
+      lastSessionStart: 1000,
+      resume: { token: 'token-1', fromUnix: null, pageToken: 'p2' },
+    });
+    expect(heldWhenAsked.get('p3')?.resume?.pageToken).toBe('p3');
+    expect(f.memory()).toEqual({ token: 'token-1', lastSessionStart: 3000 });
+  });
+
   it('carries a read stopped on a page on from that page, with the token it began with', async () => {
     mockSettings.clear();
     const pages = new Map<string | undefined, SessionPage>([
@@ -379,6 +565,65 @@ describe('syncHealthConnect', () => {
     });
   });
 
+  it('does not mark a type granted part way through a read as covered', async () => {
+    const pages = new Map<string | undefined, SessionPage>([
+      [undefined, { sessions: [session('a', 1000)], nextPageToken: 'p2' }],
+      ['p2', { sessions: [session('b', 2000)], nextPageToken: undefined }],
+    ]);
+    let failing = true;
+    let granted: string[] = [];
+    const readSessions = jest.fn(async ({ pageToken }: SessionQuery) => {
+      if (pageToken === 'p2' && failing) throw new Error('rate limit exceeded');
+      return pages.get(pageToken)!;
+    });
+    const f = fixture({ readSessions, seriesGranted: async () => granted });
+    await expect(syncHealthConnect(f.platform, f.engine, f.state)).rejects.toThrow('rate limit');
+
+    failing = false;
+    granted = ['Power'];
+    await syncHealthConnect(f.platform, f.engine, f.state);
+    expect(f.memory().seriesGranted).toBeUndefined();
+
+    readSessions.mockClear();
+    await syncHealthConnect(f.platform, f.engine, f.state);
+    expect(readSessions).toHaveBeenCalledWith(
+      expect.objectContaining({ fromUnix: undefined, pageToken: undefined })
+    );
+  });
+
+  it('settles the sessions of every page when an expired-token read is resumed', async () => {
+    const lastStart = 100 * 86400;
+    const pages = new Map<string | undefined, SessionPage>([
+      [undefined, { sessions: [session('a', lastStart)], nextPageToken: 'p2' }],
+      ['p2', { sessions: [session('b', lastStart - 1000)], nextPageToken: undefined }],
+    ]);
+    let failing = true;
+    const readSessions = jest.fn(async ({ pageToken }: SessionQuery) => {
+      if (pageToken === 'p2' && failing) throw new Error('rate limit exceeded');
+      return pages.get(pageToken)!;
+    });
+    const f = fixture({
+      historyGranted: async () => true,
+      readSessions,
+      readChanges: jest.fn(async () => ({
+        upserted: [],
+        deletedIds: [],
+        nextToken: '',
+        expired: true,
+      })),
+    });
+    await f.state.save({
+      token: 'old',
+      lastSessionStart: lastStart,
+      seriesGranted: ['ReadHealthDataHistory'],
+    });
+    await expect(syncHealthConnect(f.platform, f.engine, f.state)).rejects.toThrow('rate limit');
+    failing = false;
+    await syncHealthConnect(f.platform, f.engine, f.state);
+    const [, seen] = f.engine.settleUnseenHealthSessions.mock.calls[0];
+    expect([...seen].sort()).toEqual(['a', 'b']);
+  });
+
   it('reads nothing and stores nothing for an empty first read', async () => {
     const f = fixture();
     await syncHealthConnect(f.platform, f.engine, f.state);
@@ -409,6 +654,32 @@ describe('syncHealthConnect', () => {
       lastSessionStart: 4000,
       seriesGranted: ['HeartRate', 'Power'],
     });
+
+    await syncHealthConnect(f.platform, f.engine, f.state);
+    expect(readSessions).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads all history once, with no start bound, when the history grant arrives', async () => {
+    let history = false;
+    const readSessions = onePage(session('a', 1000), session('d', 4000));
+    const f = fixture({
+      seriesGranted: async () => ['HeartRate', 'Power'],
+      historyGranted: async () => history,
+      readSessions,
+    });
+    await f.state.save({
+      token: 'token-2',
+      lastSessionStart: 4000,
+      seriesGranted: ['HeartRate', 'Power'],
+    });
+    await syncHealthConnect(f.platform, f.engine, f.state);
+    expect(readSessions).not.toHaveBeenCalled();
+
+    history = true;
+    await syncHealthConnect(f.platform, f.engine, f.state);
+    expect(readSessions).toHaveBeenCalledTimes(1);
+    expect(readSessions).toHaveBeenCalledWith(expect.objectContaining({ fromUnix: undefined }));
+    expect(f.memory().seriesGranted).toEqual(['HeartRate', 'Power', 'ReadHealthDataHistory']);
 
     await syncHealthConnect(f.platform, f.engine, f.state);
     expect(readSessions).toHaveBeenCalledTimes(1);
@@ -704,6 +975,40 @@ describe('syncHealthConnectWellness', () => {
       ([type]) => type === 'SleepSession'
     );
     expect(later[1][1].timeRangeFilter.startTime).not.toBe('1970-01-01T00:00:00.000Z');
+  });
+
+  it('reads the whole history once when the history grant arrives after the cursor moved', async () => {
+    const f = wellnessFixture();
+    await syncHealthConnectWellness(f.api, f.engine, f.store, '2026-03-12');
+    (f.api.readRecords as jest.Mock).mockClear();
+
+    f.setGranted([...Object.keys(RECORDS), 'ReadHealthDataHistory']);
+    await syncHealthConnectWellness(f.api, f.engine, f.store, '2026-03-12');
+    const calls = (f.api.readRecords as jest.Mock).mock.calls as unknown as [
+      string,
+      { timeRangeFilter: { startTime?: string } },
+    ][];
+    expect(calls.length).toBeGreaterThan(0);
+
+    (f.api.readRecords as jest.Mock).mockClear();
+    await syncHealthConnectWellness(f.api, f.engine, f.store, '2026-03-12');
+    const again = (f.api.readRecords as jest.Mock).mock.calls as unknown as typeof calls;
+    expect(again[0][1].timeRangeFilter.startTime).not.toBe(calls[0][1].timeRangeFilter.startTime);
+  });
+
+  it('reads the whole history once when Android reports the grant the library does not list', async () => {
+    const f = wellnessFixture();
+    await syncHealthConnectWellness(f.api, f.engine, f.store, '2026-03-12');
+    (f.api.readRecords as jest.Mock).mockClear();
+
+    f.api.historyAllowed = async () => true;
+    await syncHealthConnectWellness(f.api, f.engine, f.store, '2026-03-12');
+    const calls = (f.api.readRecords as jest.Mock).mock.calls as unknown as [
+      string,
+      { timeRangeFilter: { startTime?: string } },
+    ][];
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls[0][1].timeRangeFilter.startTime).toBe('1970-01-01T00:00:00.000Z');
   });
 
   it('keeps the cursor when the engine refuses the days', async () => {

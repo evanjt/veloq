@@ -2,7 +2,7 @@
 
 use base64::Engine as _;
 use serde_json::Value;
-use veloq_link::window::{civil_from_days, days_from_civil};
+use veloq_link::window::{civil_from_days, days_from_civil, year_differs};
 
 const METRES_PER_MILE: f64 = 1_609.344;
 const METRES_PER_FOOT: f64 = 0.3048;
@@ -197,13 +197,23 @@ pub fn day_number(text: &str) -> Option<i64> {
     civil(text).map(|(year, month, day)| days_from_civil(year, month, day))
 }
 
-/// A text starting `YYYY-MM-DD` as `12 Jun`.
+/// A text starting `YYYY-MM-DD` as `12 Jun`, with a two-digit year, `12 Jun '24`,
+/// when it falls in another year than the reference day `on`.
 #[must_use]
-pub fn short_day(text: &str) -> String {
-    civil(text).map_or_else(
-        || NONE.to_owned(),
-        |(_, month, day)| format!("{day:>2} {}", month_name(month)),
-    )
+pub fn short_day(text: &str, on: &str) -> String {
+    let Some((year, month, day)) = civil(text) else {
+        return NONE.to_owned();
+    };
+    let name = month_name(month);
+    let short = format!("{day:>2} {name}");
+    let Some(reference) = day_number(on) else {
+        return short;
+    };
+    if name != NONE && year_differs(days_from_civil(year, month, day), reference) {
+        format!("{short} '{:02}", year.rem_euclid(100))
+    } else {
+        short
+    }
 }
 
 /// A member of a closed set as words: `quadriceps-left` as `quadriceps left`,
@@ -407,9 +417,9 @@ mod tests {
 
     #[test]
     fn days_are_read_from_a_date_with_or_without_a_time() {
-        assert_eq!(short_day("2024-06-12T09:00:00"), "12 Jun");
+        assert_eq!(short_day("2024-06-12T09:00:00", "2024-06-12"), "12 Jun");
         assert_eq!(day(Some(1_718_182_800.0)), "12 Jun 2024");
-        assert_eq!(short_day("2024-06"), NONE);
-        assert_eq!(short_day("2024-99-12"), format!("12 {NONE}"));
+        assert_eq!(short_day("2024-06", "2024-06-12"), NONE);
+        assert_eq!(short_day("2024-99-12", "2024-06-12"), format!("12 {NONE}"));
     }
 }

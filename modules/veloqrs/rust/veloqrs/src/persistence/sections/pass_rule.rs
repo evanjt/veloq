@@ -91,7 +91,9 @@ impl PersistentEngine {
             return;
         }
         let db_path = self.db_path.clone();
-        let install = crate::persistence::engine_install();
+        let install = self
+            .install_on_open
+            .unwrap_or_else(crate::persistence::engine_install);
         // Taken before the thread starts, so a read right after the open
         // already sees it running.
         let running = RecountRunning::begin(&db_path);

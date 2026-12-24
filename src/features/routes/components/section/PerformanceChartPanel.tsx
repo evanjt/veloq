@@ -118,6 +118,7 @@ interface PerformanceChartPanelProps extends Omit<
   onOpenLaps?: ((activityId: string) => void) | undefined;
   onSetAsReference?: ((activityId: string) => void) | undefined;
   referenceActivityId?: string | undefined;
+  referenceChosen?: boolean | undefined;
   /** The excluded attempts the engine holds back for the range and sport on screen. */
   excludedCount?: number | undefined;
   showExcluded?: boolean | undefined;
@@ -174,6 +175,7 @@ export function PerformanceChartPanel({
   onOpenLaps,
   onSetAsReference,
   referenceActivityId,
+  referenceChosen,
   excludedCount = 0,
   showExcluded = false,
   onToggleShowExcluded,
@@ -669,6 +671,7 @@ export function PerformanceChartPanel({
               progression={recordProgression[cardDirection]}
               recordsSettled={recordsSettled}
               referenceActivityId={referenceActivityId}
+              referenceChosen={referenceChosen}
               onSetAsReference={onSetAsReference}
               onOpenLaps={onOpenLaps}
               onCompare={

@@ -1,57 +1,59 @@
 /**
- * The one caller of `Alert.alert`. On Android a dialog raised without options
- * ignores system back and a scrim tap, and its buttons are placed by position
- * (the last is the positive one) whatever their style says. Every dialog here
- * can be dismissed unless the decision is `required`, a dismissal counts as the
- * cancel, and the cancel sits in the negative slot.
+ * The one place a dialog is raised. `DialogHost` draws it in the app's own style, over every
+ * screen, so a confirmation reads as Veloq on both platforms and never as the system alert. Every
+ * dialog can be dismissed unless the decision is `required`: back and a scrim tap count as the
+ * cancel, and the cancel is the one a caller names, never a guess by button position.
  *
- * `scripts/run-guards.mjs` refuses `Alert.alert` anywhere else, and a bare
- * "Error" as the title of a failure notice.
+ * `scripts/run-guards.mjs` refuses a bare "Error" as the title of a failure notice, and ESLint
+ * refuses `Alert.alert` anywhere in the app.
  *
  * While the app lock's screen covers the app, a dialog is held rather than shown over it, where
- * anyone holding the phone could read or answer it. The ones held are raised in the order they
- * came once the cover goes. The recorder is never covered, so a dialog there shows at once.
+ * anyone holding the phone could read or answer it. The ones held are raised one at a time in the
+ * order they came once the cover goes. The recorder is never covered, so a dialog there shows at
+ * once.
  */
-
-import { Alert, type AlertButton, type AlertOptions } from 'react-native';
 
 import { isLockCovered, whenUncovered } from '@/shared/app/appLock';
 
 import * as haptics from './haptics';
+import { useDialogs, type DialogButton, type DialogSpec } from './dialogQueue';
 
-type AlertArgs = [string, string | undefined, AlertButton[] | undefined, AlertOptions];
+export { useDialogs, type DialogButton, type DialogSpec } from './dialogQueue';
 
-const held: AlertArgs[] = [];
-
-function raiseHeld(): void {
-  while (held.length > 0) {
-    // A cover back before the queue ran holds the rest again.
-    if (isLockCovered()) {
-      void whenUncovered().then(raiseHeld);
-      return;
-    }
-    Alert.alert(...(held.shift() as AlertArgs));
-  }
-}
-
-function raise(...args: AlertArgs): void {
-  if (held.length === 0 && !isLockCovered()) {
-    Alert.alert(...args);
+function pump(): void {
+  const { current, pending } = useDialogs.getState();
+  if (current !== null || pending.length === 0) return;
+  // A cover back before the queue ran holds the rest again.
+  if (isLockCovered()) {
+    void whenUncovered().then(pump);
     return;
   }
-  held.push(args);
-  if (held.length === 1) void whenUncovered().then(raiseHeld);
+  useDialogs.setState({ current: pending[0] as DialogSpec, pending: pending.slice(1) });
 }
 
-function dismissal(required: boolean | undefined, onDismiss?: () => void): AlertOptions {
-  if (required) return { cancelable: false };
-  return { cancelable: true, onDismiss };
+function raise(spec: DialogSpec): void {
+  useDialogs.setState((state) => ({ pending: [...state.pending, spec] }));
+  pump();
+}
+
+/** Closes the dialog shown, then runs what the athlete chose. Returns the handler's result. */
+export function settleDialog(spec: DialogSpec, run?: () => unknown): unknown {
+  if (useDialogs.getState().current !== spec) return undefined;
+  useDialogs.setState({ current: null });
+  const result = run?.();
+  pump();
+  return result;
+}
+
+/** Back and a scrim tap: the cancel, unless the decision is required. */
+export function dismissDialog(spec: DialogSpec): void {
+  if (spec.required) return;
+  settleDialog(spec, spec.onDismiss);
 }
 
 /**
  * The accept of a destructive action is felt here, ahead of its handler, so a
- * caller never has to remember the impact and cannot forget it. The handler's
- * result is returned so an awaited async confirm finishes before the caller moves on.
+ * caller never has to remember the impact and cannot forget it.
  */
 function accept<Result>(destructive: boolean | undefined, onPress: () => Result): () => Result {
   if (!destructive) return onPress;
@@ -75,21 +77,22 @@ export interface ConfirmActionArgs {
   required?: boolean;
 }
 
-/** Ask before one action. Cancel goes first so Android shows the action as positive. */
+/** Ask before one action. */
 export function confirmAction(args: ConfirmActionArgs): void {
-  raise(
-    args.title,
-    args.message,
-    [
-      { text: args.cancelLabel, style: 'cancel', onPress: args.onCancel },
+  raise({
+    title: args.title,
+    message: args.message,
+    buttons: [
+      { text: args.cancelLabel, role: 'cancel', onPress: args.onCancel },
       {
         text: args.confirmLabel,
-        style: args.destructive ? 'destructive' : 'default',
+        role: args.destructive ? 'destructive' : 'default',
         onPress: accept(args.destructive, args.onConfirm),
       },
     ],
-    dismissal(args.required, args.onCancel)
-  );
+    required: args.required ?? false,
+    onDismiss: args.onCancel,
+  });
 }
 
 export interface ChoiceAction {
@@ -101,9 +104,9 @@ export interface ChoiceAction {
 export interface ChooseActionArgs {
   title: string;
   message?: string;
-  /** One or two actions, the primary last: Android shows the last as positive. */
+  /** One or two actions, the primary last. */
   actions: [ChoiceAction] | [ChoiceAction, ChoiceAction];
-  /** A Cancel button, placed just before the primary so Android shows it as negative. */
+  /** A Cancel button, placed just before the primary. */
   cancelLabel?: string;
   /** Runs on Cancel and on a dismissal by back or a scrim tap. */
   onCancel?: () => void;
@@ -112,19 +115,25 @@ export interface ChooseActionArgs {
 
 /** Ask between two actions, or one with a way back that is not Cancel's alone. */
 export function chooseAction(args: ChooseActionArgs): void {
-  const buttons: AlertButton[] = args.actions.map((action) => ({
+  const buttons: DialogButton[] = args.actions.map((action) => ({
     text: action.label,
-    style: action.destructive ? 'destructive' : 'default',
+    role: action.destructive ? 'destructive' : 'default',
     onPress: accept(action.destructive, action.onPress),
   }));
   if (args.cancelLabel !== undefined) {
     buttons.splice(buttons.length - 1, 0, {
       text: args.cancelLabel,
-      style: 'cancel',
+      role: 'cancel',
       onPress: args.onCancel,
     });
   }
-  raise(args.title, args.message, buttons, dismissal(args.required, args.onCancel));
+  raise({
+    title: args.title,
+    message: args.message,
+    buttons,
+    required: args.required ?? false,
+    onDismiss: args.onCancel,
+  });
 }
 
 export type InformArgs = {
@@ -133,7 +142,7 @@ export type InformArgs = {
   message?: string;
 } & (
   | { dismissLabel?: undefined; onDismiss?: undefined }
-  /** A handler needs its own button, since the platform's default one calls nothing. */
+  /** A handler needs its own button, since the host's default one calls nothing. */
   | { dismissLabel: string; onDismiss?: () => void }
 );
 
@@ -142,9 +151,14 @@ export type InformArgs = {
  * works opens with `openExplainer` instead.
  */
 export function inform(args: InformArgs): void {
-  const buttons: AlertButton[] | undefined =
-    args.dismissLabel === undefined
-      ? undefined
-      : [{ text: args.dismissLabel, onPress: args.onDismiss }];
-  raise(args.title, args.message, buttons, dismissal(false, args.onDismiss));
+  raise({
+    title: args.title,
+    message: args.message,
+    buttons:
+      args.dismissLabel === undefined
+        ? []
+        : [{ text: args.dismissLabel, role: 'default', onPress: args.onDismiss }],
+    required: false,
+    onDismiss: args.onDismiss,
+  });
 }

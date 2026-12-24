@@ -11,8 +11,8 @@ in the environment) and prints aggregates only:
   threshold pace, for runs and swims;
 - how many activities could be scored by power, heart rate or pace.
 
-The fit mirrors `critical_fit`, `eftp_of` and `pace_fit` in
-`persistence/fitness/curves_local.rs`.
+The fit is the one the engine no longer runs, kept here to measure what an
+estimate would have said against the figures a source set.
 
     set -a; . ../.env; set +a; python3 -I measure/threshold-rungs.py [cache-dir]
 """

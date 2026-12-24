@@ -8,7 +8,7 @@ import React, { useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { FfiStart } from 'veloqrs';
-import { readStartRows } from '@/features/auth/lib/startComparison';
+import { readStartRows } from '@/features/auth/light';
 import { openAddSource } from '@/shared/app/openAddSource';
 import { Button, SheetHeader } from '@/shared/ui';
 import { Txt } from '@/shared/ui/Txt';
@@ -24,7 +24,7 @@ export function IntervalsAddsSheet({ isDark, onClose }: IntervalsAddsSheetProps)
   const styles = themedStyles(makeStyles, isDark);
   // The comparison follows the phone's health store, not the library: one read per mount holds.
   const [kinds] = useState(
-    () => readStartRows().find((row) => row.start === FfiStart.Intervals)?.kindKeys ?? []
+    () => readStartRows(undefined).find((row) => row.start === FfiStart.Intervals)?.kindKeys ?? []
   );
 
   return (

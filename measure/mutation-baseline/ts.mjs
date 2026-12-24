@@ -11,7 +11,7 @@
 // swap that no core test fails is run again with the vault on, over those suites
 // and the vault suites that name the module. A test failing
 // before the swap is not counted. The file is restored after each run.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, appendFileSync, existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';

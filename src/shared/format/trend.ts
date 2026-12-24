@@ -20,7 +20,6 @@ import type { VerdictRung } from '@/theme';
 
 import { TREND_DEADBAND, TREND_POLARITY, type TrendMetric } from './trendTable.generated';
 
-export { TREND_DEADBAND, TREND_POLARITY };
 export type { TrendMetric };
 
 /** How far under a deadband a difference may land and still count as on it. */
@@ -70,7 +69,7 @@ export function trendOfMetric(
  * a chart axis and a metric with no polarity want; a judged surface draws
  * `trendGlyph`.
  */
-export function trendArrow(direction: TrendDirection): TrendGlyph {
+function trendArrow(direction: TrendDirection): TrendGlyph {
   if (direction === 'up') return '↑';
   if (direction === 'down') return '↓';
   return '→';

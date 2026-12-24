@@ -1,3 +1,5 @@
+import { smoothDataPoints } from '@/shared/math/smoothing';
+
 /**
  * What one wellness trend row states, and where its marker sits.
  *
@@ -12,6 +14,8 @@ export const WELLNESS_ROW_MIN_HEIGHT = 48;
 
 interface WellnessPoint {
   x: number;
+  /** The measurement method, where one row can hold two (HRV). */
+  method?: string | undefined;
   date: string;
   /** The smoothed value the line is drawn through. */
   value: number;
@@ -67,7 +71,11 @@ interface WellnessRowStats {
   average: number;
 }
 
-export function wellnessRowStats(points: readonly WellnessPoint[]): WellnessRowStats | null {
+export function wellnessRowStats(
+  all: readonly WellnessPoint[],
+  method?: string
+): WellnessRowStats | null {
+  const points = method === undefined ? all : all.filter((d) => d.method === method);
   if (points.length === 0) return null;
   let low = Infinity;
   let high = -Infinity;
@@ -99,4 +107,31 @@ export function wellnessRowDomain(
   const shortfall = minSpan - (max - min);
   if (shortfall <= 0) return { min, max };
   return { min: min - shortfall / 2, max: max + shortfall / 2 };
+}
+
+/** Consecutive points that share a method, in order. A point with no method joins its run. */
+export function methodRuns<T extends WellnessPoint>(points: readonly T[]): T[][] {
+  const runs: T[][] = [];
+  for (const point of points) {
+    const run = runs[runs.length - 1];
+    if (run && (run[0].method ?? null) === (point.method ?? null)) run.push(point);
+    else runs.push([point]);
+  }
+  return runs;
+}
+
+/** What a row draws for one run of a method: a line through two or more points, a dot for one. */
+export type RunMark<T extends WellnessPoint> =
+  { kind: 'line'; points: T[] } | { kind: 'dot'; point: T };
+
+/** One mark per run, so a lone reading between two runs of another method is still drawn. */
+export function runMarks<T extends WellnessPoint>(points: readonly T[]): RunMark<T>[] {
+  return methodRuns(points).map((run) =>
+    run.length === 1 ? { kind: 'dot', point: run[0] } : { kind: 'line', points: run }
+  );
+}
+
+/** Smooths each run of one method alone, so no window averages two methods. */
+export function smoothWithinMethod<T extends WellnessPoint>(points: T[], windowSize: number): T[] {
+  return methodRuns(points).flatMap((run) => smoothDataPoints(run, windowSize));
 }

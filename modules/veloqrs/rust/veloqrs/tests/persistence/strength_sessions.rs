@@ -93,6 +93,8 @@ fn recorded(key: &str) -> StrengthSession {
         current_set: None,
         rest_started_at: None,
         rest_target_secs: None,
+        paired_event_id: None,
+        line_id: None,
         heart_rate: Vec::new(),
         notes: Vec::new(),
     }
@@ -126,6 +128,7 @@ fn downloaded_copy() -> Vec<FitExerciseSet> {
             duration_secs: None,
             start_time: Some(1_000),
             corrected_from: None,
+            side: None,
         })
         .collect()
 }
@@ -336,7 +339,11 @@ fn live_with_one_done_set(engine: &PersistentEngine) {
     use veloqrs::persistence::strength_live::{LiveEdit, StartFrom};
     engine
         .start_live_strength_session(
-            &StartFrom::Plan(vec!["Goblet squat 16kg 3x10".to_string()]),
+            &StartFrom::Plan {
+                lines: vec!["Goblet squat 16kg 3x10".to_string()],
+                paired_event_id: None,
+                line_id: None,
+            },
             5_000,
         )
         .unwrap();
@@ -515,7 +522,11 @@ fn finishing_a_live_session_with_no_done_set_changes_nothing() {
     let engine = open(&dir);
     engine
         .start_live_strength_session(
-            &StartFrom::Plan(vec!["Goblet squat 16kg 3x10".to_string()]),
+            &StartFrom::Plan {
+                lines: vec!["Goblet squat 16kg 3x10".to_string()],
+                paired_event_id: None,
+                line_id: None,
+            },
             5_000,
         )
         .unwrap();
@@ -539,7 +550,11 @@ fn a_live_session_whose_only_done_set_is_a_warm_up_finishes_as_no_sets() {
     let engine = open(&dir);
     engine
         .start_live_strength_session(
-            &StartFrom::Plan(vec!["Goblet squat 16kg 3x10".to_string()]),
+            &StartFrom::Plan {
+                lines: vec!["Goblet squat 16kg 3x10".to_string()],
+                paired_event_id: None,
+                line_id: None,
+            },
             5_000,
         )
         .unwrap();

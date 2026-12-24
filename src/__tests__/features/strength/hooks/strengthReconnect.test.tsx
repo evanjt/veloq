@@ -13,7 +13,11 @@ import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { useExerciseSets, useStrengthReconnect } from '@/features/strength/hooks/useExerciseSets';
+import {
+  useExerciseSets,
+  useStrengthRemoteWrites,
+  useStrengthReconnect,
+} from '@/features/strength/hooks/useExerciseSets';
 import { getEngine } from '@/shared/native/engine';
 
 jest.mock('veloqrs', () =>
@@ -110,4 +114,30 @@ it('leaves a settled activity alone across the edge', async () => {
   await waitFor(() => expect(engine.getExerciseSets).toHaveBeenCalledTimes(2));
   expect(result.current.data).toEqual([]);
   expect(engine.fetchAndParseExerciseSets).not.toHaveBeenCalled();
+});
+
+/** Deliver one engine channel to every listener that subscribed to it. */
+function fireEngineChannel(channel: string) {
+  const subscribe = engine.subscribe as unknown as jest.Mock;
+  for (const [event, callback] of subscribe.mock.calls as [string, (p?: unknown) => void][]) {
+    if (event === channel) callback(undefined);
+  }
+}
+
+it('re-reads a settled card when a linked browser changes its workout', async () => {
+  engine.isFitProcessed.mockReturnValue(true);
+  const { result } = await renderHook(
+    () => {
+      useStrengthRemoteWrites();
+      return useExerciseSets('act1', 'WeightTraining');
+    },
+    { wrapper }
+  );
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(result.current.data).toEqual([]);
+
+  engine.getExerciseSets.mockReturnValue(sessionOf([{ reps: 12, done: true }]));
+  await act(async () => fireEngineChannel('strength'));
+
+  await waitFor(() => expect(result.current.data).toHaveLength(1));
 });

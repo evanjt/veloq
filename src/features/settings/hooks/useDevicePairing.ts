@@ -27,7 +27,10 @@ const GIVE_UP_MS = 130_000;
  * rights it asks. Only an accept pins it, holding the rights the athlete left
  * on. Dismissing the sheet declines.
  */
-export function useDevicePairing(onLinked: () => void, inviteCode?: string | undefined) {
+export function useDevicePairing(
+  onLinked: (once: boolean) => void,
+  inviteCode?: string | undefined
+) {
   const [phase, setPhase] = useState<PairingPhase>('idle');
   const room = useRef<string | null>(null);
   // What the invitation in progress says it is, `browser` or `computer`.
@@ -111,11 +114,13 @@ export function useDevicePairing(onLinked: () => void, inviteCode?: string | und
     (answered: PairingAnswer) => {
       // The screen left mid-ask has already cancelled the pairing and left the room.
       if (room.current === null) return;
+      // A link for one sitting never renews or sits beside another, so it wins over `asNew`.
       if (answered.accept && answered.once) remote.confirmPairingOnce(answered.granted);
+      else if (answered.accept && answered.asNew) remote.confirmPairingAsNew(answered.granted);
       else remote.confirmPairingGranting(answered.accept, answered.accept ? answered.granted : []);
       leaveRoom();
       setPhase('idle');
-      if (answered.accept) onLinked();
+      if (answered.accept) onLinked(answered.once);
     },
     [leaveRoom, onLinked]
   );

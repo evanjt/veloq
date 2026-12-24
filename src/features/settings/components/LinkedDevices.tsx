@@ -21,6 +21,7 @@ import {
   SwitchRow,
   TextField,
 } from '@/shared/ui';
+import { runSettingCommand } from '@/shared/storage/settingsStorage';
 import { confirmAction } from '@/shared/ui/dialog';
 import {
   readNotificationPermission,
@@ -41,6 +42,7 @@ import { scopeSummary } from '../lib/deviceLink/linkedDeviceScope';
 import { formatDateTime } from '@/shared/format/format';
 import { askForWakeNotifications } from '../lib/deviceLink/linkWake';
 import { remoteLink } from '../lib/deviceLink/remoteLinkSession';
+import { keepLinkNotices, scheduleLinkNotice } from '../lib/notifications/notificationService';
 import { LiveConnections } from './LiveConnections';
 import { QrScanner } from './QrScanner';
 import { SettingsCard } from './SettingsCard';
@@ -80,9 +82,16 @@ const RELAY_PROBE_KEYS = {
 
 type RelayProbe = keyof typeof RELAY_PROBE_KEYS;
 
-function readAddress(): string | null {
-  const bound = remote.directAddress();
-  return bound ? `${bound.address}:${bound.port}` : null;
+/** Every address the phone answers on, as the engine lists them, each as it is typed. */
+function readAddresses(): string[] {
+  return remote.directAddresses().map((bound) => `${bound.address}:${bound.port}`);
+}
+
+/** The same list keeps the same array, so a poll that finds nothing new renders nothing. */
+function sameList(previous: string[], next: string[]): string[] {
+  return previous.length === next.length && previous.every((item, i) => item === next[i])
+    ? previous
+    : next;
 }
 
 /** A blank address means the default, which the engine reads as unset. */
@@ -95,6 +104,20 @@ function readScreen(): FfiLinkedDevicesScreen {
   return remote.linkedDevicesScreen(CHANGES_LISTED, CONNECTIONS_LISTED);
 }
 
+/**
+ * The device a pairing has just linked or renewed. A renewal renews its link
+ * to now and a new link starts one, so the device renewed last is the one
+ * just paired, whichever it was.
+ */
+function justPaired(devices: readonly FfiLinkedDevice[]): FfiLinkedDevice | undefined {
+  let newest: FfiLinkedDevice | undefined;
+  for (const device of devices) {
+    if (device.expiresAt == null) continue;
+    if (newest === undefined || device.expiresAt > (newest.expiresAt ?? 0)) newest = device;
+  }
+  return newest;
+}
+
 /** The devices linked to this library, with remove, and the way to link one more. */
 export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined }) {
   const { t } = useTranslation();
@@ -102,6 +125,11 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
   const palette = isDark ? darkColors : colors;
   const [screen, setScreen] = useState<FfiLinkedDevicesScreen>(readScreen);
   const { browsers, refusedToday } = screen;
+  // A device unlinked by its own computer or lapsed is seen only in a fresh read, so each read takes
+  // the notices of devices the list no longer shows down.
+  useEffect(() => {
+    void keepLinkNotices(browsers.map(({ device }) => device.id));
+  }, [browsers]);
   const [explaining, setExplaining] = useState(false);
   const [code, setCode] = useState('');
   const [codeRefused, setCodeRefused] = useState(false);
@@ -114,13 +142,16 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
   const probeAsked = useRef(0);
 
   const [direct, setDirect] = useState(linkDirectOn);
-  const [address, setAddress] = useState<string | null>(() =>
-    linkDirectOn() ? readAddress() : null
+  const [addresses, setAddresses] = useState<string[]>(() =>
+    linkDirectOn() ? readAddresses() : []
   );
 
   useEffect(() => {
     if (!direct) return undefined;
-    const timer = setInterval(() => setAddress(readAddress()), ADDRESS_POLL_MS);
+    const timer = setInterval(
+      () => setAddresses((held) => sameList(held, readAddresses())),
+      ADDRESS_POLL_MS
+    );
     return () => clearInterval(timer);
   }, [direct]);
 
@@ -128,33 +159,47 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
     if (!setLinkDirect(value)) return;
     setDirect(value);
     remoteLink.refresh();
-    setAddress(value ? readAddress() : null);
+    setAddresses(value ? readAddresses() : []);
   };
 
   const reload = useCallback(() => {
-    setScreen(readScreen());
+    const next = readScreen();
+    setScreen(next);
     remoteLink.refresh();
+    return next;
   }, []);
   const { outcome, request } = useNotificationPermission();
-  const linked = useCallback(() => {
-    reload();
-    void askForWakeNotifications({
-      read: readNotificationPermission,
-      confirm: () =>
-        new Promise<boolean>((resolve) =>
-          confirmAction({
-            title: t('remoteLink.notifyAskTitle'),
-            message: t('remoteLink.notifyAsk'),
-            confirmLabel: t('common.allow'),
-            cancelLabel: t('common.cancel'),
-            required: true,
-            onConfirm: () => resolve(true),
-            onCancel: () => resolve(false),
-          })
-        ),
-      request: requestNotificationPermissionOutcome,
-    });
-  }, [reload, t]);
+  const linked = useCallback(
+    (once: boolean) => {
+      const paired = justPaired(reload().browsers.map(({ device }) => device));
+      // A link for one sitting ends within hours, so no day-after notice says it is still linked.
+      if (once) return;
+      void askForWakeNotifications({
+        read: readNotificationPermission,
+        confirm: () =>
+          new Promise<boolean>((resolve) =>
+            confirmAction({
+              title: t('remoteLink.notifyAskTitle'),
+              message: t('remoteLink.notifyAsk'),
+              confirmLabel: t('common.allow'),
+              cancelLabel: t('common.cancel'),
+              required: true,
+              onConfirm: () => resolve(true),
+              onCancel: () => resolve(false),
+            })
+          ),
+        request: requestNotificationPermissionOutcome,
+      }).then(() => {
+        // After the ask, so the permission it may have granted is the one read.
+        if (paired === undefined) return undefined;
+        return scheduleLinkNotice(paired.id, {
+          title: t('remoteLink.noticeTitle', { name: paired.name }),
+          body: t('remoteLink.noticeBody', { date: formatDateTime(paired.createdAt * 1000) }),
+        });
+      });
+    },
+    [reload, t]
+  );
   const pairing = useDevicePairing(linked, inviteCode);
   useLinkAnnouncement();
   const [explained, setExplained] = useState(false);
@@ -210,18 +255,15 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
   };
 
   const clearOnlyDirect = (device: FfiLinkedDevice) => {
-    remote.setLinkOnlyDirect(device.id, false);
-    reload();
+    if (runSettingCommand(() => remote.setLinkOnlyDirect(device.id, false))) reload();
   };
 
   const clearRemoved = () => {
-    remote.clearRemovedLinks();
-    reload();
+    if (runSettingCommand(() => remote.clearRemovedLinks())) reload();
   };
 
   const changeHelperServer = (on: boolean) => {
-    remote.setLinkHelperServer(on);
-    reload();
+    if (runSettingCommand(() => remote.setLinkHelperServer(on))) reload();
   };
 
   const saveEndpoints = () => {
@@ -254,21 +296,33 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
   return (
     <View style={styles.page}>
       <Text style={[styles.intro, { color: palette.textSecondary }]}>{t('remoteLink.intro')}</Text>
-      {direct && address !== null ? (
+      {direct && addresses.length > 0 ? (
         <View style={styles.actions} testID="remote-link-direct-address">
           <Text style={[styles.detail, { color: palette.textSecondary }]}>
             {t('remoteLink.directAddressHint')}
           </Text>
-          <Text selectable style={[styles.name, { color: palette.textPrimary }]}>
-            {address}
-          </Text>
-          <Button
-            label={t('remoteLink.directAddressCopy')}
-            onPress={() => void Clipboard.setStringAsync(address)}
-            variant="ghost"
-            testID="remote-link-direct-copy"
-          />
+          {addresses.map((address, index) => (
+            <View key={address} style={styles.actions}>
+              <Text selectable style={[styles.name, { color: palette.textPrimary }]}>
+                {address}
+              </Text>
+              <Button
+                label={t('remoteLink.directAddressCopy')}
+                onPress={() => void Clipboard.setStringAsync(address)}
+                variant="ghost"
+                testID={`remote-link-direct-copy-${index}`}
+              />
+            </View>
+          ))}
         </View>
+      ) : null}
+      {screen.needsRelink ? (
+        <Text
+          style={[styles.intro, { color: palette.textSecondary }]}
+          testID="remote-link-needs-relink"
+        >
+          {t('remoteLink.needsRelink')}
+        </Text>
       ) : null}
       {refusedToday > 0 ? (
         <Text

@@ -40,11 +40,13 @@ jobs:
       AUTHOR: ${{ github.event.pull_request.user.login }}
     steps:
       # Two commits: a pull request checks out its merge commit, and the first
-      # parent is the base the change is read against.
+      # parent is the base the change is read against. A push is read against
+      # the sha the branch held before it, which may be many commits back, so
+      # it takes the whole history.
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
-          fetch-depth: 2
+          fetch-depth: ${{ github.event_name == 'push' && 0 || 2 }}
 
       # A commit made in a hookless clone met no pre-commit hook, and every
       # other job here can be skipped, so this one judges every tracked path on
@@ -79,6 +81,7 @@ jobs:
         run: node scripts/ci-required.mjs plan
         env:
           UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
+          BEFORE: ${{ github.event.before }}
 
   jest:
     name: Jest (${{ matrix.tz }}, ${{ matrix.shard }}/2)
@@ -215,8 +218,9 @@ jobs:
         run: cargo test -p veloqrs --features synthetic --doc
 
       # The shared link crate and the client flow are not part of veloqrs, so
-      # no partition above runs them. `vault` adds the digest known answers. The
-      # engine's own tests drive the Rust client flow against the phone's side.
+      # no partition above runs them. The digest known answers run in the link
+      # crate's own tests. The engine's own tests drive the Rust client flow
+      # against the phone's side.
       # `discover` browses for a test responder on the loopback interface.
       # veloq-unseal compiles the engine's seal sources under its own cfg, so an
       # edit there that breaks that build is seen here rather than on a release tag.
@@ -224,7 +228,7 @@ jobs:
         if: matrix.partition == 1
         working-directory: modules/veloqrs/rust
         run: |
-          cargo test -p veloq-link --features client,discover,vault
+          cargo test -p veloq-link --features client,discover
           cargo test -p veloq-link-client
           cargo test -p veloq-cli --features vault
           cargo test -p veloq-unseal
@@ -269,7 +273,7 @@ jobs:
             echo "veloq-import depends on veloqrs" >&2
             exit 1
           fi
-          cargo test -p veloq-import --features vault
+          cargo test -p veloq-import --features vault,testkit
 
       # The Python package is the link library compiled as a module, tested
       # against the engine itself: an example of the engine crate serves the link
@@ -460,13 +464,42 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).rust-advisories
     uses: ./.github/workflows/rust-advisories.yml
 
+  # The SHA-256, HMAC and AES-256-GCM known answers on an Apple target, where
+  # the digest comes from CommonCrypto and the container cipher from the
+  # operating system, so they are not the code the Linux legs run. The job
+  # runs only when a change reaches the digest, seal or lockfile paths that
+  # scripts/ci-areas.mjs names, since the Apple runner is the costly one.
+  apple-crypto:
+    name: Apple Crypto
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).apple-crypto
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Setup Rust
+        uses: ./.github/actions/setup-rust-host
+        with:
+          cache-key: apple-crypto
+
+      - name: Run the digest and cipher known answers
+        working-directory: modules/veloqrs/rust
+        run: |
+          cargo test -p veloq-link digest
+          cargo test -p veloq-unseal --lib
+
   # The one job branch protection requires from this workflow. A job skipped or
   # cancelled upstream reports neutral, which GitHub renders as passing, so the
   # result of each is read here instead, a skip against the areas the change
   # reaches.
   ci-required:
     name: CI Required
-    needs: [changes, jest, rust, rust-lint, rust-advisories, js, map-pages, verify-bindings]
+    needs:
+      [changes, jest, rust, rust-lint, rust-advisories, js, map-pages, verify-bindings, apple-crypto]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -494,4 +527,5 @@ jobs:
           JS: ${{ needs.js.result }}
           MAP_PAGES: ${{ needs.map-pages.result }}
           VERIFY_BINDINGS: ${{ needs.verify-bindings.result }}
+          APPLE_CRYPTO: ${{ needs.apple-crypto.result }}
         run: node scripts/ci-required.mjs check

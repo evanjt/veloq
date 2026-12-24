@@ -5,7 +5,7 @@
  * and not when it refused, so the background task has the notification texts to post with.
  */
 
-import { sync } from 'veloqrs';
+import { FfiWriterHolder, sync } from 'veloqrs';
 
 import { confirmCollectionImport } from '@/shared/native/collectionImport';
 import { keepImportRunning } from '@/shared/native/importService';
@@ -24,18 +24,29 @@ beforeEach(() => jest.clearAllMocks());
 
 describe('confirmCollectionImport', () => {
   it('holds the job running once the engine accepts the confirmed run', () => {
-    confirmImport.mockReturnValue(true);
+    confirmImport.mockReturnValue({ started: true });
 
-    expect(confirmCollectionImport(7)).toBe(true);
+    expect(confirmCollectionImport(7)).toEqual({ started: true });
 
     expect(confirmImport).toHaveBeenCalledWith(7);
     expect(keepImportRunning).toHaveBeenCalledTimes(1);
   });
 
   it('holds nothing when another import is running and the engine refuses', () => {
-    confirmImport.mockReturnValue(false);
+    confirmImport.mockReturnValue({ started: false, heldBy: FfiWriterHolder.Import });
 
-    expect(confirmCollectionImport(7)).toBe(false);
+    expect(confirmCollectionImport(7)).toEqual({ started: false, heldBy: FfiWriterHolder.Import });
+
+    expect(keepImportRunning).not.toHaveBeenCalled();
+  });
+
+  it('names a record restore as the holder when it refuses', () => {
+    confirmImport.mockReturnValue({ started: false, heldBy: FfiWriterHolder.RecordRestore });
+
+    expect(confirmCollectionImport(7)).toEqual({
+      started: false,
+      heldBy: FfiWriterHolder.RecordRestore,
+    });
 
     expect(keepImportRunning).not.toHaveBeenCalled();
   });

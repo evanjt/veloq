@@ -521,6 +521,38 @@ fn faster_on_three_of_seven_sections_is_the_summary() {
     assert_eq!(body_of(&picked, ""), "3 of 7 sections faster");
 }
 
+/// Scenario: three of seven sections faster than usual, and the faster kind
+/// switched off, with every kind off and with only the slower kind on.
+///
+/// Expected behaviour: no summary is written while the faster kind is off, so
+/// "3 of 7 sections faster" never reaches the athlete. With every kind off the
+/// entry is the plain one. With the slower kind on, a slower section still
+/// says so on its own.
+#[test]
+fn faster_summary_is_written_only_while_the_faster_kind_is_on() {
+    let every_kind_off = NotificationGate::from(NotificationTypes {
+        section_pr: false,
+        fitness_milestone: false,
+        slower_than_usual: false,
+        faster_than_usual: false,
+        strength_session: false,
+    });
+    let faster_only = against_usual(7, 3, 0, None);
+    assert!(faster_only.summary(&every_kind_off).is_none());
+    assert_eq!(
+        pick_highlight(None, &faster_only, &every_kind_off, None),
+        Highlight::None
+    );
+
+    let faster_off = gate_without_kind(|types| types.faster_than_usual = false);
+    let sections = against_usual(7, 3, 4, Some(("Ridge Road", 8)));
+    assert!(sections.summary(&faster_off).is_none());
+    assert_eq!(
+        body_of(&pick_highlight(None, &sections, &faster_off, None), ""),
+        "Ridge Road section: 8 s slower than usual"
+    );
+}
+
 /// Scenario: a section PR on a ride that was also faster than usual on three
 /// of its seven sections.
 ///
@@ -1129,6 +1161,12 @@ mod findings_over_plain_performances {
             vertical_w_per_kg: None,
         };
         let best = laps.iter().map(|(_, t)| *t).fold(f64::INFINITY, f64::min);
+        let direction_best = |wanted: &str| {
+            laps.iter()
+                .filter(|(direction, _)| *direction == wanted)
+                .map(|(_, t)| *t)
+                .reduce(f64::min)
+        };
         SectionPerformanceRecord {
             activity_id: activity.to_string(),
             activity_name: activity.to_string(),
@@ -1138,8 +1176,8 @@ mod findings_over_plain_performances {
             best_time: best,
             best_pace: 400.0 / best,
             best_pace_text: None,
-            best_forward_time: None,
-            best_reverse_time: None,
+            best_forward_time: direction_best("same"),
+            best_reverse_time: direction_best("reverse"),
             best_estimated: false,
             avg_time: best,
             avg_pace: 400.0 / best,
@@ -1408,6 +1446,54 @@ mod findings_over_plain_performances {
         assert_eq!(against_usual_on(&with(90.0), "a1"), Some((1, 10)));
         assert_eq!(against_usual_on(&with(112.6), "a1"), Some((-1, 13)));
         assert_eq!(against_usual_on(&with(100.4), "a1"), None, "under a second");
+    }
+
+    #[test]
+    fn against_usual_ignores_an_outing_with_no_counted_lap() {
+        let earlier = [
+            same("h1", -4, 100.0),
+            same("h2", -3, 100.0),
+            same("h3", -2, 100.0),
+        ];
+        let mut records = earlier.to_vec();
+        records.push(same("a1", 0, 0.0));
+        assert_eq!(against_usual_on(&performances(records), "a1"), None);
+
+        let mut records = vec![same("z", -5, 0.0)];
+        records.extend(earlier.to_vec());
+        records.push(same("a1", 0, 90.0));
+        assert_eq!(
+            against_usual_on(&performances(records), "a1"),
+            Some((1, 10))
+        );
+    }
+
+    #[test]
+    fn an_outing_with_no_counted_lap_is_not_faster_than_usual() {
+        let mut half = same("a1", 0, 50.0);
+        half.best_time = 0.0;
+        half.best_forward_time = None;
+        let records = vec![
+            same("h1", -3, 100.0),
+            same("h2", -2, 100.0),
+            same("h3", -1, 100.0),
+            half,
+        ];
+        assert_eq!(against_usual_on(&performances(records), "a1"), None);
+    }
+
+    #[test]
+    fn an_earlier_outing_with_no_counted_lap_is_not_part_of_usual() {
+        let mut half = same("h0", -4, 50.0);
+        half.best_time = 0.0;
+        half.best_forward_time = None;
+        let records = vec![
+            half,
+            same("h1", -3, 100.0),
+            same("h2", -2, 100.0),
+            same("a1", 0, 90.0),
+        ];
+        assert_eq!(against_usual_on(&performances(records), "a1"), None);
     }
 
     #[test]
@@ -2513,6 +2599,7 @@ fn store_lift(engine: &PersistentEngine, id: &str, days_before: i64, sets: &[(u1
                 duration_secs: None,
                 start_time: None,
                 corrected_from: None,
+                side: None,
             },
         )
         .collect();

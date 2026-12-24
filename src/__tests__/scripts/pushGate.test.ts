@@ -36,6 +36,7 @@ function fixture(source: string): string {
   symlinkSync(join(ROOT, 'node_modules'), join(root, 'node_modules'));
   write(root, 'src/tidy.ts', "export const tidy = 'a';\n");
   write(root, 'src/messy.ts', source);
+  write(root, 'steps.txt', 'format\t.\tnpm run format:check\n');
   initFixtureRepo(root);
   runGit(['add', '-A'], root);
   return root;
@@ -86,6 +87,16 @@ describe('push gate', () => {
     const zero = '0'.repeat(40);
     const sha = 'a'.repeat(40);
 
+    function commitAll(root: string): string {
+      runGit(['add', '-A'], root);
+      runGit(['commit', '-q', '-m', 'fixture'], root);
+      return runGit(['rev-parse', 'HEAD'], root).trim();
+    }
+
+    function pushMain(root: string, pushed: string) {
+      return prePush(root, `refs/heads/main ${pushed} refs/heads/main ${zero}\n`);
+    }
+
     function prePush(root: string, refs: string) {
       write(root, 'steps.txt', 'format\t.\tnpm run format:check\n');
       return spawnSync('sh', [join(root, 'scripts/check-push-gate.sh')], {
@@ -98,14 +109,52 @@ describe('push gate', () => {
 
     it('refuses a push of main from an unformatted tree and names the failed step', () => {
       const root = fixture('export const   messy   =   "b"\n');
-      const run = prePush(root, `refs/heads/main ${sha} refs/heads/main ${zero}\n`);
+      const run = pushMain(root, commitAll(root));
       expect(run.status).toBe(1);
       expect(run.stdout + run.stderr).toContain('push-gate: red: format');
     });
 
+    it('refuses when the pushed commit is unformatted and the fix is only in the working tree', () => {
+      const root = fixture('export const   messy   =   "b"\n');
+      const pushed = commitAll(root);
+      write(root, 'src/messy.ts', "export const messy = 'b';\n");
+      const run = pushMain(root, pushed);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain('checkout has changed');
+    });
+
+    it('refuses a clean checkout that is not the commit being pushed', () => {
+      const root = fixture("export const messy = 'b';\n");
+      commitAll(root);
+      write(root, 'src/messy.ts', 'export const   messy   =   "b"\n');
+      const pushed = commitAll(root);
+      runGit(['checkout', '-q', '--detach', 'HEAD~1'], root);
+      const run = pushMain(root, pushed);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain('differs from the checkout');
+    });
+
+    it('refuses an untracked file the format step would read', () => {
+      const root = fixture("export const messy = 'b';\n");
+      const pushed = commitAll(root);
+      write(root, 'src/extra.ts', 'export const   extra   =   1\n');
+      const run = pushMain(root, pushed);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain('checkout has changed');
+    });
+
+    it('lets a squashed commit through when its tree equals the checkout under another id', () => {
+      const root = fixture("export const messy = 'b';\n");
+      commitAll(root);
+      runGit(['commit', '-q', '--amend', '-m', 'squashed'], root);
+      const pushed = runGit(['commit-tree', 'HEAD^{tree}', '-m', 'publish'], root).trim();
+      expect(pushed).not.toBe(runGit(['rev-parse', 'HEAD'], root).trim());
+      expect(pushMain(root, pushed).status).toBe(0);
+    });
+
     it('lets a push of main from a formatted tree through', () => {
       const root = fixture("export const messy = 'b';\n");
-      const run = prePush(root, `refs/heads/main ${sha} refs/heads/main ${zero}\n`);
+      const run = pushMain(root, commitAll(root));
       expect(run.status).toBe(0);
     });
 

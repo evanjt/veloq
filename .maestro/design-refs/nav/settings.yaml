@@ -12,27 +12,6 @@ appId: ${APP_ID}
 - runFlow:
     file: shot.yaml
     env: { NAME: "athlete-thresholds", ID: "athlete-thresholds-screen", PAGES: "2" }
-# The second page leaves the cycling figures above the fold.
-- scrollUntilVisible:
-    element: { id: "threshold-Ride-Ftp" }
-    direction: UP
-    timeout: 15000
-- tapOn: { id: "threshold-Ride-Ftp" }
-# The field takes focus as the sheet opens, and the sheet sits at a different height while the
-# keyboard rises, so it is put away to give each theme the same frame.
-- waitForAnimationToEnd:
-    timeout: 4000
-- runFlow:
-    file: ../../helpers/dismiss-keyboard.yaml
-- extendedWaitUntil:
-    visible: { id: "threshold-editor-input" }
-    timeout: 10000
-- runFlow:
-    file: shot.yaml
-    env: { NAME: "sheets-threshold-editor", ID: "threshold-editor" }
-- runFlow:
-    file: close.yaml
-    env: { ID: "threshold-editor" }
 
 - runFlow: settings-top.yaml
 - scrollUntilVisible:

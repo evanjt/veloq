@@ -17,7 +17,7 @@ import type { LiveStrengthSessionHandle } from '@/features/recording/hooks/useLi
 import { useStrengthFocus } from '@/features/recording/hooks/useStrengthFocus';
 import { useRestAnnouncements } from '@/features/recording/hooks/useRestAnnouncements';
 import { useStrengthHeartRate } from '@/features/recording/hooks/useStrengthHeartRate';
-import { useStrengthWatch } from '@/features/recording/hooks/useStrengthWatch';
+import { useStrengthWatch, useWatchSheet } from '@/features/recording/hooks/useStrengthWatch';
 import { dropPoint, resolveDrop, type CardBox } from '@/features/recording/lib/strengthDrop';
 import { focusList } from '@/features/recording/lib/strengthFocus';
 import { Button } from '@/shared/ui/Button';
@@ -66,6 +66,7 @@ export function StrengthLiveSession({ live, onLogManual }: StrengthLiveSessionPr
   const { names, nowMs } = useStrengthFocus(session, focus);
   useStrengthHeartRate(session);
   const watch = useStrengthWatch(live);
+  const openWatchSheet = useWatchSheet(true);
   const boxes = useRef<(CardBox | undefined)[]>([]);
   const listRef = useRef<ScrollViewInstance>(null);
   // The set in hand is scrolled to once, when the list first lays out.
@@ -145,6 +146,7 @@ export function StrengthLiveSession({ live, onLogManual }: StrengthLiveSessionPr
     (exercise: number, set: number) => edit({ kind: 'Focus', exercise, set }),
     [edit]
   );
+  const previousSet = useCallback(() => edit({ kind: 'PreviousSet' }), [edit]);
   const nextExercise = useCallback(() => edit({ kind: 'NextExercise' }), [edit]);
 
   // Moving on ends the rest if one runs, and otherwise ends the set in hand.
@@ -300,8 +302,9 @@ export function StrengthLiveSession({ live, onLogManual }: StrengthLiveSessionPr
             startedAt={session.startedAt ?? Date.now() / 1000}
             setsDone={session.setsDone}
             setCount={session.setCount}
+            heartRate={session.latestHeartRate}
             watch={watch.mark}
-            onWatchPress={watch.askLocked}
+            onWatchPress={openWatchSheet}
           />
         ),
         headerRight: () => (
@@ -315,7 +318,7 @@ export function StrengthLiveSession({ live, onLogManual }: StrengthLiveSessionPr
             onChangeWorkout={discard}
             onDiscard={askDiscard}
             onFinish={finish}
-            onUndoWatch={watch.mark === 'connected' && watch.canUndo ? watch.undo : undefined}
+            onUndoWatch={watch.mark?.group === 'linked' && watch.canUndo ? watch.undo : undefined}
           />
         ),
       }}
@@ -324,6 +327,7 @@ export function StrengthLiveSession({ live, onLogManual }: StrengthLiveSessionPr
 
   const exercises = session.exercises;
   const inHand = session.currentExercise == null ? undefined : exercises[session.currentExercise];
+  const covered = focusing && focus != null;
   return (
     // Drawn bottom up, so the now bar comes before the list in the tree a screen reader walks.
     <View
@@ -356,11 +360,15 @@ export function StrengthLiveSession({ live, onLogManual }: StrengthLiveSessionPr
           onAdjustRest={adjustRest}
           onFinish={finish}
           onAddExercise={addExercise}
+          covered={covered}
         />
       )}
       <KeyboardClearance>
         <ScrollView
+          testID="strength-list"
           ref={listRef}
+          accessibilityElementsHidden={covered}
+          importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}
           contentContainerStyle={styles.content}
           {...formKeyboardProps}
           onScroll={(event) => {
@@ -483,7 +491,7 @@ export function StrengthLiveSession({ live, onLogManual }: StrengthLiveSessionPr
         </ScrollView>
       </KeyboardClearance>
 
-      {focusing && focus ? (
+      {covered ? (
         <View
           accessibilityViewIsModal
           style={[StyleSheet.absoluteFill, { backgroundColor: palette.surfacePage }]}
@@ -499,6 +507,10 @@ export function StrengthLiveSession({ live, onLogManual }: StrengthLiveSessionPr
             onAdvance={advance}
             onStep={step}
             onAdjustRest={adjustRest}
+            setDone={
+              session.currentSet != null && (inHand?.sets[session.currentSet]?.done ?? false)
+            }
+            onPreviousSet={previousSet}
             onNextSet={nextSet}
             onNextExercise={nextExercise}
             onFinish={finish}

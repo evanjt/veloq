@@ -11,6 +11,12 @@ import {
   axisDuration,
   megabytes,
   setUnitSystem,
+  climb,
+  temperature,
+  weight,
+  weightValue,
+  weightUnit,
+  kilogramsOfWeight,
 } from '../../../web/connect/format';
 import { comparisonFigures } from '../../../web/connect/pages/FitnessPane';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
@@ -243,6 +249,32 @@ describe('connectFormat', () => {
       });
     });
 
+    describe('climb, temperature and body weight', () => {
+      afterEach(() => setUnitSystem('metric'));
+
+      it('writes metres, Celsius and kilograms for a metric athlete', () => {
+        expect(climb(1366)).toBe('1,366 m');
+        expect(temperature(20.4)).toBe('20 °C');
+        expect(weight(80)).toBe('80 kg');
+      });
+
+      it('writes feet, Fahrenheit and pounds for an imperial athlete', () => {
+        setUnitSystem('imperial');
+        expect(climb(366)).toBe('1,201 ft');
+        expect(temperature(20)).toBe('68 °F');
+        expect(weight(80)).toBe('176.4 lb');
+        expect(weightUnit()).toBe('lb');
+        expect(weightValue(80)).toBeCloseTo(176.37, 2);
+        expect(kilogramsOfWeight(176.37)).toBeCloseTo(80, 1);
+      });
+
+      it('leaves an absent figure absent', () => {
+        expect(climb(null)).toBeNull();
+        expect(temperature(undefined)).toBeNull();
+        expect(weight(null)).toBeNull();
+      });
+    });
+
     describe('megabytes', () => {
       afterEach(() => setNumberLocale('en-GB'));
 
@@ -391,7 +423,7 @@ describe('connectPageActivitiesTotals', () => {
         `connectPage.library.count:${MATCHED}`,
       ]);
       expect(totalUnder(root.root, 'connectPage.columns.distance')).toBe(km(52_000));
-      expect(totalUnder(root.root, 'connectPage.columns.climb')).toContain('1800 m');
+      expect(totalUnder(root.root, 'connectPage.columns.climb')).toContain('1,800 m');
       expect(totalUnder(root.root, 'connectPage.columns.climb')).toContain(
         'connectPage.table.carried:36/40'
       );

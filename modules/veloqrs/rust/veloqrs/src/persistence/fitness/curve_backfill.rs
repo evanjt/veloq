@@ -10,7 +10,7 @@
 
 use rusqlite::{Connection, Result as SqlResult};
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
 use super::curves_local::{curve_kinds_for, summarise_streamed};
 use super::hr_curve;
@@ -50,22 +50,25 @@ pub(crate) fn owed_ids(conn: &Connection) -> SqlResult<Vec<String>> {
             ))
         })?
         .collect::<SqlResult<Vec<_>>>()?;
-    let mut held = conn.prepare(
-        "SELECT 1 FROM activity_curves
-          WHERE activity_id = ?1 AND kind IN ('power', 'pace') LIMIT 1",
-    )?;
-    let mut held_heart_rate =
+    let mut held =
         conn.prepare("SELECT 1 FROM activity_curves WHERE activity_id = ?1 AND kind = ?2 LIMIT 1")?;
     let mut owed = Vec::new();
     for (id, sport, watts, pace, heart_rate) in rows {
         let Some(sport) = sport else { continue };
-        let has_streams = curve_kinds_for(&sport).iter().any(|kind| match *kind {
-            "power" => watts,
-            _ => pace,
-        });
-        let power_or_pace_owed = has_streams && !held.exists([&id])?;
-        let heart_rate_owed = heart_rate && !held_heart_rate.exists([&id, hr_curve::KIND])?;
-        if power_or_pace_owed || heart_rate_owed {
+        // Each kind the present sport names is owed on its own: a row of the
+        // sport the activity had before a correction is no figure of this one.
+        let mut curve_owed = false;
+        for kind in curve_kinds_for(&sport) {
+            let has_streams = match kind {
+                "power" => watts,
+                _ => pace,
+            };
+            if has_streams && !held.exists([id.as_str(), kind])? {
+                curve_owed = true;
+            }
+        }
+        let heart_rate_owed = heart_rate && !held.exists([id.as_str(), hr_curve::KIND])?;
+        if curve_owed || heart_rate_owed {
             owed.push(id);
         }
     }
@@ -144,18 +147,15 @@ pub fn start_backfill() -> FfiStartOutcome {
         Ok(Ok(_)) => {}
         _ => return FfiStartOutcome::NotReady,
     }
-    if RUNNING
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
+    let Some(slot) = crate::threads::JobSlot::claim(&RUNNING) else {
         return FfiStartOutcome::Busy;
-    }
+    };
     let install = crate::persistence::engine_install();
     crate::threads::spawn_named("veloq-curvefigs", move || {
+        let _slot = slot;
         if run_pass(install) {
             crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
         }
-        RUNNING.store(false, Ordering::SeqCst);
     });
     FfiStartOutcome::Started
 }

@@ -164,11 +164,15 @@ const engine = {
   rideHolds,
 };
 
-function run(places: Record<string, Place>, options?: RetirementOptions) {
+function run(
+  places: Record<string, Place>,
+  options?: RetirementOptions,
+  shape: (carrier: BackupBackend) => BackupBackend = (carrier) => carrier
+) {
   return removeRetiredKeySets({
     heldKeyId: HELD,
     heldSeal: sealOf(HELD),
-    carriers: Object.entries(places).map(([id, held]) => carrierOver(id, held)),
+    carriers: Object.entries(places).map(([id, held]) => shape(carrierOver(id, held))),
     engine,
     readPlatformKey: async (keyId: string) =>
       platformKeys.has(keyId) ? platformKeyOf(keyId) : undefined,
@@ -256,6 +260,27 @@ describe('removing a retired key from the destinations', () => {
     await run({ dav });
 
     expect(left(dav)).toEqual({ records: [HELD, OTHER].sort(), objects: [] });
+    expect(readRetiredKeys(null)).toEqual({});
+    expect(removePlatformKey).toHaveBeenCalledWith(RETIRED);
+  });
+
+  it('keeps a destination whose setup is unread on the record, and the platform key that opens its copies', async () => {
+    const dav = place();
+    withOldSet(dav, 'whole');
+    mockSettings.set('__backup_retired_keys', JSON.stringify({ [RETIRED]: ['dav'] }));
+
+    await run({ dav }, undefined, (carrier) => ({
+      ...carrier,
+      isAvailable: async () => false,
+      unread: () => true,
+    }));
+
+    expect(dav.deletes).toEqual([]);
+    expect(readRetiredKeys(null)).toEqual({ [RETIRED]: ['dav'] });
+    expect(removePlatformKey).not.toHaveBeenCalled();
+
+    await run({ dav });
+
     expect(readRetiredKeys(null)).toEqual({});
     expect(removePlatformKey).toHaveBeenCalledWith(RETIRED);
   });
@@ -428,6 +453,32 @@ describe('removing a retired key from the destinations', () => {
 
       expect(dav.objects.has(stale)).toBe(false);
       expect(folder.objects.has(stale)).toBe(true);
+    });
+
+    it('keeps a retired key pack named as superseded at a destination the check holds', async () => {
+      const dav = place();
+      withOldSet(dav, 'whole');
+      mockSettings.set('__backup_retired_keys', JSON.stringify({ [RETIRED]: ['dav'] }));
+      manifests.set(manifestName(RETIRED), ['ride-a', 'ride-b', 'ride-c']);
+      manifests.set(manifestName(HELD), ['ride-a']);
+      const oldPack = packName(RETIRED, '2026-08');
+
+      const report = await run({ dav }, { superseded: [oldPack] });
+
+      expect(report.holds).toHaveLength(1);
+      expect(dav.objects.has(oldPack)).toBe(true);
+    });
+
+    it('keeps a retired key pack named as superseded even where nothing holds it', async () => {
+      const dav = place();
+      withOldSet(dav, 'whole');
+      mockSettings.set('__backup_retired_keys', '');
+      const oldPack = packName(RETIRED, '2026-08');
+
+      await run({ dav }, { superseded: [oldPack, stale] });
+
+      expect(dav.objects.has(oldPack)).toBe(true);
+      expect(dav.objects.has(stale)).toBe(false);
     });
   });
 });

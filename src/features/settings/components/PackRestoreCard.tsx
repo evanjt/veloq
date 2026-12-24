@@ -7,6 +7,7 @@ import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Button, Txt } from '@/shared/ui';
+import { confirmAction } from '@/shared/ui/dialog';
 import { formatFileSize } from '@/shared/format/format';
 import { spacing } from '@/theme';
 
@@ -20,6 +21,10 @@ interface PackRestoreCardProps {
   summary: PackRestoreSummary | null;
   onAccept: () => void;
   onDismiss: () => void;
+  /** The offer is one a held pack run waits on: the rides it names are the only copy. */
+  held?: boolean;
+  /** Let those rides go, after the athlete confirms. */
+  onLetGo?: () => void;
 }
 
 export function PackRestoreCard({
@@ -29,19 +34,20 @@ export function PackRestoreCard({
   summary,
   onAccept,
   onDismiss,
+  held = false,
+  onLetGo,
 }: PackRestoreCardProps) {
   const { t } = useTranslation();
+  const size = formatFileSize(pending.offer.bytes);
+  let offerBody = t('backup.packOfferBody', { activities: pending.offer.rides, size });
+  if (held) offerBody = t('backup.packHeldBody', { activities: pending.offer.rides, size });
+  else if (pending.offer.listMissing) offerBody = t('backup.packOfferBodyUnlisted', { size });
 
   return (
     <View testID="pack-restore-card" style={styles.card}>
-      <Txt role="bodyBold">{t('backup.packOfferTitle')}</Txt>
+      <Txt role="bodyBold">{t(held ? 'backup.packHeldTitle' : 'backup.packOfferTitle')}</Txt>
       <Txt testID="pack-restore-offer" role="caption" tone="secondary">
-        {pending.offer.listMissing
-          ? t('backup.packOfferBodyUnlisted', { size: formatFileSize(pending.offer.bytes) })
-          : t('backup.packOfferBody', {
-              activities: pending.offer.rides,
-              size: formatFileSize(pending.offer.bytes),
-            })}
+        {offerBody}
       </Txt>
       {running && progress ? (
         <Txt testID="pack-restore-progress" role="caption" tone="secondary">
@@ -136,6 +142,24 @@ export function PackRestoreCard({
             onPress={onDismiss}
             disabled={running}
           />
+          {held && onLetGo ? (
+            <Button
+              testID="pack-restore-let-go"
+              label={t('backup.packHeldLetGo')}
+              variant="ghost"
+              disabled={running}
+              onPress={() =>
+                confirmAction({
+                  title: t('backup.packHeldLetGoTitle'),
+                  message: t('backup.packHeldLetGoMessage', { activities: pending.offer.rides }),
+                  confirmLabel: t('backup.packHeldLetGo'),
+                  cancelLabel: t('common.cancel'),
+                  destructive: true,
+                  onConfirm: onLetGo,
+                })
+              }
+            />
+          ) : null}
         </>
       )}
     </View>

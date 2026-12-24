@@ -26,6 +26,8 @@ interface SpokeRowProps {
   route: SpokeRoute;
   icon: React.ComponentProps<typeof NavRow>['icon'];
   subtitle?: string | undefined;
+  /** `danger` draws the icon and subtitle in the error tone, for a state that blocks a backup. */
+  tone?: 'danger' | undefined;
   testID: string;
 }
 
@@ -33,13 +35,14 @@ interface SpokeRowProps {
  * A hub row titled from the header of the screen it opens, so the row and the
  * screen cannot carry two names for one place.
  */
-export function SpokeRow({ route, icon, subtitle, testID }: SpokeRowProps) {
+export function SpokeRow({ route, icon, subtitle, tone, testID }: SpokeRowProps) {
   const { t } = useTranslation();
   return (
     <NavRow
       icon={icon}
       title={headerTitleOf(SCREEN_HEADERS[route], t)}
       subtitle={subtitle}
+      tone={tone}
       onPress={() => navigateTo(`/${route}`)}
       testID={testID}
     />

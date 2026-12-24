@@ -72,4 +72,68 @@ describe('Apple Health in the app config', () => {
     const strings = require(path.join(ROOT, 'src/plugins/nativeStrings.js'));
     expect('NSHealthUpdateUsageDescription' in strings.infoPlistFallback('en-AU')).toBe(false);
   });
+
+  describe('what the read list says in words', () => {
+    /**
+     * Scenario: the Swift reader asks Apple Health for a reading the App Review notes or the
+     * published privacy page never mention.
+     * Expected behaviour: each reading the reader asks for is named in the App Review notes and
+     * in the Apple Health sentence of the privacy page, in every language the page holds.
+     */
+    const swift = fs.readFileSync(
+      path.join(ROOT, 'modules/veloq-health/ios/HealthWellnessReader.swift'),
+      'utf8'
+    );
+    const readList = /static var readTypes[^{]*\{\s*\[([^\]]*)\]/
+      .exec(swift)![1]!
+      .split(',')
+      .map((name) => name.trim());
+    const WORDS: Record<string, RegExp> = {
+      restingHeartRate: /resting heart rate/,
+      heartRateVariability: /heart rate variability/,
+      bodyMass: /body weight/,
+      sleep: /sleep/,
+      stepCount: /steps/,
+    };
+    const page = fs.readFileSync(path.join(ROOT, 'site/static/privacy/index.html'), 'utf8');
+    const permissions = [...page.matchAll(/"permissions\.health": "([^"]*)"/g)].map((m) => m[1]!);
+    const content = [...page.matchAll(/"health\.content": "([^"]*)"/g)].map((m) => m[1]!);
+
+    it('names every reading in the swift list in the words below', () => {
+      expect(readList.sort()).toEqual(Object.keys(WORDS).sort());
+    });
+
+    it('names every reading in the App Review notes', () => {
+      const notes = fs.readFileSync(
+        path.join(ROOT, 'config/fastlane/apple-health-declaration.txt'),
+        'utf8'
+      );
+      const flat = notes.replace(/\s+/g, ' ');
+      const reviewNotes = flat.slice(flat.indexOf('## App Review notes'));
+      const dataTypes = flat.slice(flat.indexOf('- Data type:'), flat.indexOf('- Purpose:'));
+      for (const name of readList) {
+        expect(reviewNotes).toMatch(WORDS[name]!);
+        expect(dataTypes).toMatch(WORDS[name]!);
+      }
+    });
+
+    it('names every reading in the English permission sentence of the privacy page', () => {
+      expect(permissions).toHaveLength(3);
+      for (const name of readList) expect(permissions[0]).toMatch(WORDS[name]!);
+    });
+
+    it('names steps for Apple Health in each language of the privacy page', () => {
+      expect(content).toHaveLength(3);
+      const steps = [/steps/, /pasos/, /\bpas\b/];
+      permissions.forEach((text, i) => expect(text).toMatch(steps[i]!));
+      content.forEach((text, i) => expect(text).toMatch(steps[i]!));
+    });
+
+    it('keeps steps out of the Health Connect sentence', () => {
+      for (const text of content) {
+        const health = text.split(/\.\s/).filter((sentence) => /Health Connect/.test(sentence));
+        for (const sentence of health) expect(sentence).not.toMatch(/steps|pasos|\bpas\b/);
+      }
+    });
+  });
 });

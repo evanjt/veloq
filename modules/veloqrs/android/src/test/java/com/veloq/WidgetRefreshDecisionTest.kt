@@ -11,12 +11,54 @@ import org.junit.Test
 class WidgetRefreshDecisionTest {
   private val ready = PushCredential.Stored.Ready(PushCredential("oauth", "token", "rider"))
 
+  private class Row(
+    val name: String,
+    val credential: PushCredential.Stored,
+    val garminKeyHeld: Boolean,
+    val checkWanted: Boolean,
+    val drawn: Boolean,
+  )
+
   @Test
-  fun only_a_signed_in_idle_widget_queues_a_refresh() {
-    assertTrue(WidgetRefreshDecision.canQueue(ready, false))
-    assertFalse(WidgetRefreshDecision.canQueue(ready, true))
-    assertFalse(WidgetRefreshDecision.canQueue(PushCredential.Stored.SignedOut, false))
-    assertFalse(WidgetRefreshDecision.canQueue(PushCredential.Stored.Unreadable, false))
+  fun only_an_idle_widget_with_a_credential_or_a_garmin_run_to_start_queues_a_refresh() {
+    assertTrue(WidgetRefreshDecision.canQueue(ready, false, garminKeyHeld = false, garminCheckWanted = false))
+    assertFalse(WidgetRefreshDecision.canQueue(ready, true, garminKeyHeld = false, garminCheckWanted = false))
+    assertFalse(WidgetRefreshDecision.canQueue(PushCredential.Stored.SignedOut, false, garminKeyHeld = true, garminCheckWanted = true))
+    assertFalse(WidgetRefreshDecision.canQueue(PushCredential.Stored.Unreadable, false, garminKeyHeld = false, garminCheckWanted = true))
+    assertTrue(WidgetRefreshDecision.canQueue(PushCredential.Stored.Unreadable, false, garminKeyHeld = true, garminCheckWanted = true))
+    assertFalse(WidgetRefreshDecision.canQueue(PushCredential.Stored.Unreadable, false, garminKeyHeld = true, garminCheckWanted = false))
+  }
+
+  @Test
+  fun the_refresh_control_is_drawn_only_where_a_tap_queues_a_run() {
+    val unreadable = PushCredential.Stored.Unreadable
+    val signedOut = PushCredential.Stored.SignedOut
+    val rows = listOf(
+      Row("signed in", ready, garminKeyHeld = false, checkWanted = false, drawn = true),
+      Row("Garmin only, with a key and the check on", unreadable, garminKeyHeld = true, checkWanted = true, drawn = true),
+      Row("Garmin only, with a key and the check off", unreadable, garminKeyHeld = true, checkWanted = false, drawn = false),
+      Row("Garmin only, without a key", unreadable, garminKeyHeld = false, checkWanted = true, drawn = false),
+      Row("files library", signedOut, garminKeyHeld = false, checkWanted = false, drawn = false),
+      Row("files library, with a Garmin key", signedOut, garminKeyHeld = true, checkWanted = true, drawn = false),
+    )
+    for (row in rows) {
+      assertEquals(row.name, row.drawn,
+        WidgetRefreshDecision.offersRefresh(row.credential, true, row.garminKeyHeld, row.checkWanted))
+      assertEquals(row.name, row.drawn,
+        WidgetRefreshDecision.canQueue(row.credential, false, row.garminKeyHeld, row.checkWanted))
+    }
+  }
+
+  @Test
+  fun an_empty_library_draws_no_refresh_control_even_when_signed_in() {
+    assertFalse(WidgetRefreshDecision.offersRefresh(ready, false, garminKeyHeld = false, garminCheckWanted = false))
+  }
+
+  @Test
+  fun a_tick_with_no_pull_to_run_draws_the_stored_rows_unless_its_check_already_drew_a_ride() {
+    assertTrue(WidgetRefreshDecision.drawsLastSyncRows(PushCredential.Stored.Unreadable, checkStored = false))
+    assertFalse(WidgetRefreshDecision.drawsLastSyncRows(PushCredential.Stored.Unreadable, checkStored = true))
+    assertFalse(WidgetRefreshDecision.drawsLastSyncRows(ready, checkStored = false))
   }
 
   @Test

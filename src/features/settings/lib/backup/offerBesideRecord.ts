@@ -6,7 +6,14 @@
 import { getEngine } from '@/shared/native/engine';
 import { useWhatsNewStore, type RestoredPackOffer } from '../../stores/WhatsNewStore';
 import type { BackupBackend } from '../autobackup/backends/types';
-import { acceptPackOffer, declineHeldPacks, offerRestoredPacks, type PackOfferEngine } from './restorePackOffer';
+import { deviceOwedLedger } from './owedPackLedger';
+import {
+  acceptPackOffer,
+  clearUnheldOffer,
+  declineHeldPacks,
+  offerRestoredPacks,
+  type PackOfferEngine,
+} from './restorePackOffer';
 
 type PackCarrier = Pick<BackupBackend, 'id' | 'listObjects' | 'fetchObject'>;
 
@@ -69,8 +76,27 @@ export async function acceptShownPackOffer(): Promise<void> {
   }
 }
 
-/** Turn the offer on show down. One a held pack run came from lets those rides go. */
+/**
+ * Put the offer on show away. The card goes. A held pack run or an agreed restore stays owed and
+ * is asked again, while an offer not yet agreed to and holding no run is cleared, so pack
+ * backups go on.
+ */
 export function declineShownPackOffer(): void {
-  declineHeldPacks();
+  clearUnheldOffer();
   useWhatsNewStore.getState().clearPackOffer();
+}
+
+/**
+ * Let go the rides a held pack run is held for, which the athlete confirmed. The next backup then
+ * replaces the packs without them. The card stays when the engine refuses the write.
+ */
+export function letHeldPacksGo(): boolean {
+  if (!declineHeldPacks()) return false;
+  useWhatsNewStore.getState().clearPackOffer();
+  return true;
+}
+
+/** Whether the offer on show is one a held pack run is waiting on. */
+export function isHeldPackOffer(): boolean {
+  return deviceOwedLedger.read()?.held === true;
 }

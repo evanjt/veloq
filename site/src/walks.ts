@@ -107,6 +107,8 @@ export interface AppWalk {
   route: string;
   /** The testID of the element on the reached screen the picture is cropped to, else the screen. */
   crop?: string;
+  /** The label the reached screen's header shows, when the page sets a title of its own. */
+  title?: string;
 }
 
 /** A picture of a Connect page, taken headless: its capture name and the element it is cut to. */

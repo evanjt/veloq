@@ -119,14 +119,18 @@ where
         all.as_ref().clone()
     } else {
         match all.records.first() {
-            Some(first) => laps::summarise(
-                first.section_distance,
-                all.records
-                    .iter()
-                    .filter(|r| in_window(r))
-                    .cloned()
-                    .collect(),
-            ),
+            Some(first) => {
+                let mut ranged = laps::summarise(
+                    first.section_distance,
+                    all.records
+                        .iter()
+                        .filter(|r| in_window(r))
+                        .cloned()
+                        .collect(),
+                );
+                ranged.outing_copies = all.outing_copies.clone();
+                ranged
+            }
             None => laps::empty(),
         }
     };
@@ -307,7 +311,12 @@ pub(crate) fn page_preview(result: &crate::SectionPerformanceResult) -> crate::F
         .into_iter()
         .flatten()
         .min_by(|a, b| a.best_time.total_cmp(&b.best_time));
-    let latest = result.records.iter().max_by_key(|r| r.activity_date.0);
+    // A visit with no counted lap has no time, so it is never the latest.
+    let latest = result
+        .records
+        .iter()
+        .filter(|r| r.best_time > 0.0)
+        .max_by_key(|r| r.activity_date.0);
     crate::FfiPagePreview {
         best: best.map(effort),
         latest: latest.map(effort),
@@ -488,6 +497,7 @@ pub(super) fn section_pr_standing(
     records: &[crate::SectionPerformanceRecord],
     record: &crate::SectionPerformanceRecord,
     reverse: bool,
+    outings: &crate::persistence::records::Outings,
 ) -> SectionPrStanding {
     let mut laps: Vec<_> =
         crate::persistence::records::record_eligible_laps_in(records, reverse).collect();
@@ -507,8 +517,14 @@ pub(super) fn section_pr_standing(
         .count();
     let percentile_faster = crate::persistence::records::share_slower(slower, standing_count)
         .map(|share| share.round() as u32);
+    // A previous best is a lap from another outing, set before the record.
+    let own_outing = outings.key(&record.activity_id);
     let previous = laps
         .into_iter()
+        .filter(|(activity, _)| {
+            outings.key(&activity.activity_id) != own_outing
+                && activity.activity_date.0 < record.activity_date.0
+        })
         .min_by(|(_, a), (_, b)| a.time.total_cmp(&b.time));
     SectionPrStanding {
         standing_count,

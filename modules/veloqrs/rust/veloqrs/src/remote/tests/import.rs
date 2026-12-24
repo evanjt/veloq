@@ -378,16 +378,32 @@ fn only_free_space_limits_the_size_of_an_archive() {
     assert_eq!(refused, format!("{NO_ROOM}{} bytes free", 4 * gib));
 }
 
-/// Scenario: archives named as tars are offered.
+/// Scenario: a page offers a file under every name the walk reads, in upper
+/// case.
 ///
-/// Expected behaviour: a tar and a tgz are accepted.
+/// Expected behaviour: each is begun, and its committed spool is handed over
+/// under that name's suffix, so the walk reads it as that format.
 #[test]
-fn a_tar_or_tgz_can_be_begun() {
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn every_name_the_walk_reads_is_begun_and_handed_over_under_its_suffix() {
     let root = TempDir::new().unwrap();
     let data = bytes(100);
-    for name in ["a.tar", "b.TGZ"] {
+    for row in veloq_import::READABLE {
+        let name = format!("rides{}", row.suffix.to_ascii_uppercase());
         let mut spools = Spools::default();
-        assert!(spools.begin(root.path(), FIRST, &ask(name, &data)).is_ok());
+        let begun = spools
+            .begin(root.path(), FIRST, &ask(&name, &data))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        send(&mut spools, FIRST, begun.import_id, &data);
+        let handed = spools
+            .commit(FIRST, begun.import_id, |_| Ok(()))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let handed_name = handed.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(
+            handed_name.ends_with(row.suffix),
+            "{name} was handed over as {handed_name}"
+        );
+        std::fs::remove_file(handed).unwrap();
     }
 }
 
@@ -839,5 +855,116 @@ mod linked {
         let unknown = status(id + 1_000);
         assert_eq!(unknown["result"]["state"], "idle", "{unknown}");
         assert_eq!(unknown["result"]["stored"], 0, "{unknown}");
+    }
+
+    fn stored_names() -> Vec<String> {
+        crate::persistence::read_pool::with_read_conn(|conn| {
+            let mut names: Vec<String> = conn
+                .prepare(
+                    "SELECT json_extract(raw, '$.name') FROM activity_bodies
+                     WHERE activity_id LIKE 'src-file-%'",
+                )
+                .unwrap()
+                .query_map([], |row| row.get(0))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect();
+            names.sort();
+            names
+        })
+        .expect("the engine is open")
+    }
+
+    /// Scenario: a page sends a dropped export folder bundled as one zip: an
+    /// `activities.csv` naming two rides beside the folder of rides it lists.
+    ///
+    /// Expected behaviour: the scan reads the index inside the folder, and
+    /// after the confirm both rides are stored under the names it gives them.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_dropped_export_folder_is_stored_under_the_names_its_index_gives() {
+        let _serial = crate::test_globals::serial_global_state();
+        let _dir = crate::test_globals::init_global_engine("link_import_index.db");
+        let csv = "Activity ID,Activity Date,Activity Name,Activity Type,Activity Description,Filename\n\
+                   1,x,Quarry circuit,Ride,,activities/1.fit\n\
+                   2,x,Harbour loop,Run,,activities/2.fit\n";
+        let archive = zip_of(&[
+            ("export/activities.csv", csv.as_bytes().to_vec()),
+            ("export/activities/1.fit", ride_at(0)),
+            ("export/activities/2.fit", ride_at(7_200)),
+        ]);
+
+        let id = send_and_commit("import.zip", &archive);
+        let scanned = status_past(id, &["receiving", "scanning"]);
+        assert_eq!(scanned["result"]["state"], "scanned", "{scanned}");
+        let confirmed = write("import.confirm", json!({"importId": id}));
+        assert!(confirmed["error"].is_null(), "{confirmed}");
+        let done = status_past(id, &["scanned", "running"]);
+        assert_eq!(done["result"]["stored"], 2, "{done}");
+
+        assert_eq!(stored_names(), vec!["Harbour loop", "Quarry circuit"]);
+    }
+
+    /// Scenario: a page sends a library export, the zip the phone writes of
+    /// its whole library, under a name that says nothing of it.
+    ///
+    /// Expected behaviour: the commit restores it as a library export, as an
+    /// export picked on the phone is, rather than scanning its rides as loose
+    /// files: the status reads done with both of its rides stored, and the
+    /// archive is deleted.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_library_export_sent_over_the_link_is_restored_as_one() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = crate::test_globals::init_global_engine("link_import_library.db");
+        let made = tempfile::TempDir::new().unwrap();
+        let export = crate::persistence::library_export_tests::export(
+            &crate::persistence::library_export_tests::seeded(),
+            made.path(),
+            "library.zip",
+            crate::persistence::library_export_tests::all(),
+        );
+        let archive = std::fs::read(export).unwrap();
+        crate::net::sync::give_credentials("none", String::new(), String::new()).unwrap();
+
+        let id = send_and_commit("import.zip", &archive);
+        let done = status_past(id, &["receiving", "scanning", "running"]);
+        crate::net::sync::clear_test_credentials();
+
+        assert_eq!(done["result"]["state"], "done", "{done}");
+        assert_eq!(done["result"]["stored"], 2, "{done}");
+        let left = std::fs::read_dir(dir.path().join(crate::remote::import::IMPORTS))
+            .map(|entries| entries.count())
+            .unwrap_or(0);
+        assert_eq!(left, 0, "the archive is deleted");
+    }
+
+    /// Scenario: the athlete cancels an import the phone has scanned and not
+    /// stored, then the page asks to confirm it anyway.
+    ///
+    /// Expected behaviour: the cancel leaves the library as it was and deletes
+    /// the archive, the status of that id answers idle, and the confirm is
+    /// refused.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_cancelled_scan_is_never_stored() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = crate::test_globals::init_global_engine("link_import_cancel.db");
+        let archive = zip_of(&[("one.fit", ride_at(0))]);
+
+        let id = send_and_commit("rides.zip", &archive);
+        let scanned = status_past(id, &["receiving", "scanning"]);
+        assert_eq!(scanned["result"]["state"], "scanned", "{scanned}");
+
+        let cancelled = write("import.cancel", json!({"importId": id}));
+        assert!(cancelled["error"].is_null(), "{cancelled}");
+        assert_eq!(status(id)["result"]["state"], "idle");
+        let refused = write("import.confirm", json!({"importId": id}));
+        assert!(refused["error"].is_string(), "{refused}");
+        assert_eq!(rows(), 0);
+        let left = std::fs::read_dir(dir.path().join(crate::remote::import::IMPORTS))
+            .map(|entries| entries.count())
+            .unwrap_or(0);
+        assert_eq!(left, 0, "the archive is deleted");
     }
 }

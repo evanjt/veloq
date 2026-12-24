@@ -19,6 +19,8 @@ interface NavRowProps {
   icon?: IconName | undefined;
   title: string;
   subtitle?: string | undefined;
+  /** Lines the subtitle may take when stacked. `all` lifts the limit for a row that holds several sentences. */
+  subtitleLines?: number | 'all' | undefined;
   /**
    * Replaces the name the row announces, which otherwise is its title and subtitle. For a row
    * whose title does not name its target on its own.
@@ -27,8 +29,12 @@ interface NavRowProps {
   onPress: () => void;
   /** Greys the row and stops its press. */
   disabled?: boolean;
-  /** `warning` draws the icon in the warning tone, for a row that reports a fixable failure. */
-  tone?: 'warning';
+  /**
+   * `warning` draws the icon in the warning tone, for a row that reports a fixable failure.
+   * `danger` draws the icon and the value in the error tone, for a row whose state blocks
+   * something the athlete relies on.
+   */
+  tone?: 'warning' | 'danger' | undefined;
   /** `none` leaves the edges to a card that already pads them, as `Row` does. */
   inset?: 'row' | 'none' | undefined;
   testID?: string;
@@ -38,6 +44,7 @@ export function NavRow({
   icon,
   title,
   subtitle,
+  subtitleLines = 2,
   accessibilityLabel,
   onPress,
   disabled,
@@ -52,6 +59,7 @@ export function NavRow({
   const [titleWidth, setTitleWidth] = useState(0);
   const [valueWidth, setValueWidth] = useState(0);
   const stacked =
+    (!!subtitle && subtitleLines === 'all') ||
     navRowLayout({
       rowWidth,
       titleWidth,
@@ -62,6 +70,7 @@ export function NavRow({
   // The title's half is held only until both texts are measured. A measured pair that sits
   // beside fits as drawn, and the floor would cut the value.
   const measured = rowWidth > 0 && titleWidth > 0 && valueWidth > 0;
+  const subtitleTone = tone === 'danger' ? 'danger' : 'secondary';
 
   return (
     <Row
@@ -78,7 +87,11 @@ export function NavRow({
         <View style={styles.stack}>
           <Txt>{title}</Txt>
           {subtitle ? (
-            <Txt role="bodySmall" tone="secondary" numberOfLines={2}>
+            <Txt
+              role="bodySmall"
+              tone={subtitleTone}
+              numberOfLines={subtitleLines === 'all' ? undefined : subtitleLines}
+            >
               {subtitle}
             </Txt>
           ) : null}
@@ -89,7 +102,12 @@ export function NavRow({
             {title}
           </Txt>
           {subtitle ? (
-            <Txt role="bodySmall" tone="secondary" style={styles.subtitleBeside} numberOfLines={1}>
+            <Txt
+              role="bodySmall"
+              tone={subtitleTone}
+              style={styles.subtitleBeside}
+              numberOfLines={1}
+            >
               {subtitle}
             </Txt>
           ) : null}

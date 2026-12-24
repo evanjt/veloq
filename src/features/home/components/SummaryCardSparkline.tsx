@@ -1,6 +1,15 @@
-import React, { memo, useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { View, StyleSheet } from 'react-native';
-import { Circle, Rect, Line as SkiaLine, Path, Skia, vec } from '@shopify/react-native-skia';
+import {
+  Circle,
+  DashPathEffect,
+  Group,
+  Rect,
+  Line as SkiaLine,
+  Path,
+  Skia,
+  vec,
+} from '@shopify/react-native-skia';
 import { Canvas } from '@/shared/ui/SkiaCanvas';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { useTranslation } from 'react-i18next';
@@ -9,19 +18,23 @@ import { chartStyles, darkColors, colors, spacing } from '@/theme';
 import { formZoneColor, type FormZone } from '@/features/fitness';
 import { formBarLayout } from '../lib/formBar';
 import { riseDayPoints } from '../lib/fitnessChange';
+import { plotScaleOf, type PlotScale } from '../lib/plotScale';
 import { scrubDateLabel } from '../lib/scrubDateLabel';
 import {
   BAR_GAP,
   buildMonotoneSvg,
   ChartCrosshair,
+  ChartDot,
   chartStroke,
+  dotDisks,
   LINE_CAP,
   LINE_JOIN,
   ScrubDot,
   useChartColors,
   useChartGestures,
+  YAxisLabels,
 } from '@/shared/charts';
-import { ChartLabel } from '@/shared/charts/ChartLabel';
+import { PERIOD_CAPTION_LINE } from './SummaryCardPeriodButton';
 
 const PLOT_TOP = 2;
 const PLOT_BOTTOM = 2;
@@ -34,8 +47,30 @@ export const SPARKLINE_MIN_DAYS = 2;
 
 const CHART_HEIGHT = 44;
 const FORM_BAR_HEIGHT = 4;
-/** The plot and the form bar under it: the row's height whatever the series. */
-export const FITNESS_SPARKLINE_HEIGHT = CHART_HEIGHT + FORM_BAR_HEIGHT;
+const FATIGUE_LANE_HEIGHT = CHART_HEIGHT / 2;
+const LANE_GAP = spacing.xs;
+/** The dash of the fatigue line, so it reads apart from fitness without its colour. */
+const FATIGUE_DASH = [4, 3];
+/** The caption line above the fitness plot, where the card draws its period button. */
+const CAPTION_LINE = PERIOD_CAPTION_LINE;
+/** The line ends sit this far in from the edges, so a dot at either end is whole. */
+export const EDGE_INSET = dotDisks().ring;
+
+const FITNESS_TOP = CAPTION_LINE;
+/** The fatigue lane's top: under the fitness plot, the gap between and its caption line. */
+const FATIGUE_LANE_TOP = FITNESS_TOP + CHART_HEIGHT + LANE_GAP + CAPTION_LINE;
+
+/**
+ * The row's height: the fitness plot, the fatigue lane under it when drawn, and the form bar.
+ * It depends on the setting alone, so the card does not move while its series load.
+ */
+export function fitnessSparklineHeight(withFatigue: boolean): number {
+  const plots = withFatigue ? FATIGUE_LANE_TOP + FATIGUE_LANE_HEIGHT : FITNESS_TOP + CHART_HEIGHT;
+  return plots + FORM_BAR_HEIGHT;
+}
+
+/** The row's height with fitness alone. */
+export const FITNESS_SPARKLINE_HEIGHT = fitnessSparklineHeight(false);
 const RISE_DOT_RADIUS = spacing.xxs;
 
 export interface ScrubValues {
@@ -60,6 +95,16 @@ interface SummaryCardSparklineProps {
   formTextData: (string | null)[];
   /** Indices into `fitnessData` of the days fitness rose, marked with a dot. */
   riseDays?: number[] | undefined;
+  /** Beside `fitnessData` and `fatigueData`, to one decimal, for drawing the line. */
+  fitnessLine?: number[] | undefined;
+  fatigueLine?: number[] | undefined;
+  /** The engine's limits for each measure's plot. Absent, the plot fits its own series. */
+  fitnessScale?: PlotScale | undefined;
+  fatigueScale?: PlotScale | undefined;
+  /** Draws fatigue in a lane of its own under fitness. Scrubbing reports it either way. */
+  showFatigueLane?: boolean | undefined;
+  /** A long span: the form bar joins neighbouring days in one zone and draws no dividers. */
+  joinZones?: boolean | undefined;
   width: number;
   /** Called during scrub with selected index values, or null on release */
   onScrub?: ((values: ScrubValues | null) => void) | undefined;
@@ -70,9 +115,8 @@ interface SummaryCardSparklineProps {
 /**
  * Fitness/Fatigue/Form sparkline chart for the SummaryCard.
  *
- * Fitness (CTL) rendered as a blue sparkline, Fatigue (ATL) as a pink sparkline.
- * Below: thin form zone bar colored by zone per day.
- * Right-aligned value labels show latest values (or scrubbed values during interaction).
+ * Fitness (CTL) draws alone on the engine's scale with both limits drawn as axis labels over its left edge. Fatigue
+ * (ATL), when asked for, draws in a lane under it on its own scale. Below: a thin form zone bar.
  * Long-press to scrub - updates hero value via onScrub callback.
  */
 export const SummaryCardSparkline = memo(function SummaryCardSparkline({
@@ -82,6 +126,12 @@ export const SummaryCardSparkline = memo(function SummaryCardSparkline({
   formZoneData,
   formTextData,
   riseDays,
+  fitnessLine,
+  fatigueLine,
+  fitnessScale,
+  fatigueScale,
+  showFatigueLane = false,
+  joinZones = false,
   width,
   onScrub,
   onTap,
@@ -92,38 +142,48 @@ export const SummaryCardSparkline = memo(function SummaryCardSparkline({
 
   // Refs for stable access inside gesture callbacks (avoids stale closures)
   const fitnessRef = useRef(fitnessData);
-  fitnessRef.current = fitnessData;
   const fatigueRef = useRef(fatigueData);
-  fatigueRef.current = fatigueData;
   const formRef = useRef(formData);
-  formRef.current = formData;
   const formZoneRef = useRef(formZoneData);
-  formZoneRef.current = formZoneData;
   const formTextRef = useRef(formTextData);
-  formTextRef.current = formTextData;
   const onScrubRef = useRef(onScrub);
-  onScrubRef.current = onScrub;
   const onTapRef = useRef(onTap);
-  onTapRef.current = onTap;
+  // Updated after each render, before a gesture can read them.
+  useLayoutEffect(() => {
+    fitnessRef.current = fitnessData;
+    fatigueRef.current = fatigueData;
+    formRef.current = formData;
+    formZoneRef.current = formZoneData;
+    formTextRef.current = formTextData;
+    onScrubRef.current = onScrub;
+    onTapRef.current = onTap;
+  });
 
   const fatigueSeries =
     fatigueData && fatigueData.length === fitnessData.length ? fatigueData : null;
 
-  const domain = useMemo(() => {
-    if (fitnessData.length === 0) return { y: [0, 100] as [number, number] };
-    const allValues = fatigueSeries ? [...fitnessData, ...fatigueSeries] : fitnessData;
-    const min = Math.min(...allValues);
-    const max = Math.max(...allValues);
-    // Ensure at least 1 unit range to avoid division by zero
-    if (min === max) return { y: [min - 1, max + 1] as [number, number] };
-    // Buffer the domain so casing strokes at min/max aren't clipped by the Skia clip rect.
-    // CartesianChart clips children to chartBounds - a 2px stroke extends 1px beyond,
-    // so we need enough domain headroom that the plotted extremes stay inside the clip.
-    const range = max - min;
-    return { y: [min - range * 0.06, max + range * 0.04] as [number, number] };
-  }, [fitnessData, fatigueSeries]);
+  // The lines draw from the engine's one-decimal series where it sent them, so a steady month
+  // is not stepped by whole points. Scrubbing and the hero keep the whole points.
+  const fitnessDrawn =
+    fitnessLine && fitnessLine.length === fitnessData.length ? fitnessLine : fitnessData;
+  const fatigueDrawn =
+    fatigueSeries && fatigueLine && fatigueLine.length === fatigueSeries.length
+      ? fatigueLine
+      : fatigueSeries;
+  const drawsFatigue = showFatigueLane && fatigueSeries !== null;
+  const fitnessLimits = useMemo(
+    () => fitnessScale ?? plotScaleOf(fitnessDrawn),
+    [fitnessScale, fitnessDrawn]
+  );
+  const fatigueLimits = useMemo(
+    () => fatigueScale ?? (fatigueDrawn ? plotScaleOf(fatigueDrawn) : null),
+    [fatigueScale, fatigueDrawn]
+  );
 
-  const totalHeight = FITNESS_SPARKLINE_HEIGHT;
+  const totalHeight = fitnessSparklineHeight(drawsFatigue);
+  const formBarTop = totalHeight - FORM_BAR_HEIGHT;
+  // The plots run the full width less the dot inset at each end.
+  const plotWidth = Math.max(0, width - 2 * EDGE_INSET);
 
   // Index maps over the full chart width so the crosshair lines up with the
   // form bar rects, which are laid out on the same N-1 interval spacing.
@@ -154,7 +214,9 @@ export const SummaryCardSparkline = memo(function SummaryCardSparkline({
 
   const { gesture, crosshairStyle, syncBounds, scrubIndex } = useChartGestures<number>({
     data: fitnessData,
-    accessibilityLabel: t('metrics.fitness'),
+    accessibilityLabel: drawsFatigue
+      ? `${t('metrics.fitness')}, ${t('metrics.fatigue')}`
+      : t('metrics.fitness'),
     scrubEnabled: !!onScrub,
     scrubActivation: 'drag',
     tapMaxDuration: 500,
@@ -164,55 +226,80 @@ export const SummaryCardSparkline = memo(function SummaryCardSparkline({
   });
 
   useEffect(() => {
-    syncBounds({ left: 0, right: width, top: 0, bottom: totalHeight });
-  }, [syncBounds, width, totalHeight]);
+    syncBounds({ left: EDGE_INSET, right: EDGE_INSET + plotWidth, top: 0, bottom: totalHeight });
+  }, [syncBounds, plotWidth, totalHeight]);
 
   // Zoned like the hero above it, by the engine: each day's form against that
   // day's fitness, under the athlete's form-as-percent setting.
   const { rects: formBarRects, transitions } = useMemo(
-    () => formBarLayout(formZoneData, width),
-    [formZoneData, width]
+    () => formBarLayout(formZoneData, plotWidth, { joined: joinZones }),
+    [formZoneData, plotWidth, joinZones]
   );
 
-  // Direct-Skia line paths (replaces Victory CartesianChart). monotoneX + the same
-  // buffered domain as before → pixel-identical curves, but no chart-tree mount cost.
-  const linePaths = useMemo(() => {
-    const [min, max] = domain.y;
-    const plotHeight = CHART_HEIGHT - PLOT_TOP - PLOT_BOTTOM;
-    const fitnessSvg = buildMonotoneSvg(fitnessData, min, max, width, PLOT_TOP, plotHeight);
-    const fatigueSvg = fatigueSeries
-      ? buildMonotoneSvg(fatigueSeries, min, max, width, PLOT_TOP, plotHeight)
-      : null;
-    return {
-      fitness: fitnessSvg ? Skia.Path.MakeFromSVGString(fitnessSvg) : null,
-      fatigue: fatigueSvg ? Skia.Path.MakeFromSVGString(fatigueSvg) : null,
-    };
-  }, [fitnessData, fatigueSeries, domain, width]);
-
-  const plot = useMemo(
+  // Direct-Skia line paths, each series on the limits its own plot draws between.
+  const fitnessPlot = useMemo(
     () => ({
-      width,
-      top: PLOT_TOP,
+      width: plotWidth,
+      top: FITNESS_TOP + PLOT_TOP,
       height: CHART_HEIGHT - PLOT_TOP - PLOT_BOTTOM,
-      min: domain.y[0],
-      max: domain.y[1],
+      min: fitnessLimits.low,
+      max: fitnessLimits.high,
     }),
-    [width, domain]
+    [plotWidth, fitnessLimits]
   );
+  const fatiguePlot = useMemo(
+    () =>
+      fatigueLimits
+        ? {
+            width: plotWidth,
+            top: FATIGUE_LANE_TOP + PLOT_TOP,
+            height: FATIGUE_LANE_HEIGHT - PLOT_TOP - PLOT_BOTTOM,
+            min: fatigueLimits.low,
+            max: fatigueLimits.high,
+          }
+        : null,
+    [plotWidth, fatigueLimits]
+  );
+
+  const linePaths = useMemo(() => {
+    const draw = (values: number[], p: typeof fitnessPlot) => {
+      const svg = buildMonotoneSvg(values, p.min, p.max, p.width, p.top, p.height);
+      return svg ? Skia.Path.MakeFromSVGString(svg) : null;
+    };
+    return {
+      fitness: draw(fitnessDrawn, fitnessPlot),
+      fatigue: drawsFatigue && fatigueDrawn && fatiguePlot ? draw(fatigueDrawn, fatiguePlot) : null,
+    };
+  }, [fitnessDrawn, fatigueDrawn, drawsFatigue, fitnessPlot, fatiguePlot]);
 
   const risePoints = useMemo(() => {
     if (!riseDays || riseDays.length === 0) return [];
-    return riseDayPoints(fitnessData, riseDays, plot);
-  }, [riseDays, fitnessData, plot]);
+    return riseDayPoints(fitnessDrawn, riseDays, fitnessPlot);
+  }, [riseDays, fitnessDrawn, fitnessPlot]);
 
-  // The scrubbed day on each line, which a dot marks.
+  // Today, the last day of each drawn line, which a dot marks.
+  const todayPoints = useMemo(() => {
+    const last = fitnessData.length - 1;
+    return {
+      fitness: riseDayPoints(fitnessDrawn, [last], fitnessPlot)[0],
+      fatigue:
+        drawsFatigue && fatigueDrawn && fatiguePlot
+          ? riseDayPoints(fatigueDrawn, [last], fatiguePlot)[0]
+          : undefined,
+    };
+  }, [fitnessData, fitnessDrawn, fatigueDrawn, drawsFatigue, fitnessPlot, fatiguePlot]);
+
+  // The scrubbed day on each drawn line, which a dot marks.
   const scrubPoints = useMemo(() => {
     if (scrubIndex < 0) return null;
     return {
-      fitness: riseDayPoints(fitnessData, [scrubIndex], plot)[0],
-      fatigue: fatigueSeries ? riseDayPoints(fatigueSeries, [scrubIndex], plot)[0] : undefined,
+      fitness: riseDayPoints(fitnessDrawn, [scrubIndex], fitnessPlot)[0],
+      fatigue:
+        drawsFatigue && fatigueDrawn && fatiguePlot
+          ? riseDayPoints(fatigueDrawn, [scrubIndex], fatiguePlot)[0]
+          : undefined,
     };
-  }, [scrubIndex, fitnessData, fatigueSeries, plot]);
+  }, [scrubIndex, fitnessDrawn, fatigueDrawn, drawsFatigue, fitnessPlot, fatiguePlot]);
 
   if (
     fitnessData.length < SPARKLINE_MIN_DAYS ||
@@ -232,72 +319,103 @@ export const SummaryCardSparkline = memo(function SummaryCardSparkline({
     <GestureDetector gesture={gesture}>
       <View style={[styles.container, chartStyles.plotDirection, { width, height: totalHeight }]}>
         <View style={styles.chartRow}>
-          {/* Chart area - single Skia canvas: sparklines (top) + form zone bar (bottom) */}
+          {/* Chart area - single Skia canvas: fitness plot, fatigue lane when drawn, form zone bar */}
           <View style={{ width, height: totalHeight }}>
             <Canvas style={{ width, height: totalHeight }}>
-              {/* Fatigue (ATL) - drawn first so fitness renders on top */}
-              {linePaths.fatigue ? (
-                <Path
-                  path={linePaths.fatigue}
-                  color={fatigueLineColor}
-                  style="stroke"
-                  strokeWidth={chartStroke.series}
-                  strokeJoin={LINE_JOIN}
-                  strokeCap={LINE_CAP}
-                />
-              ) : null}
-              {/* Fitness (CTL) - primary line, on top */}
-              {linePaths.fitness ? (
-                <Path
-                  path={linePaths.fitness}
-                  color={fitnessLineColor}
-                  style="stroke"
-                  strokeWidth={chartStroke.series}
-                  strokeJoin={LINE_JOIN}
-                  strokeCap={LINE_CAP}
-                />
-              ) : null}
-              {risePoints.map((p, i) => (
-                <Circle
-                  key={`rise-${i}`}
-                  cx={p.x}
-                  cy={p.y}
-                  r={RISE_DOT_RADIUS}
-                  color={fitnessLineColor}
-                />
-              ))}
-              {scrubPoints?.fatigue ? (
-                <ScrubDot at={scrubPoints.fatigue} color={fatigueLineColor} />
-              ) : null}
-              {scrubPoints?.fitness ? (
-                <ScrubDot at={scrubPoints.fitness} color={fitnessLineColor} />
-              ) : null}
-              {/* Form zone bar - directly below the chart (y = CHART_HEIGHT) */}
-              {formBarRects.map((rect, i) => (
-                <Rect
-                  key={i}
-                  x={rect.x}
-                  y={CHART_HEIGHT}
-                  width={rect.width}
-                  height={FORM_BAR_HEIGHT}
-                  color={rect.zone ? formZoneColor(rect.zone, isDark) : 'transparent'}
-                />
-              ))}
-              {transitions.map((x, i) => (
-                <SkiaLine
-                  key={`div-${i}`}
-                  p1={vec(x, CHART_HEIGHT)}
-                  p2={vec(x, CHART_HEIGHT + FORM_BAR_HEIGHT)}
-                  color={dividerColor}
-                  strokeWidth={BAR_GAP}
-                />
-              ))}
+              <Group transform={[{ translateX: EDGE_INSET }]}>
+                {linePaths.fatigue ? (
+                  <Path
+                    path={linePaths.fatigue}
+                    color={fatigueLineColor}
+                    style="stroke"
+                    strokeWidth={chartStroke.series}
+                    strokeJoin={LINE_JOIN}
+                    strokeCap={LINE_CAP}
+                  >
+                    <DashPathEffect intervals={FATIGUE_DASH} />
+                  </Path>
+                ) : null}
+                {linePaths.fitness ? (
+                  <Path
+                    path={linePaths.fitness}
+                    color={fitnessLineColor}
+                    style="stroke"
+                    strokeWidth={chartStroke.series}
+                    strokeJoin={LINE_JOIN}
+                    strokeCap={LINE_CAP}
+                  />
+                ) : null}
+                {risePoints.map((p, i) => (
+                  <Circle
+                    key={`rise-${i}`}
+                    cx={p.x}
+                    cy={p.y}
+                    r={RISE_DOT_RADIUS}
+                    color={fitnessLineColor}
+                  />
+                ))}
+                {todayPoints.fitness ? (
+                  <ChartDot
+                    x={todayPoints.fitness.x}
+                    y={todayPoints.fitness.y}
+                    color={fitnessLineColor}
+                  />
+                ) : null}
+                {todayPoints.fatigue ? (
+                  <ChartDot
+                    x={todayPoints.fatigue.x}
+                    y={todayPoints.fatigue.y}
+                    color={fatigueLineColor}
+                  />
+                ) : null}
+                {scrubPoints?.fatigue ? (
+                  <ScrubDot at={scrubPoints.fatigue} color={fatigueLineColor} />
+                ) : null}
+                {scrubPoints?.fitness ? (
+                  <ScrubDot at={scrubPoints.fitness} color={fitnessLineColor} />
+                ) : null}
+                {/* Form zone bar - directly below the plots */}
+                {formBarRects.map((rect, i) => (
+                  <Rect
+                    key={i}
+                    x={rect.x}
+                    y={formBarTop}
+                    width={rect.width}
+                    height={FORM_BAR_HEIGHT}
+                    color={rect.zone ? formZoneColor(rect.zone, isDark) : 'transparent'}
+                  />
+                ))}
+                {transitions.map((x, i) => (
+                  <SkiaLine
+                    key={`div-${i}`}
+                    p1={vec(x, formBarTop)}
+                    p2={vec(x, formBarTop + FORM_BAR_HEIGHT)}
+                    color={dividerColor}
+                    strokeWidth={BAR_GAP}
+                  />
+                ))}
+              </Group>
             </Canvas>
 
-            {/* Time range label */}
-            <ChartLabel style={styles.rangeLabel}>
-              {t('units.daysShort', { days: fitnessData.length })}
-            </ChartLabel>
+            {/* Each plot's limits as the Fitness page's axis */}
+            <View style={[styles.axis, { top: FITNESS_TOP, height: CHART_HEIGHT }]}>
+              <YAxisLabels
+                ticks={limitTicks(fitnessLimits)}
+                domain={[fitnessLimits.low, fitnessLimits.high]}
+                padding={{ top: PLOT_TOP, bottom: PLOT_BOTTOM }}
+                testID="summary-card-fitness-axis"
+              />
+            </View>
+            {drawsFatigue && fatigueLimits ? (
+              <View style={[styles.axis, { top: FATIGUE_LANE_TOP, height: FATIGUE_LANE_HEIGHT }]}>
+                <YAxisLabels
+                  ticks={limitTicks(fatigueLimits)}
+                  domain={[fatigueLimits.low, fatigueLimits.high]}
+                  padding={{ top: PLOT_TOP, bottom: PLOT_BOTTOM }}
+                  testID="summary-card-fatigue-axis"
+                />
+              </View>
+            ) : null}
 
             <ChartCrosshair style={crosshairStyle} topOffset={0} bottomOffset={0} />
           </View>
@@ -307,7 +425,20 @@ export const SummaryCardSparkline = memo(function SummaryCardSparkline({
   );
 });
 
+/** A plot's two limits as axis ticks, the high first. */
+function limitTicks(scale: PlotScale) {
+  return [
+    { value: scale.high, label: String(scale.high) },
+    { value: scale.low, label: String(scale.low) },
+  ];
+}
+
 const styles = StyleSheet.create({
+  axis: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+  },
   container: {
     position: 'relative',
   },
@@ -315,10 +446,5 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'stretch',
     flex: 1,
-  },
-  rangeLabel: {
-    position: 'absolute',
-    bottom: '100%',
-    right: spacing.xxs,
   },
 });

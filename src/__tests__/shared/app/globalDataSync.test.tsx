@@ -77,7 +77,7 @@ jest.mock('@/shared/native/usePushedWritesOnForeground', () =>
 jest.mock('@/features/strength/hooks/useExerciseSets', () =>
   mockSwitched(
     '@/features/strength/hooks/useExerciseSets',
-    { useStrengthReconnect: jest.fn() },
+    { useStrengthReconnect: jest.fn(), useStrengthRemoteWrites: jest.fn() },
     () => mockBodies
   )
 );

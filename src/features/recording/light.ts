@@ -28,3 +28,14 @@ export {
   initialiseUploadPermission,
   useUploadPermissionStore,
 } from './stores/UploadPermissionStore';
+export {
+  getStrengthWatchHistory,
+  getStrengthWatchView,
+  getWatchTest,
+  holdWatchLink,
+  restartWatchLink,
+  runWatchTest,
+  sendPlanNow,
+  subscribeStrengthWatch,
+} from './lib/strengthWatch';
+export type { StrengthWatchView, WatchLinkEntry, WatchTestResult } from './lib/strengthWatch';

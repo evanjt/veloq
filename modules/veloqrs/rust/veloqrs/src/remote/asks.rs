@@ -84,6 +84,14 @@ struct Pending {
 }
 
 impl Pending {
+    /// `job` is being answered now.
+    fn begin(&mut self, job: &Job) {
+        self.running += 1;
+        if let Some(id) = job.id {
+            self.running_ids.insert(id);
+        }
+    }
+
     fn outstanding(&self) -> usize {
         self.queued.len() + self.running + self.unsent
     }
@@ -127,16 +135,33 @@ impl Conn {
         id: Option<u64>,
         request: &str,
     ) -> bool {
+        let job = Job {
+            channel,
+            id,
+            request: request.to_owned(),
+        };
+        if self.gate.waits_on_phone(request) {
+            // It waits on the app for as long as the athlete takes, so it
+            // gets a thread of its own and no worker.
+            {
+                let mut pending = self.pending.lock_recover();
+                if pending.closed || pending.outstanding() >= MAX_OUTSTANDING {
+                    return false;
+                }
+                pending.begin(&job);
+            }
+            let conn = Arc::clone(self);
+            let spawned = std::thread::Builder::new()
+                .name("remote-ask-phone".to_owned())
+                .spawn(move || conn.run(job));
+            return spawned.is_ok();
+        }
         {
             let mut pending = self.pending.lock_recover();
             if pending.closed || pending.outstanding() >= MAX_OUTSTANDING {
                 return false;
             }
-            pending.queued.push_back(Job {
-                channel,
-                id,
-                request: request.to_owned(),
-            });
+            pending.queued.push_back(job);
         }
         pool.tickets.send(Arc::clone(self)).is_ok()
     }
@@ -178,12 +203,14 @@ impl Conn {
             let Some(job) = pending.queued.pop_front() else {
                 return;
             };
-            pending.running += 1;
-            if let Some(id) = job.id {
-                pending.running_ids.insert(id);
-            }
+            pending.begin(&job);
             job
         };
+        self.run(job);
+    }
+
+    /// Answer `job`, already counted as running, and hand over its reply.
+    fn run(&self, job: Job) {
         let text = catch_unwind(AssertUnwindSafe(|| {
             self.gate
                 .answer_bytes(&self.presented, &self.local, &job.request)

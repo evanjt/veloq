@@ -36,6 +36,11 @@ jest.mock('@/shared/storage', () => ({
   removeSetting: jest.fn().mockResolvedValue(undefined),
 }));
 
+const mockPostNotice = jest.fn();
+jest.mock('@/features/settings/lib/notifications/panelNotice', () => ({
+  postPanelNotice: (...args: unknown[]) => mockPostNotice(...args),
+}));
+
 const mockFetch = jest.fn();
 const realFetch = global.fetch;
 
@@ -44,6 +49,7 @@ let keychain: Map<string, string>;
 
 beforeEach(() => {
   mockFetch.mockReset();
+  mockPostNotice.mockReset();
   global.fetch = mockFetch as unknown as typeof fetch;
   jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
   keychain = new Map([['veloq_push_release_key', RELEASE_KEY]]);
@@ -143,7 +149,8 @@ describe('sign-out with notifications on', () => {
     const prefs = useNotificationPreferences.getState();
     expect(prefs.pendingUnregister).toBe(false);
     expect(prefs.pendingUnregisterAthleteId).toBeNull();
-    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(mockPostNotice).toHaveBeenCalledTimes(1);
     expect(useAuthStore.getState().isAuthenticated).toBe(false);
   });
 });

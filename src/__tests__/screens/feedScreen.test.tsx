@@ -512,7 +512,7 @@ async function renderFeedFeedPinnedCardGap(fontScale = 1) {
   openLaunchSession();
   (routesStatus.getRoutesStatusData as jest.Mock).mockReturnValue({
     stream: {
-      phase: 'awaiting_consent',
+      phase: 'deferred',
       completed: 0,
       total: 0,
       stored: 0,
@@ -1107,6 +1107,7 @@ describe('feedRestoreOffer', () => {
     useWhatsNewStore.setState({ launchModal: null, restoreOffer: null });
     (getEngine as jest.Mock).mockReturnValue({
       getActivityHighlightsBundle: () => ({ indicators: [], routeHighlights: [], newGround: [] }),
+      getLibrarySources: () => [],
       searchFeedCards: () => ({ cards: [], matchedCount: 0, hasMore: false }),
       getSyncStatus: () => ({ state: 0, inFlight: 0, completed: 0, total: 0 }),
       subscribe: () => () => {},

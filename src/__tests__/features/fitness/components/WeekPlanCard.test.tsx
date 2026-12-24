@@ -9,7 +9,6 @@ jest.mock('@/shared/app/sheetRequest', () => ({
   useSheetOpener: () => mockOpen,
 }));
 
-jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub').withOverrides());
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysWithValues());
 
 const TUESDAY = '2026-12-22';
@@ -64,6 +63,11 @@ describe('WeekPlanCard', () => {
       .mockReset()
       .mockReturnValue({ workouts: [] } as never);
     mockOpen.mockReset();
+  });
+
+  afterEach(() => {
+    // A spy left in place keeps the calls of every earlier case.
+    jest.spyOn(Notice, 'showNotice').mockRestore();
   });
 
   it('moves a line one day on from its arrow and puts it back from Undo', () => {
@@ -224,5 +228,44 @@ describe('WeekPlanCard', () => {
     const { getByTestId } = render(<WeekPlanCard today={TUESDAY} activities={[]} />);
     await act(async () => fireEvent.press(getByTestId('week-plan-fill')));
     expect(mockOpen).not.toHaveBeenCalled();
+  });
+
+  it('names a line with no text by its translated sport', () => {
+    jest.mocked(fitness.getWeekPlan).mockReturnValue([line({ text: '', day: TUESDAY })]);
+    const { getAllByText } = render(<WeekPlanCard today={TUESDAY} activities={[]} />);
+    expect(getAllByText(/activityTypes\.WeightTraining/).length).toBeGreaterThan(0);
+  });
+
+  it('draws the activity recorded from an any-day line under that line', () => {
+    jest
+      .mocked(fitness.getWeekPlan)
+      .mockReturnValue([line({ day: undefined, text: 'Easy run', recordedActivityId: 'a1' })]);
+    const { getByTestId } = render(<WeekPlanCard today={TUESDAY} activities={[activity]} />);
+    expect(getByTestId('week-plan-recorded-a1')).toBeTruthy();
+  });
+
+  it('shows a notice and throws nothing when the engine refuses an arrow press', () => {
+    jest.mocked(fitness.getWeekPlan).mockReturnValue([line({ day: '2026-12-27' })]);
+    jest.mocked(fitness.changeWeekPlan).mockImplementation(() => {
+      throw new Error('the week is full');
+    });
+    const raised = jest.spyOn(Notice, 'showNotice').mockReturnValue(1);
+    const { getByTestId } = render(<WeekPlanCard today={TUESDAY} activities={[]} />);
+    expect(() => fireEvent.press(getByTestId('week-plan-move-l1'))).not.toThrow();
+    expect(raised.mock.calls[0]![0].message).toMatch(/weekPlan\.notSaved/);
+  });
+
+  it('shows a notice when a sheet answer is refused on save', async () => {
+    mockOpen.mockResolvedValue({
+      kind: 'selected',
+      value: [{ tag: 'Add', inner: { draft: {} } }],
+    });
+    jest.mocked(fitness.changeWeekPlan).mockImplementation(() => {
+      throw new Error('a line needs a sport');
+    });
+    const raised = jest.spyOn(Notice, 'showNotice').mockReturnValue(1);
+    const { getByTestId } = render(<WeekPlanCard today={TUESDAY} activities={[]} />);
+    await act(async () => fireEvent.press(getByTestId('week-plan-add')));
+    expect(raised.mock.calls[0]![0].message).toMatch(/weekPlan\.notSaved/);
   });
 });

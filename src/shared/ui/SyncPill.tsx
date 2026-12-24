@@ -31,7 +31,7 @@ import { duration, iconSize } from '@/theme';
 import { SpinningRing } from './SpinningRing';
 
 /** The least time one step's line stays on screen before the next replaces it. */
-export const SYNC_MESSAGE_HOLD_MS = duration.hold;
+const SYNC_MESSAGE_HOLD_MS = duration.hold;
 
 interface SyncLine {
   label: string;

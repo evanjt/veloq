@@ -379,6 +379,23 @@ pub struct SectionPerformanceResult {
     /// Summary stats for reverse direction
     #[serde(alias = "reverse_stats")]
     pub reverse_stats: Option<DirectionStats>,
+    /// The records that are copies of another record's outing, each with the
+    /// activity naming that outing. A record judgement takes a copy for the
+    /// outing it copies, never for a rival.
+    #[serde(default, alias = "outing_copies")]
+    pub outing_copies: Vec<OutingCopy>,
+}
+
+/// An activity that is a second copy of one outing, and the activity that
+/// names the outing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+#[uniffi(name = "FfiOutingCopy")]
+pub struct OutingCopy {
+    #[serde(alias = "activity_id")]
+    pub activity_id: String,
+    #[serde(alias = "outing_id")]
+    pub outing_id: String,
 }
 
 // ============================================================================

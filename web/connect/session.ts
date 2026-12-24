@@ -334,9 +334,10 @@ export type Snapshot = {
   /** When the connection opened, on the browser's clock; null unless connected. */
   connectedSince: number | null;
   /**
-   * Whether the page on view stays up while the link tries again. Set once the
-   * link has connected, kept through a drop and a retry, and cleared when the
-   * athlete is pairing again.
+   * Whether a page is drawn while the link tries again. Set once the link has
+   * connected, or once the start opens a copy a pass has filled, which is read
+   * while the phone is away; kept through a drop and a retry, and cleared when
+   * the athlete is pairing again.
    */
   held: boolean;
   /**
@@ -455,11 +456,16 @@ function sittingKeys(store: Keys) {
       sitting = true;
       for (const [key, value] of Object.entries(entries)) held.set(key, value);
     },
+    /** End the sitting: what it held is gone and later writes reach the store again. */
+    end() {
+      sitting = false;
+      held.clear();
+    },
   };
 }
 
 export function createSession(env: Environment): Session {
-  const { keys, begin: beginSitting } = sittingKeys(env.keys);
+  const { keys, begin: beginSitting, end: endSitting } = sittingKeys(env.keys);
   let snapshot: Snapshot = {
     state: { name: 'unpaired' },
     code: null,
@@ -493,6 +499,8 @@ export function createSession(env: Environment): Session {
   let keeping = true;
   /** The open copy, once it has opened; null when none is open. */
   let current: Copy | null = null;
+  /** Whether the open copy has a kept place, so a page can be drawn from it before any phone. */
+  let copyReadable = false;
   let copyRead: (opened: Promise<Copy | null>) => void = () => {};
   copy = new Promise((resolve) => {
     copyRead = resolve;
@@ -508,6 +516,7 @@ export function createSession(env: Environment): Session {
         : Promise.resolve(null);
     copy = opened;
     current = null;
+    copyReadable = false;
     void opened.then(async (open) => {
       if (copy !== opened) return;
       current = open;
@@ -515,7 +524,12 @@ export function createSession(env: Environment): Session {
       const [place, bytes] = open
         ? await Promise.all([open.place().catch(() => undefined), open.size().catch(() => null)])
         : [undefined, null];
-      if (copy !== opened || sync) return;
+      if (copy !== opened) return;
+      copyReadable = (place?.asOf ?? null) !== null;
+      if (copyReadable && !snapshot.held && !PAIRING.has(snapshot.state.name)) {
+        change({ held: true });
+      }
+      if (sync) return;
       syncIdle = { ...syncIdle, asOf: place?.asOf ?? null, bytes };
       showSync();
     });
@@ -596,6 +610,7 @@ export function createSession(env: Environment): Session {
     {
       methods: () => (snapshot.state.name === 'connected' ? snapshot.state.methods : null),
       version: () => (snapshot.state.name === 'connected' ? snapshot.state.version : null),
+      away: () => snapshot.state.name === 'waiting',
       ask: (method, params, { signal, slot }) => askHaving(method, params, slot, signal),
     },
     {
@@ -751,6 +766,7 @@ export function createSession(env: Environment): Session {
     }
     const result = step(snapshot.state, event);
     const wasConnected = snapshot.state.name === 'connected';
+    const wasWaiting = snapshot.state.name === 'waiting';
     const { connectedSince, held } = snapshot;
     const since =
       result.state.name !== 'connected'
@@ -765,12 +781,16 @@ export function createSession(env: Environment): Session {
       result.state.name === 'connected'
     )
       void renewLink();
-    const nextHeld = result.state.name === 'connected' || (held && !PAIRING.has(result.state.name));
+    const nextHeld =
+      result.state.name === 'connected' ||
+      ((held || copyReadable) && !PAIRING.has(result.state.name));
     // A pairing that went on through the relay room stops dialling the listener.
     if (snapshot.state.name === 'inviting' && result.state.name !== 'inviting') {
       closeCandidates(peer ?? undefined);
     }
     change({ state: result.state, connectedSince: since, held: nextHeld });
+    // With the phone out of the room, a read the copy does not hold says it needs the phone.
+    if (result.state.name === 'waiting' && !wasWaiting) queries.away();
     watchWait(snapshot.state.name);
     watchIdle(snapshot.state.name);
     showResting();
@@ -897,6 +917,8 @@ export function createSession(env: Environment): Session {
         await keys.drop(DIRECT_ONLY);
         await keys.drop(PHONE_ADDRESSES);
         await keys.drop(LEGACY_PHONE_ADDRESS);
+        // A pairing made later in this tab is an ordinary one.
+        endSitting();
         break;
       case 'leaveRelay':
         leaveRelay();
@@ -977,7 +999,9 @@ export function createSession(env: Environment): Session {
       owed = true;
     }
     // A waiting page between two tries has no socket, and its next try is held back too.
-    if (IDLE_STATES.has(state.name)) owed = true;
+    // A page the athlete disconnected waits for a press and has no try held back.
+    const disconnected = state.name === 'waiting' && state.reason === 'disconnected';
+    if (IDLE_STATES.has(state.name) && !disconnected) owed = true;
     showResting();
   }
 
@@ -1861,8 +1885,10 @@ export function createSession(env: Environment): Session {
     resume,
     retry: () => {
       if (resting) {
+        const held = owed;
         resume();
-        return;
+        // A rest that held a try back makes it on waking; one that held none dials now.
+        if (held) return;
       }
       void directMode().then((direct) =>
         dispatch({ type: 'retry', ...(direct ? { direct } : {}) })

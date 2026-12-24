@@ -109,7 +109,7 @@ export function routeMapSpecs(input: RouteMapSpecInput): MapSubjectSpecs {
  * The inline map's sources: the overlays and the route itself. line-gradient
  * addresses the route by line-progress, which needs line metrics.
  */
-export function buildRouteSources(
+function buildRouteSources(
   overlaySources: Record<string, MapSourceSpec>,
   routeLine: GeoJSON.FeatureCollection
 ): Record<string, MapSourceSpec> {

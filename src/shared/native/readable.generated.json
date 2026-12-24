@@ -1,0 +1,172 @@
+[
+  {
+    "suffix": ".zip",
+    "format": "Zip",
+    "container": true,
+    "mimeTypes": [
+      "application/zip",
+      "application/x-zip-compressed"
+    ],
+    "uttypes": [
+      "public.zip-archive"
+    ]
+  },
+  {
+    "suffix": ".7z",
+    "format": "SevenZip",
+    "container": true,
+    "mimeTypes": [
+      "application/x-7z-compressed"
+    ],
+    "uttypes": [
+      "org.7-zip.7-zip-archive"
+    ]
+  },
+  {
+    "suffix": ".tar",
+    "format": "Tar",
+    "container": true,
+    "mimeTypes": [
+      "application/x-tar"
+    ],
+    "uttypes": [
+      "public.tar-archive"
+    ]
+  },
+  {
+    "suffix": ".gz",
+    "format": "Gzip",
+    "container": true,
+    "mimeTypes": [
+      "application/gzip",
+      "application/x-gzip"
+    ],
+    "uttypes": [
+      "org.gnu.gnu-zip-archive"
+    ]
+  },
+  {
+    "suffix": ".tgz",
+    "format": "Gzip",
+    "container": true,
+    "mimeTypes": [
+      "application/x-compressed-tar",
+      "application/gzip"
+    ],
+    "uttypes": [
+      "org.gnu.gnu-zip-tar-archive"
+    ]
+  },
+  {
+    "suffix": ".bz2",
+    "format": "Bzip2",
+    "container": true,
+    "mimeTypes": [
+      "application/x-bzip2",
+      "application/x-bzip"
+    ],
+    "uttypes": [
+      "public.bzip2-archive"
+    ]
+  },
+  {
+    "suffix": ".tbz2",
+    "format": "Bzip2",
+    "container": true,
+    "mimeTypes": [
+      "application/x-bzip-compressed-tar"
+    ],
+    "uttypes": [
+      "public.bzip2-archive"
+    ]
+  },
+  {
+    "suffix": ".tbz",
+    "format": "Bzip2",
+    "container": true,
+    "mimeTypes": [
+      "application/x-bzip-compressed-tar"
+    ],
+    "uttypes": [
+      "public.bzip2-archive"
+    ]
+  },
+  {
+    "suffix": ".xz",
+    "format": "Xz",
+    "container": true,
+    "mimeTypes": [
+      "application/x-xz"
+    ],
+    "uttypes": [
+      "org.tukaani.xz-archive"
+    ]
+  },
+  {
+    "suffix": ".txz",
+    "format": "Xz",
+    "container": true,
+    "mimeTypes": [
+      "application/x-xz-compressed-tar"
+    ],
+    "uttypes": [
+      "org.tukaani.xz-archive"
+    ]
+  },
+  {
+    "suffix": ".zst",
+    "format": "Zstd",
+    "container": true,
+    "mimeTypes": [
+      "application/zstd"
+    ],
+    "uttypes": [
+      "com.veloq.app.zstd-archive"
+    ]
+  },
+  {
+    "suffix": ".tzst",
+    "format": "Zstd",
+    "container": true,
+    "mimeTypes": [
+      "application/x-zstd-compressed-tar"
+    ],
+    "uttypes": [
+      "com.veloq.app.zstd-archive"
+    ]
+  },
+  {
+    "suffix": ".fit",
+    "format": "Fit",
+    "container": false,
+    "mimeTypes": [
+      "application/vnd.ant.fit",
+      "application/fit"
+    ],
+    "uttypes": [
+      "com.veloq.app.fit-activity"
+    ]
+  },
+  {
+    "suffix": ".gpx",
+    "format": "Gpx",
+    "container": false,
+    "mimeTypes": [
+      "application/gpx+xml"
+    ],
+    "uttypes": [
+      "com.topografix.gpx"
+    ]
+  },
+  {
+    "suffix": ".tcx",
+    "format": "Tcx",
+    "container": false,
+    "mimeTypes": [
+      "application/vnd.garmin.tcx+xml"
+    ],
+    "uttypes": [
+      "com.veloq.app.tcx-activity"
+    ]
+  }
+]

@@ -37,7 +37,7 @@ const DELTA_SAMPLES = 24;
  * Pearson's correlation coefficient of two equal-length series, or null when either has no
  * spread or there are fewer than two pairs, where the coefficient is undefined.
  */
-export function pearsonR(xs: readonly number[], ys: readonly number[]): number | null {
+function pearsonR(xs: readonly number[], ys: readonly number[]): number | null {
   const pairs = xs.slice(0, ys.length).map((x, i) => [x, ys[i] ?? 0] as const);
   const n = pairs.length;
   if (n < 2) return null;

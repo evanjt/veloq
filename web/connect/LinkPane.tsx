@@ -15,7 +15,14 @@ import type { Session } from './session';
 
 type Draft = { direct: boolean; directOnly: boolean; address: string };
 
-export function LinkPane({ session }: { session: Session }) {
+export function LinkPane({
+  session,
+  open,
+}: {
+  session: Session;
+  /** The advanced group starts open, where the address is what the athlete came to type. */
+  open?: boolean;
+}) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [refused, setRefused] = useState(false);
@@ -24,6 +31,7 @@ export function LinkPane({ session }: { session: Session }) {
   const [facts, setFacts] = useState<Facts | null>(null);
   const { state } = useSyncExternalStore(session.subscribe, session.get);
   const connected = state.name === 'connected';
+  const trying = state.name === 'waiting' || state.name === 'connecting';
   const setUp = state.name === 'connected' ? state.setUp : undefined;
 
   useEffect(() => {
@@ -82,10 +90,12 @@ export function LinkPane({ session }: { session: Session }) {
       setRefused(result === 'badAddress');
       if (result === 'saved' && next.address.trim() !== '') {
         setDraft({ ...next, address: '' });
+        // A phone being waited for is dialled at the address just typed, not at the next attempt.
+        if (trying) session.retry();
       }
       await readKept();
     },
-    [session, readKept]
+    [session, readKept, trying]
   );
 
   const forget = useCallback(
@@ -127,7 +137,7 @@ export function LinkPane({ session }: { session: Session }) {
         />
       </div>
       <p className="note">{t('connectPage.settings.link.directNote')}</p>
-      <details id="link-advanced" className="link-advanced">
+      <details id="link-advanced" className="link-advanced" open={open}>
         <summary>{t('connectPage.settings.link.advanced')}</summary>
         <div className="settings-row">
           <p className="note">{t('connectPage.settings.link.kept')}</p>

@@ -44,6 +44,24 @@ public final class VeloqHealthModule: Module {
       }
     }
 
+    AsyncFunction("oldestWorkout") { (promise: Promise) in
+      self.reader.oldestWorkout { result in
+        switch result {
+        case let .success(unix): promise.resolve(unix)
+        case let .failure(error): promise.reject("E_HEALTH_READ", error.localizedDescription)
+        }
+      }
+    }
+
+    AsyncFunction("oldestWellness") { (promise: Promise) in
+      self.wellness.oldest { result in
+        switch result {
+        case let .success(found): promise.resolve(found)
+        case let .failure(error): promise.reject("E_HEALTH_READ", error.localizedDescription)
+        }
+      }
+    }
+
     AsyncFunction("requestWellnessAuthorization") { (promise: Promise) in
       self.wellness.requestAuthorization { result in
         switch result {
@@ -62,10 +80,20 @@ public final class VeloqHealthModule: Module {
       }
     }
 
-    AsyncFunction("readWellness") { (sinceDate: String?, promise: Promise) in
-      self.wellness.read(sinceDate: sinceDate) { result in
+    AsyncFunction("readWellness") {
+      (sinceDate: String?, zones: [WellnessZoneRunRecord], promise: Promise) in
+      let runs = zones.map {
+        WellnessZoneRun(from: $0.from, to: $0.to, utcOffsetSecs: $0.utcOffsetSecs)
+      }
+      self.wellness.read(sinceDate: sinceDate, zones: runs) { result in
         func readings(_ list: [WellnessReading]) -> [[String: Any]] {
-          list.map { ["unix": $0.unix, "value": $0.value, "utcOffsetSecs": $0.utcOffsetSecs] }
+          list.map {
+            var reading: [String: Any] = [
+              "unix": $0.unix, "value": $0.value, "utcOffsetSecs": $0.utcOffsetSecs,
+            ]
+            if let date = $0.date { reading["date"] = date }
+            return reading
+          }
         }
         switch result {
         case let .success(found):
@@ -84,4 +112,12 @@ public final class VeloqHealthModule: Module {
       }
     }
   }
+}
+
+/// A run of days the wellness read already cut by one zone, as JavaScript
+/// passes it.
+struct WellnessZoneRunRecord: Record {
+  @Field var from: String = ""
+  @Field var to: String = ""
+  @Field var utcOffsetSecs: Int = 0
 }

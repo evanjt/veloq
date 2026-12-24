@@ -1,6 +1,5 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
-import { Text } from 'react-native-paper';
+import { View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
@@ -10,10 +9,11 @@ import {
   type FfiJobRow,
 } from 'veloqrs';
 
-import { useTheme } from '@/shared/app';
-import { Button, InlineNotice, SectionTitle } from '@/shared/ui';
+import { InlineNotice, Row, RowGroup, SectionTitle } from '@/shared/ui';
+import { Txt } from '@/shared/ui/Txt';
 import { formatClockOrDate } from '@/shared/format/format';
-import { colors, darkColors, layout, spacing, typography } from '@/theme';
+import { SettingsCard, SettingsNotice } from './SettingsCard';
+import { settingsStyles } from './settingsStyles';
 
 /** The order the buttons are drawn in, whatever order the engine lists them. */
 const CONTROL_ORDER = [
@@ -83,7 +83,7 @@ function effectLine(
 }
 
 /** Why a control cannot be taken, or was refused, in the athlete's words. */
-export function controlReasonLine(t: TFunction, reason: FfiControlReason | undefined): string {
+function controlReasonLine(t: TFunction, reason: FfiControlReason | undefined): string {
   switch (reason?.tag) {
     case FfiControlReason_Tags.HeldUntil:
       return t('backgroundJobs.controls.reason.heldUntil', {
@@ -109,7 +109,7 @@ function notStoppableLine(t: TFunction, job: string): string {
     : t('backgroundJobs.controls.notStoppable.default');
 }
 
-export interface JobControlsProps {
+interface JobControlsProps {
   row: FfiJobRow;
   /** The day's request share this job draws on, for the pace "Catch up faster" names. */
   perDay?: number | undefined;
@@ -128,8 +128,6 @@ export function JobControls({
   onDismissRefusal,
 }: JobControlsProps) {
   const { t } = useTranslation();
-  const { isDark } = useTheme();
-  const secondary = { color: (isDark ? darkColors : colors).textSecondary };
   const listed = CONTROL_ORDER.flatMap((control) => {
     const state = row.controls.find((candidate) => candidate.control === control);
     return state ? [state] : [];
@@ -137,53 +135,64 @@ export function JobControls({
   if (listed.length === 0 && !row.notStoppable && refused === null) return null;
 
   return (
-    <View testID="background-job-controls" style={styles.section}>
-      <SectionTitle level="section">{t('backgroundJobs.controls.title')}</SectionTitle>
+    <View testID="background-job-controls">
+      <SectionTitle level="group">{t('backgroundJobs.controls.title')}</SectionTitle>
       {refused !== null ? (
-        <InlineNotice
-          testID="background-job-notice"
-          tone="warning"
-          icon="alert-outline"
-          title={t('backgroundJobs.controls.refused')}
-          detail={controlReasonLine(t, refused)}
-          onDismiss={onDismissRefusal}
-        />
+        <SettingsNotice>
+          <InlineNotice
+            testID="background-job-notice"
+            tone="warning"
+            icon="alert-outline"
+            title={t('backgroundJobs.controls.refused')}
+            detail={controlReasonLine(t, refused)}
+            onDismiss={onDismissRefusal}
+          />
+        </SettingsNotice>
       ) : null}
-      {listed.map((state) => {
-        const name = CONTROL_NAMES[state.control];
-        const id = `background-job-control-${name}`;
-        return (
-          <View key={name} style={styles.control}>
-            <Button
-              testID={id}
-              label={controlLabel(t, state.control)}
-              variant={state.control === FfiJobControl.CancelRun ? 'secondary' : 'primary'}
-              size="sm"
-              disabled={!state.enabled}
-              onPress={() => onControl(state.control)}
-            />
-            {!state.enabled ? (
-              <Text style={[styles.detail, secondary]} testID={`${id}-reason`}>
-                {controlReasonLine(t, state.reason)}
-              </Text>
-            ) : null}
-            <Text style={[styles.detail, secondary]} testID={`${id}-effect`}>
-              {effectLine(t, row.job, state.control, perDay)}
-            </Text>
-          </View>
-        );
-      })}
+      {listed.length > 0 ? (
+        <SettingsCard>
+          <RowGroup>
+            {listed.map((state) => {
+              const name = CONTROL_NAMES[state.control];
+              const id = `background-job-control-${name}`;
+              const label = controlLabel(t, state.control);
+              // A disabled control says why it cannot be taken, never what it would do.
+              const line = state.enabled
+                ? effectLine(t, row.job, state.control, perDay)
+                : controlReasonLine(t, state.reason);
+              return (
+                <Row
+                  key={name}
+                  testID={id}
+                  behaviour="act"
+                  disabled={!state.enabled}
+                  accessibilityLabel={label}
+                  accessibilityValue={line}
+                  onPress={() => onControl(state.control)}
+                >
+                  <View style={settingsStyles.actionRowFill}>
+                    <Txt>{label}</Txt>
+                    <Txt
+                      role="caption"
+                      tone="secondary"
+                      testID={`${id}-${state.enabled ? 'effect' : 'reason'}`}
+                    >
+                      {line}
+                    </Txt>
+                  </View>
+                </Row>
+              );
+            })}
+          </RowGroup>
+        </SettingsCard>
+      ) : null}
       {row.notStoppable ? (
-        <Text style={[styles.detail, secondary]} testID="background-job-not-stoppable">
-          {notStoppableLine(t, row.job)}
-        </Text>
+        <SettingsNotice>
+          <Txt role="caption" tone="secondary" testID="background-job-not-stoppable">
+            {notStoppableLine(t, row.job)}
+          </Txt>
+        </SettingsNotice>
       ) : null}
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  section: { marginHorizontal: layout.screenPadding, marginTop: spacing.md },
-  control: { marginTop: spacing.sm, alignItems: 'flex-start' },
-  detail: { ...typography.caption, marginTop: spacing.xs },
-});

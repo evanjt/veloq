@@ -7,8 +7,12 @@ pub(in crate::remote::protocol) fn strength_exercise(
     ask: Value,
 ) -> Result<Value, String> {
     let ask: FfiLinkExerciseAsk = params(ask)?;
-    let detail = crate::persistence::screens::exercise_detail_data(conn, ask.exercise_category)
-        .map_err(|error| error.to_string())?;
+    let detail = crate::persistence::screens::exercise_detail_data(
+        conn,
+        ask.exercise_category,
+        ask.exercise_name_id,
+    )
+    .map_err(|error| error.to_string())?;
     to_result(&link_exercise(detail, athlete_unit(conn)?))
 }
 
@@ -19,6 +23,7 @@ pub(in crate::remote::protocol) fn link_index_row(
     let records = row.detail.records;
     FfiLinkExerciseIndexRow {
         exercise_category: row.category,
+        exercise_name_id: row.name_id,
         exercise_name: row.name,
         primary_muscles: row.primary_muscles,
         secondary_muscles: row.secondary_muscles,

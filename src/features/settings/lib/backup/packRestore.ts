@@ -86,7 +86,10 @@ export async function findPackOffer(
   const name = engine.packManifestName(seal);
   const listed = await carrier.listObjects(name);
   if (!listed.some((object) => object.name === name))
-    return (await packsWithoutManifest(engine, carrier, seal)) ?? wellnessOnlyOffer(engine, carrier, seal);
+    return (
+      (await packsWithoutManifest(engine, carrier, seal)) ??
+      wellnessOnlyOffer(engine, carrier, seal)
+    );
   const uri = await files.uri(name);
   try {
     await carrier.fetchObject(name, plainPath(uri));

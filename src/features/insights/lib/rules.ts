@@ -175,7 +175,7 @@ export function rankingScore(insight: Insight, cfg: InsightsConfig = INSIGHTS_CO
 /**
  * R7 - temporal-self framing bonus (Kappen 2018).
  */
-export function temporalSelfScore(insight: Insight, cfg: InsightsConfig = INSIGHTS_CONFIG): number {
+function temporalSelfScore(insight: Insight, cfg: InsightsConfig = INSIGHTS_CONFIG): number {
   if (insight.meta?.comparisonKind === 'self') return cfg.scoring.temporalSelfBonus;
   return 0;
 }
@@ -296,7 +296,7 @@ function repetitionMinFor(category: InsightCategory, cfg: InsightsConfig): numbe
   }
 }
 
-export type InsightsEmptyState =
+type InsightsEmptyState =
   { kind: 'insights' } | { kind: 'hidden'; count: number } | { kind: 'training' };
 
 /**

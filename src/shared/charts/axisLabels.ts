@@ -198,11 +198,21 @@ function fitSteps(span: number, unit: AxisUnit | undefined): number[] {
  * - `free`: a line fits its data, padded so the data spans about 65 % of the
  *   domain, and the step is the round one that comes nearest.
  * - `signed`: as `free`, with zero kept inside the domain.
- * `intervals` is the step count aimed for.
+ * `intervals` is the step count aimed for. `minSpan` is the least data range
+ * the axis draws, in the displayed unit: a closer range is widened upward from
+ * its low, and never below zero, so a steady series does not fill the plot.
+ * `floor` is the lowest value a quantity can take: padding never takes the
+ * axis below it while the data itself is at or above it.
  */
 export function fittedAxis(
   values: readonly number[],
-  options: { baseline: AxisBaseline; unit?: AxisUnit; intervals?: number }
+  options: {
+    baseline: AxisBaseline;
+    unit?: AxisUnit;
+    intervals?: number;
+    minSpan?: number;
+    floor?: number;
+  }
 ): ValueAxis {
   const { baseline, unit } = options;
   const intervals = options.intervals ?? 4;
@@ -216,10 +226,21 @@ export function fittedAxis(
     lo = Math.min(lo, 0);
     hi = Math.max(hi, 0);
   }
+  const { minSpan } = options;
+  const widened = minSpan !== undefined && minSpan > 0 && hi - lo < minSpan;
+  if (widened) hi = lo + minSpan;
   if (hi === lo) return valueAxis(values, baseline === 'signed', intervals, unit);
   const pad = (hi - lo) * FIT_PAD;
-  const paddedLo = baseline === 'signed' && lo === 0 ? 0 : lo - pad;
-  const paddedHi = baseline === 'signed' && hi === 0 ? 0 : hi + pad;
+  const rawLo = baseline === 'signed' && lo === 0 ? 0 : lo - pad;
+  const { floor } = options;
+  const paddedLo =
+    floor !== undefined && lo >= floor
+      ? Math.max(rawLo, floor)
+      : widened && lo >= 0
+        ? Math.max(rawLo, 0)
+        : rawLo;
+  // A widened range already holds its spare above the data.
+  const paddedHi = (baseline === 'signed' && hi === 0) || widened ? hi : hi + pad;
   const dataSpan = hi - lo;
   let best: { step: number; first: number; last: number; error: number } | null = null;
   for (const step of fitSteps(paddedHi - paddedLo, unit)) {

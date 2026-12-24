@@ -375,12 +375,18 @@ pub struct FfiEffortProgress {
     pub effort_count: u32,
     /// Signed fraction of the earlier time the athlete got faster by: +0.14 is
     /// 14% faster. Absent with fewer than three efforts or a nonpositive
-    /// earlier time, never an invented zero. The same figure the section
-    /// ranking reads for the same efforts.
+    /// earlier time, never an invented zero. Read over every effort in the
+    /// range, where the section ranking reads only those within its reach of
+    /// the newest.
     /// Unit: ratio.
     pub improvement_change: Option<f64>,
     /// What `improvement_change` compares, absent when it is.
     pub improvement_basis: Option<FfiImprovementBasis>,
+    /// The date of the oldest effort `improvement_change` compares, so the
+    /// sentence can say how far back the range reached. Absent when the
+    /// change is.
+    /// Unit: epoch_second.
+    pub improvement_since: Option<f64>,
     /// Times the direction's record fell inside the range: each lap that beat
     /// every eligible lap before it, the first lap ever left out, since it beat
     /// nothing.
@@ -663,8 +669,11 @@ pub struct FfiLapSeries {
     pub heart_rate: Option<FfiFloat32Array>,
     /// Unit: watt.
     pub power: Option<FfiFloat32Array>,
-    /// Unit: varies.
+    /// Unit: FfiCadenceUnit.
     pub cadence: Option<FfiFloat32Array>,
+    /// The unit `cadence` is written in, which is the lap's own sport's: laps
+    /// of different sports share one read.
+    pub cadence_unit: crate::FfiCadenceUnit,
     /// Seconds behind the leading chosen lap at each grid point, NaN where the
     /// lap's clock does not reach.
     /// Unit: second.

@@ -17,7 +17,7 @@
     "Skateboard": "Skateboard"
   },
   "alerts": {
-    "clearCacheMessage": "Esto borrará todos los datos de actividades en caché, trazas de actividad y datos de coincidencia de rutas, luego comenzará a recargar. Puede tardar unos minutos. El rango de datos locales vuelve a los últimos 90 días."
+    "clearCacheMessage": "Esto borrará todos los datos de actividades en caché, trazas de actividad y datos de coincidencia de rutas, luego comenzará a recargar. Puede tardar unos minutos. Los datos locales volverán a incluir las actividades desde {{date}}."
   },
   "bestEffortsScreen": {
     "allTimeSubtitle": "Marcas personales en todo tu historial en caché."

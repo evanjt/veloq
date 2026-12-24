@@ -31,6 +31,24 @@ export function pickConnectSource({ tags, hasConnect, override, fallback }) {
   return newest ? { ref: newest.tag, kind: 'tag' } : { ref: fallback, kind: 'fallback' };
 }
 
+/**
+ * The commit a deploy keeps the page at while the gates are red: the source the newest recent
+ * successful deploy recorded beside its manifest. `runs` are those deploys, newest first, and
+ * `readSource(id)` gives a run's recorded commit, or null when it kept none (no manifest, expired
+ * after its retention, or unreadable). With none, `fallback` is built from, so a red gate with no
+ * earlier manifest still deploys the docs.
+ *
+ * @param {{runs: string[], readSource: (id: string) => Promise<string | null>, fallback: string}} input
+ * @returns {Promise<{ref: string, kind: 'previous' | 'fallback'}>}
+ */
+export async function pickKeptSource({ runs, readSource, fallback }) {
+  for (const id of runs) {
+    const source = ((await readSource(id)) ?? '').trim();
+    if (source) return { ref: source, kind: 'previous' };
+  }
+  return { ref: fallback, kind: 'fallback' };
+}
+
 const HTML_FILE = /\.html?$/;
 
 /**
@@ -58,12 +76,22 @@ export async function compareLivePage({ manifest, fetchBytes, sha256, referenced
   return problems;
 }
 
-/** The files a page's `src` and `href` attributes name that are served beside it. */
-export function localReferences(html) {
+const BASE = 'https://connect.invalid/connect/';
+
+/**
+ * The files a page's `src` and `href` attributes name that are served beside it, as paths under
+ * `/connect/`. Each is resolved against the page's own path, and one that leaves `/connect/`, such
+ * as the shared icon above it, is not a file of the page and is left out.
+ */
+export function localReferences(html, page = 'index.html') {
   const names = new Set();
+  const from = new URL(page, BASE);
   for (const [, value] of html.matchAll(/\b(?:src|href)="([^"#?]+)[^"]*"/g)) {
     if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(value)) continue;
-    names.add(value.replace(/^\.?\//, ''));
+    const resolved = new URL(value, from);
+    if (resolved.origin !== new URL(BASE).origin || !resolved.pathname.startsWith('/connect/'))
+      continue;
+    names.add(resolved.pathname.slice('/connect/'.length));
   }
   return [...names];
 }

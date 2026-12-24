@@ -9,6 +9,7 @@
  * engine would refuse, is offered nothing.
  */
 
+import { FfiRecordAccount, FfiSourceKind } from 'veloqrs';
 import * as FileSystem from 'expo-file-system/legacy';
 
 import { runLaunchRestores } from '@/features/settings/lib/backup/launchRestore';
@@ -24,7 +25,14 @@ const WRITTEN_AT = '2026-06-01T08:30:00.000Z';
 const MARKER = '__platform_record_answered';
 
 const mockSettings = new Map<string, string>();
-const CHECKED = { writtenAt: WRITTEN_AT, namesAccount: true, names: 1, settings: 1, decisions: 0 };
+const CHECKED = {
+  writtenAt: WRITTEN_AT,
+  account: FfiRecordAccount.Matched,
+  accountKinds: [FfiSourceKind.Intervals],
+  names: 1,
+  settings: 1,
+  decisions: 0,
+};
 const mockCheckRecordBackup = jest.fn(async (_uri: string) => CHECKED);
 
 jest.mock('veloqrs', () =>

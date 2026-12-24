@@ -13,12 +13,16 @@ pub struct FfiLinkStrengthAsk {
     pub period_days: u32,
 }
 
-/// What `strength.exercise` is asked: the exercise category.
+/// What `strength.exercise` is asked: the exercise, a category and a name.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiLinkExerciseAsk {
     /// Unit: identifier.
     pub exercise_category: u16,
+    /// The exercise's name within its category; absent asks for the sets recorded with none.
+    /// Unit: identifier.
+    #[serde(default)]
+    pub exercise_name_id: Option<u16>,
 }
 
 /// What `strength.muscle` is asked: one activity and the muscle the diagram
@@ -494,18 +498,22 @@ pub struct FfiLinkExerciseDetail {
     pub weight_symbol: String,
     /// Unit: identifier.
     pub exercise_category: u16,
+    /// Unit: identifier.
+    pub exercise_name_id: Option<u16>,
     pub exercise_name: String,
     pub sessions: Vec<FfiLinkExerciseSession>,
     pub records: FfiLinkExerciseRecords,
 }
 
-/// One exercise of the index, every weight in the athlete's unit. The row is the category the
+/// One exercise of the index, every weight in the athlete's unit. The row is the exercise the
 /// detail opens, and its records are the detail's.
 #[derive(Debug, Clone, Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiLinkExerciseIndexRow {
     /// Unit: identifier.
     pub exercise_category: u16,
+    /// Unit: identifier.
+    pub exercise_name_id: Option<u16>,
     pub exercise_name: String,
     /// Muscle slugs the exercise works hardest.
     pub primary_muscles: Vec<String>,
@@ -541,6 +549,8 @@ pub struct FfiLinkExerciseSummary {
     pub exercise_name: String,
     /// Unit: identifier.
     pub exercise_category: u16,
+    /// Unit: identifier.
+    pub exercise_name_id: Option<u16>,
     /// Unit: count.
     pub total_sets: f64,
     /// Unit: count.

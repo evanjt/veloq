@@ -22,6 +22,8 @@ import {
   FfiSwapState,
   GarminKeyStatus,
   type GarminAccount,
+  type FfiSourceAdd,
+  type FfiSourceKind,
   type FfiStartResult,
   type FfiSwapResult,
   type FfiGarminMatch,
@@ -38,10 +40,12 @@ import {
   type FfiImportEntriesPage,
   type FfiImportFilter,
   type FfiImportOutcomeFilter,
+  type FfiImportReason,
   type FfiImportResult,
   type FfiImportResultEntry,
   type FfiImportSummary,
   type FfiImportScan,
+  type FfiWriterHolder,
   FfiImportHalt,
   type FfiPullAll,
   type FfiPullTrigger,
@@ -81,6 +85,34 @@ export function clearSyncCredentials(host: DelegateHost): void {
 }
 
 /**
+ * Development builds only. Connect the sources `kinds`, intervals.icu under
+ * `athleteId`, and store one ride every one of them holds. The sync service's
+ * transport is pointed at nothing on the device first, so a placeholder
+ * credential given afterwards never leaves it. Returns the ride's key. Throws
+ * while the engine is closed and for a kind the seed does not cover.
+ */
+export function debugSeedSources(
+  host: DelegateHost,
+  kinds: FfiSourceKind[],
+  athleteId: string
+): string {
+  if (!host.ready) throw new Error('engine not ready');
+  const ride = host.timed('debugSeedSources', () =>
+    host.engine.sync().debugSeedSources(kinds, athleteId)
+  );
+  host.notifyAll('activities', 'settings');
+  return ride;
+}
+
+/**
+ * Development builds only. Park the sync service as a credential the profile
+ * confirmed rejected parks it, so the app takes the way out a real refusal does.
+ */
+export function debugRejectSession(host: DelegateHost): void {
+  host.write('debugRejectSession', () => host.engine.sync().debugRejectSession());
+}
+
+/**
  * Lift or restore the backfill's daily cap. The engine refuses a session that
  * is not a personal key, and the refusal reaches the caller.
  */
@@ -116,6 +148,12 @@ export async function connectGarmin(host: DelegateHost, key: string): Promise<Ga
   return status;
 }
 
+/** The replacement the last accepted key made on the library's Garmin source, read once. Nothing before the engine opens. */
+export function takeGarminReplacement(host: DelegateHost): FfiSourceAdd | undefined {
+  if (!host.ready) return undefined;
+  return host.engine.sync().takeGarminReplacement();
+}
+
 /** The account behind the key held in the engine, read after a connect. Unreachable before the engine opens: no key is held then. */
 export async function garminAccount(host: DelegateHost): Promise<GarminAccount | undefined> {
   if (!host.ready) return undefined;
@@ -149,29 +187,50 @@ export function retryGarminGivenUp(host: DelegateHost): boolean {
   return running;
 }
 
-/** Start importing the FIT files at `path`: a file, directory, zip or zip of zips. False when
- *  the engine is not open or another import or the Garmin pass is running. */
-export function startImport(host: DelegateHost, path: string): boolean {
-  if (!host.ready) return false;
-  return host.timed('startImport', () => host.engine.sync().startImport(path));
+/** Whether an import job started, and the writer that refused it when it did not. A Garmin pass
+ *  holding the library is waited out, so it is never the refusing writer. `heldBy` is absent when
+ *  the engine is not open. */
+export interface ImportStart {
+  started: boolean;
+  heldBy?: FfiWriterHolder | undefined;
+}
+
+/** Start importing the FIT files at `path`: a file, directory, zip or zip of zips. Refused with
+ *  the holder when another import or a record restore runs. */
+export function startImport(host: DelegateHost, path: string): ImportStart {
+  if (!host.ready) return { started: false };
+  const heldBy = host.timed('startImport', () => host.engine.sync().startImport(path));
+  return { started: heldBy === undefined, heldBy };
 }
 
 /** Scan the file, directory or zip at `path`, storing nothing, for the preview to read. A
- *  single opened or shared file that scans as new is stored straight away. Unstorable while
+ *  single opened or shared file that scans as new is stored straight away. `displayName` is the
+ *  name the athlete picked it under, which labels the run. Unstorable while
  *  the engine is closed. */
 export async function scanImport(
   host: DelegateHost,
   path: string,
-  origin: FfiImportOrigin
+  origin: FfiImportOrigin,
+  displayName?: string
 ): Promise<FfiImportScan> {
   if (!host.ready) {
     return {
       halt: new FfiImportHalt.Unstorable(),
-      totals: { new: 0, enhances: 0, held: 0, notActivity: 0, unsupported: 0, unreadable: 0 },
+      totals: {
+        new: 0,
+        enhances: 0,
+        held: 0,
+        notActivity: 0,
+        unsupported: 0,
+        unreadable: 0,
+        copies: 0,
+      },
       imported: false,
     };
   }
-  return host.timedAsync('scanImport', () => host.engine.sync().scanImport(path, origin));
+  return host.timedAsync('scanImport', () =>
+    host.engine.sync().scanImport(path, origin, displayName)
+  );
 }
 
 /** What importing a scanned run would do, in one read. Nothing while the engine is closed or when
@@ -193,7 +252,7 @@ export function importResultPage(
   host: DelegateHost,
   runId: number,
   filter: FfiImportOutcomeFilter,
-  reason: string | undefined,
+  reason: FfiImportReason | undefined,
   offset: number,
   limit: number
 ): FfiImportResultEntry[] {
@@ -233,11 +292,12 @@ export function dropImportScan(host: DelegateHost, runId: number): boolean {
   return host.timed('dropImportScan', () => host.engine.sync().dropImportScan(runId));
 }
 
-/** Store what a scanned import classed new or enhances. False when the engine is not open or
- *  another import or the Garmin pass is running. */
-export function confirmImport(host: DelegateHost, runId: number): boolean {
-  if (!host.ready) return false;
-  return host.timed('confirmImport', () => host.engine.sync().confirmImport(runId));
+/** Store what a scanned import classed new or enhances. Not started when the engine is not open,
+ *  and refused with the holder when another import or a record restore runs. */
+export function confirmImport(host: DelegateHost, runId: number): ImportStart {
+  if (!host.ready) return { started: false };
+  const heldBy = host.timed('confirmImport', () => host.engine.sync().confirmImport(runId));
+  return { started: heldBy === undefined, heldBy };
 }
 
 /** Go on with an import a kill left running, with nothing picked: a confirmed scan stores what it
@@ -272,6 +332,7 @@ export function importProgress(host: DelegateHost): FfiImportProgress {
       ambiguous: 0,
       failed: 0,
       notActivity: 0,
+      copies: 0,
       otherFormat: 0,
       skipped: 0,
       failures: [],

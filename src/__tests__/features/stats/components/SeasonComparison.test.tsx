@@ -107,17 +107,35 @@ describe('SeasonComparison', () => {
         {
           year: YEAR - 1,
           month: 1,
-          stats: { count: 2, totalDuration: 7200, totalDistance: 60000, totalTss: 75 },
+          stats: {
+            count: 2,
+            totalDuration: 7200,
+            totalDistance: 60000,
+            totalTss: 75,
+            loadlessCount: 0,
+          },
         },
         {
           year: YEAR,
           month: 1,
-          stats: { count: 1, totalDuration: 3600, totalDistance: 40000, totalTss: 50 },
+          stats: {
+            count: 1,
+            totalDuration: 3600,
+            totalDistance: 40000,
+            totalTss: 50,
+            loadlessCount: 0,
+          },
         },
         {
           year: YEAR,
           month: 3,
-          stats: { count: 1, totalDuration: 10800, totalDistance: 90000, totalTss: 120 },
+          stats: {
+            count: 1,
+            totalDuration: 10800,
+            totalDistance: 90000,
+            totalTss: 120,
+            loadlessCount: 0,
+          },
         },
       ];
 
@@ -134,6 +152,7 @@ describe('SeasonComparison', () => {
           totalDuration: sum('totalDuration'),
           totalDistance: sum('totalDistance'),
           totalTss: sum('totalTss'),
+          loadlessCount: 0,
         };
       }
 
@@ -246,7 +265,13 @@ describe('SeasonComparison', () => {
         return {
           year,
           month: m,
-          stats: { count: 1, totalDuration: hours * 3600, totalDistance: 1000, totalTss: 10 },
+          stats: {
+            count: 1,
+            totalDuration: hours * 3600,
+            totalDistance: 1000,
+            totalTss: 10,
+            loadlessCount: 0,
+          },
         };
       }
 
@@ -263,6 +288,7 @@ describe('SeasonComparison', () => {
           totalDuration: sum('totalDuration'),
           totalDistance: sum('totalDistance'),
           totalTss: sum('totalTss'),
+          loadlessCount: 0,
         };
       }
 
@@ -445,12 +471,24 @@ describe('SeasonComparison', () => {
             {
               year: 2026,
               month: 1,
-              stats: { count: 1, totalDuration: 7200, totalDistance: 1000, totalTss: 10 },
+              stats: {
+                count: 1,
+                totalDuration: 7200,
+                totalDistance: 1000,
+                totalTss: 10,
+                loadlessCount: 0,
+              },
             },
             {
               year: 2026,
               month: 12,
-              stats: { count: 1, totalDuration: 3600, totalDistance: 1000, totalTss: 10 },
+              stats: {
+                count: 1,
+                totalDuration: 3600,
+                totalDistance: 1000,
+                totalTss: 10,
+                loadlessCount: 0,
+              },
             },
           ],
         }),

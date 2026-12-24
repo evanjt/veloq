@@ -151,6 +151,55 @@ License: Apache-2.0 OR ISC OR MIT
 https://github.com/rustls/rustls
 
 -------------------------------------------------------------------------------
+tokio-rustls
+-------------------------------------------------------------------------------
+Copyright (c) tokio-rustls contributors
+License: MIT OR Apache-2.0
+https://github.com/rustls/tokio-rustls
+
+-------------------------------------------------------------------------------
+hyper / hyper-util / http-body-util
+-------------------------------------------------------------------------------
+Copyright (c) the Hyper contributors
+License: MIT
+https://github.com/hyperium/hyper
+
+-------------------------------------------------------------------------------
+bytes
+-------------------------------------------------------------------------------
+Copyright (c) Tokio Contributors
+License: MIT
+https://github.com/tokio-rs/bytes
+
+-------------------------------------------------------------------------------
+rcgen
+-------------------------------------------------------------------------------
+Copyright (c) rcgen contributors
+License: MIT OR Apache-2.0
+https://github.com/rustls/rcgen
+
+-------------------------------------------------------------------------------
+rustls-pki-types
+-------------------------------------------------------------------------------
+Copyright (c) rustls contributors
+License: MIT OR Apache-2.0
+https://github.com/rustls/pki-types
+
+-------------------------------------------------------------------------------
+socket2
+-------------------------------------------------------------------------------
+Copyright (c) Alex Crichton and socket2 contributors
+License: MIT OR Apache-2.0
+https://github.com/rust-lang/socket2
+
+-------------------------------------------------------------------------------
+rustix
+-------------------------------------------------------------------------------
+Copyright (c) Bytecode Alliance contributors
+License: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+https://github.com/bytecodealliance/rustix
+
+-------------------------------------------------------------------------------
 tokio
 -------------------------------------------------------------------------------
 Copyright (c) 2019-present Tokio Contributors

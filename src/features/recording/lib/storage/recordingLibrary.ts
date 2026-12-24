@@ -523,6 +523,8 @@ export async function migrateLegacyUploadQueue(): Promise<void> {
           uploadStatus,
           retryCount: 0,
           lastError: old.lastError,
+          // The account the queued upload was going to, as saveRecording stamps it.
+          athleteId: connectedIntervalsAccount() ?? undefined,
         });
         store().addRecording(toEngineEntry(entry));
         if (source) await FileSystem.deleteAsync(source, { idempotent: true });

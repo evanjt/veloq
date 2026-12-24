@@ -107,6 +107,8 @@ export function StrengthSetRow({
     : set.reps == null
       ? ABSENT
       : String(set.reps);
+  // A set marked done with nothing counted is drawn as one to count, never as a finished one.
+  const needsCount = set.done && !timed && set.reps == null;
   const valueLabel = t(timed ? 'strength.recorder.setFieldTime' : 'strength.recorder.setFieldReps');
   const rowLabel = t('strength.recorder.setRowLabel', {
     exercise: exercise.displayName,
@@ -247,7 +249,7 @@ export function StrengthSetRow({
         width={width('value')}
         text={valueText}
         label={`${valueLabel} ${valueText}`}
-        fill={palette.fillNeutral}
+        fill={needsCount ? palette.warningBg : palette.fillNeutral}
         onPress={() => editValue(valueField)}
       />
 

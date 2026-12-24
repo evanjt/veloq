@@ -5,6 +5,8 @@ import {
   type FfiWeekPlanLine,
 } from 'veloqrs';
 
+import type { TFunction } from 'i18next';
+
 import type { DayActivity } from '@/features/activity/light';
 import { getMonday } from '@/shared/format/format';
 import { addLocalDays, formatLocalDate, parseDay } from '@/shared/time/localDay';
@@ -14,16 +16,16 @@ export type WeekPlanEntry =
   | { kind: 'source'; key: string; event: FfiPlannedEvent }
   | { kind: 'own'; key: string; line: FfiWeekPlanLine; recorded: DayActivity | undefined };
 
-export interface WeekPlanDay {
+interface WeekPlanDay {
   day: string;
   entries: WeekPlanEntry[];
   /** The day's activities that no line of the day was recorded from. */
   activities: DayActivity[];
 }
 
-export interface WeekPlanView {
+interface WeekPlanView {
   /** The athlete's lines on no day of the week, in the order they were added. */
-  undated: FfiWeekPlanLine[];
+  undated: { line: FfiWeekPlanLine; recorded: DayActivity | undefined }[];
   /** Each day of the week that holds something, in order. */
   days: WeekPlanDay[];
 }
@@ -67,13 +69,14 @@ export function weekPlanView(
     if (event.owner !== FfiPlanOwner.Source || event.day < monday || event.day > sunday) continue;
     dayOf(event.day).entries.push({ kind: 'source', key: event.key, event });
   }
-  const undated: FfiWeekPlanLine[] = [];
+  const undated: WeekPlanView['undated'] = [];
   for (const line of lines) {
+    const recorded =
+      line.recordedActivityId != null ? byId.get(line.recordedActivityId) : undefined;
     if (line.day == null) {
-      undated.push(line);
+      undated.push({ line, recorded });
       continue;
     }
-    const recorded = line.recordedActivityId != null ? byId.get(line.recordedActivityId) : undefined;
     dayOf(line.day).entries.push({ kind: 'own', key: line.id, line, recorded });
   }
   for (const activity of activities) {
@@ -85,10 +88,27 @@ export function weekPlanView(
 }
 
 /** The lines an Undo of `change` puts back: the ones it touched as they were, and none it added. */
-export function undoOf(change: FfiWeekPlanChange): { remove: string[]; restore: FfiWeekPlanLine[] } {
+export function undoOf(change: FfiWeekPlanChange): {
+  remove: string[];
+  restore: FfiWeekPlanLine[];
+} {
   const had = new Set(change.before.map((l) => l.id));
   return {
     remove: change.after.filter((l) => !had.has(l.id)).map((l) => l.id),
     restore: change.before,
   };
+}
+
+/** A sport as the athlete reads it: its translated name, or the code itself when none exists. */
+export function sportName(sport: string, t: TFunction): string {
+  return t(`activityTypes.${sport}`, sport);
+}
+
+/** What a line is called: its text, then its saved workout's name, then its sport's name. */
+export function lineName(
+  line: { text: string; savedWorkoutName?: string | null; sport: string },
+  t: TFunction
+): string {
+  if (line.text !== '') return line.text;
+  return line.savedWorkoutName || sportName(line.sport, t);
 }

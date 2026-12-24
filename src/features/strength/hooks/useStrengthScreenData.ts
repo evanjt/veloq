@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query';
 
 import { isEngineReady } from '@/shared/native/engine';
 import { useEngineReady } from '@/shared/native/useEngineReady';
-import { useEngineChannel } from '@/shared/native/useEngineChannel';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { useEngineBody, type EngineBodyWait } from '@/shared/native/engineBodies';
 import { requestOwedFitFiles } from '@/features/routes/light';
@@ -59,8 +58,11 @@ export function getTimestampRange(period: StrengthPeriod): { startTs: number; en
 const PROGRESSION_WEEKS = 4;
 
 /** Read the history surface through the existing strength engine boundary. */
-export function readExerciseDetailData(category: number): FfiExerciseDetailData | null {
-  return strength.getExerciseDetailData(category) ?? null;
+export function readExerciseDetailData(
+  category: number,
+  name: number | undefined
+): FfiExerciseDetailData | null {
+  return strength.getExerciseDetailData(category, name) ?? null;
 }
 
 /**
@@ -74,7 +76,6 @@ export function readExerciseDetailData(category: number): FfiExerciseDetailData 
  */
 export function useStrengthScreenData(period: StrengthPeriod) {
   // A parse commits sets the read could not see before, so it is stale at once.
-  useEngineChannel('fitParsed', queryKeys.strength.all);
   const { startTs, endTs } = getTimestampRange(period);
   return useQuery<StrengthScreenData | null>({
     queryKey: queryKeys.strength.screenData(period, PROGRESSION_WEEKS, endTs),

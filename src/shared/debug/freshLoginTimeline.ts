@@ -53,7 +53,7 @@ interface SyncObservation {
 const MAX_STEPS_PER_RUN = 32;
 const DEFAULT_MAX_RUNS = 5;
 
-export function createFreshLoginTimeline(options: {
+function createFreshLoginTimeline(options: {
   now: () => number;
   build?: string | undefined;
   maxRuns?: number;

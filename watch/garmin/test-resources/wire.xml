@@ -1,0 +1,11 @@
+<resources>
+    <jsonData id="WireAck" filename="../wire/ack.json"/>
+    <jsonData id="WirePlaceEnd" filename="../wire/place-end.json"/>
+    <jsonData id="WirePlaceRest" filename="../wire/place-rest.json"/>
+    <jsonData id="WirePlaceWork" filename="../wire/place-work.json"/>
+    <jsonData id="WirePlanBodyweight" filename="../wire/plan-bodyweight.json"/>
+    <jsonData id="WirePlanPart0" filename="../wire/plan-part-0.json"/>
+    <jsonData id="WirePlanPart1" filename="../wire/plan-part-1.json"/>
+    <jsonData id="WirePlanWeights" filename="../wire/plan-weights.json"/>
+    <jsonData id="WireStartList" filename="../wire/start-list.json"/>
+</resources>

@@ -9,8 +9,11 @@ import { restoreCopyUri } from '@/shared/storage/cacheFiles';
 import { backupCarriers } from '../autobackup/backends/carriers';
 import { icloudBackend } from '../autobackup/backends/icloudBackend';
 import { useWhatsNewStore } from '../../stores/WhatsNewStore';
+import { backupKey } from './backupKey';
 import {
+  owedRestoreAwaitingKey,
   resumeOwedPackOffer,
+  type OwedRestoreAwaitingKey,
   type PackOfferEngine,
   type ResumedPackOffer,
 } from './restorePackOffer';
@@ -28,7 +31,22 @@ export function resumeOwedPacksOnDevice(): Promise<ResumedPackOffer | null> {
   return running;
 }
 
-async function resume(): Promise<ResumedPackOffer | null> {
+/** The owed restore that waits for a record key this phone does not hold, or null. */
+export function owedRestoreWaitingOnDevice(): Promise<OwedRestoreAwaitingKey | null> {
+  return owedRestoreAwaitingKey({ carriers: [...backupCarriers, icloudBackend] });
+}
+
+/**
+ * Resume the owed restore asking for its record's key. Only the athlete's tap calls it: a key
+ * that opens the record is held from then on, and a cancelled sheet leaves the restore owed.
+ */
+export function enterKeyForOwedRestore(): Promise<ResumedPackOffer | null> {
+  return resume({ recoveryKey: backupKey, holdsKey: async () => true });
+}
+
+async function resume(
+  asking: Pick<Parameters<typeof resumeOwedPackOffer>[0], 'recoveryKey' | 'holdsKey'> = {}
+): Promise<ResumedPackOffer | null> {
   const engine = getEngine();
   if (!engine || !isEngineReady()) return null;
   const resumed = await resumeOwedPackOffer({
@@ -37,6 +55,7 @@ async function resume(): Promise<ResumedPackOffer | null> {
     carriers: [...backupCarriers, icloudBackend],
     restoreCopy: (name) => restoreCopyUri(name),
     remove: (uri) => FileSystem.deleteAsync(uri, { idempotent: true }),
+    ...asking,
   });
   if (resumed?.kind === 'offer') {
     useWhatsNewStore.getState().showPackOffer({

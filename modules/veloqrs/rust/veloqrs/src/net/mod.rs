@@ -9,6 +9,7 @@
 //! credentials and drives these fetchers; TypeScript only issues commands and
 //! reads status.
 
+pub(crate) mod client;
 /// The networking governor: the single choke point for outbound requests.
 pub mod governor;
 pub mod transport;

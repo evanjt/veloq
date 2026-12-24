@@ -20,7 +20,10 @@ import {
   FfiImportPhase,
   FfiImportClass,
   FfiImportFilterKind,
+  FfiImportReason,
+  FfiImportHalt_Tags,
   FfiImportRunState,
+  FfiWriterHolder,
   type FfiImportResult,
   type FfiImportEntriesPage,
   type FfiImportListedEntry,
@@ -41,9 +44,13 @@ import {
 } from '@/shared/native/collectionImport';
 import { ImportCollection } from '@/features/settings/components/ImportCollection';
 import { ImportEntries } from '@/features/settings/components/ImportEntries';
+import { accessibleAncestors } from '@/__tests__/__shared__/accessibleAncestors';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { releaseScan, scanInHand } from '@/features/settings/lib/scanInHand';
 import { stagedPick, installImportModule } from '@/__tests__/__shared__/importModule';
+import { changeLanguage, initialiseI18n } from '@/i18n';
+import en from '@/i18n/locales/en-GB.json';
+import fr from '@/i18n/locales/fr.json';
 
 jest.mock('expo-document-picker', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('expo-document-picker', [
@@ -146,7 +153,7 @@ jest.mock('@/shared/native/collectionImport', () =>
       readImportEntriesPage: jest.fn(),
       readImportSummary: jest.fn(),
       readImportResult: jest.fn(),
-      confirmCollectionImport: jest.fn(() => true),
+      confirmCollectionImport: jest.fn(() => ({ started: true })),
       cancelCollectionImport: jest.fn(),
       importReadsName: jest.fn((name: string) => /\.(fit|gpx|tcx|zip|gz)$/i.test(name)),
       readImportProgress: jest.fn(),
@@ -158,7 +165,7 @@ jest.mock('@/shared/native/collectionImport', () =>
       scanCollectionImport: jest.fn(),
       readImportSummary: jest.fn(),
       readImportResult: jest.fn(),
-      confirmCollectionImport: jest.fn(() => true),
+      confirmCollectionImport: jest.fn(() => ({ started: true })),
       cancelCollectionImport: jest.fn(),
       importReadsName: jest.fn(() => true),
       readImportProgress: jest.fn(() => ({ phase: 0, failures: [] })),
@@ -222,7 +229,15 @@ const summaryRead = readImportSummary as jest.Mock;
 
 const scanned = {
   runId: 3,
-  totals: { new: 2, enhances: 0, held: 0, notActivity: 0, unsupported: 0, unreadable: 0 },
+  totals: {
+    new: 2,
+    enhances: 0,
+    held: 0,
+    notActivity: 0,
+    unsupported: 0,
+    unreadable: 0,
+    copies: 0,
+  },
   imported: false,
 };
 
@@ -253,7 +268,9 @@ const done = {
   stored: 3,
   alreadyStored: 1,
   failed: 1,
-  failures: [{ name: 'd.fit', key: 'k', reason: 'truncated record' }],
+  failures: [
+    { name: 'd.fit', key: 'k', reason: FfiImportReason.DidNotDecode, detail: 'truncated record' },
+  ],
 };
 
 const exportZip = {
@@ -261,7 +278,15 @@ const exportZip = {
   assets: [{ uri: 'file:///cache/DocumentPicker/e1/export.zip', name: 'export.zip' }],
 };
 
-const totals = { new: 2, enhances: 0, held: 1, notActivity: 0, unsupported: 0, unreadable: 0 };
+const totals = {
+  new: 2,
+  enhances: 0,
+  held: 1,
+  notActivity: 0,
+  unsupported: 0,
+  unreadable: 0,
+  copies: 0,
+};
 
 /** The engine's summary of a run: its totals and nothing else drawn on it. */
 function summaryOf(runId: number, runTotals: typeof totals, extra: object = {}) {
@@ -281,10 +306,9 @@ function summaryOf(runId: number, runTotals: typeof totals, extra: object = {}) 
   };
 }
 
-function show(state: object) {
+function show(state: object, props: { pickOnOpen?: boolean } = {}) {
   const actions = {
     pickFiles: jest.fn(),
-    pickArchive: jest.fn(),
     pickFolder: jest.fn(),
     confirm: jest.fn(),
     dismiss: jest.fn(),
@@ -298,15 +322,24 @@ function show(state: object) {
     refused: false,
     lowSpace: false,
     noFiles: false,
+    folderUnreadable: null,
     failure: null,
     ...actions,
     ...state,
   });
-  render(<ImportCollection isDark={false} />);
+  render(<ImportCollection isDark={false} {...props} />);
   return actions;
 }
 
-const none = { new: 0, enhances: 0, held: 0, notActivity: 0, unsupported: 0, unreadable: 0 };
+const none = {
+  new: 0,
+  enhances: 0,
+  held: 0,
+  notActivity: 0,
+  unsupported: 0,
+  unreadable: 0,
+  copies: 0,
+};
 
 const noOutcomes = {
   stored: 0,
@@ -316,6 +349,7 @@ const noOutcomes = {
   notActivity: 0,
   unsupported: 0,
   unreadable: 0,
+  copies: 0,
 };
 
 const confirmed: FfiImportHistoryRun = {
@@ -387,7 +421,7 @@ describe('importCollection', () => {
           ? { runId: 9, totals: { ...scanned.totals, new: 0 }, imported: false }
           : scanned
       );
-      confirmImport.mockReturnValue(true);
+      confirmImport.mockReturnValue({ started: true });
       summaryRead.mockImplementation((runId: number) => summaryOf(runId, scanned.totals));
       read.mockReturnValue({ ...empty, phase: FfiImportPhase.Idle });
       importArchive.mockResolvedValue({
@@ -416,7 +450,7 @@ describe('importCollection', () => {
       });
 
       expect(picker).toHaveBeenCalledWith(
-        expect.objectContaining({ multiple: true, type: '*/*', copyToCacheDirectory: false })
+        expect.objectContaining({ multiple: true, type: ['*/*'], copyToCacheDirectory: false })
       );
       expect(scan).toHaveBeenCalledTimes(1);
       expect(confirmImport).not.toHaveBeenCalled();
@@ -449,10 +483,10 @@ describe('importCollection', () => {
       });
       const { result } = await renderHook(() => useImportCollection());
       await act(async () => {
-        await result.current.pickArchive();
+        await result.current.pickFiles();
       });
       const { dir } = staged();
-      expect(importArchive).toHaveBeenCalledWith(`${dir}/all.zip`);
+      expect(importArchive).toHaveBeenCalledWith(`${dir}/archive.zip`);
       expect(result.current.progress?.current).toBe('c.fit');
       expect(del).not.toHaveBeenCalled();
 
@@ -463,7 +497,12 @@ describe('importCollection', () => {
 
       expect(result.current.progress).toMatchObject({ stored: 3, alreadyStored: 1, failed: 1 });
       expect(result.current.progress?.failures).toEqual([
-        { name: 'd.fit', key: 'k', reason: 'truncated record' },
+        {
+          name: 'd.fit',
+          key: 'k',
+          reason: FfiImportReason.DidNotDecode,
+          detail: 'truncated record',
+        },
       ]);
       expect(del).toHaveBeenCalledWith(dir, { idempotent: true });
       read.mockClear();
@@ -484,7 +523,7 @@ describe('importCollection', () => {
       });
       const { result } = await renderHook(() => useImportCollection());
       await act(async () => {
-        await result.current.pickArchive();
+        await result.current.pickFiles();
       });
       read.mockReturnValue(done);
       await act(async () => {
@@ -540,7 +579,7 @@ describe('importCollection', () => {
     });
 
     it('keeps the preview and says so when the engine refuses to store', async () => {
-      confirmImport.mockReturnValue(false);
+      confirmImport.mockReturnValue({ started: false, heldBy: FfiWriterHolder.Import });
       picker.mockResolvedValue({
         canceled: false,
         assets: [{ uri: 'file:///cache/DocumentPicker/a1/a.fit', name: 'a.fit' }],
@@ -554,7 +593,25 @@ describe('importCollection', () => {
       });
       expect(result.current.running).toBe(false);
       expect(result.current.refused).toBe(true);
+      expect(result.current.refusedBy).toBe(FfiWriterHolder.Import);
       expect(result.current.preview?.runId).toBe(3);
+    });
+
+    it('names a record restore when it holds the library at confirm', async () => {
+      confirmImport.mockReturnValue({ started: false, heldBy: FfiWriterHolder.RecordRestore });
+      picker.mockResolvedValue({
+        canceled: false,
+        assets: [{ uri: 'file:///cache/DocumentPicker/a1/a.fit', name: 'a.fit' }],
+      });
+      const { result } = await renderHook(() => useImportCollection());
+      await act(async () => {
+        await result.current.pickFiles();
+      });
+      await act(async () => {
+        result.current.confirm();
+      });
+      expect(result.current.refused).toBe(true);
+      expect(result.current.refusedBy).toBe(FfiWriterHolder.RecordRestore);
     });
 
     it('sends an archive pick through the archive import and shows the export counts', async () => {
@@ -569,11 +626,11 @@ describe('importCollection', () => {
       picker.mockResolvedValue(exportZip);
       const { result } = await renderHook(() => useImportCollection());
       await act(async () => {
-        await result.current.pickArchive();
+        await result.current.pickFiles();
       });
 
       const { dir } = staged();
-      expect(importArchive).toHaveBeenCalledWith(`${dir}/export.zip`);
+      expect(importArchive).toHaveBeenCalledWith(`${dir}/archive.zip`);
       expect(confirmImport).not.toHaveBeenCalled();
       expect(result.current.running).toBe(false);
       expect(result.current.progress).toMatchObject({
@@ -597,7 +654,7 @@ describe('importCollection', () => {
       picker.mockResolvedValue(exportZip);
       const { result } = await renderHook(() => useImportCollection());
       await act(async () => {
-        await result.current.pickArchive();
+        await result.current.pickFiles();
       });
 
       expect(result.current.failure).not.toBeNull();
@@ -611,11 +668,48 @@ describe('importCollection', () => {
       picker.mockResolvedValue(exportZip);
       const { result } = await renderHook(() => useImportCollection());
       await act(async () => {
-        await result.current.pickArchive();
+        await result.current.pickFiles();
       });
       expect(confirmImport).not.toHaveBeenCalled();
       expect(result.current.running).toBe(true);
       expect(result.current.progress?.phase).toBe(FfiImportPhase.Running);
+    });
+
+    describe('an archive whose name holds a URI escape', () => {
+      beforeAll(() => useVariant('@/shared/native/collectionImport', 1));
+      afterAll(() => useVariant('@/shared/native/collectionImport', 0));
+
+      /**
+       * Scenario: the athlete picks `50% export.zip`, a name a file URI reads as the start of an
+       * escape.
+       *
+       * Expected behaviour: the engine reads the archive at the path the copy was written to and is
+       * given the picked name to label the run, and the archive import is given the same path.
+       */
+      it('hands the engine the exact path the archive was staged at, and the name it was picked under', async () => {
+        picker.mockResolvedValue({
+          canceled: false,
+          assets: [
+            {
+              uri: 'file:///cache/DocumentPicker/e1/50%25%20export.zip',
+              name: '50% export.zip',
+              size: 60,
+            },
+          ],
+        });
+        const { result } = await renderHook(() => useImportCollection());
+        await act(async () => {
+          await result.current.pickFiles();
+        });
+
+        const { dir } = staged();
+        expect(sync.scanImport).toHaveBeenCalledWith(
+          `${dir.replace('file://', '')}/archive.zip`,
+          expect.anything(),
+          '50% export.zip'
+        );
+        expect(importArchive).toHaveBeenCalledWith(`${dir}/archive.zip`);
+      });
     });
 
     describe('a scan reads its entries', () => {
@@ -701,14 +795,34 @@ describe('importCollection', () => {
         ridesSkipped: 0,
         ridesRefused: 0,
         jobStarted: false,
+        refusedBy: FfiWriterHolder.Import,
       });
       picker.mockResolvedValue(exportZip);
       const { result } = await renderHook(() => useImportCollection());
       await act(async () => {
-        await result.current.pickArchive();
+        await result.current.pickFiles();
       });
       expect(result.current.refused).toBe(true);
+      expect(result.current.refusedBy).toBe(FfiWriterHolder.Import);
       expect(del).toHaveBeenCalled();
+    });
+
+    it('names a record restore when it holds the library as a zip of recordings starts', async () => {
+      importArchive.mockResolvedValue({
+        form: 1,
+        record: undefined,
+        ridesStored: 0,
+        ridesSkipped: 0,
+        ridesRefused: 0,
+        jobStarted: false,
+        refusedBy: FfiWriterHolder.RecordRestore,
+      });
+      picker.mockResolvedValue(exportZip);
+      const { result } = await renderHook(() => useImportCollection());
+      await act(async () => {
+        await result.current.pickFiles();
+      });
+      expect(result.current.refusedBy).toBe(FfiWriterHolder.RecordRestore);
     });
 
     describe('a folder picked on iOS', () => {
@@ -861,6 +975,48 @@ describe('importCollection', () => {
         expect(result.current.noFiles).toBe(true);
       });
 
+      it('starts no copy when Cancel is pressed while the folder is still being read', async () => {
+        let listed: (children: string[]) => void = () => {};
+        saf.readDirectoryAsync.mockImplementationOnce(
+          () => new Promise<string[]>((resolve) => (listed = resolve))
+        );
+        const { result } = await renderHook(() => useImportCollection());
+        let picked: Promise<void> = Promise.resolve();
+        await act(async () => {
+          picked = result.current.pickFolder();
+        });
+        expect(result.current.scanning).toBe(true);
+
+        await act(async () => {
+          result.current.cancelPrepare();
+          listed(listing[tree]!);
+          await picked;
+        });
+
+        expect(copy).not.toHaveBeenCalled();
+        expect(scan).not.toHaveBeenCalled();
+        expect(result.current.scanning).toBe(false);
+        expect(result.current.preview).toBeUndefined();
+      });
+
+      it('names the folder and copies nothing when the folder cannot be read', async () => {
+        saf.readDirectoryAsync.mockRejectedValueOnce(new Error('Cannot read directory'));
+        const { result } = await renderHook(() => useImportCollection());
+        await act(async () => {
+          await result.current.pickFolder();
+        });
+        expect(copy).not.toHaveBeenCalled();
+        expect(scan).not.toHaveBeenCalled();
+        expect(result.current.scanning).toBe(false);
+        expect(result.current.folderUnreadable).toBe('root');
+
+        await act(async () => {
+          await result.current.pickFolder();
+        });
+        expect(result.current.folderUnreadable).toBeNull();
+        expect(scan).toHaveBeenCalledTimes(1);
+      });
+
       it('finds files nested two folders down', async () => {
         listing[tree] = [child('Watch')];
         listing[child('Watch')] = [child('Watch/Activity')];
@@ -1001,7 +1157,15 @@ describe('importCollection', () => {
       }));
       const summary = summaryOf(
         4,
-        { new: 1204, enhances: 37, held: 212, notActivity: 0, unsupported: 1, unreadable: 2 },
+        {
+          new: 1204,
+          enhances: 37,
+          held: 212,
+          notActivity: 0,
+          unsupported: 1,
+          unreadable: 2,
+          copies: 0,
+        },
         {
           possibleDuplicates: 3,
           firstStart: Date.UTC(2016, 0, 5) / 1000,
@@ -1014,8 +1178,13 @@ describe('importCollection', () => {
           ],
           years,
           refusals: [
-            { kind: FfiImportClass.Unreadable, reason: 'truncated record', count: 2, names: [] },
-            { kind: FfiImportClass.Unsupported, reason: 'a map file', count: 1, names: [] },
+            {
+              kind: FfiImportClass.Unreadable,
+              reason: FfiImportReason.DidNotDecode,
+              count: 2,
+              names: [],
+            },
+            { kind: FfiImportClass.Unsupported, count: 1, names: [] },
           ],
         }
       );
@@ -1075,9 +1244,35 @@ describe('importCollection', () => {
       });
     });
 
+    describe('opened to pick', () => {
+      it('opens the file picker once on arrival, without a tap', () => {
+        const actions = show({});
+        expect(actions.pickFiles).not.toHaveBeenCalled();
+        screen.unmount();
+        const opened = show({}, { pickOnOpen: true });
+        expect(opened.pickFiles).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe('the whole history guide', () => {
+      it('offers a row per kind of account export, each saying the export is a zip to pick here', () => {
+        show({});
+        expect(screen.getByTestId('import-collection-guide')).toBeTruthy();
+        fireEvent.press(screen.getByTestId('import-collection-guide-activities'));
+        expect(screen.getByText('importCollection.guideZip')).toBeTruthy();
+      });
+    });
+
     it('says so when the folder picked holds no file the engine reads', () => {
       show({ noFiles: true });
       expect(screen.getByTestId('import-collection-no-files')).toBeTruthy();
+    });
+
+    it('names the folder that cannot be read', () => {
+      show({ folderUnreadable: 'Watch' });
+      expect(screen.getByTestId('import-collection-folder-unreadable')).toHaveTextContent(
+        'importCollection.folderGone:{"name":"Watch"}'
+      );
     });
 
     it('shows no pick button while a scan holds the screen', () => {
@@ -1127,10 +1322,22 @@ describe('importCollection', () => {
       const previewed = summaryOf(4, totals);
       const pickIds = [
         'import-collection-files',
-        'import-collection-archive',
         'import-collection-folder',
         'import-collection-history',
       ];
+
+      it('words a refusal by the writer that holds the library', () => {
+        show({ preview: previewed, refused: true, refusedBy: FfiWriterHolder.Import });
+        expect(screen.getByTestId('import-collection-refused').props.children).toBe(
+          'importCollection.refused'
+        );
+        screen.unmount();
+
+        show({ preview: previewed, refused: true, refusedBy: FfiWriterHolder.RecordRestore });
+        expect(screen.getByTestId('import-collection-refused').props.children).toBe(
+          'importCollection.refusedByRestore'
+        );
+      });
 
       it('pins Import and Discard outside the scrolling body while a preview is open', () => {
         show({
@@ -1221,11 +1428,19 @@ describe('importCollection', () => {
         possibleDuplicates: 2,
         failed: 403,
         failures: [
-          { reason: 'truncated record', count: 400, names: ['a.fit', 'b.fit', 'c.fit'] },
-          { reason: 'no position data', count: 3, names: ['d.fit'] },
+          {
+            reason: FfiImportReason.DidNotDecode,
+            count: 400,
+            names: ['a.fit', 'b.fit', 'c.fit'],
+          },
+          { reason: FfiImportReason.Unreadable, count: 3, names: ['d.fit'] },
         ],
+        notActivity: 0,
+        copies: 0,
         skipped: 0,
         wellnessDays: 0,
+        wellnessFound: 0,
+        wellnessUnread: false,
         ...extra,
       });
       const finishedRun = [{ ...confirmed, runId: 4 }];
@@ -1243,7 +1458,16 @@ describe('importCollection', () => {
         expect(screen.getByTestId('import-collection-result-range')).toHaveTextContent(
           /"first":.*2021.*"last":.*2024/
         );
-        expect(screen.getByTestId('import-collection-result-sports')).toHaveTextContent(/Ride 700/);
+        expect(screen.getByTestId('import-collection-result-sports')).toHaveTextContent(
+          /activityTypes\.Ride.* 700/
+        );
+      });
+
+      it('names each sport chip through its translated name, not the raw code', () => {
+        showResult(result({ sports: [{ sport: 'VirtualRide', count: 12 }] }));
+        expect(screen.getByTestId('import-collection-result-sports')).toHaveTextContent(
+          /activityTypes\.VirtualRide.*12/
+        );
       });
 
       it('reports the wellness days of an export that added no ride, not that nothing was added', () => {
@@ -1252,11 +1476,45 @@ describe('importCollection', () => {
         expect(screen.queryByTestId('import-collection-summary')).toBeNull();
       });
 
+      it('says how many wellness days were found and not stored, and offers the import again', () => {
+        const actions = showResult(result({ wellnessDays: 4, wellnessFound: 10 }));
+        expect(screen.getByTestId('import-collection-result-wellness')).toHaveTextContent(/4/);
+        expect(screen.getByTestId('import-collection-result-wellness-missed')).toHaveTextContent(
+          /resultWellnessNotStored.*"count":6/
+        );
+        const bar = screen.getByTestId('import-collection-actions');
+        fireEvent.press(within(bar).getByTestId('import-collection-wellness-again'));
+        expect(actions.finish).toHaveBeenCalledTimes(1);
+      });
+
+      it('reports an export whose every wellness day was refused, not an import without wellness', () => {
+        showResult(result({ stored: 0, wellnessDays: 0, wellnessFound: 365 }));
+        expect(screen.queryByTestId('import-collection-result-wellness')).toBeNull();
+        expect(screen.getByTestId('import-collection-result-wellness-missed')).toHaveTextContent(
+          /"count":365/
+        );
+        expect(screen.getByTestId('import-collection-wellness-again')).toBeTruthy();
+      });
+
+      vaultIt('says a wellness read that stopped early may have missed days', () => {
+        showResult(result({ wellnessDays: 30, wellnessFound: 30, wellnessUnread: true }));
+        expect(screen.getByTestId('import-collection-result-wellness-missed')).toHaveTextContent(
+          /resultWellnessUnread/
+        );
+        expect(screen.getByTestId('import-collection-wellness-again')).toBeTruthy();
+      });
+
+      vaultIt('adds no wellness warning when every day found was stored', () => {
+        showResult(result({ wellnessDays: 30, wellnessFound: 30 }));
+        expect(screen.queryByTestId('import-collection-result-wellness-missed')).toBeNull();
+        expect(screen.queryByTestId('import-collection-wellness-again')).toBeNull();
+      });
+
       it('lists the failures as one row per reason, not one line per file', () => {
         showResult(result());
         const rows = screen.getAllByTestId(/^import-collection-failure-\d+$/);
         expect(rows).toHaveLength(2);
-        expect(rows[0]).toHaveTextContent(/truncated record/);
+        expect(rows[0]).toHaveTextContent(/importReasons\.didNotDecode/);
         expect(rows[0]).toHaveTextContent(/400/);
         expect(rows[1]).toHaveTextContent(/3$/);
         expect(screen.queryByText(/a\.fit/)).toBeNull();
@@ -1288,6 +1546,21 @@ describe('importCollection', () => {
         });
       });
 
+      it('shows files with no activity and copies apart from the failures', () => {
+        showResult(result({ notActivity: 4_739, copies: 12 }));
+        const notActivity = screen.getByTestId('import-collection-result-notActivity');
+        expect(notActivity).toHaveTextContent(/4739$/);
+        expect(screen.getByTestId('import-collection-result-copies')).toHaveTextContent(/12$/);
+        expect(screen.getByTestId('import-collection-failures-by-reason')).toHaveTextContent(
+          /"failed":403/
+        );
+        fireEvent.press(notActivity);
+        expect(router.push).toHaveBeenCalledWith({
+          pathname: '/import-entries',
+          params: { runId: '4', filter: 'refused', kind: String(FfiImportClass.NotActivity) },
+        });
+      });
+
       it('opens the feed narrowed to the run from the rides added', () => {
         showResult(result());
         fireEvent.press(screen.getByTestId('import-collection-result-feed'));
@@ -1305,7 +1578,7 @@ describe('importCollection', () => {
           params: {
             runId: '4',
             filter: 'refused',
-            reason: 'no position data',
+            reason: 'unreadable',
             kind: String(FfiImportClass.Unreadable),
           },
         });
@@ -1340,12 +1613,32 @@ describe('importCollection', () => {
         expect(screen.getByTestId('import-collection-result-headline')).toHaveTextContent(/^700/);
       });
 
+      it.each([
+        [FfiImportHalt_Tags.Unreadable, 'importCollection.haltUnreadable'],
+        [FfiImportHalt_Tags.Changed, 'importCollection.haltChanged'],
+        [FfiImportHalt_Tags.EndedTwice, 'importCollection.haltEndedTwice'],
+        [FfiImportHalt_Tags.EndedUnexpectedly, 'importCollection.haltEndedUnexpectedly'],
+        [FfiImportHalt_Tags.NoScan, 'importCollection.haltNoScan'],
+      ])(
+        'words a stopped run from its halt kind %s and never from the engine detail',
+        (tag, key) => {
+          showResult(result({ state: FfiImportRunState.Failed }), {
+            ...finished,
+            phase: FfiImportPhase.Stopped,
+            halt: { tag, inner: { detail: 'the files changed since the import began' } },
+          } as never);
+          const line = screen.getByTestId('import-collection-halt');
+          expect(line).toHaveTextContent(new RegExp(`^${key}$`));
+          expect(line).not.toHaveTextContent('the files changed since the import began');
+        }
+      );
+
       it('copies the failure reasons and their counts', async () => {
         showResult(result());
         fireEvent.press(screen.getByTestId('import-collection-failures-copy'));
         await waitFor(() =>
           expect(Clipboard.setStringAsync).toHaveBeenCalledWith(
-            'truncated record: 400\nno position data: 3'
+            'importReasons.didNotDecode: 400\nimportReasons.unreadable: 3'
           )
         );
       });
@@ -1410,6 +1703,20 @@ describe('ImportCollectionHistory', () => {
     expect(dropCollectionScan).toHaveBeenCalledWith(2);
     expect(screen.queryByTestId('import-collection-history-2')).toBeNull();
     expect(screen.getByTestId('import-collection-history-1')).toBeTruthy();
+  });
+
+  /**
+   * Scenario: a scan the athlete never imported sits in the history beside a confirmed run, and a
+   * screen reader is on.
+   * Expected behaviour: Discard is reached as a control of its own. A press target above it would
+   * be the one element the reader announces, and Discard would be hidden inside it.
+   */
+  it('keeps Discard outside any accessible press target, so a screen reader reaches it', () => {
+    history.mockReturnValue([dismissed, confirmed]);
+    render(<ImportCollection isDark={false} />);
+
+    const discard = screen.getByTestId('import-collection-history-drop-2');
+    expect(accessibleAncestors(discard).map((node) => node.props.testID)).toEqual([]);
   });
 
   it('opens the result of a confirmed run pressed in the history, and not that of a scan never imported', () => {
@@ -1785,6 +2092,19 @@ describe('ImportEntries', () => {
     );
   });
 
+  it("draws a ride's sport through its translated name, not the raw code", () => {
+    readPage.mockReturnValue({
+      runId: 7,
+      count: 1,
+      months: [],
+      undated: 1,
+      entries: [{ ...ride(0), sport: 'VirtualRide' }],
+    });
+    render(<ImportEntries isDark={false} runId={7} filter="new" />);
+    const title = screen.getByTestId('import-entries-row-title-0');
+    expect(title).toHaveTextContent(/activityTypes\.VirtualRide/);
+  });
+
   it('requests later pages as the list scrolls, never the same page twice', async () => {
     readPage.mockImplementation((_run, _filter, offset, limit) => pageOfNewRides(offset, limit));
     render(<ImportEntries isDark={false} runId={7} filter="new" />);
@@ -1830,7 +2150,7 @@ describe('ImportEntries', () => {
           name: 'notes/readme.txt',
           path: 'notes/readme.txt',
           adds: [],
-          reason: 'Not an activity file',
+          reason: FfiImportReason.NotActivity,
           rivals: [],
         },
         {
@@ -1839,7 +2159,7 @@ describe('ImportEntries', () => {
           name: 'notes/todo.txt',
           path: 'notes/todo.txt',
           adds: [],
-          reason: 'Not an activity file',
+          reason: FfiImportReason.NotActivity,
           rivals: [],
         },
       ],
@@ -1850,19 +2170,19 @@ describe('ImportEntries', () => {
         runId={7}
         filter="refused"
         refusalKind={FfiImportClass.NotActivity}
-        reason="Not an activity file"
+        reason={FfiImportReason.NotActivity}
       />
     );
 
     expect(readPage).toHaveBeenCalledWith(
       7,
-      { kind: FfiImportFilterKind.NotActivity, reason: 'Not an activity file' },
+      { kind: FfiImportFilterKind.NotActivity, reason: FfiImportReason.NotActivity },
       0,
       200
     );
     expect(screen.getByTestId('import-entries-row-title-0')).toHaveTextContent(/readme\.txt/);
     expect(screen.getByTestId('import-entries-row-name-0')).toHaveTextContent(
-      /Not an activity file/
+      'importReasons.notActivity'
     );
     expect(screen.getByTestId('import-entries-row-title-1')).toHaveTextContent(/todo\.txt/);
     expect(screen.getByTestId('import-entries-undated')).toBeTruthy();
@@ -2010,5 +2330,65 @@ describe('ImportEntries', () => {
 
     const headers = screen.getAllByTestId(/^import-entries-month-/);
     expect(headers[0]).toHaveTextContent(/Dec 2023/);
+  });
+
+  /**
+   * Scenario: the athlete reads the app in French and opens the files an import refused as a
+   * planned route.
+   *
+   * Expected behaviour: the list is read by the typed reason and each file is shown under that
+   * reason in French, never in the engine's English.
+   */
+  describe('in another language', () => {
+    beforeAll(async () => {
+      useVariant('react-i18next', 0);
+      await initialiseI18n('en-GB');
+      await changeLanguage('fr');
+    });
+
+    afterAll(async () => {
+      await changeLanguage('en-GB');
+      useVariant('react-i18next', 1);
+    });
+
+    it('shows a refused file under its reason in the athlete language', () => {
+      readPage.mockReturnValue({
+        runId: 7,
+        count: 1,
+        months: [],
+        undated: 1,
+        entries: [
+          {
+            index: 0,
+            kind: FfiImportClass.NotActivity,
+            name: 'lakeside.gpx',
+            path: 'lakeside.gpx',
+            adds: [],
+            reason: FfiImportReason.Route,
+            rivals: [],
+          },
+        ],
+      } satisfies FfiImportEntriesPage);
+      render(
+        <ImportEntries
+          isDark={false}
+          runId={7}
+          filter="refused"
+          refusalKind={FfiImportClass.NotActivity}
+          reason={FfiImportReason.Route}
+        />
+      );
+
+      expect(readPage).toHaveBeenCalledWith(
+        7,
+        { kind: FfiImportFilterKind.NotActivity, reason: FfiImportReason.Route },
+        0,
+        200
+      );
+      expect(fr.importReasons.route).not.toBe(en.importReasons.route);
+      expect(screen.getByTestId('import-entries-row-name-0')).toHaveTextContent(
+        fr.importReasons.route
+      );
+    });
   });
 });

@@ -116,6 +116,54 @@ pub(crate) struct RecordPayload {
     /// record written before this field carries none and restores cold.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) shown_sections: Option<String>,
+    /// The scopes beside the metadata the writing install's backups carried,
+    /// by name (`activity`, `wellness`). A restore never adopts them; it only
+    /// reports those wider than the restoring install's own choice. A record
+    /// written before this field carries none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) backup_scopes: Vec<String>,
+    /// The name the phone that wrote the record gave itself, so a restore can
+    /// say which phone it came from. Only a record written from the live
+    /// library carries one: a record converted from an older database file
+    /// names none, since that file may have come from another phone. A record
+    /// written before this field carries none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) device_name: Option<String>,
+}
+
+/// The name this phone gives itself in the records it writes, as the platform
+/// reports it. Held for the life of the process, since it is the phone's and
+/// not the library's.
+static WRITER_DEVICE_NAME: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// The longest device name a record carries or a check reports, in characters.
+const DEVICE_NAME_LIMIT: usize = 64;
+
+/// A device name as a record carries it: trimmed and bounded, or `None` when
+/// it is blank. A name read from a record came from outside the app, so a
+/// check bounds it the same way.
+pub(crate) fn bounded_device_name(name: &str) -> Option<String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(trimmed.chars().take(DEVICE_NAME_LIMIT).collect())
+}
+
+/// Set the name the records this phone writes carry. A blank name clears it,
+/// so the records name no device.
+pub(crate) fn set_writer_device_name(name: &str) {
+    *WRITER_DEVICE_NAME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = bounded_device_name(name);
+}
+
+/// The name the records this phone writes carry, if one was set.
+fn writer_device_name() -> Option<String> {
+    WRITER_DEVICE_NAME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
 }
 
 /// Where a record backup is going, which decides what it may hold. Either
@@ -200,11 +248,17 @@ const LINE_COLUMNS: &[(&str, &str, &str)] = &[
 /// A recording's file paths name a disk the restored phone does not have, and
 /// its retry count describes this phone's queue, so only the athlete's own
 /// columns, the keys that name the ride, the figures its row lists and the
-/// state, reference and link of its ride's intervals.icu upload travel, as
-/// `state`, `upstream_ref` and `engine_reconciled`. The state tells a restore whether the ride
+/// state, reference, link, last error and held mark of its ride's intervals.icu upload travel, as
+/// `state`, `upstream_ref`, `engine_reconciled`, `last_error` and `held`. The state tells a restore whether the ride
 /// still owes its upload. A manual entry's body is read from its file into
 /// `manual_body`, since the file does not travel.
 const RECORD_COLUMNS: &[(&str, &str)] = &[
+    // The set-aside sets are a blob, which a row carries as hex text.
+    (
+        "lift_pairs",
+        "recording_id, parted_at, \
+         CASE WHEN partner_sets IS NULL THEN NULL ELSE hex(partner_sets) END AS partner_sets",
+    ),
     (
         "recordings",
         "id, athlete_id, kind, activity_type, start_time, name, notes, rpe, paired_event_id, \
@@ -226,6 +280,18 @@ const RECORD_COLUMNS: &[(&str, &str)] = &[
             AND u.target = 'intervals' \
           ORDER BY u.account_ref = COALESCE(recordings.athlete_id, '') DESC LIMIT 1) \
              AS engine_reconciled, \
+         (SELECT u.last_error FROM ride_uploads u \
+          WHERE u.activity_id = COALESCE(recordings.engine_activity_id, \
+                                         'local-recording-' || recordings.id) \
+            AND u.target = 'intervals' \
+          ORDER BY u.account_ref = COALESCE(recordings.athlete_id, '') DESC LIMIT 1) \
+             AS last_error, \
+         (SELECT u.held FROM ride_uploads u \
+          WHERE u.activity_id = COALESCE(recordings.engine_activity_id, \
+                                         'local-recording-' || recordings.id) \
+            AND u.target = 'intervals' \
+          ORDER BY u.account_ref = COALESCE(recordings.athlete_id, '') DESC LIMIT 1) \
+             AS held, \
          duration_seconds, distance_meters, elevation_gain, avg_heartrate, streams_path",
     ),
     // The choice alone: the members and the bounds are the grouping's, and the
@@ -718,6 +784,8 @@ pub(crate) const RECORD_TABLES: &[(&str, &str)] = &[
     // Before the recordings, so a manual recording is placed beside its values.
     ("manual_entries", "1 = 1"),
     ("recordings", "1 = 1"),
+    // By the phone recording's id, which the pack's rides name as their phone source.
+    ("lift_pairs", "1 = 1"),
     ("section_activities", "excluded != 0"),
     ("activity_matches", "excluded != 0"),
     // After the sections, so a restore has recreated a hand-cut before
@@ -839,8 +907,10 @@ const DEVICE_SETTINGS: &[&str] = &[
     "veloq-usage",
     super::settings_keys::APPLE_HEALTH_ANCHOR,
     super::settings_keys::APPLE_HEALTH_WELLNESS_READ_FROM,
+    super::settings_keys::APPLE_HEALTH_WELLNESS_ZONES,
     super::settings_keys::HEALTH_CONNECT_SYNC_STATE,
     super::settings_keys::HEALTH_CONNECT_WELLNESS_READ_FROM,
+    super::settings_keys::HEALTH_CONNECT_WELLNESS_READ_TYPES,
     // The Garmin connector's choices belong to this device with its key.
     "veloq-garmin-feed",
     "veloq-garmin-upload",
@@ -850,6 +920,7 @@ const DEVICE_SETTINGS: &[&str] = &[
     "link-relay",
     "link-stun",
     "link-helper-server",
+    "link-needs-relink",
     "link_direct",
     // Developer and per-install choices the repository declares device-only.
     "veloq-debug-mode",
@@ -1045,6 +1116,7 @@ pub(crate) fn collect_record_payload_for(
         Some(BackupScope::Metadata),
         scope,
     )?;
+    payload.device_name = writer_device_name();
     for row in &mut payload.entries {
         if let Some(Scoping::Columns { parts, .. }) = scoping_of(&row.table) {
             for (part, columns) in *parts {
@@ -1231,7 +1303,27 @@ fn collect_rows_of(
         left_out,
         shown_sections: super::sections::shown_sections_for_backup(db),
         library_rows: Vec::new(),
+        backup_scopes: backup_scope_names(db)?,
+        device_name: None,
     })
+}
+
+/// The names of the scopes beside the metadata this install's backups carry,
+/// none for a database that has no choice to read yet.
+fn backup_scope_names(db: &Connection) -> Result<Vec<String>, String> {
+    let readable = table_exists(db, "settings").map_err(|e| e.to_string())?
+        && table_exists(db, "pack_carried").map_err(|e| e.to_string())?;
+    if !readable {
+        return Ok(Vec::new());
+    }
+    Ok(
+        super::seal::scope_choice::chosen_scopes(db, cfg!(target_os = "ios"))
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .filter(|scope| *scope != BackupScope::Metadata)
+            .map(|scope| scope.name().to_string())
+            .collect(),
+    )
 }
 
 /// Take out of `entries` the settings `scope` may not hold, answering their
@@ -1348,11 +1440,14 @@ mod tests {
             "link-relay",
             "link-stun",
             "link-helper-server",
+            "link-needs-relink",
             "link_direct",
             "veloq-debug-mode",
             "veloq-garmin-offer-declined-at",
             "veloq-section-row-style",
             "apple_health.wellness_enabled",
+            "apple_health.wellness_zones",
+            "health_connect.wellness_read_types",
         ] {
             assert!(!super::is_record_setting(key), "{key} travelled");
         }
@@ -1546,7 +1641,7 @@ mod tests {
             destination.to_str().unwrap(),
             super::RecordScope::Whole,
             &std::sync::atomic::AtomicBool::new(false),
-            None,
+            &sealing_for_tests(),
         );
 
         assert!(outcome.is_err());
@@ -1572,15 +1667,23 @@ mod tests {
             destination.to_str().unwrap(),
             super::RecordScope::Whole,
             &std::sync::atomic::AtomicBool::new(false),
-            None,
+            &sealing_for_tests(),
         )
         .unwrap();
 
         assert_eq!(
             files_in(documents.path()),
-            vec!["veloq-decisions.zip".to_string()]
+            vec!["veloq-decisions.sealed".to_string()]
         );
-        read_record_zip(destination.to_str().unwrap()).unwrap();
+        let written = super::record_output_path(destination.to_str().unwrap(), true);
+        super::read_record_file(&written, Some(b"correct horse")).unwrap();
+    }
+
+    /// A plain record zip of the library at `source`, as an older install wrote.
+    fn write_plain_record(source: &std::path::Path, path: &str) {
+        let db = Connection::open(source).unwrap();
+        let payload = super::collect_record_payload_for(&db, super::RecordScope::Whole).unwrap();
+        super::write_record_zip(&payload, path).unwrap();
     }
 
     fn sealing_for_tests() -> crate::persistence::seal::Sealing {
@@ -1597,11 +1700,9 @@ mod tests {
     fn a_sealed_record_that_does_not_open_again_is_refused() {
         let documents = tempfile::tempdir().unwrap();
         let destination = documents.path().join("veloq-backup.sealed");
-        let mut plain = super::record_temporary(&destination).unwrap();
-        std::io::Write::write_all(plain.as_file_mut(), b"record bytes").unwrap();
         let sealing = sealing_for_tests();
 
-        let staged = super::stage_sealed_record(&plain, &sealing, &destination).unwrap();
+        let staged = super::stage_sealed_record(b"record bytes", &sealing, &destination).unwrap();
         let good = std::fs::read(staged.path()).unwrap();
         assert!(super::check_sealed_record(staged.path(), b"record bytes", &sealing).is_ok());
 
@@ -1641,15 +1742,7 @@ mod tests {
         let sealed_request = documents.path().join("veloq-decisions.zip");
         let never = std::sync::atomic::AtomicBool::new(false);
 
-        super::write_record_from_database(
-            install,
-            source.to_str().unwrap(),
-            plain.to_str().unwrap(),
-            super::RecordScope::Whole,
-            &never,
-            None,
-        )
-        .unwrap();
+        write_plain_record(&source, plain.to_str().unwrap());
         let sealing = sealing_for_tests();
         super::write_record_from_database(
             install,
@@ -1657,7 +1750,7 @@ mod tests {
             sealed_request.to_str().unwrap(),
             super::RecordScope::Whole,
             &never,
-            Some(&sealing),
+            &sealing,
         )
         .unwrap();
 
@@ -1718,7 +1811,7 @@ mod tests {
             requested.to_str().unwrap(),
             super::RecordScope::Whole,
             &never,
-            Some(&sealing),
+            &sealing,
         )
         .unwrap();
         let written = super::record_output_path(requested.to_str().unwrap(), true);
@@ -1767,7 +1860,7 @@ mod tests {
             requested.to_str().unwrap(),
             super::RecordScope::Whole,
             &never,
-            Some(&sealing),
+            &sealing,
         )
         .unwrap();
         let written = super::record_output_path(requested.to_str().unwrap(), true);
@@ -1791,7 +1884,7 @@ mod tests {
             bare.to_str().unwrap(),
             super::RecordScope::Whole,
             &never,
-            Some(&sealing_for_tests()),
+            &sealing_for_tests(),
         )
         .unwrap();
         let bare_written = super::record_output_path(bare.to_str().unwrap(), true);
@@ -1799,15 +1892,7 @@ mod tests {
         assert_eq!(refused, super::SEALED_WRONG_SECRET);
 
         let plain = documents.path().join("plain.zip");
-        super::write_record_from_database(
-            install,
-            source.to_str().unwrap(),
-            plain.to_str().unwrap(),
-            super::RecordScope::Whole,
-            &never,
-            None,
-        )
-        .unwrap();
+        write_plain_record(&source, plain.to_str().unwrap());
         let old = super::read_record_file_with_platform_key(plain.to_str().unwrap(), &key).unwrap();
         assert!(!old.sealed);
     }
@@ -1836,7 +1921,7 @@ mod tests {
             requested.to_str().unwrap(),
             super::RecordScope::Whole,
             &never,
-            Some(&sealing),
+            &sealing,
         )
         .unwrap();
         let written = super::record_output_path(requested.to_str().unwrap(), true);
@@ -1875,7 +1960,7 @@ mod tests {
             requested.to_str().unwrap(),
             super::RecordScope::Whole,
             &never,
-            Some(&sealing),
+            &sealing,
         )
         .unwrap();
         let written = super::record_output_path(requested.to_str().unwrap(), true);
@@ -1885,15 +1970,7 @@ mod tests {
         );
 
         let plain = documents.path().join("plain.zip");
-        super::write_record_from_database(
-            install,
-            source.to_str().unwrap(),
-            plain.to_str().unwrap(),
-            super::RecordScope::Whole,
-            &never,
-            None,
-        )
-        .unwrap();
+        write_plain_record(&source, plain.to_str().unwrap());
         assert_eq!(super::sealed_key_id(plain.to_str().unwrap()).unwrap(), None);
         assert!(super::sealed_key_id(documents.path().join("gone").to_str().unwrap()).is_err());
     }
@@ -1917,7 +1994,7 @@ mod tests {
             requested.to_str().unwrap(),
             super::RecordScope::Whole,
             &never,
-            Some(&sealing),
+            &sealing,
         )
         .unwrap();
         let renamed = documents.path().join("renamed.zip");
@@ -1948,11 +2025,63 @@ mod tests {
             requested.to_str().unwrap(),
             super::RecordScope::Whole,
             &stopped,
-            Some(&sealing),
+            &sealing,
         );
         assert!(outcome.is_err());
         assert_eq!(files_in(documents.path()), vec!["veloq-decisions.zip"]);
         assert_eq!(std::fs::read(&requested).unwrap(), b"earlier");
+    }
+
+    /// Scenario: a sealed run writes the record while a watcher lists the
+    /// destination directory.
+    /// Expected behaviour: no file in it opens as a zip at any moment of the
+    /// run, so the unsealed record never reaches the disk.
+    #[test]
+    fn a_sealed_run_never_puts_the_plain_record_zip_on_disk() {
+        let _guard = crate::test_globals::serial_global_state();
+        let _library = crate::test_globals::init_global_engine("record-source.db");
+        let install = crate::persistence::engine_install();
+        let documents = tempfile::tempdir().unwrap();
+        let destination = documents.path().join("veloq-decisions.zip");
+        let payload =
+            super::collect_record_payload_for(&fixture(), super::RecordScope::Whole).unwrap();
+        let sealing = sealing_for_tests();
+        let never = std::sync::atomic::AtomicBool::new(false);
+        let done = std::sync::atomic::AtomicBool::new(false);
+
+        let seen_plain = std::thread::scope(|scope| {
+            let watcher = scope.spawn(|| {
+                let mut seen = false;
+                while !done.load(std::sync::atomic::Ordering::SeqCst) {
+                    for entry in std::fs::read_dir(documents.path()).unwrap().flatten() {
+                        let Ok(bytes) = std::fs::read(entry.path()) else {
+                            continue;
+                        };
+                        if bytes.starts_with(b"PK\x03\x04") {
+                            seen = true;
+                        }
+                    }
+                }
+                seen
+            });
+            for _ in 0..20 {
+                super::write_record_zip_for(
+                    install,
+                    &payload,
+                    destination.to_str().unwrap(),
+                    &never,
+                    &sealing,
+                )
+                .unwrap();
+            }
+            done.store(true, std::sync::atomic::Ordering::SeqCst);
+            watcher.join().unwrap()
+        });
+
+        assert!(
+            !seen_plain,
+            "a plain record zip was on disk during a sealed run"
+        );
     }
 
     /// Scenario: a library with no export privacy home is written as an
@@ -1965,6 +2094,45 @@ mod tests {
         let payload =
             super::collect_record_payload_for(&fixture(), super::RecordScope::Automatic).unwrap();
         assert!(payload.left_out.is_empty());
+    }
+
+    /// Scenario: the app names this phone, then the library writes a backup,
+    /// and an older database file is converted to a record.
+    ///
+    /// Expected behaviour: the backup carries the phone's name through the
+    /// file and back, trimmed. The converted record names no phone, since the
+    /// database may have come from another. A blank name clears it, and a name
+    /// past the bound is cut to it.
+    #[test]
+    fn test_a_backup_names_the_phone_that_wrote_it_and_a_conversion_names_none() {
+        let _guard = crate::test_globals::serial_global_state();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("record.zip");
+        super::set_writer_device_name("  Kestrel 8  ");
+
+        let written =
+            super::collect_record_payload_for(&fixture(), super::RecordScope::Automatic).unwrap();
+        write_record_zip(&written, path.to_str().unwrap()).unwrap();
+        let read = read_record_zip(path.to_str().unwrap()).unwrap();
+        let converted = collect_record_payload(&fixture()).unwrap();
+
+        assert_eq!(written.device_name.as_deref(), Some("Kestrel 8"));
+        assert_eq!(read.device_name.as_deref(), Some("Kestrel 8"));
+        assert_eq!(
+            converted.device_name, None,
+            "a converted record named this phone"
+        );
+
+        super::set_writer_device_name("   ");
+        let unnamed =
+            super::collect_record_payload_for(&fixture(), super::RecordScope::Automatic).unwrap();
+        assert_eq!(unnamed.device_name, None, "a blank name was written");
+
+        super::set_writer_device_name(&"k".repeat(200));
+        let long =
+            super::collect_record_payload_for(&fixture(), super::RecordScope::Automatic).unwrap();
+        assert_eq!(long.device_name.map(|name| name.chars().count()), Some(64));
+        super::set_writer_device_name("");
     }
 
     /// Scenario: the athlete stops a record backup while it waits to put its
@@ -2004,7 +2172,7 @@ mod tests {
                     &destination,
                     super::RecordScope::Whole,
                     &cancel,
-                    None,
+                    &sealing_for_tests(),
                 )
             })
         };
@@ -2129,6 +2297,95 @@ mod tests {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
         assert_eq!(version, 12);
+    }
+
+    fn schema_12_backup(dir: &std::path::Path, extra_sql: &str) -> (String, String) {
+        backup_at(dir, 12, extra_sql)
+    }
+
+    fn backup_at(dir: &std::path::Path, version: usize, extra_sql: &str) -> (String, String) {
+        let source_path = dir.join("foreign.db");
+        let record_path = dir.join("record.zip");
+        let mut source = Connection::open(&source_path).unwrap();
+        super::PersistentEngine::migrations()
+            .to_version(&mut source, version)
+            .unwrap();
+        source.execute_batch(extra_sql).unwrap();
+        drop(source);
+        (
+            source_path.to_str().unwrap().to_string(),
+            record_path.to_str().unwrap().to_string(),
+        )
+    }
+
+    #[test]
+    fn test_foreign_trigger_never_runs_during_legacy_conversion() {
+        let dir = tempfile::tempdir().unwrap();
+        let (source, record) = schema_12_backup(
+            dir.path(),
+            "CREATE TRIGGER foreign_trap AFTER INSERT ON settings
+             BEGIN SELECT RAISE(ABORT, 'trap'); END;",
+        );
+
+        convert_legacy_database(&source, &record).unwrap();
+    }
+
+    #[test]
+    fn test_shipped_trigger_name_with_another_body_never_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("released.db");
+        let record = dir.path().join("record.zip");
+        let db = Connection::open(&source).unwrap();
+        db.execute_batch(include_str!("../../tests/fixtures/v81_library.sql"))
+            .unwrap();
+        db.execute_batch(
+            "DROP TRIGGER section_activities_visit_count_ai;
+             CREATE TRIGGER section_activities_visit_count_ai AFTER INSERT ON settings
+             BEGIN SELECT RAISE(ABORT, 'trap'); END;",
+        )
+        .unwrap();
+        drop(db);
+
+        convert_legacy_database(source.to_str().unwrap(), record.to_str().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn test_legacy_conversion_refuses_a_view() {
+        let dir = tempfile::tempdir().unwrap();
+        let (source, record) =
+            schema_12_backup(dir.path(), "CREATE VIEW foreign_view AS SELECT 1 AS one;");
+
+        let refused = convert_legacy_database(&source, &record).unwrap_err();
+
+        assert!(refused.contains("view"), "{refused}");
+        assert!(!std::path::Path::new(&record).exists());
+    }
+
+    #[test]
+    fn test_legacy_conversion_refuses_a_virtual_table() {
+        let dir = tempfile::tempdir().unwrap();
+        let (source, record) = schema_12_backup(
+            dir.path(),
+            "CREATE VIRTUAL TABLE foreign_index USING fts5(body);",
+        );
+
+        let refused = convert_legacy_database(&source, &record).unwrap_err();
+
+        assert!(refused.contains("virtual"), "{refused}");
+    }
+
+    #[test]
+    fn test_legacy_conversion_refuses_a_structurally_damaged_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (source, record) = schema_12_backup(dir.path(), "SELECT 1");
+        let mut bytes = std::fs::read(&source).unwrap();
+        let page = 4096;
+        for byte in bytes.iter_mut().skip(page).take(page * 2) {
+            *byte = 0xA5;
+        }
+        std::fs::write(&source, bytes).unwrap();
+
+        assert!(convert_legacy_database(&source, &record).is_err());
     }
 
     fn fixture() -> Connection {
@@ -2561,6 +2818,8 @@ mod tests {
             left_out: Vec::new(),
             shown_sections: None,
             library_rows: Vec::new(),
+            backup_scopes: Vec::new(),
+            device_name: None,
         };
         write_record_zip(&payload, path.to_str().unwrap()).unwrap();
         let read = read_record_zip(path.to_str().unwrap()).unwrap();
@@ -2703,6 +2962,8 @@ mod tests {
             left_out: Vec::new(),
             shown_sections: None,
             library_rows: Vec::new(),
+            backup_scopes: Vec::new(),
+            device_name: None,
         };
         engine.restore_record_payload(payload).unwrap();
         let restored = Connection::open(&target).unwrap();
@@ -2737,6 +2998,8 @@ mod tests {
             left_out: Vec::new(),
             shown_sections: None,
             library_rows: Vec::new(),
+            backup_scopes: Vec::new(),
+            device_name: None,
         };
         assert!(write_record_zip(&payload, path.to_str().unwrap()).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), b"prior");

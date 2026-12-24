@@ -2,6 +2,8 @@
 
 use serde::Serialize;
 
+pub use crate::persistence::import_runs::FfiImportReason;
+
 /// Where a collection import stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
@@ -24,12 +26,56 @@ pub enum FfiImportPhase {
 #[serde(rename_all = "camelCase")]
 pub enum FfiImportHalt {
     Cancelled,
-    /// The collection could not be read, with the reason.
+    /// The collection could not be opened or walked. `detail` is the
+    /// reader's own English, kept for a report and never shown as the wording.
     Unreadable {
-        reason: String,
+        detail: String,
+    },
+    /// The collection changed after its scan began.
+    Changed {
+        detail: String,
+    },
+    /// The app ended twice before a file of the run was read.
+    EndedTwice {
+        detail: String,
+    },
+    /// The job ended without saying why.
+    EndedUnexpectedly {
+        detail: String,
+    },
+    /// No scanned import holds the id that was confirmed.
+    NoScan {
+        detail: String,
     },
     /// The library the job writes into is gone or not yet known.
     Unstorable,
+    /// The phone has no room left to store what the import read.
+    Storage,
+}
+
+impl FfiImportHalt {
+    pub fn unreadable(unread: crate::net::import::Unread) -> Self {
+        use crate::net::import::HaltReason as R;
+        let detail = unread.detail;
+        match unread.reason {
+            R::Unreadable => Self::Unreadable { detail },
+            R::Changed => Self::Changed { detail },
+            R::EndedTwice => Self::EndedTwice { detail },
+            R::EndedUnexpectedly => Self::EndedUnexpectedly { detail },
+            R::NoScan => Self::NoScan { detail },
+        }
+    }
+
+    /// The halt a run's recorded `halt_reason` names.
+    pub fn of_run_reason(recorded: &str) -> Option<Self> {
+        use crate::net::import::Halt;
+        Some(match Halt::of_run_reason(recorded)? {
+            Halt::Cancelled => Self::Cancelled,
+            Halt::Unstorable => Self::Unstorable,
+            Halt::Storage => Self::Storage,
+            Halt::Unreadable(unread) => Self::unreadable(unread),
+        })
+    }
 }
 
 /// A file that did not become a ride.
@@ -40,7 +86,9 @@ pub struct FfiImportFailure {
     pub name: String,
     /// The key it was recorded against; absent when its bytes could not be read.
     pub key: Option<String>,
-    pub reason: String,
+    pub reason: FfiImportReason,
+    /// What the failure itself said, for a report; never shown as the reason.
+    pub detail: Option<String>,
 }
 
 /// A collection import's state and what it has walked.
@@ -63,10 +111,14 @@ pub struct FfiImportProgress {
     /// Files stored as a row of their own although more than one row could be
     /// their ride.
     pub ambiguous: u32,
-    /// Files that did not decode or store, `not_activity` among them.
+    /// Files that did not decode or store, or could not be read.
     pub failed: u32,
-    /// Files of a format the import reads that hold no activity.
+    /// Files of a format the import reads that hold no activity, never among
+    /// `failed`.
     pub not_activity: u32,
+    /// Entries whose bytes an earlier entry of the same collection held,
+    /// counted in no other count.
+    pub copies: u32,
     /// GPX and TCX files, which a later step decodes.
     pub other_format: u32,
     /// Files the import does not read.
@@ -88,12 +140,15 @@ impl From<crate::net::import::Snapshot> for FfiImportProgress {
             State::Stopped(Halt::Cancelled) => {
                 (FfiImportPhase::Cancelled, Some(FfiImportHalt::Cancelled))
             }
-            State::Stopped(Halt::Unreadable(reason)) => (
+            State::Stopped(Halt::Unreadable(unread)) => (
                 FfiImportPhase::Stopped,
-                Some(FfiImportHalt::Unreadable { reason }),
+                Some(FfiImportHalt::unreadable(unread)),
             ),
             State::Stopped(Halt::Unstorable) => {
                 (FfiImportPhase::Stopped, Some(FfiImportHalt::Unstorable))
+            }
+            State::Stopped(Halt::Storage) => {
+                (FfiImportPhase::Stopped, Some(FfiImportHalt::Storage))
             }
         };
         let progress = snapshot.progress;
@@ -108,6 +163,7 @@ impl From<crate::net::import::Snapshot> for FfiImportProgress {
             ambiguous: progress.ambiguous,
             failed: progress.failed,
             not_activity: progress.not_activity,
+            copies: progress.copies,
             other_format: progress.other_format,
             skipped: progress.skipped,
             current: progress.current,
@@ -117,7 +173,8 @@ impl From<crate::net::import::Snapshot> for FfiImportProgress {
                 .map(|f| FfiImportFailure {
                     name: f.name,
                     key: f.key,
-                    reason: f.reason,
+                    reason: f.reason.reason,
+                    detail: f.reason.detail,
                 })
                 .collect(),
         }
@@ -215,6 +272,10 @@ pub struct FfiImportTotals {
     pub unsupported: u32,
     /// Unit: count.
     pub unreadable: u32,
+    /// Entries whose bytes an earlier entry of the same collection held. Each
+    /// is counted here and in no class.
+    /// Unit: count.
+    pub copies: u32,
 }
 
 impl From<crate::net::import::ClassCounts> for FfiImportTotals {
@@ -226,6 +287,7 @@ impl From<crate::net::import::ClassCounts> for FfiImportTotals {
             not_activity: counts.not_activity,
             unsupported: counts.unsupported,
             unreadable: counts.unreadable,
+            copies: counts.copies,
         }
     }
 }
@@ -295,8 +357,9 @@ pub struct FfiImportYear {
 pub struct FfiImportRefusal {
     /// Why the files were refused: not an activity, unsupported or unreadable.
     pub kind: FfiImportClass,
-    /// The reason the scan recorded, empty when it recorded none.
-    pub reason: String,
+    /// The reason the scan recorded, absent when it recorded none, as for a
+    /// file the import does not read.
+    pub reason: Option<FfiImportReason>,
     /// Unit: count.
     pub count: u32,
     /// The first three of them in the collection's order, as it names them.
@@ -389,9 +452,9 @@ pub enum FfiImportFilterKind {
 #[serde(rename_all = "camelCase")]
 pub struct FfiImportFilter {
     pub kind: FfiImportFilterKind,
-    /// Narrows the entries to those the scan gave this reason, an empty one
-    /// for those it gave none. Absent for every reason.
-    pub reason: Option<String>,
+    /// Narrows the entries to those the scan gave this reason. Absent for
+    /// every reason.
+    pub reason: Option<FfiImportReason>,
 }
 
 /// A ride the library holds, as an entry names the one it matches or could be.
@@ -432,7 +495,9 @@ pub struct FfiImportListedEntry {
     /// What the file would give the ride it enhances.
     pub adds: Vec<FfiImportAddition>,
     /// Why the file is not an activity or could not be read.
-    pub reason: Option<String>,
+    pub reason: Option<FfiImportReason>,
+    /// What the failure itself said, for a report; never shown as the reason.
+    pub detail: Option<String>,
     /// The held ride the file is, or the one it enhances. Absent when that
     /// ride has since been removed.
     pub matched: Option<FfiImportRide>,
@@ -499,6 +564,8 @@ pub struct FfiImportOutcomes {
     pub not_activity: u32,
     pub unsupported: u32,
     pub unreadable: u32,
+    /// Entries whose bytes an earlier entry of the same collection held.
+    pub copies: u32,
 }
 
 /// One past import run, as the import screen's history lists it.
@@ -554,6 +621,7 @@ impl From<crate::persistence::import_runs::HistoryRun> for FfiImportHistoryRun {
                 not_activity: run.counts.not_activity,
                 unsupported: run.counts.unsupported,
                 unreadable: run.counts.unreadable,
+                copies: run.counts.copies,
             },
         }
     }
@@ -563,8 +631,8 @@ impl From<crate::persistence::import_runs::HistoryRun> for FfiImportHistoryRun {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiImportFailureGroup {
-    /// The reason the import recorded, empty when it recorded none.
-    pub reason: String,
+    /// The reason the import recorded, absent when it recorded none.
+    pub reason: Option<FfiImportReason>,
     /// Unit: count.
     pub count: u32,
     /// The first three of them in the collection's order, as it names them.
@@ -608,17 +676,32 @@ pub struct FfiImportResult {
     /// Rides stored although more than one held ride could be them.
     /// Unit: count.
     pub possible_duplicates: u32,
-    /// Files that were not an activity or could not be read.
+    /// Files that could not be read or did not store.
     /// Unit: count.
     pub failed: u32,
     /// The failed files by reason, the commonest first.
     pub failures: Vec<FfiImportFailureGroup>,
+    /// Files of a format the import reads that hold no activity, never among
+    /// `failed`.
+    /// Unit: count.
+    pub not_activity: u32,
+    /// Entries whose bytes an earlier entry of the same collection held,
+    /// counted in no other count.
+    /// Unit: count.
+    pub copies: u32,
     /// Files of a format the import does not read.
     /// Unit: count.
     pub skipped: u32,
     /// The days of wellness stored from the collection's export files.
     /// Unit: count.
     pub wellness_days: u32,
+    /// The days of wellness the collection's export files held. More than
+    /// the days stored when the day write was refused.
+    /// Unit: count.
+    pub wellness_found: u32,
+    /// Whether the read of the export files stopped before their end, so
+    /// days may be missing from both counts.
+    pub wellness_unread: bool,
 }
 
 /// Which entries of a run's result a page lists.
@@ -633,7 +716,9 @@ pub enum FfiImportOutcomeFilter {
     Held,
     /// Rides stored although more than one held ride could be them.
     PossibleDuplicate,
-    /// Files that were not an activity or could not be read.
+    /// Files of a format the import reads that hold no activity.
+    NotActivity,
+    /// Files that could not be read or did not store.
     Failed,
 }
 
@@ -652,7 +737,9 @@ pub struct FfiImportResultEntry {
     /// Unit: epoch_second.
     pub start: Option<f64>,
     /// Why the file failed.
-    pub reason: Option<String>,
+    pub reason: Option<FfiImportReason>,
+    /// What the failure itself said, for a report; never shown as the reason.
+    pub detail: Option<String>,
     /// The held rides a possible duplicate could be, as their ids.
     pub rivals: Vec<String>,
 }

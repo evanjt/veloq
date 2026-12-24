@@ -113,6 +113,30 @@ fn a_source_with_nothing_kept_reads_the_sidecar_once() {
     );
 }
 
+/// A template handed over for a source is held only when it is https, so a page
+/// cannot move a source's tiles onto plain HTTP.
+#[test]
+fn a_cleartext_template_is_not_held() {
+    let dir = TempDir::new().expect("tempdir");
+    let _serial = store_at(&dir);
+    set_template(
+        "cleartext-source".to_string(),
+        "http://tiles.example/{z}/{x}/{y}.png".to_string(),
+    );
+    assert_eq!(veloqrs::basemap::template_for("cleartext-source"), None);
+
+    set_template(
+        "cleartext-source".to_string(),
+        "https://tiles.example/{z}/{x}/{y}.png".to_string(),
+    );
+    assert!(veloqrs::basemap::template_for("cleartext-source").is_some());
+    set_template(
+        "cleartext-source".to_string(),
+        "http://tiles.example/{z}/{x}/{y}.png".to_string(),
+    );
+    assert_eq!(veloqrs::basemap::template_for("cleartext-source"), None);
+}
+
 /// A TileJSON that names a cleartext template would move every tile of the
 /// source onto plain HTTP for as long as it is held. It is refused as naming no
 /// template: with none held there is nothing to fill from, and with one held

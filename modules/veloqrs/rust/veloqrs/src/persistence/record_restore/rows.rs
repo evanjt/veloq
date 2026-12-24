@@ -130,17 +130,22 @@ pub(super) fn measured_columns() -> &'static [&'static str] {
     super::super::tables::part_columns_of("recordings", super::super::tables::BackupScope::Activity)
 }
 
-/// One row per recording: the record's part (the athlete's words) and the
-/// activity object's part (the measured columns) of the same id are joined, so
-/// a row that waits for its ride places with both. A row that holds the whole
-/// recording, as an earlier record wrote it, is unchanged.
+/// One row per recording and per lift pair: the record's part (the athlete's
+/// words, the parting) and the activity object's part (the measured columns,
+/// the sets set aside) of the same id are joined, so a row that waits for its
+/// ride places with both. A row that holds the whole recording, as an earlier
+/// record wrote it, is unchanged.
 pub(super) fn merge_recording_parts(rows: Vec<RecordRow>) -> Vec<RecordRow> {
     let mut first: BTreeMap<String, usize> = BTreeMap::new();
     let mut merged: Vec<RecordRow> = Vec::with_capacity(rows.len());
     for row in rows {
-        let id = (row.table == "recordings")
-            .then(|| string(&row.values, "id").map(str::to_owned))
-            .flatten();
+        let id = match row.table.as_str() {
+            "recordings" => string(&row.values, "id").map(|id| format!("recordings/{id}")),
+            "lift_pairs" => {
+                string(&row.values, "recording_id").map(|id| format!("lift_pairs/{id}"))
+            }
+            _ => None,
+        };
         match id.map(|id| first.get(&id).copied().ok_or(id)) {
             Some(Ok(at)) => {
                 for (key, value) in row.values {

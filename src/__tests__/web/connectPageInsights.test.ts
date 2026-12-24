@@ -17,6 +17,7 @@ import {
   IMPROVEMENT_BASIS,
   LOAD_METRIC,
 } from '@/features/insights/lib/engineEnums';
+import { SOURCE_KIND, trendSourceKind } from '@/shared/format/sourceKind';
 import { ledgerDate } from '@/features/routes/lib/sectionLedger';
 import { generateStrengthInsights } from '@/features/insights/generators/strength';
 import {
@@ -25,6 +26,7 @@ import {
 } from '@/features/strength/lib/analysis';
 
 import {
+  engineForm,
   insightsAsk,
   insightsOf,
   type InsightsReply,
@@ -129,6 +131,15 @@ function reply(): InsightsReply {
           { date: 1_700_900_000, paceSecsPerKm: 298, avgHr: 156, hrAtReferencePace: 0.52 },
         ],
         hrChangeIntervalBpm: 2,
+        comparison: {
+          recentCount: 5,
+          baselineCount: 10,
+          recentFrom: 1_700_000_000,
+          baselineFrom: 1_690_000_000,
+          recentHrBpm: 150,
+          baselineHrBpm: 156,
+          isNew: false,
+        },
         effortsNeeded: 0,
         direction: 'worsening',
         hrChangeBpm: 6,
@@ -138,7 +149,6 @@ function reply(): InsightsReply {
     ],
     hasStrengthData: false,
     strengthSeries: null,
-    form: { ctl: 40, atl: 55, date: '2026-01-10', form: -15, formAsPercent: false },
     weekOverWeek: {
       metric: 'tss',
       current: 120,
@@ -163,6 +173,19 @@ function reply(): InsightsReply {
     stalePrOpportunities: [],
   } as unknown as InsightsReply;
 }
+
+describe('the source of an HRV trend in the reply', () => {
+  it('reaches the generators as the engine numbers, so a one-source window is named', () => {
+    const base = reply() as unknown as Record<string, unknown>;
+    const form = engineForm({
+      ...base,
+      hrvTrend: { label: 'stable', sources: ['garmin'], sparkline: [] },
+    } as unknown as InsightsReply);
+
+    expect(form.hrvTrend?.sources).toEqual([SOURCE_KIND.garmin]);
+    expect(trendSourceKind(form.hrvTrend?.sources, null)).toBe('garmin');
+  });
+});
 
 describe('the cards from the reply', () => {
   /** The engine's own record for the same reply: numbers, buffers and absent fields. */

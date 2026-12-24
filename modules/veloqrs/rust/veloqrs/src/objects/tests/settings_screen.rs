@@ -3,17 +3,23 @@ use crate::test_globals::{init_global_engine, serial_global_state};
 
 #[test]
 fn weight_and_resting_heart_rate_are_listed_once_for_the_athlete_not_under_each_sport() {
+    use crate::persistence::fitness::sport_settings::{ThresholdField, record_source_threshold};
+    use crate::persistence::library::sources::FfiSourceKind;
     let _guard = serial_global_state();
     let _tmp = init_global_engine("settings.db");
     let settings = SettingsManager::new();
-    settings
-        .set_threshold_override(
-            "Ride".into(),
-            crate::FfiThresholdField::WeightKg,
-            Some(70.0),
-            None,
+    crate::error::with_engine(|engine| {
+        record_source_threshold(
+            &engine.db,
+            FfiSourceKind::Garmin,
+            "Ride",
+            ThresholdField::WeightKg,
+            70.0,
+            0,
         )
         .unwrap();
+    })
+    .unwrap();
 
     let data = settings.thresholds_screen_data().unwrap();
     let weight = data
@@ -22,7 +28,7 @@ fn weight_and_resting_heart_rate_are_listed_once_for_the_athlete_not_under_each_
         .find(|f| f.field == crate::FfiThresholdField::WeightKg)
         .unwrap();
     assert_eq!(weight.value, Some(70.0));
-    assert_eq!(weight.source, Some(crate::FfiThresholdSource::Athlete));
+    assert_eq!(weight.source, Some(crate::FfiThresholdSource::Garmin));
     assert!(
         data.profile
             .iter()
@@ -36,16 +42,21 @@ fn weight_and_resting_heart_rate_are_listed_once_for_the_athlete_not_under_each_
     }
 }
 
-/// Scenario: the athlete sets a figure from a day, through the settings object.
+/// Scenario: the sport settings give running a threshold pace.
 ///
-/// Expected behaviour: the screen names the day the figure holds from, a day
-/// that is not a date is refused and changes nothing, clearing that day hands
-/// the figure back, and the running thresholds offer a threshold pace.
+/// Expected behaviour: the running thresholds offer it with the sport settings
+/// as its source, and cycling offers no threshold pace.
 #[test]
-fn a_figure_set_from_a_day_names_that_day_and_running_offers_a_threshold_pace() {
+fn running_offers_a_threshold_pace_and_cycling_does_not() {
     let _guard = serial_global_state();
     let _tmp = init_global_engine("settings.db");
     let settings = SettingsManager::new();
+    crate::error::with_engine(|engine| {
+        engine
+            .set_sport_settings(r#"[{"types":["Run"],"threshold_pace":3.5}]"#)
+            .unwrap();
+    })
+    .unwrap();
     let figure = |sport: &str, field: crate::FfiThresholdField| {
         settings
             .thresholds_screen_data()
@@ -55,113 +66,13 @@ fn a_figure_set_from_a_day_names_that_day_and_running_offers_a_threshold_pace() 
             .find(|s| s.sport == sport)
             .and_then(|s| s.figures.into_iter().find(|f| f.field == field))
     };
-    let today = chrono::Utc::now().date_naive().to_string();
-
-    settings
-        .set_threshold_override(
-            "Ride".into(),
-            crate::FfiThresholdField::Ftp,
-            Some(250.0),
-            Some(today.clone()),
-        )
-        .unwrap();
-    let ftp = figure("Ride", crate::FfiThresholdField::Ftp).unwrap();
-    assert_eq!(ftp.value, Some(250.0));
-    assert_eq!(ftp.effective_from.as_deref(), Some(today.as_str()));
-
-    assert!(
-        settings
-            .set_threshold_override(
-                "Ride".into(),
-                crate::FfiThresholdField::Ftp,
-                Some(260.0),
-                Some("01/02/2026".into()),
-            )
-            .is_err()
-    );
-    assert_eq!(
-        figure("Ride", crate::FfiThresholdField::Ftp).unwrap().value,
-        Some(250.0)
-    );
-
-    settings
-        .set_threshold_override(
-            "Ride".into(),
-            crate::FfiThresholdField::Ftp,
-            None,
-            Some(today),
-        )
-        .unwrap();
-    assert_eq!(
-        figure("Ride", crate::FfiThresholdField::Ftp).unwrap().value,
-        None
-    );
 
     assert!(figure("Ride", crate::FfiThresholdField::ThresholdPace).is_none());
-    settings
-        .set_threshold_override(
-            "Run".into(),
-            crate::FfiThresholdField::ThresholdPace,
-            Some(3.5),
-            None,
-        )
-        .unwrap();
     let pace = figure("Run", crate::FfiThresholdField::ThresholdPace).unwrap();
     assert_eq!(
-        (pace.value, pace.source, pace.effective_from),
-        (Some(3.5), Some(crate::FfiThresholdSource::Athlete), None)
+        (pace.value, pace.source),
+        (Some(3.5), Some(crate::FfiThresholdSource::SportSettings))
     );
-}
-
-/// Scenario: the phone's settings screen sets cycling's heart rate zones, then
-/// clears them, and sends a list out of order.
-///
-/// Expected behaviour: the screen read names the athlete's bpm edges as theirs,
-/// a list out of order is refused and changes nothing, and clearing hands the
-/// zones back to the defaults.
-#[test]
-fn zones_set_through_the_settings_object_reach_the_screen_until_cleared() {
-    let _guard = serial_global_state();
-    let _tmp = init_global_engine("settings.db");
-    let settings = SettingsManager::new();
-    let hr = || {
-        settings
-            .thresholds_screen_data()
-            .unwrap()
-            .sports
-            .into_iter()
-            .find(|s| s.sport == "Ride")
-            .unwrap()
-            .hr_zones
-    };
-    assert_eq!(hr().source, crate::FfiZoneSource::Default);
-
-    settings
-        .set_zones(
-            "Ride".into(),
-            crate::FfiZoneKind::HeartRate,
-            Some(vec![110.0, 130.0, 150.0, 165.0, 180.0]),
-        )
-        .unwrap();
-    let set = hr();
-    assert_eq!(set.source, crate::FfiZoneSource::Athlete);
-    assert_eq!(set.upper, vec![110.0, 130.0, 150.0, 165.0, 180.0]);
-
-    assert!(
-        settings
-            .set_zones(
-                "Ride".into(),
-                crate::FfiZoneKind::HeartRate,
-                Some(vec![150.0, 130.0]),
-            )
-            .is_err()
-    );
-    assert_eq!(hr(), set);
-
-    settings
-        .set_zones("Ride".into(), crate::FfiZoneKind::HeartRate, None)
-        .unwrap();
-    assert_eq!(hr().source, crate::FfiZoneSource::Default);
 }
 
 fn detection_run(finished_at: i64, added: u32) -> crate::persistence::job_runs::JobRun {

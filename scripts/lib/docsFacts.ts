@@ -217,7 +217,7 @@ export function rustTiers(name: string): TextReader {
       }
       const out: Record<string, number> = {};
       tiers.forEach((tier, index) => {
-        out[`edge${index + 1}`] = Number(tier[1]!.replace(/_/g, ''));
+        out[`edge${index + 1}`] = Number((tier[1] ?? '').replace(/_/g, ''));
       });
       tiers.forEach((tier, index) => {
         out[`visits${index + 1}`] = Number(tier[2]);
@@ -335,7 +335,10 @@ export function rustRange(name: string): TextReader {
         `const\\s+${name}\\s*:[^=]+=\\s*(-?[\\d_.]+)\\s*\\.\\.=\\s*(-?[\\d_.]+)\\s*;`
       ).exec(text);
       if (!found) throw new Error(`no range ${name}`);
-      return { min: Number(found[1]!.replace(/_/g, '')), max: Number(found[2]!.replace(/_/g, '')) };
+      return {
+        min: Number((found[1] ?? '').replace(/_/g, '')),
+        max: Number((found[2] ?? '').replace(/_/g, '')),
+      };
     },
   };
 }
@@ -693,6 +696,7 @@ export const FACTS: FactSpec[] = [
     rustConst('ROUTE_BAND_OTHER'),
     { times: 100 }
   ),
+  textFact('routes.trendReachDays', `${ENGINE}/stats/trend.rs`, rustConst('TREND_REACH_DAYS')),
   textFact(
     'sections.proximityMetres',
     SECTIONS,
@@ -749,11 +753,6 @@ export const FACTS: FactSpec[] = [
     rustConst('ROLLING_WINDOW')
   ),
   textFact(
-    'rideScore.heartRateSteepness',
-    `${ENGINE}/persistence/fitness/ride_metrics.rs`,
-    rustConst('HR_LOAD_STEEPNESS')
-  ),
-  textFact(
     'rideScore.zoneSlots',
     `${ENGINE}/persistence/fitness/ride_metrics.rs`,
     rustConst('ZONE_SLOTS')
@@ -764,54 +763,12 @@ export const FACTS: FactSpec[] = [
     rustConst('PAGE')
   ),
   textFact('fitness.defaultDays', `${ENGINE}/persistence/screens/zones.rs`, fitnessDays),
-  textFact(
-    'fitness.rampDays',
-    `${ENGINE}/persistence/fitness/fitness_series.rs`,
-    rustConst('RAMP_DAYS')
-  ),
   textFact('form.edges', `${ENGINE}/form.rs`, formEdges),
-  textFact(
-    'curves.fitFromSeconds',
-    `${ENGINE}/persistence/fitness/curves_local.rs`,
-    rustConst('FIT_FROM_S')
-  ),
-  textFact(
-    'curves.fitToSeconds',
-    `${ENGINE}/persistence/fitness/curves_local.rs`,
-    rustConst('FIT_TO_S')
-  ),
-  textFact(
-    'curves.eftpWindowDays',
-    `${ENGINE}/persistence/fitness/curves_local.rs`,
-    rustConst('EFTP_WINDOW_DAYS')
-  ),
-  textFact(
-    'curves.eftpFallbackPercent',
-    `${ENGINE}/persistence/fitness/curves_local.rs`,
-    rustConst('EFTP_FRACTION'),
-    { times: 100 }
-  ),
   textFact(
     'curves.maxRideHours',
     `${ENGINE}/persistence/fitness/curves_local.rs`,
     rustConst('MAX_RIDE_S'),
     { times: 1 / 3600 }
-  ),
-  textFact(
-    'thresholds.assumedRestingHr',
-    `${ENGINE}/persistence/fitness/sport_settings.rs`,
-    rustConst('ASSUMED_RESTING_HR')
-  ),
-  textFact(
-    'thresholds.implausiblePeakHr',
-    `${ENGINE}/persistence/fitness/sport_settings.rs`,
-    rustConst('MAX_PLAUSIBLE_PEAK_HR')
-  ),
-  textFact(
-    'thresholds.thresholdHrPercentOfMax',
-    `${ENGINE}/persistence/fitness/sport_settings.rs`,
-    rustConst('THRESHOLD_HR_SHARE_OF_MAX'),
-    { times: 100 }
   ),
   textFact(
     'thresholds.assumedMaxHr',
@@ -832,11 +789,6 @@ export const FACTS: FactSpec[] = [
     'zones.heartRate',
     `${ENGINE}/persistence/screens/zones.rs`,
     rustNumberList('DEFAULT_HR_ZONE_UPPER_FRACTIONS', 100)
-  ),
-  textFact(
-    'zones.mostEdges',
-    `${ENGINE}/persistence/fitness/zone_settings.rs`,
-    rustConst('MOST_ZONES')
   ),
   textFact(
     'insights.asked',
@@ -924,25 +876,45 @@ export const FACTS: FactSpec[] = [
     rustNumberList('PACE_DISTANCES')
   ),
   textFact(
-    'thresholds.paceEstimateDays',
-    `${ENGINE}/persistence/fitness/curves_local/daily.rs`,
-    rustConst('PACE_ESTIMATE_DAYS')
-  ),
-  textFact(
     'insights.efficiencyDirectionEfforts',
     `${ENGINE}/persistence/fitness/derivations.rs`,
     rustConst('MIN_EFFICIENCY_DIRECTION_EFFORTS')
+  ),
+  textFact(
+    'insights.efficiencyComparisonActivities',
+    `${ENGINE}/persistence/fitness/derivations.rs`,
+    rustConst('EFFICIENCY_COMPARISON_MIN')
+  ),
+  textFact(
+    'insights.efficiencyRecentBlock',
+    `${ENGINE}/persistence/fitness/derivations.rs`,
+    rustConst('EFFICIENCY_RECENT_BLOCK')
+  ),
+  textFact(
+    'insights.efficiencyBaselineBlock',
+    `${ENGINE}/persistence/fitness/derivations.rs`,
+    rustConst('EFFICIENCY_BASELINE_BLOCK')
+  ),
+  textFact(
+    'insights.efficiencyOldestDays',
+    `${ENGINE}/persistence/fitness/derivations.rs`,
+    rustConst('EFFICIENCY_COMPARISON_OLDEST_DAYS')
+  ),
+  textFact(
+    'insights.efficiencyMargins',
+    `${ENGINE}/persistence/fitness/derivations.rs`,
+    rustConst('EFFICIENCY_COMPARISON_MARGINS')
+  ),
+  textFact(
+    'insights.efficiencyNewClaimDays',
+    `${ENGINE}/persistence/fitness/derivations.rs`,
+    rustConst('EFFICIENCY_NEW_CLAIM_DAYS')
   ),
   textFact(
     'insights.efficiencyChangePercent',
     `${ENGINE}/persistence/fitness/derivations.rs`,
     rustConst('MIN_EFFICIENCY_CHANGE'),
     { times: 100 }
-  ),
-  textFact(
-    'fitness.mostDays',
-    `${ENGINE}/persistence/fitness/sport_settings.rs`,
-    rustConst('MAX_DAYS')
   ),
   textFact(
     'strength.minBalanceSets',
@@ -1187,7 +1159,7 @@ export const FACTS: FactSpec[] = [
     read(text) {
       const found = /const\s+RESTING_WAIT\s*:[^=]+=\s*Duration::from_secs\(([^)]+)\)/.exec(text);
       if (!found) throw new Error('no const RESTING_WAIT');
-      return (evalRustExpr(found[1]!) as number) / 60;
+      return (evalRustExpr(found[1] ?? '') as number) / 60;
     },
   }),
   textFact('recording.workoutImportMaxSteps', `${ENGINE}/fit/workout.rs`, rustConst('MAX_PLAYED')),

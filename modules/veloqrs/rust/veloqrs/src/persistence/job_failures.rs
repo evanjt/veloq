@@ -191,19 +191,23 @@ pub(crate) fn reason_of(refusal: Option<&str>, error: Option<&str>) -> FfiJobFai
     }
 }
 
-/// The reason an import file's recorded text reads as. The text is the
-/// import's own, so what it says about decoding or reading is named here and
-/// the rest goes through the attempt store's rules.
-fn import_reason_of(text: &str) -> FfiJobFailureReason {
-    let lower = text.to_ascii_lowercase();
-    if lower.contains("did not decode")
-        || lower.contains("changed since")
-        || lower.contains("not an activity")
-        || lower.contains("a route")
-    {
-        FfiJobFailureReason::UnreadableFile
-    } else {
-        reason_of(None, Some(text))
+/// The reason an import file's refusal reads as.
+fn import_reason_of(refusal: Option<&super::import_runs::Refusal>) -> FfiJobFailureReason {
+    use super::import_runs::FfiImportReason as Import;
+    match refusal.map(|refusal| refusal.reason) {
+        Some(
+            Import::NotActivity
+            | Import::Route
+            | Import::ChangedSinceScan
+            | Import::LeftOut
+            | Import::Unreadable
+            | Import::DidNotDecode
+            | Import::Encrypted
+            | Import::TooLarge
+            | Import::UnsupportedFormat,
+        ) => FfiJobFailureReason::UnreadableFile,
+        Some(Import::NotStored) => reason_of(None, refusal.and_then(|r| r.detail.as_deref())),
+        None => FfiJobFailureReason::Other,
     }
 }
 
@@ -293,7 +297,7 @@ fn standing(
             }
             Store::ImportedFiles => {
                 let mut stmt = conn.prepare(
-                    "SELECT e.path, COALESCE(e.reason, '') FROM import_entries e
+                    "SELECT e.path, e.reason_kind, e.reason FROM import_entries e
                      WHERE e.outcome = 'unreadable'
                        AND NOT EXISTS (
                            SELECT 1 FROM import_entries later
@@ -306,11 +310,14 @@ fn standing(
                              AND COALESCE(r.ended_at, r.started_at) * 1000 >= ?1))",
                 )?;
                 let rows = stmt.query_map(params![from_ms, to_ms], |row| {
-                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        super::import_runs::Refusal::from_columns(row.get(1)?, row.get(2)?),
+                    ))
                 })?;
                 for row in rows {
-                    let (path, text) = row?;
-                    found.insert((Subject::File(path), import_reason_of(&text)));
+                    let (path, refusal) = row?;
+                    found.insert((Subject::File(path), import_reason_of(refusal.as_ref())));
                 }
             }
         }

@@ -146,10 +146,16 @@ impl Facts {
             FfiFeedFigure::ClimbPerKm => return climb_per_km(self.climb(), self.distance),
             _ => {}
         }
-        figure
+        let stored = figure
             .body_keys()
             .iter()
-            .find_map(|key| self.key(key).and_then(Value::as_f64))
+            .find_map(|key| self.key(key).and_then(Value::as_f64));
+        match figure {
+            FfiFeedFigure::Cadence => {
+                stored.map(|value| crate::sport::cadence_per_minute(&self.sport, value))
+            }
+            _ => stored,
+        }
     }
 
     fn text(&self, key: &str) -> Option<&str> {

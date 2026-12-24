@@ -4,7 +4,8 @@ import { makeInsight } from '../lib/insightBuilder';
 import { confidenceFrom } from '../lib/config';
 import { sectionWithSport } from '../lib/cardSport';
 import { sparkline } from '../lib/sparkline';
-import { formatDuration, formatDurationDelta } from '@/shared/format/format';
+import { formatDuration, formatDurationDelta, formatMonthYear } from '@/shared/format/format';
+import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
 import { verdictIcon, verdictRung } from '@/shared/format/trend';
 import { TIME } from '@/shared/app/time';
 import { printedValue } from '../lib/printedValue';
@@ -109,6 +110,16 @@ export function generateRouteInsights(
     // A record keeps its record sentence; a trend states the engine's change
     // between the two median windows, negative faster.
     const trendSeconds = row.isRecentRecord ? undefined : row.trendSeconds;
+    // A trend's method names the month of the oldest attempt it compared.
+    const trendSince = row.isRecentRecord ? undefined : row.trendSince;
+    const rowMethodology: InsightMethodology =
+      trendSince === undefined || !Number.isFinite(trendSince)
+        ? methodology
+        : {
+            description: `${methodology.description} ${t('insights.methodology.routeSince', {
+              month: formatMonthYear(wallClockSecondsToLocalDate(trendSince)),
+            })}`,
+          };
     const change: DataPoint | undefined =
       trendSeconds === undefined
         ? undefined
@@ -163,7 +174,7 @@ export function generateRouteInsights(
                 : { direction: 'up', verdict: 'declined' },
           routes,
         },
-        methodology,
+        methodology: rowMethodology,
         meta: { ...meta, placeName: row.routeName },
       }),
     ];

@@ -15,7 +15,7 @@ export type DestinationAction =
   | 'webdavEdit'
   | 'webdavRemove';
 
-export type DestinationActionState =
+type DestinationActionState =
   | { carrier: 'folder'; set: boolean; platform: 'android' | 'ios' }
   | { carrier: 'googleDrive'; set: boolean; signInFailed: boolean }
   | { carrier: 'webdav'; set: boolean; unread?: boolean };

@@ -57,6 +57,41 @@ describe('fittedAxis', () => {
     expect(axis.ticks[0]).toBe(axis.low);
     expect(axis.ticks.at(-1)).toBe(axis.high);
   });
+
+  it('widens a range closer than minSpan, holding both values', () => {
+    const values = [61.4, 62.9];
+    const axis = fittedAxis(values, { baseline: 'free', minSpan: 10 });
+    expect(axis.high - axis.low).toBeGreaterThanOrEqual(10);
+    expect(axis.low).toBeLessThanOrEqual(61.4);
+    expect(axis.high).toBeGreaterThanOrEqual(62.9);
+    expect(fittedAxis(values, { baseline: 'free' }).high).toBeLessThan(axis.high);
+  });
+
+  it('widens upward and never below zero', () => {
+    const axis = fittedAxis([1, 2], { baseline: 'free', minSpan: 10 });
+    expect(axis.low).toBeGreaterThanOrEqual(0);
+    expect(axis.high - axis.low).toBeGreaterThanOrEqual(10);
+  });
+
+  it('holds a quantity that cannot go below zero at zero when its low is near zero', () => {
+    const options = { baseline: 'free', minSpan: 10, intervals: 3 } as const;
+    expect(fittedAxis([5, 80], options).low).toBeLessThan(0);
+    for (const values of [
+      [5, 80],
+      [2, 60],
+      [0, 40],
+      [8, 60],
+    ]) {
+      const axis = fittedAxis(values, { ...options, floor: 0 });
+      expect(axis.low).toBeGreaterThanOrEqual(0);
+      expect(axis.low).toBeLessThanOrEqual(Math.min(...values));
+      expect(axis.high).toBeGreaterThanOrEqual(Math.max(...values));
+    }
+  });
+
+  it('lets a floor stand aside for data below it', () => {
+    expect(fittedAxis([-20, 30], { baseline: 'free', floor: 0 }).low).toBeLessThanOrEqual(-20);
+  });
 });
 
 describe('calendarTicks', () => {

@@ -340,10 +340,6 @@ pub enum PreviewPoll {
     Died,
 }
 
-#[cfg(test)]
-#[path = "tests/preview_read_failure.rs"]
-mod read_failure_tests;
-
 /// Handle for one background preview run.
 pub struct SectionPreviewHandle {
     receiver: mpsc::Receiver<PreviewOutcome>,

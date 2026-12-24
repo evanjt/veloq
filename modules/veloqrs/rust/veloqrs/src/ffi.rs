@@ -33,6 +33,15 @@ pub fn boot_elapsed_ms() -> f64 {
     crate::clock::boot_elapsed_ms()
 }
 
+/// The name a file opened or shared into the app is kept under for the import,
+/// from its first bytes and its `name`, or `None` when the import does not
+/// read it. Needs no open library, so a file opened signed out is told apart
+/// from a backup too.
+#[uniffi::export]
+pub fn import_staged_name(path: String, name: String) -> Option<String> {
+    crate::net::import::staged_name(std::path::Path::new(&path), &name)
+}
+
 /// Kilograms in the athlete's weight unit, unrounded: pounds when `is_metric` is false.
 #[uniffi::export]
 pub fn weight_in_display_unit(kg: f64, is_metric: bool) -> f64 {
@@ -178,6 +187,14 @@ pub struct ActivitySportMapping {
     /// `activities.start_date` is filled by the metrics sync, which lands
     /// after this one on a first run.
     pub start_date: Option<f64>,
+}
+
+/// Set the name this phone gives itself in the records it writes, so a restore
+/// can say which phone a backup came from. Held for the life of the process. A
+/// blank name clears it, and the records then name no phone.
+#[uniffi::export]
+pub fn set_backup_device_name(name: String) {
+    crate::persistence::record_backup::set_writer_device_name(&name);
 }
 
 /// Convert a SQLite backup to the record format through a migrated copy.
@@ -487,7 +504,6 @@ pub enum FfiStreamBackfillPhase {
     Partial,
     Stopped,
     Failed,
-    AwaitingConsent,
     Deferred,
     Waiting,
 }
@@ -502,7 +518,6 @@ impl FfiStreamBackfillPhase {
             Self::Partial => "partial",
             Self::Stopped => "stopped",
             Self::Failed => "failed",
-            Self::AwaitingConsent => "awaiting_consent",
             Self::Deferred => "deferred",
             Self::Waiting => "waiting",
         }
@@ -741,10 +756,6 @@ fn parse_cutover_diff(json: &str) -> Option<crate::FfiCutoverDiff> {
             .and_then(|reset| serde_json::from_value(reset).ok()),
     })
 }
-
-#[cfg(test)]
-#[path = "tests/ffi_backfill.rs"]
-mod ffi_backfill_tests;
 
 #[cfg(test)]
 #[path = "tests/cutover_reads_under_a_writer.rs"]

@@ -28,8 +28,8 @@ pub struct FfiExerciseSet {
     pub start_time: Option<f64>,
     /// The label the watch wrote, when the athlete changed this set's exercise.
     pub recorded_display_name: Option<String>,
-    /// Which side of a one-sided exercise, `left` or `right`. Kept only by a
-    /// lift recorded on the phone: the file has no field for it.
+    /// Which side of a one-sided exercise, `left` or `right`, as the phone
+    /// recorded it or the file's developer field `side` named it.
     pub side: Option<String>,
 }
 
@@ -98,12 +98,15 @@ pub struct FfiExerciseSessionSet {
     pub estimated_one_rep_max_kg: Option<f64>,
 }
 
-/// The sessions and estimated one-rep-max trend for one exercise category.
+/// The sessions and estimated one-rep-max trend for one exercise: a category and a name.
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiExerciseDetailData {
     /// Unit: identifier.
     pub exercise_category: u16,
+    /// The exercise's name within its category; absent for sets recorded with none.
+    /// Unit: identifier.
+    pub exercise_name_id: Option<u16>,
     pub exercise_name: String,
     pub sessions: Vec<FfiExerciseHistorySession>,
     pub records: FfiExerciseRecords,
@@ -281,6 +284,13 @@ pub struct FfiLiveStrengthSession {
     /// When the workout was stopped; none while it runs.
     /// Unit: epoch_second.
     pub ended_at: Option<f64>,
+    /// The watch's timer paused the lift at this time and has not resumed or
+    /// stopped it; none otherwise. The lift is `ended_at` then, and not finished.
+    /// Unit: epoch_second.
+    pub watch_paused_at: Option<f64>,
+    /// The watch has been silent long enough after its pause that the phone
+    /// offers to finish the lift at `watch_paused_at`.
+    pub watch_finish_offered: bool,
     /// After this time a running workout counts as forgotten; none before it
     /// has begun.
     /// Unit: epoch_second.
@@ -301,6 +311,13 @@ pub struct FfiLiveStrengthSession {
     /// The lines of the plan this session was started from that are not
     /// exercises, as the plan wrote them.
     pub notes: Vec<String>,
+    /// The planned workout's event the session was started from; none when it
+    /// was not started from a plan.
+    /// Unit: identifier.
+    pub paired_event_id: Option<f64>,
+    /// The week plan line the session was started from; none when it was not
+    /// started from a line.
+    pub line_id: Option<String>,
     /// Sets done, warm-ups included.
     /// Unit: count.
     pub sets_done: u32,
@@ -316,9 +333,26 @@ pub struct FfiLiveStrengthSession {
     /// The mean of the heart rate readings kept, to a whole beat; none with no reading.
     /// Unit: beat_per_minute.
     pub heart_rate_avg: Option<u32>,
+    /// The newest heart rate reading, from a strap or a watch, while it is recent enough to be
+    /// the live one; none once it is older or when none was kept.
+    pub latest_heart_rate: Option<FfiLiveHeartRate>,
     /// The exercise whose set was done last, by index; none before any set is done.
     /// Unit: index.
     pub last_done_exercise: Option<u32>,
+}
+
+/// A heart rate reading kept on the live session.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLiveHeartRate {
+    /// Unit: beat_per_minute.
+    pub bpm: u32,
+    /// When it was taken.
+    /// Unit: epoch_second.
+    pub at: f64,
+    /// After this time the reading is no longer the live one.
+    /// Unit: epoch_second.
+    pub fresh_until: f64,
 }
 
 /// What the focus view and the lock screen show of the live session.
@@ -345,6 +379,8 @@ pub struct FfiFocusState {
     pub ended_at: Option<f64>,
     /// Whether a set still to do lies elsewhere than the one in hand.
     pub can_next_set: bool,
+    /// Whether a set lies before the one in hand.
+    pub can_previous_set: bool,
     /// Whether another exercise has a set still to do.
     pub can_next_exercise: bool,
     /// The effort of the sets done so far on each muscle, by the rule a saved session's
@@ -379,6 +415,9 @@ pub struct FfiWatchAnswer {
     pub outcome: Option<FfiLiveStrengthOutcome>,
     /// Whether the message changed the session.
     pub changed: bool,
+    /// Whether the message left the watch owed a plan or a place, which
+    /// `watch_owed` hands over.
+    pub owed: bool,
 }
 
 /// What a change to the live session is.
@@ -426,11 +465,14 @@ pub enum FfiLiveEditKind {
     AdjustRest,
     /// Put back what the last removal took out. Refused once another edit is made.
     Undo,
+    /// Move the focus to the set before the one in hand, done or not.
+    PreviousSet,
 }
 
 /// One correction to a lift recorded on the phone. A set is named by its
 /// `set_order`, as the library rows carry it.
-#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum FfiRecordedSetEdit {
     /// The reps, weight and side of one set. `weight_kg` is in kilograms and
     /// `side` is `left`, `right` or empty.
@@ -593,6 +635,15 @@ pub struct FfiExerciseSession {
     /// Its sets are edited through that session, and an exercise correction
     /// on the watch file is refused.
     pub phone_recorded: bool,
+    /// Whether the phone-recorded session's file is held at intervals.icu, so
+    /// a correction replaces that file there.
+    pub uploaded: bool,
+    /// Whether a correction's replacement file is still being sent to
+    /// intervals.icu. False once it is parked.
+    pub replacement_owed: bool,
+    /// Why intervals.icu refused the replacement file for good, so it is no
+    /// longer sent. `None` while it is sent or owes nothing.
+    pub replacement_parked: Option<String>,
 }
 
 /// A muscle group activation, matching react-native-body-highlighter slug format.

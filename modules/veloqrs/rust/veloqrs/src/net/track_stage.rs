@@ -196,7 +196,3 @@ pub(crate) fn read() -> Option<FfiTrackStage> {
         held: read_held(),
     })
 }
-
-#[cfg(test)]
-#[path = "tests/track_stage.rs"]
-mod tests;

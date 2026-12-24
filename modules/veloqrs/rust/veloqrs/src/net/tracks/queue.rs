@@ -1,6 +1,6 @@
 //! The download queue: which fetch run holds the network, and each run's progress and cancel flag.
 
-use crate::net::governor::Lane;
+use crate::net::governor::{Dispatch, Intent, Lane};
 use crate::poison::Recover;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -20,12 +20,13 @@ pub enum DownloadPriority {
     Bulk,
 }
 
-/// The governor lane a track request takes. A bulk pass has nothing on screen
-/// waiting, so it stays behind the requests a screen makes.
-pub(super) fn track_lane(priority: DownloadPriority) -> Lane {
+/// How a track request asks the governor for a slot. A bulk pass has nothing
+/// on screen waiting, so it stays behind the requests a screen makes, and it
+/// draws on the install's own share rather than an upgrade's catch-up pace.
+pub(super) fn track_dispatch(priority: DownloadPriority) -> Dispatch {
     match priority {
-        DownloadPriority::Interactive => Lane::Interactive,
-        DownloadPriority::Bulk => Lane::Backfill,
+        DownloadPriority::Interactive => Dispatch::from(Lane::Interactive),
+        DownloadPriority::Bulk => Dispatch::new(Lane::Backfill, Intent::Track),
     }
 }
 

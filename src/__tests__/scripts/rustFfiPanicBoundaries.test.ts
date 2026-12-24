@@ -76,3 +76,28 @@ pub unsafe extern "C" fn value_free(value: *mut u8) {
 }`);
   expect(result).toEqual({ status: 0, output: '' });
 });
+
+it('allows rustfmt trailing comma after the closure', () => {
+  const result = checkFixture(`
+#[unsafe(no_mangle)]
+pub extern "system" fn exposed() -> bool {
+    crate::ffi_refuse_on_panic(
+        "exposed",
+        false,
+        || match work() {
+            Some(_) => true,
+            None => false,
+        },
+    )
+}`);
+  expect(result).toEqual({ status: 0, output: '' });
+});
+
+it('still rejects a missing closure behind a trailing comma', () => {
+  const result = checkFixture(`
+#[unsafe(no_mangle)]
+pub extern "system" fn exposed() -> bool {
+    crate::ffi_refuse_on_panic("exposed", false,)
+}`);
+  expect(result.status).toBe(1);
+});

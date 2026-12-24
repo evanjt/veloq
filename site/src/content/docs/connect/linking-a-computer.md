@@ -20,6 +20,8 @@ claims:
     proof: web/connect/shell/AccountMenu.tsx
   - says: The page says to use a current Chrome, Edge or Firefox where it cannot link.
     proof: src/i18n/locales/en-GB.json#unsupported
+  - says: A day after a computer is linked, the phone posts one notification that names it and when it was linked, and removing the computer cancels that notification.
+    proof: src/features/settings/lib/notifications/notificationService.ts#scheduleLinkNotice
 ---
 
 Connect puts your library in a browser on a computer, while the library itself stays on your phone. Linking is the one step that has to happen first. It takes a minute, and there is no account to make.
@@ -49,6 +51,8 @@ Before anything is shared the phone asks what the browser may do. Reading your l
 Tap **{{label remoteLink.confirm}}** to link, or **{{label remoteLink.decline}}** to stop. The browser is named by its make and system, such as Chrome on Windows. You can rename it afterwards.
 
 After the link is made the phone may ask whether Veloq can send notifications. That is how a linked browser asks the phone for what changed when Veloq is not open.
+
+A day after a computer is linked, the phone posts one notification that names it and the day it was linked. Tapping it opens that computer's page, where {{label remoteLink.remove}} is. Removing the computer cancels the notification.
 
 ## What it can see
 

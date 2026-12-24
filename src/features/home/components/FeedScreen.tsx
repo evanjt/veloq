@@ -23,7 +23,11 @@ import {
 import { useScreenReaderEnabled } from '@/shared/ui/useScreenReaderEnabled';
 import { Txt } from '@/shared/ui/Txt';
 import { logScreenRender, PERF_DEBUG } from '@/shared/debug/renderTimer';
-import { BackgroundJobsHeaderItem, useDashboardPreferences } from '@/features/settings';
+import {
+  BackgroundJobsHeaderItem,
+  stepSummaryCardPeriod,
+  useDashboardPreferences,
+} from '@/features/settings';
 import { TabHeaderActions } from '@/shared/ui/TabHeaderActions';
 import { navigateTo } from '@/shared/app/navigation';
 import { releaseSplash } from '@/shared/app/splash';
@@ -268,6 +272,12 @@ function FeedScreenContent() {
     fitnessDelta,
     fitnessRiseDays,
     fatigueData,
+    fitnessLine,
+    fatigueLine,
+    fitnessScale,
+    fatigueScale,
+    showFatigueLine,
+    period,
     formData,
     formZoneData,
     formTextData,
@@ -769,6 +779,7 @@ function FeedScreenContent() {
           <SummaryCardSkeleton
             heroMetric={heroMetric}
             showSparkline={showSparkline}
+            showFatigueLine={showFatigueLine}
             supportingCount={supportingMetrics.length}
           />
         ) : summaryPhase === 'card' ? (
@@ -785,6 +796,13 @@ function FeedScreenContent() {
             fitnessDelta={fitnessDelta}
             fitnessRiseDays={fitnessRiseDays}
             fatigueData={fatigueData}
+            fitnessLine={fitnessLine}
+            fatigueLine={fatigueLine}
+            fitnessScale={fitnessScale}
+            fatigueScale={fatigueScale}
+            showFatigueLine={showFatigueLine}
+            period={period}
+            onPeriodPress={stepSummaryCardPeriod}
             formData={formData}
             formZoneData={formZoneData}
             formTextData={formTextData}

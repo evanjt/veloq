@@ -4,7 +4,13 @@ import { reconcilePushRegistrationAfterRestore } from '@/features/settings/lib/n
 import { RestoreRefusedError, type RestoreRefusal } from './restoreRefusal';
 import type { RestoreReport } from './restoreNotice';
 import * as FileSystem from 'expo-file-system/legacy';
-import { sync, settings, type FfiArchiveImport } from 'veloqrs';
+import {
+  sync,
+  settings,
+  type FfiArchiveImport,
+  type FfiRecordAccount,
+  type FfiSourceKind,
+} from 'veloqrs';
 import { getEngine, getNativeModule, isEngineReady } from '@/shared/native/engine';
 import { exportFileUri, restoreCopyUri } from '@/shared/storage/cacheFiles';
 import { shareExistingFile, type ShareAnchor } from '@/shared/native/shareFile';
@@ -22,6 +28,7 @@ import { openSealedRecord, platformKey } from '@/features/settings/lib/platformK
 import { backupKey, type AdoptOutcome } from '@/features/settings/lib/backup/backupKey';
 import type { UnreadableOriginal } from '@/features/settings/lib/unreadableOriginals';
 import { libraryExportFileName } from '@/features/settings/lib/autobackup/backends/backupName';
+import { thisDeviceName } from './backupEntryLabel';
 import { initialiseSportPreference } from '@/features/fitness';
 import { initialiseDashboardPreferences } from '../../stores/summaryCardPreferences';
 import { initialiseInsightsStore } from '@/features/insights';
@@ -109,7 +116,7 @@ async function writeLibraryArchive(
   const uri = await exportFileUri(libraryExportFileName(new Date().toISOString(), encrypted));
   const path = plainPath(uri);
   unreadableOfLastExport = [];
-  const written = await engine.runLibraryExport(path, form, read);
+  const written = await engine.runLibraryExport(path, form, read, thisDeviceName());
   unreadableOfLastExport = written?.unreadableOriginals ?? [];
   return uri;
 }
@@ -241,9 +248,12 @@ export async function resumePendingRecordExport(
 
 let restoreCopySequence = 0;
 
-/** Whether the record restored is the newest at the destination it came from. */
+/**
+ * Whether the record restored is the newest at the destination it came from. Absent for a file
+ * that names no destination.
+ */
 export interface RestoreAge {
-  newest?: boolean;
+  newest?: boolean | undefined;
   /** When the backup was written, as an ISO string, where its listing gives it. */
   writtenAt?: string | undefined;
 }
@@ -303,17 +313,24 @@ function openEngineForImport(): NonNullable<ReturnType<typeof getEngine>> {
 export interface RestoreCheck {
   /** When the backup was written, as an ISO string, or null for one that names no time. */
   writtenAt: string | null;
-  /** Whether the backup names this account. One naming another account is refused. */
-  namesAccount: boolean;
+  /**
+   * Whether the backup names this library's account, names none, or names
+   * accounts this library does not hold. One naming another athlete's account is refused.
+   */
+  account: FfiRecordAccount;
+  /** The kinds of the accounts it names, intervals.icu first. */
+  accountKinds: FfiSourceKind[];
   names: number;
   settings: number;
   decisions: number;
   /** Whether the file is the sealed container, which its secret opened. */
   sealed: boolean;
+  /** The name the phone that wrote it gave itself, or null for one that names none. */
+  deviceName: string | null;
 }
 
 function restoreCheck(check: Awaited<ReturnType<RecordEngine['checkRecordZip']>>): RestoreCheck {
-  return { ...check, writtenAt: check.writtenAt ?? null };
+  return { ...check, writtenAt: check.writtenAt ?? null, deviceName: check.deviceName ?? null };
 }
 
 type RecordEngine = ReturnType<typeof openEngineForImport>;
@@ -391,7 +408,7 @@ export async function checkLegacyBackup(json: string): Promise<RestoreCheck> {
 async function keepTypedRecoveryKey(
   engine: RecordEngine,
   path: string,
-  newest: boolean
+  newest: boolean | undefined
 ): Promise<AdoptOutcome | undefined> {
   try {
     const keyId = await engine.sealedKeyId(path);
@@ -431,7 +448,7 @@ export async function importPickedArchive(fileUri: string): Promise<FfiArchiveIm
   if (imported.record) {
     await settleRestoredRecord(imported.record);
     // A picked file names no destination, so nothing shows its record is the newest.
-    await keepTypedRecoveryKey(engine, path, false);
+    await keepTypedRecoveryKey(engine, path, undefined);
   }
   return imported;
 }
@@ -443,7 +460,7 @@ export async function importPickedArchive(fileUri: string): Promise<FfiArchiveIm
  */
 export async function restoreRecordBackup(
   fileUri: string,
-  { newest = false, silent = false, writtenAt }: RestoreAge & { silent?: boolean } = {}
+  { newest, silent = false, writtenAt }: RestoreAge & { silent?: boolean } = {}
 ): Promise<RecordRestoreOutcome> {
   const engine = openEngineForImport();
   const info = await FileSystem.getInfoAsync(fileUri);

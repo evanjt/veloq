@@ -1,13 +1,30 @@
 package __PKG__.widget
 
-/** The form change an activity made, as the engine worded it, with the zone each side sits in. */
+/**
+ * The form change an activity made, as the engine worded it, with the zone each side sits in. The
+ * zone words say the zones where the colour dots cannot. The before zone's words are null when the
+ * change stayed in one zone, so that zone is said once.
+ */
 data class FormChange(
   val label: String,
   val before: String,
   val after: String,
   val beforeZone: String?,
   val afterZone: String?,
-)
+  val beforeZoneText: String?,
+  val afterZoneText: String?,
+) {
+  /** The zone words drawn under the figures: the change's two zones, or the one it stayed in. */
+  val zoneLine: String?
+    get() = afterZoneText?.let { after -> beforeZoneText?.let { "$it → $after" } ?: after }
+
+  /** What a screen reader says for the row: the label, then each figure with its zone's words. */
+  val spoken: String
+    get() {
+      val side = { figure: String, zone: String? -> listOfNotNull(figure, zone).joinToString(" ") }
+      return "$label ${side(before, beforeZoneText)} → ${side(after, afterZoneText)}"
+    }
+}
 
 /** The fill of an attempt dot. Neither is the sport's colour: which attempt it is goes by shape. */
 enum class AttemptFill {
@@ -110,12 +127,20 @@ object LastActivityWidget {
     val impact = snap.impact ?: return null
     val before = impact.beforeText ?: return null
     val after = impact.afterText ?: return null
+    // The engine words the zone after the activity; the zone before is said only when the change
+    // moved the form from one zone to another, as the iOS line does.
+    val afterZoneText = impact.afterZoneText?.takeIf { it.isNotEmpty() }
     return FormChange(
       label = snap.metricLabels["form"] ?: "Form",
       before = before,
       after = after,
       beforeZone = impact.beforeZone,
       afterZone = impact.afterZone,
+      beforeZoneText =
+        impact.beforeZoneText?.takeIf {
+          afterZoneText != null && it.isNotEmpty() && impact.beforeZone != impact.afterZone
+        },
+      afterZoneText = afterZoneText,
     )
   }
 }

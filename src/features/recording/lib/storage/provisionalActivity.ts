@@ -33,6 +33,9 @@ export function buildProvisionalBody(entry: RecordingLibraryEntry, activityId: s
     id: activityId,
     name: entry.name,
     type: entry.activityType,
+    start_date: new Date(Math.floor(entry.startTime / 1000) * 1000) // true-instant: the UTC start the record was taken at
+      .toISOString()
+      .replace('.000Z', 'Z'),
     start_date_local: epochMsToStartDateLocal(entry.startTime),
     moving_time: seconds,
     elapsed_time: seconds,

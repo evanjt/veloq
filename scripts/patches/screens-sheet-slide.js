@@ -12,6 +12,14 @@
 //
 // The screen registers its own callback rather than filling the delegate's, so no two patches
 // edit one file.
+//
+// The same files carry the other half: a `sheetStopRequest` prop, which asks an open form sheet to
+// settle at one of its stops. The shipped sheet reads `sheetInitialDetentIndex` once, as it is
+// built, so a stop asked for afterwards otherwise means presenting the sheet again. A request is
+// `sequence * 8 + index`, with the sequence from 1 up and 0 meaning none, so asking for the stop
+// last asked for still changes the prop after a drag has moved the sheet off it. A change is acted
+// on when the sheet is laid out on a form sheet screen, as Material animates a state change, and
+// the stop it settles at comes back through the detent event the screen already sends.
 const { definePatch, runCli } = require('./lib');
 
 const VERSION = '4.30.1';
@@ -81,8 +89,8 @@ internal class SheetSlideObserver(
 }
 `;
 
-/** Each file's edits as the package ships the lines and as the patch leaves them. */
-const FILES = [
+/** Each file's slide edits as the package ships the lines and as the patch leaves them. */
+const SLIDE_FILES = [
   {
     file: SCREEN_FILE,
     hash: '6dce24fd530949ce402926b02838b3c9a5fbe2173b5f013e2ec493dfb991c436',
@@ -158,6 +166,76 @@ type SheetSlideEvent = Readonly<{
     ],
   },
 ];
+
+/** The stop request's edits to the same files, applied after the slide ones. */
+const STOP_EDITS = {
+  [SCREEN_FILE]: [
+    [
+      '    var sheetInitialDetentIndex: Int = 0\n',
+      `    var sheetInitialDetentIndex: Int = 0
+
+    /**
+     * A stop asked for from JavaScript while the sheet is open: \`sequence * 8 + index\`, 0 for none.
+     * The sequence makes a request for the stop last asked for a change, so it acts after a drag.
+     */
+    var sheetStopRequest: Int = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            applySheetStopRequest(value)
+        }
+
+    private fun applySheetStopRequest(request: Int) {
+        if (request <= 0 || !isNativeStackScreen || !usesFormSheetPresentation()) return
+        val behavior = sheetBehavior ?: return
+        if (!isLaidOut) return
+        val index = request and 7
+        if (index >= sheetDetents.count) return
+        behavior.state = sheetDetents.sheetStateFromIndex(index)
+    }
+`,
+    ],
+  ],
+  [MANAGER_FILE]: [
+    [
+      `    override fun setSheetInitialDetent(
+        view: Screen,
+        value: Int,
+    ) {
+        view.sheetInitialDetentIndex = value
+    }
+`,
+      `    override fun setSheetInitialDetent(
+        view: Screen,
+        value: Int,
+    ) {
+        view.sheetInitialDetentIndex = value
+    }
+
+    override fun setSheetStopRequest(
+        view: Screen,
+        value: Int,
+    ) {
+        view.sheetStopRequest = value
+    }
+`,
+    ],
+  ],
+  [SPEC_FILE]: [
+    [
+      '  sheetInitialDetent?: CT.WithDefault<CT.Int32, 0>;\n',
+      '  sheetInitialDetent?: CT.WithDefault<CT.Int32, 0>;\n  sheetStopRequest?: CT.WithDefault<CT.Int32, 0>;\n',
+    ],
+  ],
+};
+
+// A tree patched before the stop request existed is read back to what the package ships, and
+// brought to the current edits.
+const FILES = SLIDE_FILES.map((file) => ({
+  ...file,
+  superseded: [file.edits],
+  edits: [...file.edits, ...STOP_EDITS[file.file]],
+}));
 
 const EXTRA_FILES = [
   { file: EVENT_FILE, source: EVENT_SOURCE },

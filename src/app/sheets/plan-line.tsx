@@ -4,15 +4,20 @@ import { useTranslation } from 'react-i18next';
 
 import {
   DEFAULT_LINE_SPORT,
+  STRENGTH_SPORT,
+  WEEK_PLAN_TEXT_LIMIT,
+  followShown,
   lineForm,
   lineHasContent,
+  sportName,
   saveCommands,
   type LineForm,
-} from '@/features/fitness/lib/weekPlanSheet';
+} from '@/features/fitness';
 import { goBack } from '@/shared/app/navigation';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
 import { formatDistance, formatDuration, formatShortDateWithWeekday } from '@/shared/format/format';
+import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { addLocalDays, formatLocalDate, parseDay } from '@/shared/time/localDay';
 import {
   Button,
@@ -59,9 +64,10 @@ function PlanLineSheetContent() {
     input ? lineForm(input.week, input.line) : lineForm('', null)
   );
   const days = useMemo(() => (input ? dayLabels(input.week) : []), [input]);
+  const readSteps = useEngineRead(['settings']);
   const steps = useMemo(
-    () => fitness.readWeekPlanSteps(form.sport || DEFAULT_LINE_SPORT, form.text),
-    [form.sport, form.text]
+    () => readSteps(() => fitness.readWeekPlanSteps(form.sport || DEFAULT_LINE_SPORT, form.text)),
+    [form.sport, form.text, readSteps]
   );
   if (!input) return null;
 
@@ -100,7 +106,7 @@ function PlanLineSheetContent() {
             label={t('weekPlan.lineText')}
             value={form.text}
             onChangeText={(text) => set({ text })}
-            maxLength={255}
+            maxLength={WEEK_PLAN_TEXT_LIMIT}
             autoFocus={!line}
           />
           {steps.length > 0 && form.savedWorkoutId == null ? (
@@ -115,7 +121,7 @@ function PlanLineSheetContent() {
               <SwitchRow
                 testID="plan-line-follow"
                 title={t('weekPlan.followSteps')}
-                value={form.follow ?? line?.follow ?? false}
+                value={followShown(line, form, steps)}
                 onValueChange={(follow) => set({ follow })}
               />
             </>
@@ -128,7 +134,7 @@ function PlanLineSheetContent() {
             testID="plan-line-sport"
             value={form.sport || DEFAULT_LINE_SPORT}
             onValueChange={(sport) => set({ sport })}
-            options={sports.map((sport) => ({ value: sport, label: sport }))}
+            options={sports.map((sport) => ({ value: sport, label: sportName(sport, t) }))}
           />
           {workouts.length > 0 ? (
             <>
@@ -140,7 +146,11 @@ function PlanLineSheetContent() {
                 testID="plan-line-workout"
                 value={form.savedWorkoutId ?? NO_WORKOUT}
                 onValueChange={(value) =>
-                  set({ savedWorkoutId: value === NO_WORKOUT ? null : value })
+                  set(
+                    value === NO_WORKOUT
+                      ? { savedWorkoutId: null }
+                      : { savedWorkoutId: value, sport: STRENGTH_SPORT }
+                  )
                 }
                 options={[
                   { value: NO_WORKOUT, label: t('weekPlan.noWorkout') },

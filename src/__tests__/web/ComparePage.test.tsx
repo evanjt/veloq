@@ -181,7 +181,7 @@ const exercise = (category: number, name: string, sessions: [number, string, num
     date,
     bestSet: { weight: oneRep - 10, repetitions: 5 },
     estimatedOneRepMax: oneRep,
-    volume: oneRep * 20,
+    volume: 4000 - oneRep * 10,
   })),
   records: {},
 });
@@ -458,7 +458,12 @@ describe('connectPageExerciseCompare', () => {
         root,
         (node) => node.type === 'path' && String(node.props.className).includes('mark-line')
       );
-      expect(lines).toHaveLength(2);
+      expect(lines).toHaveLength(0);
+      const dots = all(
+        root,
+        (node) => node.type === 'circle' && String(node.props.className).includes('mark-dot')
+      );
+      expect(dots.length).toBeGreaterThan(0);
 
       const [sessions] = all(
         root,
@@ -483,8 +488,8 @@ describe('connectPageExerciseCompare', () => {
       const lines = () =>
         all(
           root,
-          (node) => node.type === 'path' && String(node.props.className).includes('mark-line')
-        ).map((node) => node.props.d as string);
+          (node) => node.type === 'circle' && String(node.props.className).includes('mark-dot')
+        ).map((node) => String(node.props.cy));
       const radios = () =>
         all(root, (node) => node.type === 'button' && node.props.role === 'radio');
 
@@ -508,7 +513,7 @@ describe('connectPageExerciseCompare', () => {
       });
       expect(radios().map((node) => node.props['aria-checked'])).toEqual([false, false, true]);
       expect(charts()).toHaveLength(1);
-      expect(lines()).toHaveLength(2);
+      expect(lines().length).toBeGreaterThan(0);
       expect(lines()).not.toEqual(oneRep);
     });
   });

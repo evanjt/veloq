@@ -10,7 +10,6 @@ import { settings } from 'veloqrs';
 import { useQuery } from '@tanstack/react-query';
 
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { useEngineChannel } from '@/shared/native/useEngineChannel';
 import { queryKeys } from '@/shared/query/queryKeys';
 import { TIME } from '@/shared/app/time';
 
@@ -20,8 +19,6 @@ const OLDEST_ACTIVITY_DATE_KEY = 'oldest_activity_date';
 /** Get the oldest activity date from the user's activities */
 export function useOldestActivityDate() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
-
-  useEngineChannel('activities', queryKeys.calendar.oldestDate);
 
   return useQuery({
     queryKey: queryKeys.calendar.oldestDate,

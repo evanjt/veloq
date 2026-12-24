@@ -56,11 +56,7 @@ function visibleContentForEvent(
  * intervals.icu payload format:
  * { secret: "...", events: [{ athlete_id, type, timestamp, activity?: {...} }] }
  */
-export async function handleIntervalsWebhook(
-  request: Request,
-  env: Env,
-  ctx?: ExecutionContext
-): Promise<Response> {
+export async function handleIntervalsWebhook(request: Request, env: Env): Promise<Response> {
   if (!env.WEBHOOK_SECRET) {
     reportFault({ kind: 'webhook_refused', code: 'misconfigured' });
     return jsonResponse({ error: 'Server misconfigured' }, 500);
@@ -79,7 +75,13 @@ export async function handleIntervalsWebhook(
 
     // Validate shared secret. The route is public, so the comparison must not
     // say how much of a guess was right.
-    if (!(await secretsMatch(payload.secret, env.WEBHOOK_SECRET))) {
+    // During a rotation the previous secret is also accepted, while it is set.
+    const current = await secretsMatch(payload.secret, env.WEBHOOK_SECRET);
+    const previous =
+      !current &&
+      !!env.WEBHOOK_SECRET_PREVIOUS &&
+      (await secretsMatch(payload.secret, env.WEBHOOK_SECRET_PREVIOUS));
+    if (!current && !previous) {
       reportFault({ kind: 'webhook_refused', code: 'bad_secret' });
       return jsonResponse({ error: 'Unauthorized' }, 401);
     }
@@ -92,19 +94,19 @@ export async function handleIntervalsWebhook(
     }
 
     // An event is claimed as seen before its pushes go out, so a redelivery
-    // racing this one sends nothing twice. A failure before any push is sent
-    // releases the claim, so the sender's retry delivers that event, and only
-    // fails that event: the others in the batch still go out and stay seen.
+    // racing this one sends nothing twice. A failure before any push is sent,
+    // or a send the push service refused for load on every device, releases the
+    // claim, so the sender's retry delivers that event, and only fails that
+    // event: the others in the batch still go out and stay seen.
     // The response waits for every push and prune, so returning cancels none.
     const skipDedupe = (payload as { skip_dedupe?: boolean }).skip_dedupe === true;
-    const deliveries: Promise<void>[] = [];
     let failed = 0;
 
     for (const event of payload.events) {
       if (!event.athlete_id || !event.type) continue;
       if (!PROCESSED_EVENTS.has(event.type)) continue;
       try {
-        const sent = await startEventPushes(
+        const sent: boolean | null = await startEventPushes(
           env,
           {
             athlete_id: event.athlete_id,
@@ -114,16 +116,12 @@ export async function handleIntervalsWebhook(
           },
           skipDedupe
         );
-        if (sent) deliveries.push(sent);
+        if (sent === false) failed += 1;
       } catch (err) {
         failed += 1;
         reportFault({ kind: 'worker_error', name: errorName(err) });
       }
     }
-
-    const settled = Promise.allSettled(deliveries);
-    ctx?.waitUntil(settled);
-    await settled;
 
     if (failed > 0) {
       return jsonResponse({ error: 'Processing failed' }, 500);
@@ -136,17 +134,31 @@ export async function handleIntervalsWebhook(
 }
 
 /**
- * Claim one webhook event and start its pushes. Returns the promise of the
- * pushes and the dead-token prune behind them, or null when there is nothing
- * to send. Throws when the event could not be started, after releasing its
- * claim so a redelivery is not skipped as already processed.
+ * Send one webhook event's pushes and prune the dead tokens behind them.
+ * Returns false when no device was reached because the service was unreachable
+ * or overloaded (the claim is then released), true otherwise, or null when
+ * there is nothing to send: the
+ * athlete has no live device, or the event was already claimed. The device rows
+ * are read before the claim, so an event that cannot push writes nothing.
+ * Throws when the device rows cannot be read, before any claim is made.
  */
 async function startEventPushes(
   env: Env,
   event: { athlete_id: string; type: string; timestamp?: string; activity?: { id?: string } },
   skipDedupe: boolean
-): Promise<Promise<void> | null> {
+): Promise<boolean | null> {
   const athleteId = event.athlete_id;
+
+  // Look up device tokens for this athlete first. An event with no live device
+  // sends nothing, so it is not claimed: the claim is a write to the store's
+  // daily allowance, and spending it on events that cannot push would leave
+  // none for the sign-ins that share the day.
+  const key = athleteKey(athleteId);
+  const tokens = liveRows(
+    (await env.DEVICE_TOKENS.get(key, 'json')) as DeviceToken[] | null,
+    Date.now()
+  );
+  if (tokens.length === 0) return null;
 
   // Deduplicate: skip if we already processed this event recently.
   // Bypass with `"skip_dedupe": true` at the top of the webhook body for
@@ -157,28 +169,14 @@ async function startEventPushes(
   // A dedupe read or write the store refuses is reported and the event goes on
   // unclaimed. It is pushed, and a redelivery inside the window pushes it again,
   // since the record that would have suppressed it was not written.
-  let claimed = false;
   if (seen) {
     try {
       if (await env.OAUTH_STATES.get(seen)) return null;
       await env.OAUTH_STATES.put(seen, '1', { expirationTtl: 300 });
-      claimed = true;
     } catch (err) {
       reportFault({ kind: 'upstream_failed', upstream: 'kv', name: errorName(err) });
     }
   }
-
-  // Look up device tokens for this athlete
-  const key = athleteKey(athleteId);
-  let tokens: DeviceToken[] | null;
-  try {
-    tokens = (await env.DEVICE_TOKENS.get(key, 'json')) as DeviceToken[] | null;
-  } catch (err) {
-    if (seen && claimed) await env.OAUTH_STATES.delete(seen).catch(() => {});
-    throw err;
-  }
-  tokens = liveRows(tokens, Date.now());
-  if (tokens.length === 0) return null;
 
   // The visible title and body go to iOS, where the notification service
   // extension rewrites them in place, and to a legacy Android token, whose
@@ -197,11 +195,11 @@ async function startEventPushes(
       device.pushKey,
       visible
     )
-      .then((alive) => ({ token: device.token, alive }))
+      .then(({ alive, reached }) => ({ token: device.token, alive, reached }))
       .catch((err) => {
         reportFault({ kind: 'push_failed', path: 'webhook', name: errorName(err) });
         // Transient transport error, keep the token (don't prune).
-        return { token: device.token, alive: true };
+        return { token: device.token, alive: true, reached: false };
       })
   );
 
@@ -210,11 +208,28 @@ async function startEventPushes(
   // reports itself again on the next push.
   return (async () => {
     const results = await Promise.all(perDeviceResults);
+    // No device was reached: every send failed for a reason that says nothing
+    // about the push. Releasing the claim lets a redelivery notify them. When
+    // any device was reached the claim stays, or a redelivery would notify it
+    // twice.
+    if (!results.some((r) => r.reached)) {
+      if (seen) {
+        try {
+          await env.OAUTH_STATES.delete(seen);
+        } catch (err) {
+          reportFault({ kind: 'upstream_failed', upstream: 'kv', name: errorName(err) });
+        }
+      }
+      return false;
+    }
     const dead = results.filter((r) => !r.alive).map((r) => r.token);
-    await pruneDeadTokens(env, athleteId, dead);
-  })().catch((err) => {
-    reportFault({ kind: 'upstream_failed', upstream: 'kv', name: errorName(err) });
-  });
+    try {
+      await pruneDeadTokens(env, athleteId, dead);
+    } catch (err) {
+      reportFault({ kind: 'upstream_failed', upstream: 'kv', name: errorName(err) });
+    }
+    return true;
+  })();
 }
 
 /**
@@ -232,6 +247,7 @@ async function startEventPushes(
  * A refused ticket is logged, and an accepted one is kept for the receipt
  * check. Returns true if the token is still alive on Expo's side, false if
  * Expo reported DeviceNotRegistered (caller should remove the token from KV).
+ * `reached` is false when every send failed for a transient reason.
  */
 async function sendExpoPush(
   env: Env,
@@ -239,7 +255,7 @@ async function sendExpoPush(
   plain: Record<string, unknown>,
   pushKey: string | undefined,
   visible: { title: string; body: string } | null
-): Promise<boolean> {
+): Promise<{ alive: boolean; reached: boolean }> {
   // A device that registered a push key gets the event sealed, and a collapse
   // id that names no activity. A row with no key, from an older build, gets the
   // plain fields.
@@ -256,6 +272,7 @@ async function sendExpoPush(
   );
 
   let alive = true;
+  let reached = false;
   for (const payload of messages) {
     const sent = await sendPush(payload, {
       path: 'webhook',
@@ -263,11 +280,12 @@ async function sendExpoPush(
       legacy: device.legacy,
       accessToken: env.EXPO_ACCESS_TOKEN,
     });
+    if (!sent.transient) reached = true;
     if (sent.outcome === 'unregistered') alive = false;
     if (sent.ticketId) await keepForReceipt(env, sent.ticketId, device);
   }
 
-  return alive;
+  return { alive, reached };
 }
 
 /**

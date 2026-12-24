@@ -16,8 +16,8 @@ describe('backupLeadAction', () => {
 });
 
 describe('backupLeadAction for an export', () => {
-  it('leads with Save key while the key is unsaved', () => {
-    expect(backupLeadAction({ keySaved: false, running: false, kind: 'export' })).toBe('saveKey');
+  it('leads with Export while the key is unsaved, since the plain file needs no key', () => {
+    expect(backupLeadAction({ keySaved: false, running: false, kind: 'export' })).toBe('export');
   });
 
   it('leads with Export when the key is saved and nothing runs', () => {

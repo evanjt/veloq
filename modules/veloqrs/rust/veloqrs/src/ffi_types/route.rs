@@ -24,6 +24,11 @@ pub struct FfiRouteGroup {
     pub best_pace: Option<f64>,
     #[serde(default)]
     pub best_activity_id: Option<String>,
+    /// Whether the athlete picked the representative, rather than the grouping.
+    /// A conversion from the group alone holds no choice, so the screen reads
+    /// set it from the route's row.
+    #[serde(default)]
+    pub representative_chosen: bool,
 }
 
 impl From<tracematch::RouteGroup> for FfiRouteGroup {
@@ -38,6 +43,7 @@ impl From<tracematch::RouteGroup> for FfiRouteGroup {
             avg_time: g.avg_time,
             best_pace: g.best_pace,
             best_activity_id: g.best_activity_id,
+            representative_chosen: false,
         }
     }
 }

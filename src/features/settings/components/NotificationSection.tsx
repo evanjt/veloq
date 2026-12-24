@@ -1,23 +1,30 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppState, View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { settings, Preset, type NotificationTypes } from 'veloqrs';
+import {
+  settings,
+  Preset,
+  FfiProviderState_Tags,
+  FfiSourceKind,
+  type NotificationTypes,
+} from 'veloqrs';
 import { useTheme } from '@/shared/app';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { sourceFor } from '@/shared/app/source';
 import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 import { useCanNotify, useRegistersToken } from '@/shared/app/source/sessionNotify';
 import { useNotificationPreferences } from '@/features/settings/stores/NotificationPreferencesStore';
-import { useNotifyTiming } from '@/features/settings/hooks/useNotifyTiming';
+import { useAccountScreen } from '@/features/settings/hooks/useAccountScreen';
 import {
   NOTIFICATION_LINE_KEY,
+  notificationAvailability,
   notificationLine,
   timingFor,
 } from '@/features/settings/lib/notifications/notificationAvailability';
 import { useNotificationPermission } from '@/shared/app/permissions/notifications';
 import { useLeaveDemo } from '@/shared/app/DemoBanner';
+import { useOAuthLogin } from '@/features/auth';
 import { kindHasPage } from '@/features/settings/lib/notifications/notificationPages';
-import { notificationAvailability } from '@/features/settings/lib/notifications/notificationAvailability';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 import {
   Button,
@@ -215,6 +222,26 @@ function SignInFromDemo() {
   );
 }
 
+/**
+ * The switch that starts the intervals.icu OAuth flow in place, as the Sources
+ * screen does: the library and its sources are kept and only the sign-in changes.
+ * Its own component, so the sign-in hook is read only where the action is drawn.
+ */
+function SwitchConnectionButton({ onError }: { onError: (message: string | null) => void }) {
+  const { t } = useTranslation();
+  const { handleOAuthLogin, isLoading } = useOAuthLogin({ setError: onError });
+  return (
+    <Button
+      testID="settings-notifications-switch-connection"
+      label={t('notifications.settings.switchConnection')}
+      onPress={() => void handleOAuthLogin()}
+      disabled={isLoading}
+      variant="ghost"
+      size="sm"
+    />
+  );
+}
+
 export function NotificationSection() {
   const { isDark } = useTheme();
   const { t } = useTranslation();
@@ -242,22 +269,39 @@ export function NotificationSection() {
   // Set when a tap on the switch found the system will no longer show its
   // dialog, so the switch alone cannot turn on.
   const [blocked, setBlocked] = useState(false);
+  const [connectError, setConnectError] = useState<string | null>(null);
 
   const source = sourceFor({ authMethod, isDemoMode });
-  const canEnable = useCanNotify(source);
+  const librarySupplies = useCanNotify(source);
   // Only a session that registers a token owes the notice about what the server stores.
   const sendsToServer = useRegistersToken(source);
+  const { data: account } = useAccountScreen();
+  const garminKeyLost =
+    account?.providers.some(
+      (p) => p.kind === FfiSourceKind.Garmin && p.state.tag === FfiProviderState_Tags.KeyNeeded
+    ) ?? false;
+  // The library still counts a Garmin source whose key Garmin refused, but nothing is pulled
+  // through it, so with no intervals.icu source beside it no alert can arrive.
+  const canEnable = librarySupplies && !(garminKeyLost && !origin.intervals);
   const availability = notificationAvailability({
     source,
     canEnable,
     enabled,
     intervalsOrigin: origin.intervals,
+    garminKeyLost,
   });
+  const noticeAction =
+    availability.action === 'signIn' ? (
+      <SignInFromDemo />
+    ) : availability.action === 'switchConnection' ? (
+      <SwitchConnectionButton onError={setConnectError} />
+    ) : undefined;
   // Where push or an on-open alert is possible, how the athlete will hear of a ride.
   const line = notificationLine({
     source,
     canNotify: canEnable,
-    timing: timingFor(source, useNotifyTiming()),
+    timing: timingFor(source, account?.compare.now.notify),
+    garminSupplies: origin.garmin,
   });
 
   // The athlete's choice is kept when the system setting is turned off, so a
@@ -339,8 +383,19 @@ export function NotificationSection() {
               tone="info"
               icon="information-outline"
               title={t(availability.notice)}
-              action={availability.action === 'signIn' ? <SignInFromDemo /> : undefined}
+              action={noticeAction}
               testID="settings-notifications-unavailable"
+            />
+          </View>
+        ) : null}
+
+        {connectError ? (
+          <View style={styles.notice}>
+            <InlineNotice
+              tone="error"
+              icon="alert-circle-outline"
+              title={connectError}
+              testID="settings-notifications-connect-error"
             />
           </View>
         ) : null}
@@ -434,7 +489,7 @@ export function NotificationSection() {
                             compact
                             testID={`settings-notifications-${id}-page`}
                           >
-                            <IconButton.Glyph name="chevron-right" size={iconSize.md} />
+                            <IconButton.Glyph name="cog-outline" size={iconSize.md} />
                           </IconButton>
                         ) : undefined
                       }

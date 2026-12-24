@@ -1249,6 +1249,8 @@ pub(super) fn activity_preview(conn: &Connection, ask: Value) -> Result<Value, S
         id: metrics.activity_id.clone(),
         has_gps_track: sources.has_gps_track,
         has_samples: sources.has_samples,
+        fit_source: sources.fit_source,
+        fit_kept_from: sources.fit_kept_from,
         name: metrics.name.clone(),
         sport_type: metrics.sport_type.clone(),
         date: crate::WholeNumber(metrics.date),
@@ -1275,17 +1277,10 @@ pub(super) fn section_extension_track(conn: &Connection, ask: Value) -> Result<V
     let ask: FfiLinkActivityAsk = params(ask)?;
     let config = crate::persistence::settings::section_config_from(conn)
         .map_err(|error| error.to_string())?;
-    let (track, start, end) =
+    let (activity_id, track, start, end) =
         crate::persistence::sections::queries::pooled::section_extension_track(
             conn, &ask.id, &config,
         )?;
-    let activity_id: String = conn
-        .query_row(
-            "SELECT representative_activity_id FROM sections WHERE id = ?",
-            [&ask.id],
-            |row| row.get(0),
-        )
-        .map_err(|error| error.to_string())?;
     to_result(&FfiLinkSectionExtension {
         activity_id,
         encoded_track: crate::persistence::codec::encode_polyline(&track),
@@ -1835,6 +1830,7 @@ pub(super) fn link_screen(
                     .map(|exercise| FfiLinkExerciseSummary {
                         exercise_name: exercise.exercise_name,
                         exercise_category: exercise.exercise_category,
+                        exercise_name_id: exercise.exercise_name_id,
                         total_sets: exercise.total_sets,
                         total_reps: exercise.total_reps,
                         volume: display_weight(exercise.volume_kg, unit),
@@ -1933,6 +1929,7 @@ pub(super) fn link_exercise(
     FfiLinkExerciseDetail {
         weight_symbol: unit.symbol().to_string(),
         exercise_category: detail.exercise_category,
+        exercise_name_id: detail.exercise_name_id,
         exercise_name: detail.exercise_name,
         sessions: detail
             .sessions
@@ -2441,8 +2438,9 @@ pub(super) fn import_status_of(
     use crate::remote::import::Stage;
     let halted = |halt: Halt| match halt {
         Halt::Cancelled => ("stopped", Some("cancelled"), None),
-        Halt::Unreadable(why) => ("stopped", Some("unreadable"), Some(why)),
+        Halt::Unreadable(unread) => ("stopped", Some("unreadable"), Some(unread.detail)),
         Halt::Unstorable => ("stopped", Some("unstorable"), None),
+        Halt::Storage => ("stopped", Some("storage"), None),
     };
     // A scan's counts are the job's own, since its run holds no tally of them.
     let scan_progress = || {
@@ -2457,6 +2455,12 @@ pub(super) fn import_status_of(
             scan_progress().unwrap_or_default(),
         ),
         Some(Stage::Halted(halt)) => (halted(halt), Progress::default()),
+        Some(Stage::Restoring) => {
+            let snapshot = crate::net::import::progress_now();
+            (("running", None, None), snapshot.progress)
+        }
+        Some(Stage::Restored(Ok(progress))) => (("done", None, None), progress),
+        Some(Stage::Restored(Err(halt))) => (halted(halt), Progress::default()),
         Some(Stage::Scanned { run_id, confirmed }) => {
             let read = |e: rusqlite::Error| e.to_string();
             let (Some(run), Some(progress)) = (
@@ -2483,11 +2487,9 @@ pub(super) fn import_status_of(
                 RunState::Running => ("running", None, None),
                 RunState::Done => ("done", None, None),
                 RunState::Stopped => halted(Halt::Cancelled),
-                RunState::Failed => match reason.strip_prefix("unreadable: ") {
-                    Some(why) => halted(Halt::Unreadable(why.to_owned())),
-                    None if reason == "unstorable" => halted(Halt::Unstorable),
-                    None => halted(Halt::Unreadable(reason)),
-                },
+                RunState::Failed => {
+                    halted(Halt::of_run_reason(&reason).unwrap_or(Halt::unreadable(reason)))
+                }
             };
             (state, progress)
         }
@@ -2501,6 +2503,8 @@ pub(super) fn import_status_of(
         stored: progress.stored,
         already_stored: progress.already_stored,
         failed: progress.failed,
+        not_activity: progress.not_activity,
+        copies: progress.copies,
         other_format: progress.other_format,
         skipped: progress.skipped,
         ambiguous: progress.ambiguous,
@@ -2511,7 +2515,8 @@ pub(super) fn import_status_of(
             .map(|failure| FfiLinkImportFailure {
                 name: failure.name,
                 key: failure.key,
-                reason: failure.reason,
+                reason: failure.reason.reason,
+                detail: failure.reason.detail,
             })
             .collect(),
     })
@@ -3003,6 +3008,7 @@ pub(super) fn bounds_edit(
             section_id,
             start_index: needed(ask.start_index, "trim", "startIndex")?,
             end_index: needed(ask.end_index, "trim", "endIndex")?,
+            line_version: None,
         },
         FfiLinkBoundsEdit::Reset => Edit::Reset { section_id },
         FfiLinkBoundsEdit::Expand => Edit::Expand {
@@ -3323,11 +3329,11 @@ pub(super) fn activity_set_edit(
     let activity = activity_label(engine, &ask.activity_id);
     let held = crate::persistence::activity_edits::of(&engine.db, &ask.activity_id)
         .map_err(|error| error.to_string())?;
-    engine.set_activity_edit(&ask.activity_id, &ask.edit)?;
+    engine.set_activity_edit_fields(&ask.activity_id, ask.changed.as_deref(), &ask.edit)?;
     let after = crate::persistence::activity_edits::of(&engine.db, &ask.activity_id)
         .map_err(|error| error.to_string())?
         .edited;
-    let summary = if ask.edit == crate::persistence::activity_edits::ActivityEdit::default() {
+    let summary = if after == crate::persistence::activity_edits::ActivityEdit::default() {
         format!("Cleared the edits of {activity}")
     } else {
         format!("Edited {activity}")
@@ -3504,92 +3510,6 @@ pub(super) fn settings_set(
         None => format!("Set {} to {}", ask.key, ask.value),
     };
     done("settings", ask.key, summary, Undo::not_kept())
-}
-
-pub(super) fn threshold_label(field: crate::FfiThresholdField) -> &'static str {
-    use crate::FfiThresholdField::{
-        FatigueDays, FitnessDays, Ftp, MaxHr, RestingHr, ThresholdHr, ThresholdPace, WeightKg,
-    };
-    match field {
-        Ftp => "FTP",
-        ThresholdHr => "threshold heart rate",
-        MaxHr => "maximum heart rate",
-        RestingHr => "resting heart rate",
-        WeightKg => "weight",
-        ThresholdPace => "threshold pace",
-        FitnessDays => "fitness days",
-        FatigueDays => "fatigue days",
-    }
-}
-
-pub(super) fn settings_set_threshold(
-    engine: &mut crate::persistence::PersistentEngine,
-    ask: Value,
-) -> Result<Written, String> {
-    let ask: FfiLinkThresholdAsk = params(ask)?;
-    if !crate::persistence::screens::THRESHOLD_SPORTS.contains(&ask.sport.as_str()) {
-        return Err(format!("{} has no thresholds on the phone", ask.sport));
-    }
-    if !crate::persistence::screens::offered_figures(&ask.sport)
-        .iter()
-        .any(|(offered, _)| *offered == ask.field)
-    {
-        return Err(format!("{} has no such threshold on the phone", ask.sport));
-    }
-    crate::persistence::fitness::sport_settings::set_threshold_override(
-        &engine.db,
-        &ask.sport,
-        ask.field.into(),
-        ask.value,
-        crate::persistence::fitness::sport_settings::parse_effective_from(
-            ask.effective_from.as_deref(),
-        )?,
-    )?;
-    let label = threshold_label(ask.field);
-    let from = ask
-        .effective_from
-        .as_deref()
-        .map(|day| format!(" from {day}"))
-        .unwrap_or_default();
-    let summary = match ask.value {
-        Some(value) => format!("Set {} {label} to {value}{from}", ask.sport),
-        None => format!("Cleared the {} {label} set by hand{from}", ask.sport),
-    };
-    done("settings", ask.sport, summary, Undo::not_kept())
-}
-
-pub(super) fn settings_set_zones(
-    engine: &mut crate::persistence::PersistentEngine,
-    ask: Value,
-) -> Result<Written, String> {
-    let ask: FfiLinkZoneBoundsAsk = params(ask)?;
-    if !crate::persistence::screens::THRESHOLD_SPORTS.contains(&ask.sport.as_str()) {
-        return Err(format!("{} has no zones on the phone", ask.sport));
-    }
-    if matches!(ask.kind, crate::FfiZoneKind::Power)
-        && !crate::persistence::screens::offers_power(&ask.sport)
-    {
-        return Err(format!("{} has no power zones on the phone", ask.sport));
-    }
-    crate::persistence::fitness::zone_settings::set_zones(
-        &engine.db,
-        &ask.sport,
-        ask.kind.into(),
-        ask.upper.as_deref(),
-    )?;
-    let label = match ask.kind {
-        crate::FfiZoneKind::Power => "power zones",
-        crate::FfiZoneKind::HeartRate => "heart rate zones",
-        crate::FfiZoneKind::Pace => "pace zones",
-    };
-    let summary = match &ask.upper {
-        Some(upper) => {
-            let edges: Vec<String> = upper.iter().map(f64::to_string).collect();
-            format!("Set {} {label} to {}", ask.sport, edges.join(", "))
-        }
-        None => format!("Cleared the {} {label} set by hand", ask.sport),
-    };
-    done("settings", ask.sport, summary, Undo::not_kept())
 }
 
 /// The name a section is shown under now: its own name, else the one

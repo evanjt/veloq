@@ -3,11 +3,8 @@
 //! holds its thread for the whole upstream fetch puts the pan's misses on the
 //! wire a few at a time.
 //!
-//! Expected behaviour: the store answers a miss at once and the fetch runs on
-//! the engine's own runtime, completing later. A host that answers 429 or 503
-//! fails that one tile, and every miss for its source in the next few seconds
-//! is answered with the same status without asking it again, so the page's
-//! throttle backoff still sees the refusal.
+//! Expected behaviour: a tile the host gzipped reaches the page decoded, on the
+//! miss and on the hit.
 
 use httpmock::prelude::*;
 use std::sync::mpsc;

@@ -26,7 +26,7 @@ export function MapEmptyState({
   onClearFilters,
 }: {
   reason: FfiMapEmptyReason;
-  /** The period chosen is already the whole library. */
+  /** The window read is already the whole library: all time, with no custom range set. */
   allTime: boolean;
   onShowAllTime: () => void;
   onExpandRange?: (() => void) | undefined;

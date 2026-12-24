@@ -154,6 +154,13 @@ describe('what the native side is told', () => {
     expect(told(away(held, 0), { type: 'active', at: 10 * MINUTE }).locked).toBe(false);
   });
 
+  it('tells native not to hold on return with nobody signed in', () => {
+    const left = away(initialLockState(oneMinute), 0);
+    const event: LockEvent = { type: 'active', at: MINUTE };
+    expect(nativeMirror(left, reduceLock(left, event), event, false).locked).toBe(false);
+    expect(nativeMirror(left, reduceLock(left, event), event, true).locked).toBe(true);
+  });
+
   it('reports nothing on return with the lock off', () => {
     const off: LockState = { ...initialLockState({ on: false, askAfterMs: 0 }) };
     expect(told(away(off, 0), { type: 'active', at: MINUTE })).toEqual({

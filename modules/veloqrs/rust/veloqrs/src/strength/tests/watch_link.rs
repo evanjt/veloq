@@ -3,6 +3,7 @@ use crate::persistence::exercise_usage::LastTimeSet;
 use crate::persistence::strength_sessions::{
     SessionExercise, SessionGroup, SessionKind, SessionRest,
 };
+use crate::strength::loading::{Bar, BarKind, PlateStock};
 
 const T0: i64 = 1_800_000_000;
 const ROW: (u16, u16) = (23, 2);
@@ -46,6 +47,8 @@ fn live(exercises: Vec<SessionExercise>) -> StrengthSession {
         current_set: None,
         rest_started_at: None,
         rest_target_secs: None,
+        paired_event_id: None,
+        line_id: None,
         heart_rate: Vec::new(),
         notes: Vec::new(),
     };
@@ -68,6 +71,7 @@ fn press(seq: u32, at: i64, set: u32, meaning: Meaning) -> WatchEvent {
         heart_rate: Some(120),
         place: 0,
         reps: None,
+        weight_kg: None,
     }
 }
 
@@ -115,7 +119,12 @@ fn done(session: &StrengthSession) -> Vec<DoneSet> {
 #[test]
 fn presses_from_a_plan_tick_sets_once_and_keep_the_rest_between() {
     let mut session = three_sets();
-    let plan = plan_sets(&session, WeightUnit::Kilogram, &[None]);
+    let plan = plan_sets(
+        &session,
+        WeightUnit::Kilogram,
+        &[None],
+        &EquipmentSetup::default(),
+    );
     assert_eq!(
         plan.iter()
             .map(|s| (s.set, s.place, s.of))
@@ -247,6 +256,160 @@ fn events_out_of_turn_change_nothing() {
     assert_eq!(session, stopped);
 }
 
+/// Scenario: the watch's timer is stopped and the field is closed before its
+/// stop is sent.
+///
+/// Expected behaviour: the pause ends the lift at the press, silence after it
+/// leaves it there, a resume carries on, and a stop meant for an older session
+/// changes nothing in the live one.
+#[test]
+fn a_pause_holds_the_lift_and_a_resume_carries_on() {
+    let mut session = three_sets();
+    let mut link = at_seq(0);
+    for event in [
+        press(1, T0 + 10, 0, Meaning::SetEnd),
+        press(2, T0 + 30, 1, Meaning::Pause),
+    ] {
+        apply_event(&mut session, &mut link, &event);
+    }
+    assert_eq!(session.ended_at, Some(T0 + 30));
+
+    let resumed = apply_event(
+        &mut session,
+        &mut link,
+        &press(3, T0 + 90, 1, Meaning::Resume),
+    );
+    assert!(resumed.taken && resumed.changed);
+    assert_eq!(session.ended_at, None);
+
+    let (last, _) = run(&mut session, &[press(1, T0 + 100, 0, Meaning::Pause)]);
+    let held = session.clone();
+    let older = WatchEvent {
+        session_id: "lift-0".to_string(),
+        ..press(9, T0 + 200, 0, Meaning::Stop)
+    };
+    let outcome = apply_event(&mut session, &mut at_seq(last), &older);
+    assert!(!outcome.changed);
+    assert_eq!(session, held);
+}
+
+/// Scenario: a lift started empty, with no exercises, and the watch's timer
+/// is paused, resumed and stopped.
+///
+/// Expected behaviour: each is taken and changes the lift as it would with
+/// sets, since none of them names a set.
+#[test]
+fn a_lift_with_no_exercises_still_pauses_resumes_and_stops() {
+    let mut session = live(Vec::new());
+    let mut link = at_seq(0);
+    let paused = apply_event(
+        &mut session,
+        &mut link,
+        &press(1, T0 + 10, 0, Meaning::Pause),
+    );
+    assert!(paused.taken && paused.changed);
+    assert_eq!(session.ended_at, Some(T0 + 10));
+    let resumed = apply_event(
+        &mut session,
+        &mut link,
+        &press(2, T0 + 20, 0, Meaning::Resume),
+    );
+    assert!(resumed.taken && resumed.changed);
+    assert_eq!(session.ended_at, None);
+    let stopped = apply_event(
+        &mut session,
+        &mut link,
+        &press(3, T0 + 30, 0, Meaning::Stop),
+    );
+    assert!(stopped.taken && stopped.changed);
+    assert_eq!(session.ended_at, Some(T0 + 30));
+    let set_end = apply_event(
+        &mut session,
+        &mut link,
+        &press(4, T0 + 40, 0, Meaning::SetEnd),
+    );
+    assert!(set_end.taken && !set_end.changed);
+}
+
+/// Scenario: the watch's timer is paused mid-lift, then goes quiet.
+///
+/// Expected behaviour: the pause reads as paused with its own time and no
+/// finish offer, silence of a few minutes after it turns the offer on, a
+/// resume clears both, and a stop is a finished lift and not a paused one.
+#[test]
+fn a_pause_reads_as_paused_and_silence_offers_the_finish_at_its_time() {
+    let mut session = three_sets();
+    let mut link = at_seq(0);
+    assert_eq!(link.pause(&session, T0), None);
+
+    apply_event(
+        &mut session,
+        &mut link,
+        &press(1, T0 + 30, 0, Meaning::Pause),
+    );
+    let soon = T0 + 30 + PAUSE_SILENCE_SECS - 1;
+    assert_eq!(
+        link.pause(&session, soon),
+        Some(WatchPause {
+            at: T0 + 30,
+            offer: false
+        })
+    );
+    assert_eq!(
+        link.pause(&session, T0 + 30 + PAUSE_SILENCE_SECS),
+        Some(WatchPause {
+            at: T0 + 30,
+            offer: true
+        })
+    );
+
+    apply_event(
+        &mut session,
+        &mut link,
+        &press(2, T0 + 90, 0, Meaning::Resume),
+    );
+    assert_eq!(link.pause(&session, T0 + 10_000), None);
+
+    apply_event(
+        &mut session,
+        &mut link,
+        &press(3, T0 + 100, 0, Meaning::Stop),
+    );
+    assert_eq!(session.ended_at, Some(T0 + 100));
+    assert_eq!(link.pause(&session, T0 + 10_000), None);
+}
+
+/// A pause the phone undid by resuming the lift is no longer a pause.
+#[test]
+fn a_pause_the_phone_resumed_is_not_paused() {
+    let mut session = three_sets();
+    let mut link = at_seq(0);
+    apply_event(
+        &mut session,
+        &mut link,
+        &press(1, T0 + 30, 0, Meaning::Pause),
+    );
+    session.resume();
+    assert_eq!(link.pause(&session, T0 + 10_000), None);
+}
+
+/// The wire words for a pause and a resume read as events.
+#[test]
+fn pause_and_resume_words_read_as_events() {
+    for (word, meaning) in [("pause", Meaning::Pause), ("resume", Meaning::Resume)] {
+        let text = format!(
+            r#"{{"k":"ev","v":1,"id":"lift-1","q":2,"t":1800000040,"e":0,"s":1,"m":"{word}"}}"#
+        );
+        assert_eq!(
+            read_message(&text, WeightUnit::Kilogram)
+                .unwrap()
+                .unwrap()
+                .meaning,
+            meaning
+        );
+    }
+}
+
 /// Scenario: the watch ends a set by mistake and takes it back, starts the
 /// next set too soon and takes that back, then repeats both steps.
 ///
@@ -328,7 +491,12 @@ fn the_plan_walks_a_superset_with_its_places_and_last_time() {
         ],
     };
 
-    let plan = plan_sets(&session, WeightUnit::Kilogram, &[Some(row_last), None]);
+    let plan = plan_sets(
+        &session,
+        WeightUnit::Kilogram,
+        &[Some(row_last), None],
+        &EquipmentSetup::default(),
+    );
 
     let read: Vec<_> = plan
         .iter()
@@ -363,7 +531,12 @@ fn the_plan_walks_a_superset_with_its_places_and_last_time() {
 #[test]
 fn a_long_plan_goes_in_parts_that_rebuild_it_whole() {
     let session = live(vec![exercise(ROW, vec![planned(8, 31.0); 40], 60)]);
-    let plan = plan_sets(&session, WeightUnit::Kilogram, &[None]);
+    let plan = plan_sets(
+        &session,
+        WeightUnit::Kilogram,
+        &[None],
+        &EquipmentSetup::default(),
+    );
 
     let link = LinkState {
         plan: plan_wire(&plan),
@@ -396,6 +569,7 @@ fn a_long_plan_goes_in_parts_that_rebuild_it_whole() {
 fn a_message_reads_as_an_event_or_none() {
     let event = read_message(
         r#"{"k":"ev","v":1,"id":"lift-1","q":4,"t":1800000040,"e":0,"s":2,"m":"undoStart","hr":0}"#,
+        WeightUnit::Kilogram,
     )
     .unwrap()
     .unwrap();
@@ -411,10 +585,12 @@ fn a_message_reads_as_an_event_or_none() {
             heart_rate: None,
             place: 0,
             reps: None,
+            weight_kg: None,
         }
     );
     let decimals = read_message(
         r#"{"k":"ev","v":1.0,"id":"lift-1","q":4.0,"t":1800000040.0,"e":0.0,"s":2.0,"m":"reps","n":6.0,"hr":131.5,"p":2.0}"#,
+        WeightUnit::Kilogram,
     )
     .unwrap()
     .unwrap();
@@ -430,16 +606,76 @@ fn a_message_reads_as_an_event_or_none() {
         (4, 1_800_000_040, 2, Some(6), Some(132), 2)
     );
     assert!(
-        read_message(r#"{"k":"ev","v":1,"id":"lift-1","q":4.5,"t":1,"e":0,"s":2,"m":"end"}"#)
-            .is_err()
+        read_message(
+            r#"{"k":"ev","v":1,"id":"lift-1","q":4.5,"t":1,"e":0,"s":2,"m":"end"}"#,
+            WeightUnit::Kilogram
+        )
+        .is_err()
     );
-    assert_eq!(read_message(r#"{"k":"pong","n":3}"#).unwrap(), None);
     assert_eq!(
-        read_message(r#"{"k":"ev","v":2,"id":"lift-1","q":1}"#).unwrap(),
+        read_message(r#"{"k":"pong","n":3}"#, WeightUnit::Kilogram).unwrap(),
         None
     );
-    assert!(read_message(r#"{"k":"ev","v":1,"id":"lift-1","q":1,"t":1}"#).is_err());
-    assert!(read_message("not json").is_err());
+    assert_eq!(
+        read_message(
+            r#"{"k":"ev","v":2,"id":"lift-1","q":1}"#,
+            WeightUnit::Kilogram
+        )
+        .unwrap(),
+        None
+    );
+    assert!(
+        read_message(
+            r#"{"k":"ev","v":1,"id":"lift-1","t":1}"#,
+            WeightUnit::Kilogram
+        )
+        .is_err()
+    );
+    assert!(read_message("not json", WeightUnit::Kilogram).is_err());
+    for text in [
+        r#"{"k":"ev","v":1,"id":"lift-1","q":2,"t":1,"e":0,"s":0,"m":"later"}"#,
+        r#"{"k":"ev","v":1,"id":"lift-1","q":2,"t":1}"#,
+        r#"{"k":"ev","v":1,"id":"lift-1","q":2,"t":1,"e":0,"s":0,"m":"reps"}"#,
+        r#"{"k":"ev","v":1,"id":"lift-1","q":2,"e":0.5,"m":"end"}"#,
+    ] {
+        let event = read_message(text, WeightUnit::Kilogram).unwrap().unwrap();
+        assert_eq!(
+            (event.session_id.as_str(), event.seq, event.meaning),
+            ("lift-1", 2, Meaning::Unknown),
+            "{text}"
+        );
+    }
+}
+
+/// Scenario: a later field sends a press this engine has no meaning for
+/// between two it reads.
+///
+/// Expected behaviour: the unknown press is taken in turn, changes nothing and
+/// is acknowledged, so the press after it still applies.
+#[test]
+fn a_press_with_no_known_meaning_is_taken_in_turn() {
+    let mut session = three_sets();
+    let later = read_message(
+        r#"{"k":"ev","v":1,"id":"lift-1","q":2,"t":1800000050,"e":0,"s":0,"m":"later"}"#,
+        WeightUnit::Kilogram,
+    )
+    .unwrap()
+    .unwrap();
+    let (last, _) = run(&mut session, &[press(1, T0 + 40, 0, Meaning::SetEnd)]);
+    let mut link = LinkState {
+        last_seq: last,
+        ..LinkState::default()
+    };
+    let before = session.clone();
+    let taken = apply_event(&mut session, &mut link, &later);
+    assert_eq!((taken.ack, taken.taken, taken.changed), (2, true, false));
+    assert_eq!(session, before);
+    let next = apply_event(
+        &mut session,
+        &mut link,
+        &press(3, T0 + 60, 1, Meaning::SetEnd),
+    );
+    assert_eq!((next.ack, next.changed), (3, true));
 }
 
 /// Scenario: the watch ends the first set twice by a double press, so it sits
@@ -467,6 +703,7 @@ fn an_event_made_before_the_phones_move_is_stale() {
     let mut link = LinkState {
         last_seq: last,
         place_no: 1,
+        address_no: 1,
         ..LinkState::default()
     };
     let place = place_message(&session, &link, T0 + 105);
@@ -527,7 +764,14 @@ fn kinds(messages: &[Value]) -> Vec<&str> {
 fn the_phones_changes_reach_the_watch_as_places_and_new_plans() {
     let mut session = three_sets();
     let mut link = LinkState::default();
-    let plan = |session: &StrengthSession| plan_sets(session, WeightUnit::Kilogram, &[None]);
+    let plan = |session: &StrengthSession| {
+        plan_sets(
+            session,
+            WeightUnit::Kilogram,
+            &[None],
+            &EquipmentSetup::default(),
+        )
+    };
 
     link.joined(&session, &plan(&session));
     let joined = link.take_owed(&session, T0);
@@ -569,6 +813,100 @@ fn the_phones_changes_reach_the_watch_as_places_and_new_plans() {
     assert_eq!(link.place_no, 4);
 }
 
+/// Scenario: a watch joins a three-set row whose first set is done, and the athlete
+/// goes back to that done set on the phone, by Previous set or by focusing it.
+///
+/// Expected behaviour: the plan holds only sets still to do, so the place names the
+/// next set still to do, one the held plan carries. With every set done the place
+/// names none.
+#[test]
+fn a_phone_looking_at_a_done_set_sends_a_place_the_plan_carries() {
+    let mut session = three_sets();
+    let mut link = LinkState::default();
+    let plan = |session: &StrengthSession| {
+        plan_sets(
+            session,
+            WeightUnit::Kilogram,
+            &[None],
+            &EquipmentSetup::default(),
+        )
+    };
+    session.complete_set(0, 0, None, T0 + 40).unwrap();
+    link.joined(&session, &plan(&session));
+    link.take_owed(&session, T0 + 41);
+
+    session.previous_set(T0 + 50);
+    assert_eq!(session.current_set, Some(0));
+    link.phone_changed(&session, &plan(&session));
+    let owed = link.take_owed(&session, T0 + 51);
+    assert_eq!(kinds(&owed), vec!["place"]);
+    assert_eq!((&owed[0]["e"], &owed[0]["s"]), (&json!(0), &json!(1)));
+
+    session.focus_set(0, 2, T0 + 60).unwrap();
+    link.phone_changed(&session, &plan(&session));
+    link.take_owed(&session, T0 + 61);
+    session.focus_set(0, 0, T0 + 62).unwrap();
+    link.phone_changed(&session, &plan(&session));
+    let again = link.take_owed(&session, T0 + 63);
+    assert_eq!(kinds(&again), vec!["plan", "place"]);
+    assert_eq!((&again[1]["e"], &again[1]["s"]), (&json!(0), &json!(1)));
+
+    session.complete_set(0, 1, None, T0 + 70).unwrap();
+    session.complete_set(0, 2, None, T0 + 80).unwrap();
+    session.focus_set(0, 0, T0 + 90).unwrap();
+    link.phone_changed(&session, &plan(&session));
+    let finished = link.take_owed(&session, T0 + 91);
+    assert!(finished.iter().all(|m| m.get("e").is_none()));
+}
+
+/// Scenario: the watch ends the first set, then the athlete takes it back with an undo
+/// on the lift screen, which the sets screen cannot see.
+///
+/// Expected behaviour: the press that changed the lift owes the sets screen a place,
+/// addressed to it alone and naming the reopened set. A press that changed nothing, and a
+/// count correction, owe it nothing.
+#[test]
+fn a_press_that_moves_the_lift_owes_the_sets_screen_its_place() {
+    let mut session = three_sets();
+    let mut link = LinkState::default();
+    let ended = apply_event(
+        &mut session,
+        &mut link,
+        &press(1, T0 + 10, 0, Meaning::SetEnd),
+    );
+    assert!(ended.changed);
+    let first = link.take_owed(&session, T0 + 11);
+    assert_eq!(kinds(&first), vec!["place"]);
+    assert_eq!(first[0]["to"], json!("list"));
+    assert_eq!(first[0]["s"], json!(1));
+
+    let undone = apply_event(
+        &mut session,
+        &mut link,
+        &press(2, T0 + 20, 0, Meaning::UndoSetEnd),
+    );
+    assert!(undone.changed);
+    let owed = link.take_owed(&session, T0 + 21);
+    assert_eq!(kinds(&owed), vec!["place"]);
+    assert_eq!(owed[0]["to"], json!("list"));
+    assert_eq!((&owed[0]["e"], &owed[0]["s"]), (&json!(0), &json!(0)));
+    assert!(link.take_owed(&session, T0 + 22).is_empty());
+
+    let repeat = apply_event(
+        &mut session,
+        &mut link,
+        &press(3, T0 + 30, 0, Meaning::UndoSetEnd),
+    );
+    assert!(!repeat.changed);
+    assert!(link.take_owed(&session, T0 + 31).is_empty());
+
+    // A place for both screens already reaches the sets screen, so it carries no address.
+    link.owed = Owed::SetsPlace.max(Owed::Place);
+    let both = link.take_owed(&session, T0 + 40);
+    assert_eq!(kinds(&both), vec!["place"]);
+    assert!(both[0].get("to").is_none());
+}
+
 /// Scenario: the watch corrects the count of a set it ended, and of a set
 /// still to do.
 ///
@@ -596,6 +934,260 @@ fn a_reps_event_corrects_a_done_set_only() {
             .collect::<Vec<_>>(),
         vec![Some(6), Some(8), Some(8)]
     );
+}
+
+/// Scenario: an exercise added with no history has an empty first set. The
+/// athlete does it and presses LAP, then corrects the count to 10 on the
+/// watch, and each press is sent again because its acknowledgement was lost.
+///
+/// Expected behaviour: the press marks the set done with no count and starts
+/// the rest, the reps press fills the count, and the resends change nothing.
+#[test]
+fn a_set_with_no_reps_is_done_by_the_press_and_counted_after() {
+    let empty = SessionSet::default();
+    let mut session = live(vec![exercise(ROW, vec![empty.clone(), empty], 90)]);
+    let end = press(1, T0 + 40, 0, Meaning::SetEnd);
+    let reps = WatchEvent {
+        reps: Some(10),
+        ..press(2, T0 + 45, 0, Meaning::Reps)
+    };
+
+    let first = apply_event(&mut session, &mut at_seq(0), &end);
+    let set = &session.exercises[0].sets[0];
+    assert!(first.changed && set.done && set.reps.is_none());
+    assert_eq!(set.done_at, Some(T0 + 40));
+    assert_eq!(session.rest_started_at, Some(T0 + 40));
+    assert_eq!(session.current_set, Some(1));
+
+    let counted = apply_event(&mut session, &mut at_seq(1), &reps);
+    assert!(counted.changed);
+    assert_eq!(session.exercises[0].sets[0].reps, Some(10));
+
+    let again_end = apply_event(&mut session, &mut at_seq(0), &end);
+    let again_reps = apply_event(&mut session, &mut at_seq(1), &reps);
+    assert!(!again_end.changed && !again_reps.changed);
+    assert_eq!(session.exercises[0].sets[0].reps, Some(10));
+}
+
+/// Scenario: the athlete stops the watch's timer while the last set is still
+/// in hand, ends that set from the edge or the menu, saves and resumes.
+///
+/// Expected behaviour: the set is done at the press, the lift stays paused
+/// until the resume, and the place then stands on the next set.
+#[test]
+fn a_set_ended_while_the_watch_holds_a_pause_is_taken() {
+    let mut session = three_sets();
+    let mut link = at_seq(0);
+    for event in [
+        press(1, T0 + 10, 0, Meaning::Pause),
+        press(2, T0 + 20, 0, Meaning::SetEnd),
+    ] {
+        apply_event(&mut session, &mut link, &event);
+    }
+    let set = &session.exercises[0].sets[0];
+    assert!(set.done);
+    assert_eq!(set.done_at, Some(T0 + 20));
+    assert_eq!(session.ended_at, Some(T0 + 10));
+
+    apply_event(
+        &mut session,
+        &mut link,
+        &press(3, T0 + 30, 0, Meaning::Resume),
+    );
+    assert_eq!(session.ended_at, None);
+    assert_eq!(place_of(&session).set, Some((0, 1)));
+}
+
+/// Scenario: the phone stopped the lift, and the watch then ends a set.
+///
+/// Expected behaviour: the stop stands and the set stays undone.
+#[test]
+fn a_set_ended_after_the_phone_stopped_the_lift_is_refused() {
+    let mut session = three_sets();
+    session.stop(false, T0 + 10);
+    let applied = apply_event(
+        &mut session,
+        &mut at_seq(0),
+        &press(1, T0 + 20, 0, Meaning::SetEnd),
+    );
+    assert!(!applied.changed);
+    assert!(!session.exercises[0].sets[0].done);
+}
+
+/// Scenario: the watch corrects the weight of the set done last, once, and
+/// sends it again because the acknowledgement was lost. A pound athlete's
+/// watch sends the figure the plan listed, in pounds.
+///
+/// Expected behaviour: the done set takes the weight as kilograms, the resend
+/// changes nothing, and a set still to do keeps its weight.
+#[test]
+fn a_weight_event_corrects_a_done_set_once() {
+    let mut session = three_sets();
+    let (last, _) = run(&mut session, &[press(1, T0 + 40, 0, Meaning::SetEnd)]);
+    let text = |seq, set| {
+        format!(
+            r#"{{"k":"ev","v":1,"id":"lift-1","q":{seq},"t":{},"e":0,"s":{set},"m":"weight","w":45.0}}"#,
+            T0 + 50
+        )
+    };
+    let event = |seq, set| {
+        read_message(&text(seq, set), WeightUnit::Pound)
+            .unwrap()
+            .unwrap()
+    };
+    let mut link = at_seq(last);
+
+    let first = apply_event(&mut session, &mut link, &event(2, 0));
+    let resent = apply_event(&mut session, &mut link, &event(2, 0));
+    let early = apply_event(&mut session, &mut link, &event(3, 1));
+
+    assert!(first.changed && !resent.changed);
+    assert!(early.taken && !early.changed);
+    let kg: Vec<_> = session.exercises[0]
+        .sets
+        .iter()
+        .map(|s| s.weight_kg.unwrap())
+        .collect();
+    assert!((kg[0] - 20.41).abs() < 0.005, "{kg:?}");
+    assert_eq!((kg[1], kg[2]), (40.0, 40.0));
+    assert_eq!(session.exercises[0].sets[0].reps, Some(8));
+}
+
+/// Expected behaviour: a weight event with no weight is read as a press with
+/// no meaning, and a negative one or one past what a lift can carry changes
+/// nothing.
+#[test]
+fn a_weight_event_without_a_usable_weight_changes_nothing() {
+    let unread = read_message(
+        r#"{"k":"ev","v":1,"id":"lift-1","q":1,"t":1,"e":0,"s":0,"m":"weight"}"#,
+        WeightUnit::Kilogram,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(unread.meaning, Meaning::Unknown);
+    let mut session = three_sets();
+    let (last, _) = run(&mut session, &[press(1, T0 + 40, 0, Meaning::SetEnd)]);
+    for weight in [-5.0, 5000.0] {
+        let event = WatchEvent {
+            weight_kg: Some(weight),
+            ..press(2, T0 + 50, 0, Meaning::Weight)
+        };
+        let applied = apply_event(&mut session, &mut at_seq(last), &event);
+        assert!(!applied.changed, "{weight}");
+    }
+    assert_eq!(session.exercises[0].sets[0].weight_kg, Some(40.0));
+}
+
+/// Scenario: a plan lists, for each set that carries a weight, the weights
+/// the athlete can load near its target, in their unit.
+///
+/// Expected behaviour: with no equipment stored the choices step either side
+/// of the target by the ordinary step; with plates stored they are the
+/// totals the bar and plates make, nearest the target; a set with no weight
+/// has none.
+#[test]
+fn a_plan_lists_the_weights_the_athlete_can_load() {
+    let mut session = three_sets();
+    session.exercises[0].sets[2].weight_kg = None;
+    let none = EquipmentSetup::default();
+    let plan = plan_sets(&session, WeightUnit::Kilogram, &[None], &none);
+    assert_eq!(
+        plan[0].weights,
+        vec![34.0, 36.0, 38.0, 40.0, 42.0, 44.0, 46.0]
+    );
+    assert!(plan[2].weights.is_empty());
+    assert_eq!(
+        plan[0].wire().as_array().unwrap()[9],
+        json!(plan[0].weights)
+    );
+    assert_eq!(plan[2].wire().as_array().unwrap()[9], json!([]));
+
+    let setup = EquipmentSetup {
+        bars: vec![Bar {
+            kind: BarKind::Barbell,
+            weight_kg: 20.0,
+            count: 1,
+        }],
+        plates: vec![
+            PlateStock {
+                weight_kg: 10.0,
+                count: 4,
+            },
+            PlateStock {
+                weight_kg: 1.25,
+                count: 2,
+            },
+        ],
+        fixed: Vec::new(),
+    };
+    let bench = live(vec![exercise(BENCH, vec![planned(8, 40.0)], 90)]);
+    let plan = plan_sets(&bench, WeightUnit::Kilogram, &[None], &setup);
+    assert_eq!(plan[0].weights, vec![20.0, 22.5, 40.0, 42.5, 60.0, 62.5]);
+}
+
+fn assert_no_null(value: &Value, path: &str) {
+    match value {
+        Value::Null => panic!("null at {path}"),
+        Value::Array(items) => items
+            .iter()
+            .enumerate()
+            .for_each(|(i, item)| assert_no_null(item, &format!("{path}[{i}]"))),
+        Value::Object(map) => map
+            .iter()
+            .for_each(|(key, item)| assert_no_null(item, &format!("{path}.{key}"))),
+        _ => {}
+    }
+}
+
+/// Scenario: a bodyweight lift with no history and no side, in every state
+/// the phone tells the watch about: the plan, a place in a set, in a rest and
+/// after the last set, the start list and an acknowledgement.
+///
+/// Expected behaviour: no message holds a null at any depth, since the watch
+/// library throws hashing one. A row's missing value is empty, a dictionary
+/// leaves the key out, and the row keeps its length.
+#[test]
+fn no_message_to_the_watch_holds_a_null() {
+    let mut session = live(vec![exercise(
+        ROW,
+        vec![SessionSet {
+            reps: Some(8),
+            planned_reps: Some(8),
+            ..SessionSet::default()
+        }],
+        90,
+    )]);
+    let mut link = LinkState::default();
+    let plan = |session: &StrengthSession| {
+        plan_sets(
+            session,
+            WeightUnit::Kilogram,
+            &[None],
+            &EquipmentSetup::default(),
+        )
+    };
+    link.joined(&session, &plan(&session));
+    let mut sent = link.take_owed(&session, T0);
+    assert_eq!(kinds(&sent), vec!["plan", "place"]);
+    assert_eq!(sent[0]["sets"][0].as_array().unwrap().len(), 10);
+    assert_eq!(sent[0]["sets"][0][3], json!(""));
+    assert_eq!(sent[0]["sets"][0][8], json!(""));
+    assert_eq!(sent[0]["sets"][0][9], json!([]));
+    assert!(sent[1].get("rs").is_none());
+
+    session.complete_set(0, 0, None, T0 + 40).unwrap();
+    link.phone_changed(&session, &plan(&session));
+    sent.extend(link.take_owed(&session, T0 + 50));
+    sent.push(place_message(&session, &link, T0 + 60));
+    sent.push(start_list_message(
+        &[entry(StartKind::Blank, "", "Blank")],
+        T0,
+    ));
+    sent.push(start_list_message(&[], T0));
+    sent.push(ack_message("lift-1", 3));
+    for message in &sent {
+        assert_no_null(message, "message");
+    }
 }
 
 fn entry(kind: StartKind, id: &str, name: &str) -> StartEntry {
@@ -678,7 +1270,7 @@ fn read_start_refuses_a_choice_with_no_known_kind_or_a_missing_id() {
 #[test]
 fn read_message_leaves_a_start_choice_to_read_start() {
     assert_eq!(
-        read_message(r#"{"k":"begin","v":1,"c":"blank"}"#).unwrap(),
+        read_message(r#"{"k":"begin","v":1,"c":"blank"}"#, WeightUnit::Kilogram).unwrap(),
         None
     );
 }
@@ -696,6 +1288,7 @@ fn file_set(order: u32, start: i64, secs: f64) -> FitExerciseSet {
         duration_secs: Some(secs),
         start_time: Some(T0 + start),
         corrected_from: None,
+        side: None,
     }
 }
 
@@ -792,4 +1385,689 @@ fn a_watch_file_set_with_no_time_fills_nothing_and_keeps_its_place() {
 
     assert_eq!(count, 1);
     assert_eq!(filled(&session), vec![(0, 1, Some(T0 + 130), true)]);
+}
+
+fn hello(text: &str) -> Hello {
+    read_hello(text).unwrap().expect("a hello")
+}
+
+fn live_plan(rev: u32) -> HeldPlan {
+    HeldPlan {
+        session_id: "lift-1".to_string(),
+        rev,
+    }
+}
+
+/// The link up since `T0`, the lift field installed.
+fn connected() -> LinkFacts {
+    LinkFacts {
+        phase: LinkPhase::Connected,
+        lift_field_installed: Some(true),
+        connected_at: Some(WholeNumber(T0)),
+        ..LinkFacts::default()
+    }
+}
+
+/// Scenario: the phone's plan is at revision 2. The field opens and says it
+/// holds revision 1, then, once the plan reached it, revision 2.
+///
+/// Expected behaviour: the first hello owes the watch the plan and the
+/// status says the plan is on its way; the second owes nothing and the status
+/// says the plan is on the watch, with the field's version and when it spoke.
+#[test]
+fn a_hello_naming_another_plan_owes_it_and_one_naming_the_live_plan_puts_it_on_the_watch() {
+    let mut link = LinkState {
+        plan_rev: 2,
+        ..LinkState::default()
+    };
+    let old = hello(r#"{"k":"hello","v":1,"app":"0.5.0","id":"lift-1","rev":1}"#);
+    assert!(link.hello_holds("lift-1", &old));
+    assert_eq!(link.owed, Owed::Plan);
+
+    let mut heard = WatchHeard::default();
+    heard.hello(old, T0 + 10);
+    let status = watch_status(&connected(), &heard, Some(&live_plan(2)));
+    assert_eq!(status.stage, WatchStage::PlanOnItsWay);
+    assert_eq!(status.action, WatchAction::SendPlanAgain);
+    assert!(status.field_open);
+    assert!(!status.plan_on_watch);
+
+    link.owed = Owed::Nothing;
+    let live = hello(r#"{"k":"hello","v":1,"app":"0.5.0","id":"lift-1","rev":2}"#);
+    assert!(!link.hello_holds("lift-1", &live));
+    assert_eq!(link.owed, Owed::Nothing);
+
+    heard.hello(live, T0 + 20);
+    let status = watch_status(&connected(), &heard, Some(&live_plan(2)));
+    assert_eq!(status.stage, WatchStage::PlanOnWatch);
+    assert_eq!(status.action, WatchAction::Nothing);
+    assert!(status.plan_on_watch);
+    assert_eq!(status.last_heard_at, Some(WholeNumber(T0 + 20)));
+    assert_eq!(status.field_version.as_deref(), Some("0.5.0"));
+}
+
+/// Scenario: the phone's plan is at revision 2, and the field opens saying it
+/// holds revision 5 of the same lift, as after the phone's store was put back.
+///
+/// Expected behaviour: the plan is owed, at a revision above the one the field
+/// names, since the field takes a plan for the lift it holds only above that.
+#[test]
+fn a_hello_naming_a_later_revision_owes_the_plan_above_it() {
+    let mut link = LinkState {
+        plan_rev: 2,
+        ..LinkState::default()
+    };
+    let ahead = hello(r#"{"k":"hello","v":1,"app":"0.5.0","id":"lift-1","rev":5}"#);
+
+    assert!(link.hello_holds("lift-1", &ahead));
+
+    assert_eq!(link.owed, Owed::Plan);
+    assert_eq!(link.plan_rev, 6);
+}
+
+/// Scenario: a hello from another session's plan, one that names no plan, and
+/// messages that are not a hello of this version.
+///
+/// Expected behaviour: another session's plan is not the live one, so it owes
+/// the plan; a hello naming none owes nothing; the others are not hellos.
+#[test]
+fn a_hello_owes_the_plan_only_when_it_names_one_that_is_not_live() {
+    let mut link = LinkState {
+        plan_rev: 2,
+        ..LinkState::default()
+    };
+    let other = hello(r#"{"k":"hello","v":1,"app":"0.5.0","id":"lift-0","rev":2}"#);
+    assert!(link.hello_holds("lift-1", &other));
+    assert_eq!(link.owed, Owed::Plan);
+
+    link.owed = Owed::Nothing;
+    let bare = hello(r#"{"k":"hello","v":1,"app":"0.4.0"}"#);
+    assert_eq!(bare.holds, None);
+    assert_eq!(bare.version.as_deref(), Some("0.4.0"));
+    assert!(!link.hello_holds("lift-1", &bare));
+    assert_eq!(link.owed, Owed::Nothing);
+
+    let half = hello(r#"{"k":"hello","v":1,"app":"0.5.0","id":"lift-1"}"#);
+    assert_eq!(half.holds, None);
+    assert_eq!(
+        read_hello(r#"{"k":"hello","v":2,"app":"9"}"#).unwrap(),
+        None
+    );
+    assert_eq!(
+        read_hello(r#"{"k":"hr","v":1,"id":"lift-1","t":1,"b":90}"#).unwrap(),
+        None
+    );
+    assert!(read_hello("not json").is_err());
+}
+
+/// Scenario: a hello marked as the sets field, and one with no mark.
+///
+/// Expected behaviour: the mark is read, an unmarked hello is the lift field's.
+#[test]
+fn a_hello_marked_as_the_sets_field_says_so() {
+    let sets = hello(r#"{"k":"hello","v":1,"field":"sets","app":"1.0.0","id":"lift-1","rev":2}"#);
+    assert!(sets.sets_field);
+    assert_eq!(sets.version.as_deref(), Some("1.0.0"));
+    assert_eq!(sets.holds, Some(live_plan(2)));
+    assert!(!hello(r#"{"k":"hello","v":1,"app":"1.0.0"}"#).sets_field);
+}
+
+/// Scenario: an old sets field's hello is heard beside the lift field's.
+///
+/// Expected behaviour: it changes nothing in the status; the stage, the field
+/// being open and the lift's version come from the lift field's alone.
+#[test]
+fn an_old_sets_field_hello_changes_no_lift_field_status() {
+    let mut heard = WatchHeard::default();
+    let before = watch_status(&connected(), &heard, Some(&live_plan(2)));
+    heard.hello(
+        hello(r#"{"k":"hello","v":1,"field":"sets","app":"1.0.0","id":"lift-1","rev":2}"#),
+        T0 + 10,
+    );
+    let status = watch_status(&connected(), &heard, Some(&live_plan(2)));
+    assert_eq!(status, before);
+    assert_eq!(status.stage, WatchStage::FieldNotOpen);
+    assert!(!status.field_open);
+    assert_eq!(status.last_heard_at, None);
+
+    heard.hello(
+        hello(r#"{"k":"hello","v":1,"app":"0.5.0","id":"lift-1","rev":2}"#),
+        T0 + 20,
+    );
+    let status = watch_status(&connected(), &heard, Some(&live_plan(2)));
+    assert_eq!(status.stage, WatchStage::PlanOnWatch);
+    assert_eq!(status.field_version.as_deref(), Some("0.5.0"));
+}
+
+/// Scenario: the link is connected and every part of the plan was delivered,
+/// but Strength is not open on the watch, so nothing comes back. A message
+/// heard before the link last connected is no sign of the field now.
+///
+/// Expected behaviour: the lift screen is not open and the plan is not on the
+/// watch. Once the field speaks after the delivery, the plan is on the watch.
+#[test]
+fn a_plan_delivered_to_a_silent_field_is_not_on_the_watch() {
+    let facts = LinkFacts {
+        delivered_at: Some(WholeNumber(T0 + 1)),
+        ..connected()
+    };
+    let mut heard = WatchHeard::default();
+    let status = watch_status(&facts, &heard, Some(&live_plan(1)));
+    assert_eq!(status.stage, WatchStage::FieldNotOpen);
+    assert_eq!(status.action, WatchAction::SendPlanAgain);
+    assert!(!status.field_open);
+    assert!(!status.plan_on_watch);
+
+    heard.message(T0 - 50);
+    let status = watch_status(&facts, &heard, Some(&live_plan(1)));
+    assert_eq!(status.stage, WatchStage::FieldNotOpen);
+    assert_eq!(status.last_heard_at, Some(WholeNumber(T0 - 50)));
+
+    heard.message(T0 + 5);
+    let status = watch_status(&facts, &heard, Some(&live_plan(1)));
+    assert_eq!(status.stage, WatchStage::PlanOnWatch);
+    assert!(status.plan_on_watch);
+
+    let undelivered = LinkFacts {
+        delivered_at: None,
+        ..connected()
+    };
+    let status = watch_status(&undelivered, &heard, Some(&live_plan(1)));
+    assert_eq!(status.stage, WatchStage::PlanOnItsWay);
+}
+
+/// Scenario: the field spoke at `T0 + 5`, then the phone delivered a new plan
+/// at `T0 + 9` and has heard nothing since.
+///
+/// Expected behaviour: the plan on the watch is not known to be the live one.
+#[test]
+fn a_plan_delivered_after_the_field_last_spoke_is_on_its_way() {
+    let facts = LinkFacts {
+        delivered_at: Some(WholeNumber(T0 + 9)),
+        ..connected()
+    };
+    let mut heard = WatchHeard::default();
+    heard.message(T0 + 5);
+    let status = watch_status(&facts, &heard, Some(&live_plan(2)));
+    assert_eq!(status.stage, WatchStage::PlanOnItsWay);
+    assert!(status.field_open);
+}
+
+/// Scenario: the watch was heard during the lift, then went out of reach.
+///
+/// Expected behaviour: the watch is gone, with the time it was last heard;
+/// never heard, it is no watch in reach. Either way the action is to try
+/// again, or to allow nearby devices while that grant is missing.
+#[test]
+fn a_watch_gone_after_it_was_heard_says_when_it_was_last_heard() {
+    let facts = LinkFacts {
+        phase: LinkPhase::NoWatch,
+        ..LinkFacts::default()
+    };
+    let mut heard = WatchHeard::default();
+    let status = watch_status(&facts, &heard, Some(&live_plan(1)));
+    assert_eq!(status.stage, WatchStage::NoWatch);
+    assert_eq!(status.action, WatchAction::TryAgain);
+    assert_eq!(status.last_heard_at, None);
+
+    heard.message(T0 + 30);
+    let status = watch_status(&facts, &heard, Some(&live_plan(1)));
+    assert_eq!(status.stage, WatchStage::WatchGone);
+    assert_eq!(status.action, WatchAction::TryAgain);
+    assert_eq!(status.last_heard_at, Some(WholeNumber(T0 + 30)));
+    assert!(!status.field_open);
+    assert!(!status.plan_on_watch);
+
+    let ungranted = LinkFacts {
+        nearby_granted: Some(false),
+        ..facts
+    };
+    let status = watch_status(&ungranted, &heard, Some(&live_plan(1)));
+    assert_eq!(status.action, WatchAction::AllowNearby);
+}
+
+/// Scenario: the link answers unavailable, with Garmin Connect's presence
+/// unknown, then reported installed.
+///
+/// Expected behaviour: unknown reads as Garmin Connect missing, never as a
+/// guess that it is there; installed, it is not answering and can be tried
+/// again.
+#[test]
+fn an_unavailable_link_is_garmin_connect_missing_until_the_link_says_it_is_installed() {
+    let facts = LinkFacts {
+        phase: LinkPhase::Unavailable,
+        ..LinkFacts::default()
+    };
+    let heard = WatchHeard::default();
+    let status = watch_status(&facts, &heard, None);
+    assert_eq!(status.stage, WatchStage::GarminConnectMissing);
+    assert_eq!(status.action, WatchAction::Nothing);
+
+    let installed = LinkFacts {
+        garmin_connect_installed: Some(true),
+        ..facts
+    };
+    let status = watch_status(&installed, &heard, None);
+    assert_eq!(status.stage, WatchStage::GarminConnectNotAnswering);
+    assert_eq!(status.action, WatchAction::TryAgain);
+}
+
+/// Scenario: the link starting, the watch connected without the lift field,
+/// and the field open on the start screen with no lift live.
+///
+/// Expected behaviour: one stage each, and the field missing points at how to
+/// add the screens. An unknown install is not read as missing.
+#[test]
+fn starting_a_missing_field_and_an_open_field_with_no_lift_are_stages_of_their_own() {
+    let heard = WatchHeard::default();
+    for phase in [LinkPhase::Starting, LinkPhase::Stopped] {
+        let facts = LinkFacts {
+            phase,
+            ..LinkFacts::default()
+        };
+        assert_eq!(
+            watch_status(&facts, &heard, None).stage,
+            WatchStage::Starting
+        );
+    }
+
+    let missing = LinkFacts {
+        lift_field_installed: Some(false),
+        ..connected()
+    };
+    let status = watch_status(&missing, &heard, Some(&live_plan(1)));
+    assert_eq!(status.stage, WatchStage::FieldNotInstalled);
+    assert_eq!(status.action, WatchAction::HowToAddScreens);
+
+    let unknown = LinkFacts {
+        lift_field_installed: None,
+        ..connected()
+    };
+    assert_eq!(
+        watch_status(&unknown, &heard, None).stage,
+        WatchStage::FieldNotOpen
+    );
+
+    let mut spoke = WatchHeard::default();
+    spoke.message(T0 + 3);
+    let status = watch_status(&connected(), &spoke, None);
+    assert_eq!(status.stage, WatchStage::OpenNoLift);
+    assert_eq!(status.action, WatchAction::Nothing);
+    assert!(status.field_open);
+    assert!(!status.plan_on_watch);
+}
+
+/// Scenario: the athlete saves on the watch, which sends a pause and then a
+/// stop.
+///
+/// Expected behaviour: the stop clears the standing pause and reports the lift
+/// as changed, and the end stays at the pause, so the phone goes to the
+/// review and not to a paused screen.
+#[test]
+fn a_stop_after_a_pause_clears_the_pause_and_keeps_the_end() {
+    let mut session = three_sets();
+    let mut link = at_seq(0);
+    apply_event(
+        &mut session,
+        &mut link,
+        &press(1, T0 + 30, 0, Meaning::Pause),
+    );
+    assert_eq!(link.paused_at, Some(T0 + 30));
+
+    let stopped = apply_event(
+        &mut session,
+        &mut link,
+        &press(2, T0 + 40, 0, Meaning::Stop),
+    );
+    assert!(stopped.taken && stopped.changed);
+    assert_eq!(session.ended_at, Some(T0 + 30));
+    assert_eq!(link.paused_at, None);
+    assert_eq!(link.pause(&session, T0 + 10_000), None);
+
+    let again = apply_event(
+        &mut session,
+        &mut link,
+        &press(3, T0 + 50, 0, Meaning::Stop),
+    );
+    assert!(again.taken && !again.changed);
+}
+
+/// A stop made before the phone's latest moves still ends the pause, and the
+/// lift stays ended at it.
+#[test]
+fn a_stop_made_before_the_phones_moves_still_ends_the_pause() {
+    let mut session = three_sets();
+    let mut link = at_seq(0);
+    apply_event(
+        &mut session,
+        &mut link,
+        &press(1, T0 + 30, 0, Meaning::Pause),
+    );
+    link.place_no = 3;
+    link.address_no = 3;
+    let stop = apply_event(
+        &mut session,
+        &mut link,
+        &press(2, T0 + 40, 0, Meaning::Stop),
+    );
+    assert!(stop.taken && stop.changed);
+    assert_eq!(link.paused_at, None);
+    assert_eq!(session.ended_at, Some(T0 + 30));
+}
+
+/// Scenario: the watch saved, and the athlete carries on from the phone.
+///
+/// Expected behaviour: the resume is a move the watch must hear, as a place
+/// with a higher number that says the lift runs.
+#[test]
+fn a_resume_on_the_phone_after_a_watch_stop_owes_a_running_place() {
+    let mut session = three_sets();
+    let mut link = LinkState::default();
+    let plan = |session: &StrengthSession| {
+        plan_sets(
+            session,
+            WeightUnit::Kilogram,
+            &[None],
+            &EquipmentSetup::default(),
+        )
+    };
+    link.joined(&session, &plan(&session));
+    let joined = link.take_owed(&session, T0);
+    assert_eq!(joined[1]["run"], json!(1));
+
+    let stop = WatchEvent {
+        place: link.place_no,
+        ..press(1, T0 + 30, 0, Meaning::Stop)
+    };
+    apply_event(&mut session, &mut link, &stop);
+    link.phone_changed(&session, &plan(&session));
+    assert!(link.take_owed(&session, T0 + 31).is_empty());
+    let before = link.place_no;
+
+    session.resume();
+    link.phone_changed(&session, &plan(&session));
+    let owed = link.take_owed(&session, T0 + 60);
+    assert_eq!(kinds(&owed), vec!["place"]);
+    assert_eq!(owed[0]["run"], json!(1));
+    assert_eq!(owed[0]["p"], json!(before + 1));
+
+    session.stop(false, T0 + 70);
+    link.phone_changed(&session, &plan(&session));
+    assert_eq!(link.take_owed(&session, T0 + 71)[0]["run"], json!(0));
+}
+
+/// A row of three sets then a bench of two, joined by a watch, with the first
+/// row set in hand at place 1 and nothing owed.
+fn joined_row_and_bench() -> (StrengthSession, LinkState) {
+    let session = live(vec![
+        exercise(ROW, vec![planned(8, 40.0); 3], 90),
+        exercise(BENCH, vec![planned(5, 60.0); 2], 120),
+    ]);
+    let mut link = LinkState::default();
+    link.joined(&session, &plan_of(&session));
+    link.take_owed(&session, T0);
+    assert_eq!((link.place_no, link.owed), (1, Owed::Nothing));
+    (session, link)
+}
+
+fn plan_of(session: &StrengthSession) -> Vec<WatchSet> {
+    plan_sets(
+        session,
+        WeightUnit::Kilogram,
+        &[None, None],
+        &EquipmentSetup::default(),
+    )
+}
+
+/// A press the watch made at place 1, before it heard of the phone's change.
+fn made_at_place_one(meaning: Meaning) -> WatchEvent {
+    WatchEvent {
+        place: 1,
+        ..press(1, T0 + 40, 0, meaning)
+    }
+}
+
+/// Scenario: while the watch holds the first row set, the phone changes the
+/// plan, and a press the watch made before it heard of the change arrives.
+///
+/// Expected behaviour: a change that leaves every set's address naming the
+/// same set, a weight or an added last set, keeps the press: the set is done
+/// and the watch, which the new plan put back, is owed the place after it. A
+/// stop always ends the lift. A change that moves what an address names, as
+/// removing the exercise above, makes the press stale: it changes nothing and
+/// the plan and the place are owed again, and the same press sent again owes
+/// nothing more.
+#[test]
+fn a_press_made_before_a_phone_change_is_judged_by_what_it_names() {
+    type Edit = fn(&mut StrengthSession);
+    let edits: [(&str, Edit, bool); 3] = [
+        (
+            "the weight of a later set",
+            |session| {
+                session.set_weight(0, 2, Some(45.0)).unwrap();
+            },
+            true,
+        ),
+        (
+            "a set added at the end",
+            |session| session.add_set(0, None).unwrap(),
+            true,
+        ),
+        (
+            "the exercise removed",
+            |session| session.remove_exercise(0).unwrap(),
+            false,
+        ),
+    ];
+    for (name, edit, keeps) in edits {
+        let (mut session, mut link) = joined_row_and_bench();
+        edit(&mut session);
+        link.phone_changed(&session, &plan_of(&session));
+        link.take_owed(&session, T0 + 30);
+        assert!(link.place_no > 1, "{name}: the change is a move");
+
+        let before = session.clone();
+        let end = made_at_place_one(Meaning::SetEnd);
+        let applied = apply_event(&mut session, &mut link, &end);
+        assert!(applied.taken, "{name}: the press is taken");
+        let owed = link.take_owed(&session, T0 + 41);
+        if keeps {
+            assert!(applied.changed, "{name}: the set is done");
+            assert!(session.exercises[0].sets[0].done, "{name}: the set is done");
+            assert_eq!(kinds(&owed), vec!["place"], "{name}: a place is owed");
+            assert_eq!(
+                (&owed[0]["e"], &owed[0]["s"], &owed[0]["p"]),
+                (&json!(0), &json!(1), &json!(link.place_no)),
+                "{name}: the place names the set after the press"
+            );
+        } else {
+            assert!(!applied.changed, "{name}: the press changes nothing");
+            assert_eq!(session, before, "{name}: the press changes nothing");
+            assert_eq!(
+                kinds(&owed),
+                vec!["plan", "place"],
+                "{name}: the plan and place are owed again"
+            );
+            let again = apply_event(&mut session, &mut link, &end);
+            assert!(
+                !again.taken && !again.changed,
+                "{name}: a repeat is not taken"
+            );
+            assert!(
+                link.take_owed(&session, T0 + 42).is_empty(),
+                "{name}: a repeat owes nothing more"
+            );
+        }
+
+        let (mut session, mut link) = joined_row_and_bench();
+        edit(&mut session);
+        link.phone_changed(&session, &plan_of(&session));
+        let stop = apply_event(&mut session, &mut link, &made_at_place_one(Meaning::Stop));
+        assert!(stop.taken && stop.changed, "{name}: the stop is taken");
+        assert_eq!(
+            session.ended_at,
+            Some(T0 + 40),
+            "{name}: the stop ends the lift"
+        );
+    }
+}
+
+/// Scenario: the phone stopped the lift, and a resume the watch made reaches
+/// it; then the watch pauses the lift, the phone changes a weight, and the
+/// watch's resume made before it arrives.
+///
+/// Expected behaviour: the phone's stop stands. The pause the watch made ends
+/// at its resume, however late it comes.
+#[test]
+fn a_watch_resume_ends_its_own_pause_and_never_a_phone_stop() {
+    let (mut session, mut link) = joined_row_and_bench();
+    session.stop(false, T0 + 20);
+    link.phone_changed(&session, &plan_of(&session));
+    let place = link.place_no;
+    let resume = apply_event(
+        &mut session,
+        &mut link,
+        &WatchEvent {
+            place,
+            ..press(1, T0 + 30, 0, Meaning::Resume)
+        },
+    );
+    assert!(resume.taken && !resume.changed);
+    assert_eq!(session.ended_at, Some(T0 + 20));
+
+    let (mut session, mut link) = joined_row_and_bench();
+    apply_event(&mut session, &mut link, &made_at_place_one(Meaning::Pause));
+    session.set_weight(1, 1, Some(65.0)).unwrap();
+    link.phone_changed(&session, &plan_of(&session));
+    let resume = apply_event(
+        &mut session,
+        &mut link,
+        &WatchEvent {
+            place: 1,
+            ..press(2, T0 + 60, 0, Meaning::Resume)
+        },
+    );
+    assert!(resume.taken && resume.changed);
+    assert_eq!(session.ended_at, None);
+    assert_eq!(link.paused_at, None);
+}
+
+/// The directory of message files the engine owns and the phone module's and
+/// the watch's tests read.
+fn wire_dir() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../watch/garmin/wire")
+}
+
+/// A lift of `count` sets of 8 at `kg`, or of bodyweight when `kg` is none.
+fn wire_lift(count: usize, kg: Option<f64>, rest: u32) -> StrengthSession {
+    let row = match kg {
+        Some(kg) => planned(8, kg),
+        None => SessionSet {
+            reps: Some(8),
+            planned_reps: Some(8),
+            ..SessionSet::default()
+        },
+    };
+    let mut lift = exercise(BENCH, vec![row; count], rest);
+    lift.exercise_name = None;
+    live(vec![lift])
+}
+
+fn wire_link() -> LinkState {
+    LinkState {
+        last_seq: 3,
+        place_no: 2,
+        plan_rev: 1,
+        ..LinkState::default()
+    }
+}
+
+fn wire_plan(session: &StrengthSession) -> Vec<Value> {
+    let link = LinkState {
+        plan: plan_wire(&plan_sets(
+            session,
+            WeightUnit::Kilogram,
+            &[None],
+            &EquipmentSetup::default(),
+        )),
+        ..wire_link()
+    };
+    plan_messages(&session.id, T0, &link)
+}
+
+/// Scenario: each message the phone sends the watch, built from a seeded
+/// lift: a plan with weights, a bodyweight plan, a plan in two parts, a place
+/// at work, at rest and at the end, an acknowledgement and a start list.
+///
+/// Expected behaviour: each equals its file under `watch/garmin/wire`, which
+/// the phone module's and the watch's tests read in turn, so a column moved in
+/// one layer fails here, and none holds a null. `VELOQ_REWRITE_WIRE=1`
+/// rewrites the files.
+#[test]
+fn every_message_to_the_watch_equals_its_file() {
+    let mut messages: Vec<(&str, Value)> = Vec::new();
+
+    let loaded = wire_lift(3, Some(40.0), 90);
+    messages.push(("plan-weights", wire_plan(&loaded).remove(0)));
+    messages.push((
+        "plan-bodyweight",
+        wire_plan(&wire_lift(1, None, 90)).remove(0),
+    ));
+    let parts = wire_plan(&wire_lift(16, Some(31.0), 60));
+    assert_eq!(parts.len(), 2, "the long lift goes in two parts");
+    messages.push(("plan-part-0", parts[0].clone()));
+    messages.push(("plan-part-1", parts[1].clone()));
+
+    let mut session = loaded;
+    let link = wire_link();
+    session.current_exercise = Some(0);
+    session.current_set = Some(0);
+    messages.push(("place-work", place_message(&session, &link, T0 + 10)));
+    session.current_set = Some(1);
+    session.rest_started_at = Some(T0 + 40);
+    session.rest_target_secs = Some(90);
+    messages.push(("place-rest", place_message(&session, &link, T0 + 50)));
+    session.current_exercise = None;
+    session.current_set = None;
+    session.rest_started_at = None;
+    session.rest_target_secs = None;
+    session.ended_at = Some(T0 + 170);
+    messages.push(("place-end", place_message(&session, &link, T0 + 170)));
+
+    messages.push(("ack", ack_message("lift-1", 3)));
+    messages.push((
+        "start-list",
+        start_list_message(
+            &[
+                entry(StartKind::Blank, "", "Blank"),
+                entry(StartKind::Workout, "w1", "Pull day"),
+            ],
+            T0,
+        ),
+    ));
+
+    let rewrite = std::env::var_os("VELOQ_REWRITE_WIRE").is_some();
+    let dir = wire_dir();
+    if rewrite {
+        std::fs::create_dir_all(&dir).unwrap();
+    }
+    for (name, message) in &messages {
+        assert_no_null(message, name);
+        let path = dir.join(format!("{name}.json"));
+        if rewrite {
+            let text = format!("{}\n", serde_json::to_string_pretty(message).unwrap());
+            std::fs::write(&path, text).unwrap();
+        }
+        let held = std::fs::read_to_string(&path).unwrap_or_else(|_| {
+            panic!(
+                "{} is missing: run with VELOQ_REWRITE_WIRE=1",
+                path.display()
+            )
+        });
+        let held: Value = serde_json::from_str(&held).unwrap();
+        assert_eq!(
+            &held, message,
+            "{name} differs from its file: run with VELOQ_REWRITE_WIRE=1 and read the diff"
+        );
+    }
 }

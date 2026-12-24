@@ -26,6 +26,7 @@ import { usePageActions } from '../paletteActions';
 import { NAV } from '../pages';
 import { feedPageAsk } from '../feedReads';
 import { parse, type Route } from '../router';
+import { exerciseId } from '../strengthView';
 import type { RecentStore } from '../recents';
 import { carryScope } from '../scope';
 import { opening, queryFor } from '../routesList';
@@ -251,7 +252,11 @@ function OpenPalette(props: PaletteProps) {
         id: `exercise:${row.category}:${row.name}`,
         kind: 'exercise',
         label: row.displayName,
-        route: { screen: 'exercise', id: String(row.category), query: [] },
+        route: {
+          screen: 'exercise',
+          id: exerciseId({ category: row.category, name: row.name }),
+          query: [],
+        },
       })),
       ...(workouts.data?.workouts ?? [])
         .filter((row) => matchesFilter(query, [row.name]))

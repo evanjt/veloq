@@ -25,7 +25,7 @@ import {
   restoreRecordBackup,
 } from './backup/backup';
 import { engineErrorTag } from '@/shared/native/engineError';
-import { inform } from '@/shared/ui/dialog';
+import { postPanelNotice } from './notifications/panelNotice';
 import { documentFolder, ensureExcludedFolder } from '@/shared/storage/athleteDataFolders';
 import { showRestoreNotice, type RestoreReport } from './backup/restoreNotice';
 import { RESTORE_REFUSAL_KEYS, RestoreRefusedError, restoreRefusal } from './backup/restoreRefusal';
@@ -49,7 +49,10 @@ const HELD_RECORD_ZIP = 'veloq-held-import.zip';
 const HELD_SEALED_RECORD = 'veloq-held-import.sealed';
 /** Which destination a held backup was downloaded from, so what sits beside it can be offered. */
 const HELD_ORIGIN = 'veloq-held-import.from.json';
-/** The file name the held backup came with, which usually carries the day it was written. */
+/**
+ * The file name the held backup came with, which usually carries the day it was written and says
+ * whether it was a database copy.
+ */
 const HELD_NAME = 'veloq-held-import.name';
 /** Present once a launch has asked for the held backup's key, so later launches do not ask. */
 const HELD_ASKED = 'veloq-held-import.asked';
@@ -58,6 +61,8 @@ const HELD_ASKED = 'veloq-held-import.asked';
 interface HeldOrigin {
   carrierId: string;
   entryId: string;
+  /** Whether no backup the destination listed was later, as read when it was downloaded. */
+  newest?: boolean;
 }
 
 function heldUri(name: string): string | null {
@@ -88,6 +93,24 @@ export async function discardHeldImport(): Promise<void> {
     const docs = FileSystem.documentDirectory;
     if (docs) await FileSystem.deleteAsync(`${docs}${name}`, { idempotent: true });
   }
+  notifyHeldImportChanged();
+}
+
+const heldImportListeners = new Set<() => void>();
+
+/**
+ * Hear every move of the held file: marked as waiting for its key, answered, or discarded. A card
+ * that shows it reads the state again on each, so it never outlives a discard made elsewhere.
+ */
+export function onHeldImportChanged(listener: () => void): () => void {
+  heldImportListeners.add(listener);
+  return () => {
+    heldImportListeners.delete(listener);
+  };
+}
+
+function notifyHeldImportChanged(): void {
+  heldImportListeners.forEach((listener) => listener());
 }
 
 /** Whether a file of this name is held for sign-in rather than refused while signed out. */
@@ -155,7 +178,7 @@ export async function holdImportWhileSignedOut(
     await discardHeldImport();
     await FileSystem.moveAsync({ from: recordUri, to: sealed ? sealedUri : zipUri });
     const nameUri = heldUri(HELD_NAME);
-    if (sealed && nameUri) {
+    if (nameUri) {
       await FileSystem.writeAsStringAsync(nameUri, fileName, {
         encoding: FileSystem.EncodingType.UTF8,
       });
@@ -181,7 +204,8 @@ async function restoreHeld(
   jsonUri: string,
   zipUri: string,
   sealedUri: string,
-  silent: boolean
+  silent: boolean,
+  newest: boolean | undefined
 ): Promise<RestoreReport | null> {
   if (await exists(jsonUri)) {
     const json = await FileSystem.readAsStringAsync(jsonUri, {
@@ -191,8 +215,8 @@ async function restoreHeld(
     if ('refusal' in result) throw new RestoreRefusedError(result.refusal);
     return result.drops;
   }
-  if (await exists(zipUri)) return restoreRecordBackup(zipUri, { silent });
-  if (await exists(sealedUri)) return restoreRecordBackup(sealedUri, { silent });
+  if (await exists(zipUri)) return restoreRecordBackup(zipUri, { silent, newest });
+  if (await exists(sealedUri)) return restoreRecordBackup(sealedUri, { silent, newest });
   return null;
 }
 
@@ -204,6 +228,32 @@ function refusesAgain(error: unknown): boolean {
     refusal === 'missing' ||
     engineErrorTag(error) === 'ParseError'
   );
+}
+
+/** Whether the held backup is a database copy, which the name it was held under says. */
+async function heldIsDatabaseCopy(): Promise<boolean> {
+  const nameUri = heldUri(HELD_NAME);
+  if (!nameUri || !(await exists(nameUri))) return false;
+  const name = await FileSystem.readAsStringAsync(nameUri, {
+    encoding: FileSystem.EncodingType.UTF8,
+  });
+  return backupExtension(name) === '.veloqdb';
+}
+
+/** Whether the held backup was the newest at its destination, undefined for a file with none. */
+async function heldNewest(): Promise<boolean | undefined> {
+  const originUri = heldUri(HELD_ORIGIN);
+  if (!originUri || !(await exists(originUri))) return undefined;
+  try {
+    const stored = await FileSystem.readAsStringAsync(originUri, {
+      encoding: FileSystem.EncodingType.UTF8,
+    });
+    const { newest } = JSON.parse(stored) as HeldOrigin;
+    return typeof newest === 'boolean' ? newest : undefined;
+  } catch {
+    // empty-on-error: an origin that does not parse proves nothing about the destination.
+    return undefined;
+  }
 }
 
 /** Offer what the held sealed record's destination keeps beside it, once it is restored. */
@@ -287,10 +337,12 @@ export async function heldImportWaiting(): Promise<WaitingHeldImport | null> {
 export async function enterKeyForHeldImport(t: TFunction): Promise<boolean> {
   const askedUri = heldUri(HELD_ASKED);
   if (askedUri) await FileSystem.deleteAsync(askedUri, { idempotent: true });
-  return applyHeldImport(t);
+  // The athlete tapped this and watched the sheet open, so a cancel is their answer and is not
+  // asked about again.
+  return applyHeldImport(t, { retrySheet: false });
 }
 
-async function applyHeld(t: TFunction): Promise<boolean> {
+async function applyHeld(t: TFunction, retrySheet: boolean): Promise<boolean> {
   if (importWaitsForSignIn()) return false;
   const jsonUri = heldUri(HELD_LEGACY_JSON);
   const zipUri = heldUri(HELD_RECORD_ZIP);
@@ -302,18 +354,19 @@ async function applyHeld(t: TFunction): Promise<boolean> {
   // already held, and leaves the file waiting for the athlete to enter the key or discard it.
   const askedUri = heldUri(HELD_ASKED);
   const silent = askedUri ? await exists(askedUri) : true;
+  const newest = await heldNewest();
   let drops: RestoreReport | null;
   try {
     try {
-      drops = await restoreHeld(jsonUri, zipUri, sealedUri, silent);
+      drops = await restoreHeld(jsonUri, zipUri, sealedUri, silent, newest);
     } catch (error) {
       if (restoreRefusal(error) !== 'recoveryKeyNeeded') throw error;
-      if (silent) return waitForKey(askedUri);
+      if (silent || !retrySheet) return waitForKey(askedUri);
       // The recovery key sheet opens over whatever the launch is still showing, and a
       // launch straight out of sign-in can be mid-transition, so the sheet closes unanswered.
       // The file is asked about once more after the transition, never given up on first.
       await new Promise<void>((resolve) => setTimeout(resolve, KEY_SHEET_RETRY_MS));
-      drops = await restoreHeld(jsonUri, zipUri, sealedUri, false);
+      drops = await restoreHeld(jsonUri, zipUri, sealedUri, false, newest);
     }
   } catch (error) {
     // A record the restore refused for what it holds is refused again on every
@@ -326,9 +379,10 @@ async function applyHeld(t: TFunction): Promise<boolean> {
       await discardHeldImport().catch(() => {});
       markPlatformRecordAnswered();
     }
-    inform({
+    void postPanelNotice({
+      id: 'held-import-not-restored',
       title: t('backup.notRestoredTitle'),
-      message: t(RESTORE_REFUSAL_KEYS[restoreRefusal(error)]),
+      body: t(RESTORE_REFUSAL_KEYS[restoreRefusal(error)]),
     });
     return true;
   }
@@ -336,12 +390,13 @@ async function applyHeld(t: TFunction): Promise<boolean> {
   // A sealed record with no origin was picked, so it came alone. Read before the discard.
   const originUri = heldUri(HELD_ORIGIN);
   const alone = (await exists(sealedUri)) && !(originUri && (await exists(originUri)));
+  const databaseCopy = await heldIsDatabaseCopy();
   await offerBesideHeld(sealedUri).catch((error) => log.warn('Held import not offered:', error));
   await discardHeldImport().catch((error) => log.warn('Held import not deleted:', error));
   // The athlete chose this backup, which answers the one restore a first
   // signed-in launch offers.
   markPlatformRecordAnswered();
-  showRestoreNotice(drops, t, { alone });
+  showRestoreNotice({ ...drops, databaseCopy }, t, { alone });
   return true;
 }
 
@@ -352,9 +407,13 @@ let applying: Promise<boolean> | null = null;
  * Resolves true when one was held, whether it was placed or refused, and false
  * when none is or the engine is still closed, which keeps it for a later launch.
  */
-export function applyHeldImport(t: TFunction): Promise<boolean> {
-  applying ??= applyHeld(t).finally(() => {
+export function applyHeldImport(
+  t: TFunction,
+  { retrySheet = true }: { retrySheet?: boolean } = {}
+): Promise<boolean> {
+  applying ??= applyHeld(t, retrySheet).finally(() => {
     applying = null;
+    notifyHeldImportChanged();
   });
   return applying;
 }

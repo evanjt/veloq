@@ -80,6 +80,8 @@ interface StrengthNowBarProps {
   onAdjustRest: (direction: 1 | -1) => void;
   onFinish: () => void;
   onAddExercise: () => void;
+  /** An overlay covers the bar: hide it from screen readers while it is up. */
+  covered: boolean;
 }
 
 /**
@@ -92,7 +94,12 @@ export function StrengthNowBar(props: StrengthNowBarProps) {
   const palette = isDark ? darkColors : colors;
   const bottomClearance = useBottomClearance();
   return (
-    <View style={{ paddingBottom: bottomClearance }}>
+    <View
+      testID="strength-now"
+      style={{ paddingBottom: bottomClearance }}
+      accessibilityElementsHidden={props.covered}
+      importantForAccessibility={props.covered ? 'no-hide-descendants' : 'auto'}
+    >
       <View testID="strength-now-bar" style={[styles.bar, { borderTopColor: palette.border }]}>
         <Phase {...props} />
       </View>

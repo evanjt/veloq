@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use super::{Batch, Progress, read_file};
+use super::{Batch, Halt, Progress, read_file};
 use crate::persistence::archive_import::{FitOutcome, Prepared, RideImport, import_rides_until};
 use crate::persistence::import_runs::Outcome;
 
@@ -18,15 +18,23 @@ use crate::persistence::import_runs::Outcome;
 ///
 /// Fails when the library is closed or the archive cannot be read as the form
 /// `prepared` says.
-pub(crate) fn rides(install: u64, path: &Path, prepared: &Prepared) -> Result<RideImport, String> {
+/// On a failure it also says what the batches already written stored.
+pub(crate) fn rides(
+    install: u64,
+    path: &Path,
+    prepared: &Prepared,
+) -> Result<RideImport, (String, Progress)> {
     let db_path = crate::error::with_reader(|conn| conn.path().map(str::to_string))
-        .map_err(|e| e.to_string())?
+        .map_err(|e| (e.to_string(), Progress::default()))?
         .filter(|path| !path.is_empty())
-        .ok_or("The library is not open")?;
-    let conn = crate::persistence::seal::pack_run::open_run_connection(&db_path)?;
+        .ok_or_else(|| ("The library is not open".to_string(), Progress::default()))?;
+    let conn = crate::persistence::seal::pack_run::open_run_connection(&db_path)
+        .map_err(|why| (why, Progress::default()))?;
     let mut progress = Progress::default();
     let mut batch = Batch::default();
     let mut closed = false;
+    let mut halt = None;
+    let mut decoded_ok = 0u32;
     let stop = || crate::persistence::engine_install() != install;
     let done = import_rides_until(
         &conn,
@@ -42,28 +50,63 @@ pub(crate) fn rides(install: u64, path: &Path, prepared: &Prepared) -> Result<Ri
                 None,
                 &mut progress,
                 &batch.index,
+                &mut batch.firsts,
+                &mut batch.wellness,
             );
             let outcome = match &decoded {
-                Some(decoded) if decoded.prepared.is_ok() => FitOutcome::Stored,
+                Some(decoded) if decoded.prepared.is_ok() => {
+                    decoded_ok += 1;
+                    FitOutcome::Stored
+                }
                 Some(_) => FitOutcome::Refused,
                 None if record.outcome == Outcome::Held => FitOutcome::Skipped,
                 None => FitOutcome::Refused,
             };
             batch.push(record, decoded, held);
-            if batch.is_full() && batch.finish(install, None, &mut progress).is_err() {
+            if batch.is_full()
+                && let Err(stopped) = batch.finish(install, None, &mut progress)
+            {
                 closed = true;
+                halt = Some(stopped);
                 return FitOutcome::Refused;
             }
             outcome
         },
         &stop,
-    )?;
-    closed |= batch.finish(install, None, &mut progress).is_err();
-    batch.condition(install);
-    if closed {
-        return Err("The library closed during the import".to_string());
+    )
+    .map_err(|why| {
+        let stored = Progress {
+            stored: progress.stored,
+            ..Progress::default()
+        };
+        (why, stored)
+    })?;
+    if let Err(stopped) = batch.finish(install, None, &mut progress) {
+        closed = true;
+        halt.get_or_insert(stopped);
     }
-    Ok(done)
+    batch.condition(install);
+    let kept = Progress {
+        stored: progress.stored,
+        ..Progress::default()
+    };
+    if halt == Some(Halt::Storage) {
+        return Err((
+            crate::persistence::archive_import::storage_error("the library is full"),
+            kept,
+        ));
+    }
+    if closed {
+        return Err(("The library closed during the import".to_string(), kept));
+    }
+    // A decoded file counts as stored only once its batch has written it, and
+    // a file the library already held or could not store is counted as that.
+    let unplaced = decoded_ok.saturating_sub(progress.stored + progress.already_stored);
+    Ok(RideImport {
+        stored: done.stored - decoded_ok.min(done.stored) + progress.stored,
+        skipped: done.skipped + progress.already_stored,
+        refused: done.refused + unplaced,
+    })
 }
 
 /// What a library import counts as the job's progress.

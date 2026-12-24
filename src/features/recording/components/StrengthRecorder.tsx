@@ -1,12 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Stack } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
 import { readPlannedWorkout } from '@/features/recording/lib/plannedWorkout';
 import { engineLineText } from '@/features/recording/lib/planFollow';
 import { useForgottenWorkout } from '@/features/recording/hooks/useForgottenWorkout';
-import { useStrengthStartWatch } from '@/features/recording/hooks/useStrengthWatch';
+import {
+  useStrengthPausedWatch,
+  useStrengthStartWatch,
+  useWatchSheet,
+} from '@/features/recording/hooks/useStrengthWatch';
 import { useLiveStrengthSession } from '@/features/recording/hooks/useLiveStrengthSession';
+import {
+  getStrengthWatchView,
+  subscribeStrengthWatch,
+} from '@/features/recording/lib/strengthWatch';
 import { manualPrefill } from '@/features/recording/lib/strengthFinishAsk';
 import type { ActivityType } from '@/types';
 import { fitness, type FfiLiveStrengthSession } from 'veloqrs';
@@ -14,10 +22,12 @@ import { formatLocalDate } from '@/shared/time/localDay';
 import { lineStrengthStart } from '@/features/recording/lib/recordEntry';
 
 import { ManualEntry } from './ManualEntry';
+import { WatchBadge } from './StrengthLiveHeader';
 import type { ManualPrefill } from './ManualEntryForm';
 import { StrengthLiveSession } from './StrengthLiveSession';
 import { StrengthReview } from './StrengthReview';
 import { StrengthStart } from './StrengthStart';
+import { StrengthWatchPaused } from './StrengthWatchPaused';
 
 /**
  * The strength recorder: the start screen with no session, the session screen while one is live
@@ -36,8 +46,22 @@ export function StrengthRecorder({
   const { t } = useTranslation();
   const live = useLiveStrengthSession();
   useStrengthStartWatch(live);
+  useStrengthPausedWatch(live);
   // The live screen sets its own header title and actions, and options set by one screen outlive
   // it, so the start screen and the review set them back to the sport's title with no actions.
+  const watchMark = useSyncExternalStore(subscribeStrengthWatch, getStrengthWatchView).mark;
+  const openWatchSheet = useWatchSheet(false);
+  const startHeader = (
+    <Stack.Screen
+      options={{
+        headerTitle: t(`activityTypes.${activityType}`, activityType),
+        headerRight: () =>
+          watchMark ? (
+            <WatchBadge mark={watchMark} onPress={openWatchSheet} testID="strength-start-watch" />
+          ) : null,
+      }}
+    />
+  );
   const plainHeader = (
     <Stack.Screen
       options={{
@@ -68,14 +92,35 @@ export function StrengthRecorder({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- The line starts the session once, on arrival.
   }, []);
   // The manual form, opened from the start screen or in place of a workout with no set done.
-  const [manual, setManual] = useState<{ prefill?: ManualPrefill } | null>(null);
+  const [manual, setManual] = useState<{
+    prefill?: ManualPrefill;
+    pairedEventId?: number | undefined;
+  } | null>(null);
   const logManually = (session: FfiLiveStrengthSession, finishedAt: number) => {
     setManual({
       prefill: manualPrefill(session, finishedAt, t('strength.recorder.reviewName')),
+      pairedEventId: session.pairedEventId ?? undefined,
     });
     live.discard();
   };
   useForgottenWorkout(live, logManually);
+  const [finishingPause, setFinishingPause] = useState(false);
+
+  if (live.session && live.session.endedAt != null && live.session.watchPausedAt != null) {
+    if (!finishingPause) {
+      return (
+        <>
+          {plainHeader}
+          <StrengthWatchPaused
+            offered={live.session.watchFinishOffered}
+            onFinish={() => setFinishingPause(true)}
+            onResume={() => live.edit({ kind: 'Resume' })}
+            onReread={live.refresh}
+          />
+        </>
+      );
+    }
+  }
 
   if (live.session && live.session.endedAt != null) {
     return (
@@ -85,9 +130,11 @@ export function StrengthRecorder({
           session={live.session}
           finishedAt={live.session.endedAt}
           activityType={activityType}
-          pairedEventId={pairedEventId}
           lineId={lineId}
-          onBack={() => live.edit({ kind: 'Resume' })}
+          onBack={() => {
+            setFinishingPause(false);
+            live.edit({ kind: 'Resume' });
+          }}
         />
       </>
     );
@@ -98,7 +145,7 @@ export function StrengthRecorder({
         {plainHeader}
         <ManualEntry
           activityType={activityType}
-          pairedEventId={pairedEventId}
+          pairedEventId={manual.pairedEventId ?? pairedEventId}
           lineId={lineId}
           prefill={manual.prefill}
           unsaved={manual.prefill != null}
@@ -109,12 +156,16 @@ export function StrengthRecorder({
   if (!live.session) {
     return (
       <>
-        {plainHeader}
+        {startHeader}
         <StrengthStart
           onLogPast={() => setManual({})}
           start={live.start}
           refused={live.refused}
-          plan={plan ? { ...plan, start: live.startFromPlan } : null}
+          plan={
+            plan
+              ? { ...plan, start: (lines) => live.startFromPlan(lines, pairedEventId, lineId) }
+              : null
+          }
         />
       </>
     );

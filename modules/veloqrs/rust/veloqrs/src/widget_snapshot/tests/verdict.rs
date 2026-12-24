@@ -16,6 +16,7 @@ fn week(count: u32, total_duration: f64, total_tss: f64) -> FfiPeriodStats {
         total_duration,
         total_distance: 0.0,
         total_tss,
+        loadless_count: 0,
     }
 }
 
@@ -58,10 +59,12 @@ fn context() -> FfiWidgetContext {
             enabled: true,
             hero_metric: "fitness".to_string(),
             show_sparkline: false,
+            show_fatigue_line: false,
             supporting_metrics: ["form", "hrv", "rhr", "thresholdPace"]
                 .iter()
                 .map(|s| s.to_string())
                 .collect(),
+            period: "1m".to_string(),
         }),
         ..Default::default()
     }
@@ -346,6 +349,7 @@ mod card_parity {
             total_duration: 3600.0,
             total_distance: 0.0,
             total_tss: 50.0,
+            loadless_count: 0,
         }
     }
 
@@ -487,7 +491,9 @@ mod pace_one_source {
                 enabled: true,
                 hero_metric: "fitness".to_string(),
                 show_sparkline: true,
+                show_fatigue_line: false,
                 supporting_metrics: vec!["thresholdPace".to_string(), "css".to_string()],
+                period: "1m".to_string(),
             }),
             ..Default::default()
         };

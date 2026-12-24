@@ -255,8 +255,20 @@ pub(crate) fn unzip_fit(zipped: &[u8]) -> Result<Option<Vec<u8>>, NetError> {
                 .name()
                 .is_ok_and(|n| n.to_ascii_lowercase().ends_with(".fit"))
         {
+            // The cap is the import's own, so an entry the import would refuse
+            // is refused here too, before it is held whole.
+            let limit = veloq_import::walk::MAX_ENTRY_BYTES;
             let mut fit = Vec::new();
-            entry.read_to_end(&mut fit).map_err(|e| decode(&e))?;
+            entry
+                .by_ref()
+                .take(limit + 1)
+                .read_to_end(&mut fit)
+                .map_err(|e| decode(&e))?;
+            if fit.len() as u64 > limit {
+                return Err(NetError::Decode(format!(
+                    "download zip: the .fit entry is larger than {limit} bytes"
+                )));
+            }
             return Ok(Some(fit));
         }
     }

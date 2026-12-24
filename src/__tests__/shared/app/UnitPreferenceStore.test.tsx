@@ -39,7 +39,6 @@ import {
 } from '@/features/settings/stores/MapPreferencesContext';
 import { useHeatmapPreference } from '@/features/maps/stores/HeatmapPreferenceStore';
 import { useSensorStore } from '@/features/sensors/store';
-import { useComputedFigures } from '@/features/settings/hooks/useComputedFigures';
 import { useFormDisplay } from '@/features/settings/hooks/useFormDisplay';
 import { useTileCacheSettings } from '@/features/maps/lib/storage/tileCacheSettings';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
@@ -400,7 +399,9 @@ const DEFAULT_SUMMARY_CARD: SummaryCardPreferences = {
   enabled: true,
   heroMetric: 'fitness',
   showSparkline: true,
+  showFatigueLine: false,
   supportingMetrics: ['ftp', 'weekHours', 'weight'],
+  period: '1m',
 };
 
 const mapWrapper = ({ children }: { children: React.ReactNode }) =>
@@ -1121,12 +1122,49 @@ describe('preferenceStores', () => {
           enabled: false,
           heroMetric: 'hrv',
           showSparkline: false,
+          showFatigueLine: true,
           supportingMetrics: ['hrv', 'rhr'],
+          period: '3m',
         };
         (settings.getSummaryCardChoice as jest.Mock).mockReturnValueOnce(stored);
         await initialiseDashboardPreferences();
         expect(useDashboardPreferences.getState().summaryCard).toEqual(stored);
         expect(useDashboardPreferences.getState().isInitialised).toBe(true);
+      });
+
+      it('starts with the fatigue line off', () => {
+        expect(useDashboardPreferences.getState().summaryCard.showFatigueLine).toBe(false);
+      });
+
+      it('reads a stored choice from before the fatigue line as off and keeps its other fields', async () => {
+        (settings.getSummaryCardChoice as jest.Mock).mockReturnValueOnce({
+          enabled: false,
+          heroMetric: 'hrv',
+          showSparkline: false,
+          supportingMetrics: ['rhr'],
+        });
+        await initialiseDashboardPreferences();
+        expect(useDashboardPreferences.getState().summaryCard).toEqual({
+          enabled: false,
+          heroMetric: 'hrv',
+          showSparkline: false,
+          showFatigueLine: false,
+          supportingMetrics: ['rhr'],
+          period: '1m',
+        });
+      });
+
+      it('reads a period the card does not offer as one month', async () => {
+        (settings.getSummaryCardChoice as jest.Mock).mockReturnValueOnce({
+          enabled: true,
+          heroMetric: 'fitness',
+          showSparkline: true,
+          showFatigueLine: false,
+          supportingMetrics: ['ftp'],
+          period: 'all',
+        });
+        await initialiseDashboardPreferences();
+        expect(useDashboardPreferences.getState().summaryCard.period).toBe('1m');
       });
 
       it('draws the default card when the engine has no answer', async () => {
@@ -1146,6 +1184,15 @@ describe('preferenceStores', () => {
     });
 
     describe('persistence', () => {
+      it('stores the fatigue line choice through the engine', () => {
+        useDashboardPreferences.getState().setSummaryCardPreferences({ showFatigueLine: true });
+        expect(settings.setSummaryCardChoice).toHaveBeenCalledWith({
+          ...DEFAULT_SUMMARY_CARD,
+          showFatigueLine: true,
+        });
+        expect(useDashboardPreferences.getState().summaryCard.showFatigueLine).toBe(true);
+      });
+
       it('stores an edit through the engine', () => {
         useDashboardPreferences.getState().setSummaryCardPreferences({ heroMetric: 'form' });
         expect(settings.setSummaryCardChoice).toHaveBeenCalledWith({
@@ -1316,7 +1363,6 @@ describe('a choice the engine refuses', () => {
 
   it.each([
     ['form display', useFormDisplay as () => [unknown, (v: never) => Promise<void>], 'percent'],
-    ['computed figures', useComputedFigures as () => [unknown, (v: never) => Promise<void>], false],
   ])('leaves %s on its stored value', async (_name, useChoice, next) => {
     const { result } = renderHook(() => useChoice());
     await settle();

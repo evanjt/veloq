@@ -64,6 +64,38 @@ pub struct HealthPlatformDay {
     pub steps: Option<f64>,
 }
 
+/// A platform total of zero seconds is the platform saying the day holds no
+/// sleep, which a corrected read of the nights gives a day an earlier read
+/// filed a part of one under. Clears the source's stored total of each such
+/// day and keeps the day only where it gives another figure or held a row, so
+/// a day that held nothing is not made.
+fn clear_zero_sleep(
+    conn: &rusqlite::Connection,
+    source: crate::persistence::wellness_resolve::Source,
+    days: Vec<super::wellness_store::UpstreamDay>,
+) -> SqlResult<Vec<super::wellness_store::UpstreamDay>> {
+    let mut clear = conn.prepare_cached(
+        "UPDATE wellness_upstream SET sleep_secs = NULL
+         WHERE date = ?1 AND source = ?2 AND sleep_secs IS NOT NULL",
+    )?;
+    let mut kept = Vec::with_capacity(days.len());
+    for mut day in days {
+        if day.sleep_secs == Some(0) {
+            day.sleep_secs = None;
+            let cleared = clear.execute(rusqlite::params![day.date, source.as_str()])? > 0;
+            let gives = day.hrv.is_some()
+                || day.resting_hr.is_some()
+                || day.weight.is_some()
+                || day.steps.is_some();
+            if !cleared && !gives {
+                continue;
+            }
+        }
+        kept.push(day);
+    }
+    Ok(kept)
+}
+
 /// The HRV methods a day can be stored under. RMSSD and SDNN are on different
 /// scales, so a trend never mixes them.
 fn known_hrv_method(method: Option<&str>) -> Option<&'static str> {
@@ -216,7 +248,8 @@ impl PersistentEngine {
         super::wellness_store::write_intervals_days(&tx, rows)?;
         tx.commit()?;
         // A library that now holds intervals.icu wellness shows none of
-        // Veloq's figures, as one that holds an intervals.icu activity.
+        // Veloq's zone times on the rides it serves, as one that holds an
+        // intervals.icu activity.
         let rewritten = self.drop_veloq_figures()?;
         for metric in rewritten {
             self.cache_metrics(metric);
@@ -229,13 +262,13 @@ impl PersistentEngine {
     /// VO2max and body fat, and each of Garmin's answers for the day whole.
     /// Garmin names no HRV method. Every other source's
     /// values for the day stay as they are, and the day shows each group from
-    /// the first source in the order that holds it. Returns the days written.
+    /// the first source in the order that holds it. Returns the dates whose shown day changed.
     pub fn store_garmin_vitals(
         &mut self,
         days: &[crate::net::garmin::wellness::GarminDay],
-    ) -> SqlResult<usize> {
+    ) -> SqlResult<Vec<String>> {
         if days.is_empty() {
-            return Ok(0);
+            return Ok(Vec::new());
         }
         let upstream: Vec<_> = days
             .iter()
@@ -255,13 +288,13 @@ impl PersistentEngine {
             })
             .collect();
         let tx = crate::persistence::WriteTxn::begin(&self.db)?;
-        super::wellness_store::write_upstream_days(
+        let changed = super::wellness_store::write_upstream_days(
             &tx,
             crate::persistence::wellness_resolve::Source::GARMIN,
             &upstream,
         )?;
         tx.commit()?;
-        Ok(days.len())
+        Ok(changed)
     }
 
     /// Store the days a health platform measured, each figure replacing the
@@ -303,6 +336,7 @@ impl PersistentEngine {
             })
             .collect();
         let tx = crate::persistence::WriteTxn::begin(&self.db)?;
+        let upstream = clear_zero_sleep(&tx, source, upstream)?;
         let changed = super::wellness_store::write_merged_days(&tx, source, &upstream)?;
         tx.commit()?;
         Ok(changed)
@@ -417,6 +451,45 @@ fn series_delta(series: &[i32]) -> Option<i32> {
         (Some(first), Some(last)) if series.len() >= 2 => Some(last - first),
         _ => None,
     }
+}
+
+/// The least span a fitness or fatigue plot draws, in CTL points: a steady
+/// month then stays in the middle of the plot rather than filling it.
+pub(crate) const LOAD_PLOT_SPAN: i32 = 10;
+
+/// The least span an HRV plot draws, in milliseconds, which moves more day to
+/// day than training load does.
+pub(crate) const HRV_PLOT_SPAN: i32 = 20;
+
+/// The limits a plot of `values` draws between: the lowest and highest value
+/// rounded outward to whole numbers, widened to `min_span` when they are
+/// closer, the odd spare point on top, never below zero, with a midpoint only
+/// where it is whole. `None` with no finite value.
+pub(crate) fn plot_scale(values: &[f64], min_span: i32) -> Option<crate::FfiPlotScale> {
+    let finite = values.iter().copied().filter(|v| v.is_finite());
+    let (min, max) = finite.fold(None, |range: Option<(f64, f64)>, v| match range {
+        None => Some((v, v)),
+        Some((lo, hi)) => Some((lo.min(v), hi.max(v))),
+    })?;
+    let (mut low, mut high) = (min.floor() as i32, max.ceil() as i32);
+    let spare = min_span - (high - low);
+    if spare > 0 {
+        low -= spare / 2;
+        high += spare - spare / 2;
+    }
+    // Widening never takes a measure below zero, unless a value already is.
+    let floor = (min.floor() as i32).min(0);
+    if low < floor {
+        high += floor - low;
+        low = floor;
+    }
+    let mid = ((low + high) % 2 == 0).then_some((low + high) / 2);
+    Some(crate::FfiPlotScale { low, high, mid })
+}
+
+/// A load to one decimal, the precision its plot is drawn at.
+fn one_decimal(v: f64) -> f64 {
+    (v * 10.0).round() / 10.0
 }
 
 /// Indices of the days whose load rose over the day before by more than
@@ -560,13 +633,11 @@ pub(crate) mod pooled {
     use rusqlite::{Connection, Result as SqlResult, params};
 
     use crate::form::{FORM_ZONE_EDGES, form_reading, form_text, form_zone, load_text};
-    use crate::persistence::fitness::fitness_series::{
-        SOURCE_SERVER_AND_VELOQ, UnservedShare, hide_veloq_fold, use_computed_figures,
-    };
 
     use super::{
-        WellnessRow, finite, forward_fill, forward_fill_round, iso_days_after, iso_days_before,
-        read_days, rise_days, series_delta, sport_load,
+        HRV_PLOT_SPAN, LOAD_PLOT_SPAN, WellnessRow, finite, forward_fill, forward_fill_round,
+        iso_days_after, iso_days_before, one_decimal, plot_scale, read_days, rise_days,
+        series_delta, sport_load,
     };
 
     /// The window's days with how much of it the stored rows cover, as the
@@ -617,8 +688,7 @@ pub(crate) mod pooled {
     }
 
     /// Stored wellness days over an inclusive date window, oldest first, with
-    /// the per-sport loads lifted out of each stored body, and the share of
-    /// the rides intervals.icu does not serve added to its figures.
+    /// the per-sport loads lifted out of each stored body.
     pub(crate) fn wellness_days(
         conn: &Connection,
         oldest: &str,
@@ -673,28 +743,6 @@ pub(crate) mod pooled {
         })?;
         let mut days = rows.collect::<SqlResult<Vec<_>>>()?;
         attach_garmin_figures(conn, oldest, newest, &mut days)?;
-        let show = use_computed_figures(conn);
-        let share = UnservedShare::read(conn, newest)?;
-        for day in &mut days {
-            hide_veloq_fold(
-                show,
-                &mut day.source,
-                &mut day.ctl,
-                &mut day.atl,
-                &mut day.ramp_rate,
-            );
-            if let Some(share) = &share
-                && share.add(
-                    &day.date,
-                    day.source.as_deref(),
-                    &mut day.ctl,
-                    &mut day.atl,
-                    &mut day.ramp_rate,
-                )
-            {
-                day.source = Some(SOURCE_SERVER_AND_VELOQ.to_string());
-            }
-        }
         Ok(days)
     }
 
@@ -759,10 +807,7 @@ pub(crate) mod pooled {
         days: u32,
         today: &str,
     ) -> SqlResult<Option<crate::FfiHrvTrend>> {
-        let window: Vec<WellnessRow> = stored_window_to(conn, days, today)?
-            .into_iter()
-            .map(|(row, _)| row)
-            .collect();
+        let window: Vec<WellnessRow> = stored_window_to(conn, days, today)?;
         // A decline is two days running, so the pair the flag reads has to be
         // two days running. Rows either side of a gap are adjacent in the
         // array and days apart on the calendar.
@@ -788,7 +833,10 @@ pub(crate) mod pooled {
         };
 
         let latest = *values.last().unwrap_or(&0.0);
+        let (sources, method) = hrv_origin(conn, &readings)?;
         Ok(Some(crate::FfiHrvTrend {
+            sources,
+            method,
             label: label.to_string(),
             reason: reason.to_string(),
             avg,
@@ -815,6 +863,41 @@ pub(crate) mod pooled {
         }))
     }
 
+    /// The sources and the method of the readings a trend used, read from the
+    /// day each reading was resolved from, so a ranking never names a source
+    /// that gave none of them.
+    fn hrv_origin(
+        conn: &Connection,
+        readings: &[(&str, f64)],
+    ) -> SqlResult<(
+        Vec<crate::persistence::library_sources::FfiSourceKind>,
+        Option<String>,
+    )> {
+        let mut stmt = conn.prepare("SELECT hrv_from, hrv_method FROM wellness WHERE date = ?")?;
+        let mut sources = Vec::new();
+        let mut method = None;
+        for (date, _) in readings {
+            let row = stmt.query_row([date], |r| {
+                Ok((
+                    r.get::<_, Option<String>>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                ))
+            });
+            let row = rusqlite::OptionalExtension::optional(row)?;
+            let Some((from, day_method)) = row else {
+                continue;
+            };
+            if let Some(kind) = kind_of(from)
+                && !sources.contains(&kind)
+            {
+                sources.push(kind);
+            }
+            method = method.or(day_method);
+        }
+        sources.sort_by_key(|kind| kind.as_str());
+        Ok((sources, method))
+    }
+
     /// The summary card's five numbers and five glyphs.
     ///
     /// Each metric takes its baseline from its own nearest row, inside a
@@ -832,10 +915,27 @@ pub(crate) mod pooled {
         let mut summary: crate::FfiWellnessSummary = w.into();
         summary.form_zone =
             form.and_then(|f| form_zone(f, fitness, as_percent).map(str::to_string));
+        summary.hrv_source = latest_hrv_source(conn);
         summary.form_text = form.and_then(|f| form_text(f, fitness, as_percent));
         summary.form_previous_text =
             form_previous.and_then(|f| form_text(f, fitness_previous, as_percent));
         summary
+    }
+
+    /// The source of the newest stored HRV reading, as the card's hero names it.
+    fn latest_hrv_source(
+        conn: &Connection,
+    ) -> Option<crate::persistence::library_sources::FfiSourceKind> {
+        let word: Option<String> = conn
+            .query_row(
+                "SELECT hrv_from FROM wellness WHERE hrv IS NOT NULL
+                 ORDER BY date DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .ok()
+            .flatten();
+        kind_of(word)
     }
 
     /// Wellness values with the baselines used by native widget composition.
@@ -845,15 +945,21 @@ pub(crate) mod pooled {
             return crate::WidgetWellnessSummary::default();
         };
 
-        let fitness = latest.ctl.map(f64::round);
-        let fatigue = latest.atl.map(f64::round);
+        // One row answers for both loads: the newest day holding both, the
+        // reading the sparkline's end names too. Form is a
+        // difference, so mixing two days into it would compare a number
+        // against one that never existed, and a newest day holding only a
+        // resting heart rate must not blank the card.
+        let reading = rows.iter().find(|r| r.ctl.is_some() && r.atl.is_some());
+        let load_date = reading.map_or(latest.date.as_str(), |r| r.date.as_str());
+        let fitness = reading.and_then(|r| r.ctl).map(f64::round);
+        let fatigue = reading.and_then(|r| r.atl).map(f64::round);
 
         let form = fitness.zip(fatigue).map(|(c, a)| c - a);
 
-        // One row answers for both loads, the way the card's own baseline does:
-        // form is a difference, so mixing two days into it would compare a
-        // number against one that never existed.
-        let load_baseline = baseline_on_or_before(&rows, &latest.date, DAY, |r| r.ctl);
+        let load_baseline = reading.and_then(|r| {
+            baseline_on_or_before(&rows, &r.date, DAY, |b| b.ctl.zip(b.atl).map(|(c, _)| c))
+        });
         let prev_fitness = load_baseline.and_then(|r| r.ctl).map(f64::round);
         let prev_fatigue = load_baseline.and_then(|r| r.atl).map(f64::round);
         let prev_form = prev_fitness.zip(prev_fatigue).map(|(c, a)| c - a);
@@ -869,9 +975,9 @@ pub(crate) mod pooled {
         let read_on = |row: Option<&WellnessRow>| row.map(|r| super::date_epoch(&r.date));
 
         let both_loads = |r: &WellnessRow| r.ctl.zip(r.atl).map(|(c, _)| c);
-        let fitness_basis = fitness.and(basis(&rows, &latest.date, DAY, |r| r.ctl));
-        let fatigue_basis = fatigue.and(basis(&rows, &latest.date, DAY, |r| r.atl));
-        let form_basis = form.and(basis(&rows, &latest.date, DAY, both_loads));
+        let fitness_basis = fitness.and(basis(&rows, load_date, DAY, |r| r.ctl));
+        let fatigue_basis = fatigue.and(basis(&rows, load_date, DAY, |r| r.atl));
+        let form_basis = form.and(basis(&rows, load_date, DAY, both_loads));
         let hrv_basis = latest.hrv.and(basis(&rows, &latest.date, DAY, |r| r.hrv));
         let rhr_basis = latest
             .resting_hr
@@ -963,71 +1069,10 @@ pub(crate) mod pooled {
         crate::stats::trend_table::glyph(name, current, baseline)
     }
 
-    /// Fitness and fatigue, as the newest day in the window has them with the
-    /// share of the rides intervals.icu does not serve, or `None` when the
-    /// window holds no day at all.
-    ///
-    /// The newest day is the reading whether or not it carries figures: a day
-    /// logged without an upstream fitness number reads as zero, which is what
-    /// the screens deriving this in JavaScript did, and reaching past it would
-    /// date the reading wrong.
-    pub(crate) fn latest_form(
-        conn: &Connection,
-        oldest: &str,
-        newest: &str,
-    ) -> Option<crate::FfiInsightForm> {
-        let mut stmt = conn
-            .prepare(
-                "SELECT date, ctl, atl, source FROM wellness
-                 WHERE date >= ?1 AND date <= ?2
-                 ORDER BY date DESC LIMIT 1",
-            )
-            .ok()?;
-        let row = stmt
-            .query_row(params![oldest, newest], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, Option<f64>>(1)?,
-                    r.get::<_, Option<f64>>(2)?,
-                    r.get::<_, Option<String>>(3)?,
-                ))
-            })
-            .ok()?;
-
-        let mut source = row.3;
-        let (mut ctl, mut atl) = (row.1, row.2);
-        hide_veloq_fold(
-            use_computed_figures(conn),
-            &mut source,
-            &mut ctl,
-            &mut atl,
-            &mut None,
-        );
-        let mut ctl = Some(ctl.unwrap_or(0.0));
-        let mut atl = Some(atl.unwrap_or(0.0));
-        if let Some(share) = UnservedShare::read_or_none(conn, &row.0) {
-            share.add(&row.0, source.as_deref(), &mut ctl, &mut atl, &mut None);
-        }
-        let ctl = ctl.unwrap_or(0.0);
-        let atl = atl.unwrap_or(0.0);
-        let form_as_percent = super::reads_form_as_percent(conn);
-        let reading = form_reading(Some(ctl), Some(atl), form_as_percent);
-        Some(crate::FfiInsightForm {
-            date: row.0,
-            ctl,
-            atl,
-            form: reading.as_ref().map(|r| r.value),
-            form_zone: reading.as_ref().map(|r| r.zone.to_string()),
-            form_text: reading.map(|r| r.text),
-            form_as_percent,
-        })
-    }
-
-    /// Every stored row, newest first, which is the order the baselines walk,
-    /// with the share of the rides intervals.icu does not serve added.
+    /// Every stored row, newest first, which is the order the baselines walk.
     fn newest_first(conn: &Connection) -> Vec<WellnessRow> {
         let Ok(mut stmt) = conn.prepare(
-            "SELECT date, ctl, atl, ramp_rate, hrv, resting_hr, weight, source, hrv_method
+            "SELECT date, ctl, atl, ramp_rate, hrv, resting_hr, weight, hrv_method
              FROM wellness ORDER BY date DESC",
         ) else {
             return Vec::new();
@@ -1050,10 +1095,7 @@ pub(crate) mod pooled {
                 motivation: None,
                 raw: None,
             };
-            Ok((
-                (row, r.get::<_, Option<String>>(7)?),
-                r.get::<_, Option<String>>(8)?,
-            ))
+            Ok((row, r.get::<_, Option<String>>(7)?))
         });
         let (mut rows, methods): (Vec<_>, Vec<_>) =
             rows.map(|iter| iter.flatten().unzip()).unwrap_or_default();
@@ -1061,38 +1103,9 @@ pub(crate) mod pooled {
         // from the front: reverse for the tally and back again.
         rows.reverse();
         let methods: Vec<_> = methods.into_iter().rev().collect();
-        super::keep_main_hrv_method(&mut rows, &methods, |r| &mut r.0.hrv);
+        super::keep_main_hrv_method(&mut rows, &methods, |r| &mut r.hrv);
         rows.reverse();
-        composed(conn, rows)
-    }
-
-    /// The rows with the share of the rides intervals.icu does not serve added
-    /// to each, read through the newest of them.
-    fn composed(conn: &Connection, rows: Vec<(WellnessRow, Option<String>)>) -> Vec<WellnessRow> {
-        let newest = rows.iter().map(|(row, _)| row.date.as_str()).max();
-        let share = newest.and_then(|newest| UnservedShare::read_or_none(conn, newest));
-        let show = use_computed_figures(conn);
-        rows.into_iter()
-            .map(|(mut row, mut source)| {
-                hide_veloq_fold(
-                    show,
-                    &mut source,
-                    &mut row.ctl,
-                    &mut row.atl,
-                    &mut row.ramp_rate,
-                );
-                if let Some(share) = &share {
-                    share.add(
-                        &row.date,
-                        source.as_deref(),
-                        &mut row.ctl,
-                        &mut row.atl,
-                        &mut row.ramp_rate,
-                    );
-                }
-                row
-            })
-            .collect()
+        rows
     }
 
     /// The newest row carrying `field` inside the window one lookback before
@@ -1112,7 +1125,8 @@ pub(crate) mod pooled {
 
     /// The days intervals.icu served inside an inclusive `YYYY-MM-DD` window,
     /// ascending. A date with a row is a day the sync has stored, whatever
-    /// the row holds. A day only another source or Veloq holds is not one.
+    /// the row holds. A day only another source or Veloq holds is not one, and
+    /// neither is a day a replaced account served.
     pub(crate) fn dates_between(
         conn: &Connection,
         oldest: &str,
@@ -1120,7 +1134,7 @@ pub(crate) mod pooled {
     ) -> SqlResult<Vec<String>> {
         let mut stmt = conn.prepare(
             "SELECT date FROM wellness_intervals
-                  WHERE date BETWEEN ?1 AND ?2
+                  WHERE date BETWEEN ?1 AND ?2 AND departed_at IS NULL
                   ORDER BY date",
         )?;
         let rows = stmt.query_map(params![oldest, newest], |row| row.get(0))?;
@@ -1166,8 +1180,13 @@ pub(crate) mod pooled {
                 )
                 .ok()
                 .flatten();
+                let owner = crate::persistence::ride_sources::account_for(
+                    conn,
+                    crate::persistence::source_kind::SourceKind::Intervals,
+                )
+                .unwrap_or_default();
                 if answered.is_some_and(|run| {
-                    crate::net::sync::answered_wellness_covers(&run, oldest, newest)
+                    crate::net::sync::answered_wellness_covers(&run, &owner, oldest, newest)
                 }) {
                     crate::RangeCoverage::Empty
                 } else {
@@ -1200,28 +1219,22 @@ pub(crate) mod pooled {
         Ok(latest_date(conn)?.filter(|newest| *newest < oldest))
     }
 
-    /// The rows inside a `days`-long window ending on `today`, with the share
-    /// of the rides intervals.icu does not serve added to their figures.
+    /// The rows inside a `days`-long window ending on `today`.
     pub(crate) fn window_to(
         conn: &Connection,
         days: u32,
         today: &str,
     ) -> SqlResult<Vec<WellnessRow>> {
-        Ok(composed(conn, stored_window_to(conn, days, today)?))
+        stored_window_to(conn, days, today)
     }
 
-    /// The rows inside a `days`-long window ending on `today` as stored, each
-    /// with its source.
-    fn stored_window_to(
-        conn: &Connection,
-        days: u32,
-        today: &str,
-    ) -> SqlResult<Vec<(WellnessRow, Option<String>)>> {
+    /// The rows inside a `days`-long window ending on `today` as stored.
+    fn stored_window_to(conn: &Connection, days: u32, today: &str) -> SqlResult<Vec<WellnessRow>> {
         let oldest = iso_days_before(today, days.saturating_sub(1));
         let mut stmt = conn.prepare(
             "SELECT date, ctl, atl, ramp_rate, hrv, resting_hr, weight,
                     sleep_secs, sleep_score, soreness, fatigue, stress,
-                    mood, motivation, raw, source, hrv_method
+                    mood, motivation, raw, hrv_method
              FROM wellness
              WHERE date >= ? AND date <= ?
              ORDER BY date ASC",
@@ -1244,76 +1257,63 @@ pub(crate) mod pooled {
                 motivation: r.get(13)?,
                 raw: r.get(14)?,
             };
-            Ok((
-                (row, r.get::<_, Option<String>>(15)?),
-                r.get::<_, Option<String>>(16)?,
-            ))
+            Ok((row, r.get::<_, Option<String>>(15)?))
         })?;
         let (mut rows, methods): (Vec<_>, Vec<_>) =
             rows.collect::<SqlResult<Vec<_>>>()?.into_iter().unzip();
-        super::keep_main_hrv_method(&mut rows, &methods, |r| &mut r.0.hrv);
+        super::keep_main_hrv_method(&mut rows, &methods, |r| &mut r.hrv);
         Ok(rows)
     }
 
     /// The window with a row for every calendar day it spans, starting at the
-    /// athlete's first row inside it. A day with no fitness, fatigue or ramp
-    /// rate of its own carries the last one stored before it, the figure the
-    /// server stood at, and every day then takes the share of the rides
-    /// intervals.icu does not serve, so a day it has not served yet still
-    /// counts a ride on that day.
+    /// athlete's first row inside it. A day with no ramp rate of its own
+    /// carries the last one stored before it, the figure the server stood at.
+    /// Fitness and fatigue move as a pair: a day carries the loads of the last
+    /// day at or before it that held both, so the line ends on the figures the
+    /// reading names and a day holding one load never mixes two days into
+    /// form.
     fn daily_window(conn: &Connection, days: u32, today: &str) -> SqlResult<Vec<WellnessRow>> {
-        let show = use_computed_figures(conn);
-        let mut rows = stored_window_to(conn, days, today)?;
-        // Veloq's fold comes off before the fill, or a later day with no
-        // figures of its own would carry it forward.
-        for (row, source) in &mut rows {
-            hide_veloq_fold(show, source, &mut row.ctl, &mut row.atl, &mut row.ramp_rate);
-        }
-        let Some(first) = rows.first().map(|(r, _)| r.date.clone()) else {
+        let rows = stored_window_to(conn, days, today)?;
+        let Some(first) = rows.first().map(|r| r.date.clone()) else {
             return Ok(Vec::new());
         };
-        let mut by_date: std::collections::HashMap<String, (WellnessRow, Option<String>)> =
-            rows.into_iter().map(|r| (r.0.date.clone(), r)).collect();
+        let mut by_date: std::collections::HashMap<String, WellnessRow> =
+            rows.into_iter().map(|r| (r.date.clone(), r)).collect();
 
         let mut out = Vec::new();
-        let (mut ctl, mut atl, mut ramp_rate, mut source) = (None, None, None, None);
+        let (mut loads, mut ramp_rate) = (None::<(f64, f64)>, None);
         let mut date = first;
         while date.as_str() <= today {
             let next = iso_days_after(&date, 1);
-            let (mut filled, own_source) = by_date.remove(&date).unwrap_or_else(|| {
-                let empty = WellnessRow {
-                    date: date.clone(),
-                    ctl: None,
-                    atl: None,
-                    ramp_rate: None,
-                    hrv: None,
-                    resting_hr: None,
-                    weight: None,
-                    sleep_secs: None,
-                    sleep_score: None,
-                    soreness: None,
-                    fatigue: None,
-                    stress: None,
-                    mood: None,
-                    motivation: None,
-                    raw: None,
-                };
-                (empty, source.clone())
+            let mut filled = by_date.remove(&date).unwrap_or_else(|| WellnessRow {
+                date: date.clone(),
+                ctl: None,
+                atl: None,
+                ramp_rate: None,
+                hrv: None,
+                resting_hr: None,
+                weight: None,
+                sleep_secs: None,
+                sleep_score: None,
+                soreness: None,
+                fatigue: None,
+                stress: None,
+                mood: None,
+                motivation: None,
+                raw: None,
             });
-            ctl = filled.ctl.or(ctl);
-            atl = filled.atl.or(atl);
+            loads = filled.ctl.zip(filled.atl).or(loads);
             ramp_rate = filled.ramp_rate.or(ramp_rate);
-            source = own_source;
-            filled.ctl = ctl;
-            filled.atl = atl;
+            filled.ctl = loads.map(|(c, _)| c);
+            filled.atl = loads.map(|(_, a)| a);
             filled.ramp_rate = ramp_rate;
-            out.push((filled, source.clone()));
+            out.push(filled);
             if next == date {
                 break;
             }
             date = next;
         }
-        Ok(composed(conn, out))
+        Ok(out)
     }
 
     /// The sparklines ending on `today`, which the tests pin.
@@ -1358,9 +1358,17 @@ pub(crate) mod pooled {
         let rhr_read = read_days(&rhr, window.iter().map(|w| w.resting_hr));
 
         let fitness_rise_days = rise_days(&ctl);
+        let fitness_line: Vec<f64> = ctl.iter().copied().map(one_decimal).collect();
+        let fatigue_line: Vec<f64> = atl.iter().copied().map(one_decimal).collect();
+        let hrv_values: Vec<f64> = hrv.iter().map(|v| f64::from(*v)).collect();
         Ok(Some(crate::FfiWellnessSparklines {
             fitness_delta: series_delta(&fitness),
             fitness_rise_days,
+            fitness_scale: plot_scale(&fitness_line, LOAD_PLOT_SPAN),
+            fatigue_scale: plot_scale(&fatigue_line, LOAD_PLOT_SPAN),
+            hrv_scale: plot_scale(&hrv_values, HRV_PLOT_SPAN),
+            fitness_line,
+            fatigue_line,
             fitness,
             fatigue,
             form,
@@ -1404,6 +1412,67 @@ mod tests {
         assert_eq!(series_delta(&[52, 55, 61]), Some(9));
         assert_eq!(series_delta(&[61, 50]), Some(-11));
         assert_eq!(series_delta(&[40, 40, 40]), Some(0));
+    }
+
+    /// Scenario: a plot scaled to its two extremes makes a steady month look
+    /// like a cliff, and one scaled to the athlete's whole range flattens a
+    /// real move.
+    ///
+    /// Expected behaviour: the limits are the extremes rounded outward,
+    /// widened to the least span with the odd spare point on top, never below
+    /// zero, with a midpoint only where it is whole.
+    #[test]
+    fn a_plot_scale_rounds_out_widens_to_its_span_and_stays_above_zero() {
+        let scale = |values: &[f64], span| plot_scale(values, span).map(|s| (s.low, s.high, s.mid));
+        // (label, values, least span, expected low, high and midpoint)
+        type Limits = Option<(i32, i32, Option<i32>)>;
+        let cases: [(&str, &[f64], i32, Limits); 7] = [
+            (
+                "a_steady_month_widens_both_ways",
+                &[61.4, 62.9],
+                10,
+                Some((57, 67, Some(62))),
+            ),
+            (
+                "a_wide_range_keeps_its_extremes",
+                &[17.0, 61.0],
+                10,
+                Some((17, 61, Some(39))),
+            ),
+            (
+                "a_low_range_stops_at_zero",
+                &[2.0, 5.0],
+                10,
+                Some((0, 10, Some(5))),
+            ),
+            (
+                "the_odd_spare_point_goes_on_top",
+                &[30.0, 33.0],
+                10,
+                Some((27, 37, Some(32))),
+            ),
+            (
+                "an_odd_span_has_no_midpoint",
+                &[17.0, 60.0],
+                10,
+                Some((17, 60, None)),
+            ),
+            (
+                "hrv_takes_its_own_span",
+                &[52.0, 58.0],
+                20,
+                Some((45, 65, Some(55))),
+            ),
+            ("no_values_have_no_scale", &[], 10, None),
+        ];
+        for (label, values, span, expected) in cases {
+            assert_eq!(scale(values, span), expected, "{label}");
+        }
+        assert_eq!(
+            scale(&[f64::NAN, 40.0, f64::INFINITY], 10),
+            Some((35, 45, Some(40))),
+            "a value that is no number is left out"
+        );
     }
 
     #[test]
@@ -1517,6 +1586,53 @@ mod tests {
             coverage("2024-01-01", "2024-02-27"),
             crate::RangeCoverage::NotFetched,
             "a window before the answered run was never asked"
+        );
+
+        crate::persistence::read_cache::close();
+    }
+
+    /// Scenario: intervals.icu answered a run of wellness days for one
+    /// account, and the athlete then connected another.
+    ///
+    /// Expected behaviour: a window the first account's run reaches is not
+    /// asked of the connected one, so it reads never pulled rather than empty.
+    #[test]
+    fn a_run_answered_for_another_account_does_not_make_a_window_empty() {
+        use crate::persistence::library_sources::{FfiSourceKind, FfiSourceScheme, add};
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let path = dir.path().join("wellness_coverage_owner.db");
+        let engine = PersistentEngine::new(path.to_str().expect("utf-8")).expect("engine");
+        stored_day(&engine, "2026-04-01");
+        engine
+            .set_setting(
+                crate::net::sync::WELLNESS_ANSWERED_KEY,
+                "i1|2025-12-01|2026-04-01",
+            )
+            .expect("answered run");
+        add(
+            &engine.db,
+            FfiSourceKind::Intervals,
+            Some(FfiSourceScheme::Oauth),
+            Some("i2"),
+            100,
+        )
+        .expect("connect the second account");
+
+        assert_eq!(
+            pooled::coverage(&engine.db, "2026-01-01", "2026-02-27"),
+            crate::RangeCoverage::NotFetched
+        );
+
+        engine
+            .set_setting(
+                crate::net::sync::WELLNESS_ANSWERED_KEY,
+                "i2|2025-12-01|2026-04-01",
+            )
+            .expect("answered run");
+        assert_eq!(
+            pooled::coverage(&engine.db, "2026-01-01", "2026-02-27"),
+            crate::RangeCoverage::Empty
         );
 
         crate::persistence::read_cache::close();

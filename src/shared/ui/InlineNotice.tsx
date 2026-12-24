@@ -33,24 +33,38 @@ import { useLargeText } from './useLargeText';
 
 type DetailLine = string | null | undefined | false;
 
-export interface InlineNoticeProps {
+interface InlineNoticeBaseProps {
   tone: NoticeTone;
   icon: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
   title: string;
   /** Lines under the title. Empty lines drop out. */
   detail?: DetailLine | readonly DetailLine[];
-  /** The one control on the title's row, such as Allow or Open settings. */
-  action?: ReactNode;
   /** Controls under the text, for a notice with more than one way out. */
   children?: ReactNode;
-  /** Makes the whole notice a link, drawn with a chevron. */
-  onPress?: () => void;
   onDismiss?: () => void;
   /** False when the host speaks the notice itself, as a status slot does. */
   announce?: boolean;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 }
+
+/**
+ * A notice either carries its own control on the title's row, or is a link as a whole. Not both:
+ * a control inside a link is hidden from a screen reader, which reads the link alone.
+ */
+export type InlineNoticeProps = InlineNoticeBaseProps &
+  (
+    | {
+        /** The one control on the title's row, such as Allow or Open settings. */
+        action?: ReactNode;
+        onPress?: undefined;
+      }
+    | {
+        action?: undefined;
+        /** Makes the whole notice a link, drawn with a chevron. */
+        onPress?: () => void;
+      }
+  );
 
 export function InlineNotice({
   tone,

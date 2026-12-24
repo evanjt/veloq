@@ -149,6 +149,30 @@ describe('openSealedBackup', () => {
     expect(result).toBe('prompted');
   });
 
+  it.each([
+    ['a record of another athlete', 'Record belongs to another athlete'],
+    ['a library another writer holds', 'not restored: the import is running'],
+    ['a storage failure part way through', 'could not write the library'],
+  ])('rethrows %s without asking for the recovery key', async (_case, message) => {
+    const { store } = memoryStore();
+    const owner = createPlatformKeyOwner(store, randomBytes);
+    await owner.ensurePlatformKey(KEY_ID);
+    const refusal = Object.assign(new Error('VeloqError.Database'), {
+      tag: 'Database',
+      inner: { msg: message },
+    });
+    const withRecoveryKey = jest.fn(async () => 'prompted');
+    await expect(
+      owner.openSealedBackup(KEY_ID, {
+        withPlatformKey: async () => {
+          throw refusal;
+        },
+        withRecoveryKey,
+      })
+    ).rejects.toBe(refusal);
+    expect(withRecoveryKey).not.toHaveBeenCalled();
+  });
+
   it('asks for the recovery key when the store cannot be read', async () => {
     const { store } = memoryStore({
       read: jest.fn(async () => {

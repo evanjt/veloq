@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 
 use super::pack::{ENTRY_LIMIT, EntryKind};
 use crate::persistence::activities::census_fetch_mark;
-use crate::persistence::originals::{deflate, extra_files_of, original_with_format_of};
+use crate::persistence::originals::{deflate, extra_files_by_source_of, original_with_format_of};
 use crate::persistence::ride_door::{self, HolderRef, Placed, RideRef};
 use crate::persistence::ride_identity::RideIdentity;
 use crate::persistence::ride_parts::{self, Part, Stamped};
@@ -622,8 +622,10 @@ fn write_table(conn: &Connection, key: &str, packed: &PackedTable) -> Result<(),
         .map(|n| format!("?{n}"))
         .collect::<Vec<_>>()
         .join(", ");
+    // A row the library already holds under the key is the ride's own, put there
+    // by a record that carried the finished session before its ride arrived.
     let mut statement = conn.prepare_cached(&format!(
-        "INSERT INTO {table} (activity_id{}) VALUES (?1{}{marks})",
+        "INSERT OR REPLACE INTO {table} (activity_id{}) VALUES (?1{}{marks})",
         packed
             .columns
             .iter()
@@ -936,6 +938,10 @@ pub fn exported_rows(conn: &Connection, key: &str) -> Result<Option<Vec<u8>>, Ro
         .transpose()
 }
 
+/// An entry of a packed ride: its kind, its bytes and, for a file held beside the
+/// original, the source it was kept from.
+pub type PackedEntry = (EntryKind, Vec<u8>, Option<String>);
+
 /// What a ride puts in its pack: the original under `original.fit`, or
 /// `original.gpx`, `original.tcx` or `original.health.json` when that is what it is, when one is
 /// kept, then each file held beside it under `original-<n>` with its own extension, then the decoded rows under
@@ -946,10 +952,10 @@ pub fn exported_rows(conn: &Connection, key: &str) -> Result<Option<Vec<u8>>, Ro
 /// # Errors
 ///
 /// Fails when a table cannot be read or the rows cannot be encoded.
-pub fn packed_entries(
+pub fn packed_entries_with_sources(
     conn: &Connection,
     key: &str,
-) -> Result<Vec<(EntryKind, Vec<u8>)>, RowsError> {
+) -> Result<Vec<PackedEntry>, RowsError> {
     let Some(ride) = collect_ride(conn, key)? else {
         return Ok(Vec::new());
     };
@@ -960,22 +966,39 @@ pub fn packed_entries(
         // is never filed under a name that says another; the pack run counts
         // the ride as kept with no original.
         if let Some(kind) = EntryKind::original_of_format(format) {
-            entries.push((kind, original.clone()));
+            entries.push((kind, original.clone(), None));
         }
-        for (n, (format, extra)) in extra_files_of(conn, key)?.into_iter().enumerate() {
+        for (n, (source, format, extra)) in
+            extra_files_by_source_of(conn, key)?.into_iter().enumerate()
+        {
             let n = u16::try_from(n + 1).unwrap_or(u16::MAX);
             let kind =
                 EntryKind::extra_of_format(&format, n).unwrap_or(EntryKind::ExtraOriginalFit(n));
-            entries.push((kind, extra));
+            entries.push((kind, extra, Some(source)));
         }
     }
-    entries.push((EntryKind::StreamsBin, pack_rows(&ride)?));
+    entries.push((EntryKind::StreamsBin, pack_rows(&ride)?, None));
     if original.is_none()
         && let Some(fit) = super::ride_fit::activity_fit(&ride)
     {
-        entries.push((EntryKind::ActivityFit, fit));
+        entries.push((EntryKind::ActivityFit, fit, None));
     }
     Ok(entries)
+}
+
+/// [`packed_entries_with_sources`] without the sources.
+///
+/// # Errors
+///
+/// Fails when a table cannot be read or the rows cannot be encoded.
+pub fn packed_entries(
+    conn: &Connection,
+    key: &str,
+) -> Result<Vec<(EntryKind, Vec<u8>)>, RowsError> {
+    Ok(packed_entries_with_sources(conn, key)?
+        .into_iter()
+        .map(|(kind, bytes, _)| (kind, bytes))
+        .collect())
 }
 
 /// The recording the library's rows for `key` make, the one the standard file
@@ -1073,6 +1096,7 @@ fn packed_identity(
         start_utc,
         sport: sport.unwrap_or_else(|| "Other".to_string()),
         elapsed_secs: None,
+        multisport: false,
     }))
 }
 
@@ -1395,7 +1419,9 @@ fn join_ride(conn: &Connection, ride: &PackedRide, target: &str) -> Result<(), R
             Part::Track => has_activity && ride.track.is_some(),
             Part::Series => !ride.streams.is_empty(),
             Part::Laps => ride.interval_body.is_some(),
-            Part::Figures | Part::Zones | Part::ServerFigures | Part::Strength => false,
+            Part::Figures | Part::Zones | Part::ServerFigures | Part::Strength | Part::Body => {
+                false
+            }
         };
         if joined {
             ride_parts::restore(conn, target, &stamped)?;

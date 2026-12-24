@@ -3,7 +3,8 @@ use std::sync::Mutex;
 
 use super::*;
 use crate::net::upload_schedule::schedule_loop;
-use crate::persistence::with_persistent_engine;
+use crate::persistence::record_backup::collect_record_payload;
+use crate::persistence::{PersistentEngine, with_persistent_engine};
 use crate::test_globals::{init_global_engine, serial_global_state};
 use tempfile::TempDir;
 
@@ -35,6 +36,8 @@ struct Fake {
     external_ids: Mutex<Vec<String>>,
     /// The description each file send carried.
     descriptions: Mutex<Vec<Option<String>>>,
+    /// The name each file send carried.
+    names: Mutex<Vec<String>>,
     /// The FIT path each file send was handed.
     sent_paths: Mutex<Vec<String>>,
     /// The bytes the file a send named held at the moment it was sent.
@@ -50,8 +53,16 @@ struct Fake {
     during_read_back: Option<Box<dyn Fn() + Send + Sync>>,
     /// What replacing a file answers.
     replace_answer: FfiCallKind,
+    /// The status a refused replacement carries.
+    replace_status: Option<u16>,
     /// Each replacement asked for: the activity and the bytes of the file.
     replaced: Mutex<Vec<(String, Vec<u8>)>>,
+    /// The description intervals.icu holds for every activity, `None` for none.
+    held_description: Mutex<Option<String>>,
+    /// What reading the description answers.
+    description_answer: FfiCallKind,
+    /// Each description written: the activity and the text.
+    described: Mutex<Vec<(String, String)>>,
 }
 
 impl Fake {
@@ -85,6 +96,7 @@ impl Fake {
             sent: Mutex::new(Vec::new()),
             external_ids: Mutex::new(Vec::new()),
             descriptions: Mutex::new(Vec::new()),
+            names: Mutex::new(Vec::new()),
             sent_paths: Mutex::new(Vec::new()),
             sent_bytes: Mutex::new(Vec::new()),
             manual_bodies: Mutex::new(Vec::new()),
@@ -95,7 +107,11 @@ impl Fake {
             read: Mutex::new(Vec::new()),
             during_read_back: None,
             replace_answer: FfiCallKind::Ok,
+            replace_status: None,
             replaced: Mutex::new(Vec::new()),
+            held_description: Mutex::new(None),
+            description_answer: FfiCallKind::Ok,
+            described: Mutex::new(Vec::new()),
         }
     }
 
@@ -175,6 +191,7 @@ impl Uplink for Fake {
             .unwrap()
             .push(std::fs::read(&ride.fit_path).ok());
         self.descriptions.lock().unwrap().push(ride.notes.clone());
+        self.names.lock().unwrap().push(ride.name.clone());
         self.external_ids
             .lock()
             .unwrap()
@@ -228,7 +245,22 @@ impl Uplink for Fake {
             upstream_ref.to_string(),
             std::fs::read(path).unwrap_or_default(),
         ));
-        answer(self.replace_answer, Some(upstream_ref), None)
+        answer(self.replace_answer, Some(upstream_ref), self.replace_status)
+    }
+
+    fn read_description(&self, _upstream_ref: &str) -> Result<Option<String>, FfiCallOutcome> {
+        if self.description_answer != FfiCallKind::Ok {
+            return Err(answer(self.description_answer, None, None));
+        }
+        Ok(self.held_description.lock().unwrap().clone())
+    }
+
+    fn send_description(&self, upstream_ref: &str, text: &str) -> FfiCallOutcome {
+        self.described
+            .lock()
+            .unwrap()
+            .push((upstream_ref.to_string(), text.to_string()));
+        answer(FfiCallKind::Ok, Some(upstream_ref), None)
     }
 
     fn read_back(&self, _athlete: Option<&str>, intervals_id: &str) -> FfiCallOutcome {
@@ -297,8 +329,26 @@ fn ride(dir: &TempDir, id: &str, created_at: i64) -> FfiRecordingEntry {
     }
 }
 
-fn insert(entry: &FfiRecordingEntry) {
+/// Insert the recording as the save does, with nothing yet stored for its ride.
+fn insert_unplaced(entry: &FfiRecordingEntry) {
     with_persistent_engine(|e| e.insert_recording(entry).unwrap()).unwrap();
+}
+
+/// Insert the recording after its save has placed it: a recording that names
+/// no engine key has its own row stored under the key the save gives it.
+fn insert(entry: &FfiRecordingEntry) {
+    if entry.engine_activity_id.is_none() {
+        let key = crate::persistence::recordings::provisional_activity_id(&entry.id);
+        with_persistent_engine(|e| {
+            e.db.execute(
+                "INSERT OR IGNORE INTO activity_bodies (activity_id, date, raw) VALUES (?1, 0, '{}')",
+                [&key],
+            )
+            .unwrap()
+        })
+        .unwrap();
+    }
+    insert_unplaced(entry);
 }
 
 /// The row as the database holds it, read whatever install is open.
@@ -528,6 +578,48 @@ fn another_athletes_ride_is_held_and_never_sent() {
     assert!(fake.sent().is_empty());
     assert_eq!(row("r1").upload_status, "localOnly");
     assert_eq!(row("r2").upload_status, "localOnly");
+}
+
+/// Scenario: a ride with no account, from a queue adopted before one was
+/// connected, is uploaded by hand while an athlete is signed in.
+/// Expected behaviour: it is sent under the signed-in account, and the row
+/// names that account from then on.
+#[test]
+fn a_manual_upload_of_an_unowned_ride_is_sent_under_the_signed_in_athlete() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_unowned_manual.db");
+    let mut unowned = ride(&dir, "r1", 1_000);
+    unowned.athlete_id = None;
+    insert(&unowned);
+    let fake = Fake::answering(vec![landed("i9")]);
+
+    let result = upload_ride("r1", true, &fake, &now);
+
+    assert_eq!(result.outcome, FfiUploadOutcome::Uploaded);
+    assert_eq!(fake.sent(), vec!["r1"]);
+    assert_eq!(row("r1").athlete_id.as_deref(), Some(ATHLETE));
+}
+
+/// Scenario: a ride with no account is uploaded by hand while nobody is signed
+/// in, so there is no account it could be sent under.
+/// Expected behaviour: it is neither sent nor moved, and keeps its account
+/// empty.
+#[test]
+fn a_manual_upload_of_an_unowned_ride_waits_while_nobody_is_signed_in() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_unowned_nobody.db");
+    let mut unowned = ride(&dir, "r1", 1_000);
+    unowned.athlete_id = None;
+    insert(&unowned);
+    let fake = Fake::answering(vec![]);
+    *fake.athlete.lock().unwrap() = None;
+
+    let result = upload_ride("r1", true, &fake, &now);
+
+    assert_eq!(result.outcome, FfiUploadOutcome::OtherAthlete);
+    assert!(fake.sent().is_empty());
+    assert_eq!(row("r1").athlete_id, None);
+    assert_eq!(row("r1").upload_status, "pending");
 }
 
 /// Scenario: a ride whose FIT has gone from the device is due, ahead of one
@@ -788,6 +880,176 @@ fn a_landed_manual_entry_without_its_external_id_is_found_by_start_and_type() {
 
     assert_eq!(fake.sent(), vec!["m1"]);
     assert_eq!(row("m1").intervals_ref(), Some("i9"));
+}
+
+/// Scenario: a phone recording still waiting to upload is backed up, and the
+/// backup is restored on a new phone where intervals.icu already holds the
+/// activity the owed upload would post.
+/// Expected behaviour: the restored upload looks for that activity first, so
+/// nothing is sent and the recording settles under the id the server holds.
+#[test]
+fn a_restored_owed_upload_looks_for_the_activity_before_it_is_sent() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_restored_owed_look.db");
+    moved_container(&dir);
+    let bytes: Vec<u8> = (0..2500u32).map(|i| (i % 233) as u8).collect();
+
+    let source_dir = TempDir::new().unwrap();
+    let source =
+        PersistentEngine::new(source_dir.path().join("source.db").to_str().unwrap()).unwrap();
+    source.insert_recording(&ride(&dir, "r1", 1_000)).unwrap();
+    let backup = serde_json::to_string(&collect_record_payload(&source.db).unwrap()).unwrap();
+
+    // The ride the restore places the recording on, with the original kept
+    // under it. The recording's own file does not travel, so it is sent from
+    // the kept original.
+    with_provisional(ride(&dir, "r1", 1_000), "local-r1");
+    with_persistent_engine(|e| {
+        crate::persistence::originals::keep_original(
+            &e.db,
+            "local-r1",
+            crate::persistence::SourceKind::Phone,
+            "fit",
+            &bytes,
+            1,
+        )
+        .unwrap();
+        let result = e.restore_record_json(&backup).unwrap();
+        assert_eq!(result.unplaced, 0);
+    })
+    .unwrap();
+    let fake = Fake::answering(vec![landed("i9")]);
+    fake.server.lock().unwrap().push(ListedUpload {
+        upstream_ref: "i9".into(),
+        external_ref: Some("r1".into()),
+        ..ListedUpload::default()
+    });
+
+    upload_ride("r1", false, &fake, &now);
+    set_files_root("");
+
+    assert_eq!(fake.looked(), vec!["r1"]);
+    assert!(fake.sent().is_empty(), "the restored ride was sent again");
+    let settled = row("r1");
+    assert_eq!(settled.upload_status, "uploaded");
+    assert_eq!(settled.intervals_ref(), Some("i9"));
+}
+
+/// Scenario: a ride joined an activity intervals.icu already holds, and the
+/// athlete saves it by hand.
+/// Expected behaviour: nothing is sent and the answer says the activity was
+/// held. A ride that was sent says no such thing.
+#[test]
+fn a_ride_joined_to_a_held_activity_answers_held_and_a_sent_one_does_not() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_held_answer.db");
+    insert(&with_provisional(ride(&dir, "r1", 1_000), "local-r1"));
+    insert(&with_provisional(ride(&dir, "r2", 2_000), "local-r2"));
+    with_persistent_engine(|e| {
+        crate::persistence::ride_sources::link_intervals(&e.db, "local-r1", "i500", 1).unwrap()
+    })
+    .unwrap();
+    let fake = Fake::answering(vec![landed("i9")]);
+
+    let held = upload_ride("r1", true, &fake, &now);
+    let sent = upload_ride("r2", true, &fake, &now);
+
+    assert_eq!(held.outcome, FfiUploadOutcome::Uploaded);
+    assert!(held.held_upstream);
+    assert_eq!(sent.outcome, FfiUploadOutcome::Uploaded);
+    assert!(!sent.held_upstream);
+    assert_eq!(fake.sent(), vec!["r2"]);
+}
+
+/// Scenario: the save joined the recording to an activity intervals.icu holds
+/// before the athlete's manual upload runs. The join closed the upload under
+/// the recording's own key and moved the recording onto the row it joined.
+/// Expected behaviour: nothing is sent and the manual call still answers that
+/// the activity was held, once: the answer is read out of the engine's memory
+/// and a second call reads the row alone.
+#[test]
+fn a_join_that_closed_the_upload_first_still_answers_held() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_held_join_first.db");
+    insert(&with_provisional(
+        ride(&dir, "r1", 1_000),
+        "local-recording-r1",
+    ));
+    // The activity the sync stored: a row with no recording and no upload.
+    with_provisional(ride(&dir, "r2", 2_000), "held-row");
+    with_persistent_engine(|e| {
+        crate::persistence::ride_sources::link_intervals(&e.db, "held-row", "i500", 1).unwrap();
+        crate::persistence::ride_uploads::settle_on_join(
+            &e.db,
+            "local-recording-r1",
+            "held-row",
+            5,
+        )
+        .unwrap();
+        e.db.execute(
+            "UPDATE recordings SET engine_activity_id = 'held-row' WHERE id = 'r1'",
+            [],
+        )
+        .unwrap();
+    })
+    .unwrap();
+    let fake = Fake::answering(vec![landed("i9")]);
+
+    let result = upload_ride("r1", true, &fake, &now);
+    let again = upload_ride("r1", true, &fake, &now);
+
+    assert_eq!(result.outcome, FfiUploadOutcome::Uploaded);
+    assert!(result.held_upstream);
+    assert!(!again.held_upstream, "the answer is read once");
+    assert!(fake.sent().is_empty());
+}
+
+/// Scenario: the watch's copy of an activity is stored and held by
+/// intervals.icu, and the athlete saves the phone's recording of it. The save
+/// inserts the recording, which wakes the schedule, before it has placed the
+/// recording on a row.
+/// Expected behaviour: a drain in that gap sends nothing, since the recording's
+/// key names no stored row yet, and once the join has landed a second drain
+/// still sends nothing and the upload is closed under the held activity.
+#[test]
+fn a_recording_is_not_sent_before_its_save_has_placed_it() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_unplaced_recording.db");
+    with_provisional(ride(&dir, "w1", 500), "i200");
+    with_persistent_engine(|e| {
+        crate::persistence::ride_sources::link_intervals(&e.db, "i200", "i200", 1).unwrap()
+    })
+    .unwrap();
+    insert_unplaced(&ride(&dir, "r1", 1_000));
+    let fake = Fake::answering(vec![landed("i300")]);
+
+    drain(&fake, &now);
+    assert!(fake.sent().is_empty(), "sent before the save placed it");
+    assert_eq!(
+        with_persistent_engine(
+            |e| crate::persistence::recordings::pooled::next_due_at(&e.db).unwrap()
+        )
+        .unwrap(),
+        None,
+        "an unplaced recording is not due"
+    );
+
+    with_persistent_engine(|e| {
+        crate::persistence::ride_uploads::settle_on_join(&e.db, "local-recording-r1", "i200", 5)
+            .unwrap();
+        e.db.execute(
+            "UPDATE recordings SET engine_activity_id = 'i200' WHERE id = 'r1'",
+            [],
+        )
+        .unwrap();
+    })
+    .unwrap();
+    drain(&fake, &now);
+
+    assert!(fake.sent().is_empty(), "the joined recording was sent");
+    let settled = row("r1");
+    assert_eq!(settled.upload_status, "uploaded");
+    assert_eq!(settled.intervals_ref(), Some("i200"));
 }
 
 /// Scenario: a create times out without reaching the server, and the next
@@ -1380,6 +1642,36 @@ fn a_ride_owing_its_effort_is_kept_until_the_effort_is_sent() {
     assert!(!owed, "nothing is owed once the effort is sent");
 }
 
+/// Scenario: a recording joined an activity intervals.icu already holds, so
+/// its upload is closed and confirmed at the join, and the request that sends
+/// the athlete's effort fails.
+/// Expected behaviour: the sweep keeps the recording and owes the effort, and
+/// the next sweep sends it and then deletes the recording.
+#[test]
+fn a_joined_ride_owing_its_effort_is_kept_until_the_effort_is_sent() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("sweep_joined_effort.db");
+    let mut entry = landed_ride(&dir, "r1", "i9");
+    entry.rpe = Some(8);
+    insert(&entry);
+    with_persistent_engine(|e| e.confirm_recording_upload("r1", NOW).unwrap()).unwrap();
+
+    let mut refusing = Fake::answering(vec![]).reads("i9", present());
+    refusing.rpe_answer = FfiCallKind::Network;
+    let owed = sweep(&refusing, &now);
+
+    assert_eq!(*refusing.rpe.lock().unwrap(), vec![("i9".to_string(), 8)]);
+    assert!(exists("r1"), "the effort is on neither side once it goes");
+    assert!(owed, "a refused effort is work owed");
+
+    let taking = Fake::answering(vec![]).reads("i9", present());
+    let owed = sweep(&taking, &now);
+
+    assert_eq!(*taking.rpe.lock().unwrap(), vec![("i9".to_string(), 8)]);
+    assert!(!exists("r1"), "deleted once the effort is sent");
+    assert!(!owed);
+}
+
 /// Scenario: a landed ride owing its effort, read back gone.
 /// Expected behaviour: it parks like any vanished upload, with its file.
 #[test]
@@ -1615,6 +1907,8 @@ fn a_recorded_strength_session_keeps_its_own_sets_when_the_upload_lands() {
             current_set: None,
             rest_started_at: None,
             rest_target_secs: None,
+            paired_event_id: None,
+            line_id: None,
             heart_rate: Vec::new(),
             notes: Vec::new(),
         })
@@ -1644,20 +1938,57 @@ fn a_recorded_strength_session_keeps_its_own_sets_when_the_upload_lands() {
     .unwrap();
 }
 
-/// Scenario: a lift recorded on the phone landed as `i-lift`, and the athlete
-/// then corrected its only set from 10 reps to 8. The first sweep's
-/// replacement is refused, the second lands.
-/// Expected behaviour: each sweep sends the corrected file in place of the one
-/// intervals.icu holds, under the activity's own id; the refused one stays owed
-/// and the landed one owes nothing more, so a third sweep sends nothing.
+/// Scenario: a lift's upload lands before its save has placed the recording,
+/// so no stored row holds the id intervals.icu gave it.
+/// Expected behaviour: the file's sets are not stored under that id, where
+/// nothing reads them; the sweep imports them once a row holds the id.
 #[test]
-fn a_corrected_lift_s_file_replaces_the_landed_one_until_it_lands() {
+fn a_lift_landing_before_its_save_stores_no_sets_under_an_id_no_row_holds() {
+    use crate::fit::strength::{SetKind, StrengthSession as WatchSession, WrittenSet};
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_strength_unplaced.db");
+    let mut entry = ride(&dir, "lift", 1_000);
+    entry.activity_type = "WeightTraining".into();
+    let fit = WatchSession {
+        start_unix: 1_700_000_000,
+        sets: vec![WrittenSet {
+            kind: SetKind::Active,
+            category: Some(28),
+            name: Some(1),
+            repetitions: Some(10),
+            weight_kg: Some(40.0),
+            start_offset_secs: 0,
+            duration_secs: 30.0,
+            side: None,
+        }],
+        heart_rate: Vec::new(),
+        weight_unit: crate::strength::weight::WeightUnit::Kilogram,
+    }
+    .to_fit();
+    assert!(
+        !crate::fit::parse::parse_fit_strength_sets(&fit)
+            .unwrap()
+            .is_empty()
+    );
+    std::fs::write(dir.path().join("lift.fit"), fit).unwrap();
+    insert_unplaced(&entry);
+    let fake = Fake::answering(vec![landed("i-lift")]);
+
+    let outcome = upload_ride("lift", false, &fake, &now).outcome;
+
+    assert_eq!(outcome, FfiUploadOutcome::Uploaded);
+    with_persistent_engine(|e| {
+        assert_eq!(e.get_exercise_sets("i-lift").unwrap().len(), 0);
+    })
+    .unwrap();
+}
+
+/// A lift recorded on the phone whose upload landed under `account` and whose
+/// first set was corrected afterwards, so intervals.icu owes it a new file.
+fn corrected_landed_lift(dir: &tempfile::TempDir, account: &str) {
     use crate::persistence::strength_sessions::{
         RecordedSetEdit, SessionExercise, SessionKind, SessionSet, StrengthSession,
     };
-    let _serial = serial_global_state();
-    let dir = init_global_engine("upload_strength_replace.db");
-    moved_container(&dir);
     with_persistent_engine(|e| {
         e.save_strength_session(&StrengthSession {
             id: "lift-session".into(),
@@ -1688,9 +2019,17 @@ fn a_corrected_lift_s_file_replaces_the_landed_one_until_it_lands() {
             current_set: None,
             rest_started_at: None,
             rest_target_secs: None,
+            paired_event_id: None,
+            line_id: None,
             heart_rate: Vec::new(),
             notes: Vec::new(),
         })
+        .unwrap();
+        e.db.execute(
+            "INSERT INTO ride_uploads (activity_id, target, account_ref, state, upstream_ref)
+             VALUES ('i-lift', 'intervals', ?1, 'uploaded', 'i-lift')",
+            [account],
+        )
         .unwrap();
         e.edit_recorded_strength_set(
             "i-lift",
@@ -1705,6 +2044,23 @@ fn a_corrected_lift_s_file_replaces_the_landed_one_until_it_lands() {
         .unwrap();
     })
     .unwrap();
+}
+
+/// Scenario: a lift recorded on the phone landed as `i-lift`, and the athlete
+/// then corrected its only set from 10 reps to 8. The first sweep's
+/// replacement is refused, the second lands.
+/// Expected behaviour: each sweep sends the corrected file in place of the one
+/// intervals.icu holds, under the activity's own id; the refused one stays owed
+/// and the landed one owes nothing more, so a third sweep sends nothing.
+#[test]
+fn a_corrected_lift_s_file_replaces_the_landed_one_until_it_lands() {
+    use crate::persistence::strength_sessions::{
+        RecordedSetEdit, SessionExercise, SessionKind, SessionSet, StrengthSession,
+    };
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_strength_replace.db");
+    moved_container(&dir);
+    corrected_landed_lift(&dir, ATHLETE);
     let reps_sent = |fake: &Fake| -> Vec<(String, Option<u16>)> {
         fake.replaced
             .lock()
@@ -1723,9 +2079,10 @@ fn a_corrected_lift_s_file_replaces_the_landed_one_until_it_lands() {
     let landing = Fake::answering(Vec::new());
 
     assert!(sweep(&refused, &now), "a refused replacement is owed");
-    assert!(!sweep(&landing, &now));
+    let after_backoff = || NOW + 3_600_000;
+    assert!(!sweep(&landing, &after_backoff));
     let after = Fake::answering(Vec::new());
-    sweep(&after, &now);
+    sweep(&after, &after_backoff);
     set_files_root("");
 
     assert_eq!(reps_sent(&refused), vec![("i-lift".to_string(), Some(8))]);
@@ -1735,6 +2092,182 @@ fn a_corrected_lift_s_file_replaces_the_landed_one_until_it_lands() {
         .unwrap()
         .count();
     assert_eq!(staged, 0, "the staged file is removed after each request");
+}
+
+/// Scenario: a corrected lift's replacement fails on a dropped connection and
+/// waits five minutes, the phone comes back after one, and the schedule sweeps.
+/// Expected behaviour: the lift is not yet due so nothing is sent, but the
+/// sweep still answers that work is owed, so the schedule sweeps again once
+/// the wait has passed and the file goes.
+#[test]
+fn a_lift_waiting_out_a_failed_replacement_keeps_the_sweep_owed() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_strength_replace_waiting.db");
+    moved_container(&dir);
+    corrected_landed_lift(&dir, ATHLETE);
+    let refused = Fake {
+        replace_answer: FfiCallKind::Network,
+        ..Fake::answering(Vec::new())
+    };
+    assert!(sweep(&refused, &now), "a refused replacement is owed");
+
+    let early = Fake::answering(Vec::new());
+    let one_minute_on = || NOW + 60_000;
+    let owed = sweep(&early, &one_minute_on);
+    let due = Fake::answering(Vec::new());
+    let after_wait = || NOW + 6 * 60_000;
+    let owed_after = sweep(&due, &after_wait);
+    set_files_root("");
+
+    assert!(early.replaced.lock().unwrap().is_empty());
+    assert!(
+        owed,
+        "the lift still waits, so the schedule must sweep again"
+    );
+    assert_eq!(due.replaced.lock().unwrap().len(), 1);
+    assert!(!owed_after, "nothing is owed once the file landed");
+}
+
+/// Scenario: a corrected lift's replacement is refused for good, the activity
+/// is gone from intervals.icu, or the network is down.
+/// Expected behaviour: a 404 owes nothing after, a 403 parks after one try and
+/// shows why, and a network failure waits longer after each try.
+#[test]
+fn a_refused_replacement_settles_parks_or_waits_by_its_answer() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_strength_replace_refused.db");
+    moved_container(&dir);
+    let refusing = |kind, status| Fake {
+        replace_answer: kind,
+        replace_status: status,
+        ..Fake::answering(Vec::new())
+    };
+    let count = |fake: &Fake| fake.replaced.lock().unwrap().len();
+    let day = |n: i64| move || NOW + n * 86_400_000;
+
+    corrected_landed_lift(&dir, ATHLETE);
+    let gone = refusing(FfiCallKind::Http, Some(404));
+    assert!(!sweep(&gone, &now), "a missing activity is not owed");
+    let later = refusing(FfiCallKind::Ok, None);
+    sweep(&later, &day(1));
+    assert_eq!(
+        (count(&gone), count(&later)),
+        (1, 0),
+        "a 404 settles the debt"
+    );
+
+    let dir = init_global_engine("upload_strength_replace_forbidden.db");
+    moved_container(&dir);
+    corrected_landed_lift(&dir, ATHLETE);
+    let forbidden = refusing(FfiCallKind::Http, Some(403));
+    assert!(!sweep(&forbidden, &now), "a parked replacement is not owed");
+    let later = refusing(FfiCallKind::Ok, None);
+    sweep(&later, &day(30));
+    assert_eq!((count(&forbidden), count(&later)), (1, 0), "a 403 parks");
+    let parked = with_persistent_engine(|e| e.strength_file_replacement_parked("lift-session"))
+        .unwrap()
+        .unwrap();
+    assert!(parked.is_some(), "the parked lift says why");
+
+    let dir = init_global_engine("upload_strength_replace_network.db");
+    moved_container(&dir);
+    corrected_landed_lift(&dir, ATHLETE);
+    let minutes = |n: i64| move || NOW + n * 60_000;
+    let down = || refusing(FfiCallKind::Network, None);
+    let (first, early, second, soon, third) = (down(), down(), down(), down(), down());
+    assert!(sweep(&first, &now));
+    sweep(&early, &minutes(1));
+    assert!(sweep(&second, &minutes(6)));
+    sweep(&soon, &minutes(12));
+    sweep(&third, &minutes(17));
+    assert_eq!(
+        [&first, &early, &second, &soon, &third].map(count),
+        [1, 0, 1, 0, 1],
+        "each wait is longer than the last"
+    );
+    set_files_root("");
+}
+
+/// Scenario: a corrected lift's file replacement lands, after its upload sent
+/// a sets summary as the description.
+/// Expected behaviour: the new summary replaces the description only while
+/// intervals.icu still holds the text Veloq sent, notes stay, and a failed
+/// read keeps the debt so the description is tried again.
+#[test]
+fn a_landed_replacement_rewrites_the_description_only_while_it_is_the_one_sent() {
+    let _serial = serial_global_state();
+    let sent_before = "Bench Press: 10 × 60 kg\n\nFelt strong";
+    let holding = |text: Option<&str>| {
+        let fake = Fake::answering(Vec::new());
+        *fake.held_description.lock().unwrap() = text.map(str::to_string);
+        fake
+    };
+    let prepare = |name: &str| {
+        let dir = init_global_engine(name);
+        moved_container(&dir);
+        corrected_landed_lift(&dir, ATHLETE);
+        with_persistent_engine(|e| {
+            e.record_strength_description_sent(
+                "lift-session",
+                Some(sent_before),
+                Some("Felt strong"),
+            )
+            .unwrap()
+        })
+        .unwrap();
+    };
+
+    prepare("upload_strength_description_same.db");
+    let same = holding(Some(sent_before));
+    assert!(!sweep(&same, &now));
+    let described = same.described.lock().unwrap().clone();
+    assert_eq!(described.len(), 1);
+    assert_eq!(described[0].0, "i-lift");
+    assert!(
+        described[0].1.contains("8 × 60") && described[0].1.ends_with("\n\nFelt strong"),
+        "the new sets, then the notes: {}",
+        described[0].1
+    );
+    let kept = with_persistent_engine(|e| e.strength_description_sent("lift-session"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(kept.map(|(text, _)| text), Some(described[0].1.clone()));
+
+    prepare("upload_strength_description_edited.db");
+    let edited = holding(Some("Edited by hand"));
+    assert!(!sweep(&edited, &now));
+    assert!(edited.described.lock().unwrap().is_empty());
+
+    prepare("upload_strength_description_unreadable.db");
+    let down = Fake {
+        description_answer: FfiCallKind::Network,
+        ..holding(Some(sent_before))
+    };
+    assert!(sweep(&down, &now), "an unread description is still owed");
+    assert!(down.described.lock().unwrap().is_empty());
+    let later = holding(Some(sent_before));
+    sweep(&later, &|| NOW + 3_600_000);
+    assert_eq!(later.described.lock().unwrap().len(), 1);
+    set_files_root("");
+}
+
+/// Scenario: a lift's upload landed under one account and another is signed in.
+/// Expected behaviour: nothing is sent, and the debt stays for its account.
+#[test]
+fn a_corrected_lift_is_replaced_only_by_the_account_that_took_it() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_strength_replace_account.db");
+    moved_container(&dir);
+    corrected_landed_lift(&dir, "someone-else");
+    let wrong = Fake::answering(Vec::new());
+    sweep(&wrong, &now);
+    assert!(wrong.replaced.lock().unwrap().is_empty());
+
+    let right = Fake::answering(Vec::new());
+    *right.athlete.lock().unwrap() = Some("someone-else".to_string());
+    sweep(&right, &now);
+    set_files_root("");
+    assert_eq!(right.replaced.lock().unwrap().len(), 1);
 }
 
 /// Scenario: a ride stored by its name under the documents directory, and one
@@ -1856,8 +2389,9 @@ fn garmin_key() -> String {
 }
 
 /// Store the original of `GARMIN_ID` with its FIT kept under the documents
-/// directory `dir`, as the pull does when the upload switch is on.
-fn store_garmin_original(dir: &TempDir) {
+/// directory `dir`, as the pull does when the upload switch is on. Answers the
+/// FIT's bytes.
+fn store_garmin_original(dir: &TempDir) -> Vec<u8> {
     use crate::net::garmin::wire::ListedActivity as Listed;
     set_files_root(&dir.path().to_string_lossy());
     let listed: Listed = serde_json::from_value(serde_json::json!({
@@ -1876,6 +2410,46 @@ fn store_garmin_original(dir: &TempDir) {
         crate::net::garmin::ingest::ingest_into(e, true, &listed, &fit).expect("stored")
     })
     .unwrap();
+    fit
+}
+
+/// The files kept under the Garmin ride's key, each with the source word it
+/// was kept under, the original first.
+fn kept_under_garmin_key() -> Vec<(String, Vec<u8>)> {
+    with_persistent_engine(|e| {
+        let key = garmin_key();
+        let mut files = Vec::new();
+        if let Some(bytes) = crate::persistence::originals::original_of(&e.db, &key).unwrap() {
+            let source: String =
+                e.db.query_row(
+                    "SELECT source FROM ride_originals WHERE activity_id = ?1",
+                    [&key],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            files.push((source, bytes));
+        }
+        for (source, _, bytes) in
+            crate::persistence::originals::extra_files_by_source_of(&e.db, &key).unwrap()
+        {
+            files.push((source, bytes));
+        }
+        files
+    })
+    .unwrap()
+}
+
+/// The bytes of the file the Garmin ride holds from `source`, if it holds one.
+fn kept_from(source: crate::persistence::SourceKind) -> Option<Vec<u8>> {
+    kept_under_garmin_key()
+        .into_iter()
+        .find(|(word, _)| word == source.as_str())
+        .map(|(_, bytes)| bytes)
+}
+
+/// A FIT file the athlete imported of the Garmin ride, different from Garmin's.
+fn imported_fit() -> Vec<u8> {
+    crate::fit::synthetic::indoor_ride().to_fit()
 }
 
 fn garmin_upload_switch(on: bool) {
@@ -2000,7 +2574,11 @@ fn a_refused_run_leaves_the_running_rides_staged_file_alone() {
 
     let winner = Flight::begin(install, &id, &now).expect("the first run begins");
     let live = with_live_paths(row(&id)).expect("live paths");
-    assert!(stage_original(install, &live));
+    assert!(stage_original(
+        install,
+        &live,
+        &Resolution::of(install, &live)
+    ));
 
     let result = upload_ride_under(install, &id, false, &fake, &now);
 
@@ -2045,6 +2623,105 @@ fn a_garmin_fit_is_deleted_only_after_the_read_back_says_present() {
     );
 }
 
+/// Scenario: the athlete imported a file of a Garmin ride, which is held beside
+/// Garmin's original, and Garmin's file uploads and reads back present.
+/// Expected behaviour: the upload sends Garmin's bytes, and only Garmin's file
+/// goes once the read-back says present; the imported file stays kept.
+#[test]
+fn a_garmin_upload_keeps_an_import_held_beside_its_file() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_garmin_beside_import.db");
+    let garmin = store_garmin_original(&dir);
+    let imported = imported_fit();
+    with_persistent_engine(|e| {
+        crate::persistence::originals::set_aside(
+            &e.db,
+            &garmin_key(),
+            crate::persistence::SourceKind::Files,
+            "fit",
+            &imported,
+            1,
+        )
+        .unwrap()
+    })
+    .unwrap();
+    garmin_upload_switch(true);
+    garmin_update_chosen();
+    a_sync_has_completed();
+    let fake = Fake::answering(vec![landed("i77")]);
+
+    sweep(&fake, &now);
+    one_scheduled_pass(&fake);
+    assert_eq!(*fake.sent_bytes.lock().unwrap(), vec![Some(garmin.clone())]);
+
+    let fake = Fake::answering(vec![]).reads("i77", present());
+    sweep(&fake, &now);
+
+    assert_eq!(
+        kept_from(crate::persistence::SourceKind::Garmin),
+        None,
+        "Garmin's file is deleted once its read-back is present"
+    );
+    assert_eq!(
+        kept_from(crate::persistence::SourceKind::Files),
+        Some(imported),
+        "the import is not Garmin's to delete"
+    );
+    assert!(!exists(&garmin_key()));
+}
+
+/// Scenario: the athlete's import is the original of a Garmin ride, with
+/// Garmin's file held beside it, and Garmin's file uploads and reads back
+/// present.
+/// Expected behaviour: the upload sends Garmin's bytes rather than the import,
+/// and only Garmin's file goes once the read-back says present; the import is
+/// promoted to the original and stays.
+#[test]
+fn a_garmin_upload_sends_and_deletes_only_garmin_s_file_when_an_import_is_the_original() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_garmin_import_original.db");
+    let garmin = store_garmin_original(&dir);
+    let imported = imported_fit();
+    with_persistent_engine(|e| {
+        crate::persistence::originals::replace_original(
+            &e.db,
+            &garmin_key(),
+            crate::persistence::SourceKind::Files,
+            "fit",
+            &imported,
+            1,
+        )
+        .unwrap()
+    })
+    .unwrap();
+    garmin_upload_switch(true);
+    garmin_update_chosen();
+    a_sync_has_completed();
+    let fake = Fake::answering(vec![landed("i77")]);
+
+    sweep(&fake, &now);
+    one_scheduled_pass(&fake);
+    assert_eq!(*fake.sent_bytes.lock().unwrap(), vec![Some(garmin.clone())]);
+
+    let fake = Fake::answering(vec![]).reads("i77", present());
+    sweep(&fake, &now);
+
+    assert_eq!(
+        kept_from(crate::persistence::SourceKind::Garmin),
+        None,
+        "Garmin's file is deleted once its read-back is present"
+    );
+    assert_eq!(
+        kept_under_garmin_key(),
+        vec![(
+            crate::persistence::SourceKind::Files.as_str().to_string(),
+            imported
+        )],
+        "the import is promoted to the original and stays"
+    );
+    assert!(!exists(&garmin_key()));
+}
+
 /// A finished session of two exercises under `key`, as a recording saved it.
 fn finished_strength_session(key: &str) -> crate::persistence::strength_sessions::StrengthSession {
     use crate::persistence::strength_sessions::{
@@ -2082,6 +2759,8 @@ fn finished_strength_session(key: &str) -> crate::persistence::strength_sessions
         current_set: None,
         rest_started_at: None,
         rest_target_secs: None,
+        paired_event_id: None,
+        line_id: None,
         heart_rate: Vec::new(),
         notes: Vec::new(),
     }
@@ -2117,6 +2796,85 @@ fn a_strength_file_upload_describes_its_sets_before_the_notes() {
         )]
     );
     assert_eq!(row("s1").notes.as_deref(), Some("Felt strong"));
+    let kept = with_persistent_engine(|e| e.strength_description_sent("session-local-s1"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        kept,
+        Some((
+            "Barbell Bench Press: 5 × 60, 5 × 62.5 kg\n\nFelt strong".to_string(),
+            Some("Felt strong".to_string())
+        )),
+        "the text sent is kept with the notes it carried"
+    );
+}
+
+/// Scenario: a lift uploads, intervals.icu stores it and the answer is lost.
+/// The athlete corrects a set while the upload is in doubt, and the next
+/// attempt looks and finds the activity the first request made.
+/// Expected behaviour: the lift settles as that activity, the file it holds is
+/// the earlier one so a replacement is owed and sent with the corrected set,
+/// and the description kept is the one the first request carried.
+#[test]
+fn a_set_corrected_while_the_upload_is_in_doubt_is_sent_after_it_settles() {
+    use crate::persistence::strength_sessions::RecordedSetEdit;
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_strength_corrected_in_doubt.db");
+    moved_container(&dir);
+    insert(&strength_ride(&dir, "s1", "local-s1"));
+    with_persistent_engine(|e| {
+        e.save_strength_session(&finished_strength_session("local-s1"))
+            .unwrap()
+    })
+    .unwrap();
+    let first = "Barbell Bench Press: 5 × 60, 5 × 62.5 kg\n\nFelt strong";
+    let fake = Fake::scripted(vec![(
+        answer(FfiCallKind::Network, None, None),
+        Some("i10".into()),
+    )]);
+    drain(&fake, &now);
+    assert!(in_doubt("s1"), "a lost answer leaves the ride in doubt");
+
+    with_persistent_engine(|e| {
+        e.edit_recorded_strength_set(
+            "local-s1",
+            &RecordedSetEdit::Values {
+                set_order: 0,
+                reps: Some(6),
+                weight_kg: Some(60.0),
+                side: None,
+            },
+            dir.path(),
+        )
+        .unwrap()
+    })
+    .unwrap();
+    drain(&fake, &an_hour_later);
+    let kept = with_persistent_engine(|e| e.strength_description_sent("session-local-s1"))
+        .unwrap()
+        .unwrap();
+    let replacing = Fake::answering(Vec::new());
+    sweep(&replacing, &an_hour_later);
+    set_files_root("");
+
+    assert_eq!(fake.looked(), vec!["s1"]);
+    assert_eq!(row("s1").intervals_ref(), Some("i10"));
+    assert_eq!(
+        kept.map(|(text, _)| text).as_deref(),
+        Some(first),
+        "the look keeps the text the first request carried"
+    );
+    let sent: Vec<_> = replacing
+        .replaced
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(id, bytes)| {
+            let sets = crate::fit::parse::parse_fit_strength_sets(bytes).unwrap();
+            (id.clone(), sets[0].repetitions)
+        })
+        .collect();
+    assert_eq!(sent, vec![("i10".to_string(), Some(6))]);
 }
 
 /// Expected behaviour: with the summary setting off only the notes go up.
@@ -2211,4 +2969,411 @@ fn a_restored_recording_with_no_file_is_sent_from_its_kept_original() {
     let sent = fake.sent_bytes.lock().unwrap().clone();
     assert!(sent == vec![Some(bytes)], "the kept original was sent");
     assert!(!recordings.join("restored.fit").exists());
+}
+
+fn edit_of(key: &str, name: &str, sport: Option<&str>, rpe: u32) {
+    let edit = crate::persistence::activity::edits::ActivityEdit {
+        name: Some(name.to_string()),
+        sport: sport.map(str::to_string),
+        description: Some(format!("{name} notes")),
+        rpe: Some(rpe),
+    };
+    with_persistent_engine(|e| e.set_activity_edit(key, &edit).unwrap()).unwrap();
+}
+
+/// Scenario: a recording saved offline is renamed and re-rated in the feed
+/// before it uploads.
+/// Expected behaviour: the file goes up with the edited name and notes, and
+/// the effort sent after it is the edited one.
+#[test]
+fn an_edit_made_before_the_upload_is_what_is_sent() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_edited_file.db");
+    let mut entry = with_provisional(ride(&dir, "e1", 1_000), "prov-e1");
+    entry.name = "Morning Run".into();
+    entry.rpe = Some(5);
+    insert(&entry);
+    edit_of("prov-e1", "Club 10 km", None, 8);
+    let fake = Fake::answering(vec![landed("i9")]);
+
+    assert_eq!(
+        upload_ride("e1", false, &fake, &now).outcome,
+        FfiUploadOutcome::Uploaded
+    );
+
+    assert_eq!(*fake.names.lock().unwrap(), vec!["Club 10 km"]);
+    assert_eq!(
+        *fake.descriptions.lock().unwrap(),
+        vec![Some("Club 10 km notes".to_string())]
+    );
+    assert_eq!(*fake.rpe.lock().unwrap(), vec![("i9".to_string(), 8)]);
+}
+
+/// Scenario: a manual entry is edited, sport included, before it uploads.
+/// Expected behaviour: the body posted carries the edited name, sport and
+/// description.
+#[test]
+fn an_edit_made_before_a_manual_upload_replaces_its_body_fields() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_edited_manual.db");
+    let entry = manual_entry(&dir, "m1", 1_000);
+    insert(&entry);
+    edit_of("local-recording-m1", "Club erg", Some("VirtualRide"), 8);
+    let fake = Fake::answering(vec![landed("i9")]);
+
+    upload_ride("m1", false, &fake, &now);
+
+    let posted = fake.manual_bodies.lock().unwrap().clone();
+    assert_eq!(posted.len(), 1);
+    assert_eq!(posted[0].name, "Club erg");
+    assert_eq!(posted[0].sport, "VirtualRide");
+    assert_eq!(posted[0].description.as_deref(), Some("Club erg notes"));
+}
+
+/// Scenario: a ride landed with its effort, and the athlete edits the name
+/// and the effort afterwards.
+/// Expected behaviour: the edit stays on the phone; nothing more is sent.
+#[test]
+fn an_edit_made_after_landing_is_not_sent() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_edit_after_landing.db");
+    let mut entry = landed_ride(&dir, "l1", "i9");
+    entry.engine_activity_id = Some("prov-l1".into());
+    entry.rpe = Some(5);
+    insert(&entry);
+    with_persistent_engine(|e| e.set_recording_rpe_sent("l1").unwrap()).unwrap();
+    edit_of("prov-l1", "Renamed later", None, 8);
+    let fake = Fake::answering(vec![]).reads("i9", present());
+
+    sweep(&fake, &now);
+
+    assert!(fake.names.lock().unwrap().is_empty());
+    assert!(fake.rpe.lock().unwrap().is_empty());
+}
+
+/// A lift's paired record as the library holds it, read by what an athlete
+/// meets: the activities, the phone's sets, the watch's heart rate, and what
+/// the download would hold.
+mod paired_lift {
+    use super::*;
+    use crate::fit::strength::{
+        HeartRateSample, SetKind, StrengthSession as WatchSession, WrittenSet,
+    };
+    use crate::objects::activities::tests::strength_join::{START, finish_on_phone, join};
+    use crate::persistence::PersistentEngine;
+
+    pub(super) const WATCH_ROW: &str = "src-garmin-9001";
+    pub(super) const PHONE_ROW: &str = "local-recording-r1";
+
+    /// The watch's lift of three 40 kg sets with a heart rate reading every
+    /// ten seconds, stored as the Garmin original 9001.
+    pub(super) fn store_watch(engine: &mut PersistentEngine, start: i64) {
+        let sets = (0..3)
+            .map(|i| WrittenSet {
+                kind: SetKind::Active,
+                category: Some(28),
+                name: Some(1),
+                repetitions: Some(10),
+                weight_kg: Some(40.0),
+                start_offset_secs: 600 * i,
+                duration_secs: 30.0,
+                side: None,
+            })
+            .collect();
+        let fit = WatchSession {
+            start_unix: start,
+            sets,
+            heart_rate: (0..60)
+                .map(|i| HeartRateSample {
+                    offset_secs: i * 10,
+                    bpm: 120 + (i % 20) as u8,
+                })
+                .collect(),
+            weight_unit: crate::strength::weight::WeightUnit::Kilogram,
+        }
+        .to_fit();
+        let gmt = chrono::DateTime::from_timestamp(start, 0)
+            .unwrap()
+            .format("%Y-%m-%d %H:%M:%S")
+            .to_string();
+        let listed: crate::net::garmin::wire::ListedActivity =
+            serde_json::from_value(serde_json::json!({
+                "activityId": 9001,
+                "activityName": "Strength",
+                "startTimeLocal": gmt,
+                "startTimeGMT": gmt,
+                "activityType": {"typeKey": "strength_training"},
+            }))
+            .unwrap();
+        crate::net::garmin::ingest::ingest_into(engine, false, &listed, &fit).unwrap();
+    }
+
+    /// The phone finishes a four-set lift at `start`, and the save runs its
+    /// join, as the door does. Answers the row the lift lives under.
+    pub(super) fn finish_and_save(dir: &TempDir, start: i64) -> String {
+        with_persistent_engine(|e| {
+            let fit = finish_on_phone(e, &dir.path().join("docs"), start);
+            join(e, &fit).unwrap_or_else(|| PHONE_ROW.to_string())
+        })
+        .unwrap()
+    }
+
+    pub(super) fn activity_rows() -> Vec<String> {
+        with_persistent_engine(|e| {
+            e.db.prepare("SELECT activity_id FROM activity_bodies ORDER BY activity_id")
+                .unwrap()
+                .query_map([], |row| row.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        })
+        .unwrap()
+    }
+
+    /// What a FIT file holds of a lift: the weights of its active sets and
+    /// whether any sample carries a heart rate.
+    pub(super) fn reads(file: &[u8]) -> (Vec<Option<f64>>, bool) {
+        let weights = crate::fit::parse::parse_fit_strength_sets(file)
+            .unwrap()
+            .iter()
+            .filter(|s| s.set_type == 0)
+            .map(|s| s.weight_kg)
+            .collect();
+        let heart_rate = crate::fit::parse_fit_activity(file)
+            .unwrap()
+            .samples
+            .iter()
+            .any(|s| s.heart_rate.is_some());
+        (weights, heart_rate)
+    }
+
+    pub(super) fn exported(key: &str) -> Vec<u8> {
+        with_persistent_engine(|e| {
+            match crate::persistence::export::activity_fit_file_from(&e.db, key).unwrap() {
+                crate::persistence::export::ActivityFit::Ready(file) => file.content,
+                _ => panic!("the lift has a file"),
+            }
+        })
+        .unwrap()
+    }
+
+    pub(super) fn start() -> i64 {
+        START
+    }
+
+    /// The phone finishes the lift and stores its own row, as the save does
+    /// when no other row holds the workout.
+    pub(super) fn save_alone(dir: &TempDir, start: i64) {
+        with_persistent_engine(|e| {
+            let fit = finish_on_phone(e, &dir.path().join("docs"), start);
+            let prepared = crate::net::garmin::ingest::prepare_file(PHONE_ROW, &fit).unwrap();
+            crate::net::garmin::ingest::store(
+                e,
+                &prepared,
+                &fit,
+                crate::net::garmin::ingest::Kept::Table {
+                    source: crate::persistence::SourceKind::Phone,
+                },
+            )
+            .unwrap();
+        })
+        .unwrap();
+    }
+
+    /// The upload lands as `i-lift`, is confirmed and the recording goes, as
+    /// the upload sweep leaves it.
+    pub(super) fn upload_lands_and_recording_goes() {
+        use crate::persistence::ride_uploads::UploadTransition;
+        with_persistent_engine(|e| {
+            for transition in [
+                UploadTransition::Requeue,
+                UploadTransition::Begin,
+                UploadTransition::Uploaded {
+                    install: 0.0,
+                    upstream_ref: Some("i-lift".to_string()),
+                },
+            ] {
+                e.transition_recording("r1", &transition, 1).unwrap();
+            }
+            assert!(e.confirm_recording_upload("r1", 2).unwrap());
+            e.delete_recording("r1").unwrap().expect("the recording");
+        })
+        .unwrap();
+    }
+
+    /// Calories the watch counted, which its file's session carries.
+    pub(super) fn watch_counted_calories(key: &str, kcal: u32) {
+        with_persistent_engine(|e| {
+            e.db.execute(
+                "UPDATE activity_bodies SET raw = json_set(raw, '$.calories', ?2)
+                 WHERE activity_id = ?1",
+                rusqlite::params![key, kcal],
+            )
+            .unwrap();
+        })
+        .unwrap();
+    }
+
+    pub(super) fn calories_of(key: &str) -> Option<f64> {
+        with_persistent_engine(|e| {
+            e.db.query_row(
+                "SELECT json_extract(raw, '$.calories') FROM activity_bodies WHERE activity_id = ?1",
+                [key],
+                |row| row.get(0),
+            )
+            .unwrap()
+        })
+        .unwrap()
+    }
+
+    pub(super) fn sets_under(key: &str) -> i64 {
+        with_persistent_engine(|e| {
+            crate::objects::activities::tests::strength_join::sets_under(e, key)
+        })
+        .unwrap()
+    }
+}
+
+/// Scenario: one lift recorded on the phone and the watch, reaching the
+/// library in each order the athlete meets: the watch first, the phone first
+/// with its upload owed, and the phone first with its upload confirmed and its
+/// recording gone.
+/// Expected behaviour: whatever the order the library holds one activity, with
+/// the phone's four sets, the watch's heart rate in the file the download
+/// holds, and the watch's calories.
+#[test]
+fn a_lift_on_two_devices_is_one_activity_whatever_arrives_first() {
+    use paired_lift::*;
+    enum Order {
+        WatchFirst,
+        PhoneFirstUploadOwed,
+        PhoneFirstUploadConfirmed,
+    }
+    for order in [
+        Order::WatchFirst,
+        Order::PhoneFirstUploadOwed,
+        Order::PhoneFirstUploadConfirmed,
+    ] {
+        let _serial = serial_global_state();
+        let dir = init_global_engine("upload_paired_orders.db");
+        moved_container(&dir);
+        match order {
+            Order::WatchFirst => {
+                with_persistent_engine(|e| store_watch(e, start())).unwrap();
+                finish_and_save(&dir, start() + 180);
+            }
+            Order::PhoneFirstUploadOwed => {
+                save_alone(&dir, start() + 180);
+                with_persistent_engine(|e| store_watch(e, start())).unwrap();
+            }
+            Order::PhoneFirstUploadConfirmed => {
+                save_alone(&dir, start() + 180);
+                upload_lands_and_recording_goes();
+                with_persistent_engine(|e| store_watch(e, start())).unwrap();
+            }
+        }
+        set_files_root("");
+
+        let rows = activity_rows();
+        assert_eq!(rows.len(), 1, "one activity, never two");
+        let key = rows[0].as_str();
+        assert_eq!(sets_under(key), 4, "the phone's own sets");
+        assert_eq!(
+            reads(&exported(key)),
+            (vec![Some(16.0); 4], true),
+            "the download holds the phone's sets and the watch's heart rate"
+        );
+    }
+}
+
+/// Scenario: the watch's lift, with a heart rate, is stored first; the athlete
+/// then finishes the same lift on the phone, whose upload is still owed.
+/// Expected behaviour: one activity holds the phone's four sets and the
+/// watch's heart rate, and the file the uplink is sent holds both.
+#[test]
+fn a_lift_the_phone_finishes_after_the_watch_is_sent_with_the_watchs_heart_rate() {
+    use paired_lift::*;
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_paired_watch_first.db");
+    moved_container(&dir);
+    with_persistent_engine(|e| store_watch(e, start())).unwrap();
+
+    let row = finish_and_save(&dir, start() + 180);
+
+    assert_eq!(row, WATCH_ROW);
+    assert_eq!(activity_rows(), vec![WATCH_ROW.to_string()]);
+    assert_eq!(reads(&exported(WATCH_ROW)), (vec![Some(16.0); 4], true));
+    let fake = Fake::answering(vec![landed("i-lift")]);
+    let outcome = upload_ride("r1", true, &fake, &now).outcome;
+    set_files_root("");
+    assert_eq!(outcome, FfiUploadOutcome::Uploaded);
+    let sent = fake.sent_bytes.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1, "one file is sent");
+    assert_eq!(
+        reads(sent[0].as_ref().expect("a file")),
+        (vec![Some(16.0); 4], true),
+        "the uplink carries the phone's sets and the watch's heart rate"
+    );
+}
+
+/// Scenario: the watch's lift and the phone's are one activity, uploaded once;
+/// the athlete then corrects a weight, and later parts the pair.
+/// Expected behaviour: the file intervals.icu is sent in place of the first
+/// holds the corrected weight and the watch's heart rate, the watch's calories
+/// stay on the activity, and parting gives each device its own file and sets.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_paired_lift_keeps_the_watchs_figures_through_correction_and_parting() {
+    use crate::persistence::strength_sessions::RecordedSetEdit;
+    use paired_lift::*;
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_paired_correction.db");
+    moved_container(&dir);
+    with_persistent_engine(|e| store_watch(e, start())).unwrap();
+    finish_and_save(&dir, start() + 180);
+    watch_counted_calories(WATCH_ROW, 310);
+    let landing = Fake::answering(vec![landed("i-lift")]);
+    assert_eq!(
+        upload_ride("r1", true, &landing, &now).outcome,
+        FfiUploadOutcome::Uploaded
+    );
+    assert_eq!(calories_of(WATCH_ROW), Some(310.0));
+
+    with_persistent_engine(|e| {
+        e.edit_recorded_strength_set(
+            WATCH_ROW,
+            &RecordedSetEdit::Values {
+                set_order: 0,
+                reps: Some(10),
+                weight_kg: Some(62.5),
+                side: None,
+            },
+            &dir.path().join("docs"),
+        )
+        .unwrap()
+    })
+    .unwrap();
+    let after = Fake::answering(Vec::new());
+    sweep(&after, &now);
+    let replaced = after.replaced.lock().unwrap().clone();
+    assert_eq!(replaced.len(), 1, "the corrected file is owed once");
+    assert_eq!(replaced[0].0, "i-lift");
+    let (weights, heart_rate) = reads(&replaced[0].1);
+    assert_eq!(weights[0], Some(62.5));
+    assert!(heart_rate, "the replacement keeps the watch's heart rate");
+    assert_eq!(activity_rows(), vec![WATCH_ROW.to_string()]);
+    assert_eq!(calories_of(WATCH_ROW), Some(310.0));
+
+    with_persistent_engine(|e| assert_eq!(e.part_lift(WATCH_ROW).unwrap(), PHONE_ROW)).unwrap();
+    set_files_root("");
+    assert_eq!(
+        activity_rows(),
+        vec![PHONE_ROW.to_string(), WATCH_ROW.to_string()]
+    );
+    assert_eq!(sets_under(PHONE_ROW), 4);
+    assert_eq!(sets_under(WATCH_ROW), 3);
+    assert_eq!(reads(&exported(WATCH_ROW)).0, vec![Some(40.0); 3]);
+    let (phone_weights, phone_heart_rate) = reads(&exported(PHONE_ROW));
+    assert_eq!(phone_weights.len(), 4);
+    assert!(!phone_heart_rate, "the phone's own file has none");
 }

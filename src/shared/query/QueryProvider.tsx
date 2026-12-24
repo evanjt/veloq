@@ -1,6 +1,11 @@
 import React from 'react';
 import { AppState, Platform, type AppStateStatus } from 'react-native';
-import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
+import {
+  QueryClient,
+  QueryClientProvider,
+  focusManager,
+  type DefaultOptions,
+} from '@tanstack/react-query';
 
 // Sync TanStack Query's focus state with React Native AppState
 // Module-level so it's active before any query runs
@@ -12,25 +17,32 @@ function onAppStateChange(status: AppStateStatus) {
 }
 AppState.addEventListener('change', onAppStateChange);
 
+/**
+ * The query defaults the app runs with. A test that reads a query through its
+ * own client takes these too, so it sees the cache a screen sees.
+ */
+export const appQueryOptions: NonNullable<DefaultOptions['queries']> = {
+  staleTime: 1000 * 60 * 5, // 5 minutes
+  // In-memory cache eviction. Kept short so a long browsing session over a
+  // large activity history doesn't pin every visited query (feed cards,
+  // charts, sections) in the Hermes heap.
+  gcTime: 1000 * 60 * 60 * 2, // 2 hours
+  retry: 2,
+  // Every queryFn reads the engine's on-device SQLite and the network belongs to
+  // Rust, so no query is gated on the online manager. Under `offlineFirst` a
+  // retry after one thrown read pauses while the manager says offline.
+  // `refetchOnReconnect` still reads the manager.
+  networkMode: 'always',
+  refetchOnReconnect: true,
+  // A mount refetches only a read that was marked out of date while no screen held
+  // it, so a navigation costs no read unless the data changed under it.
+  refetchOnMount: (query) => query.state.isInvalidated,
+  refetchOnWindowFocus: false,
+};
+
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: {
-      staleTime: 1000 * 60 * 5, // 5 minutes
-      // In-memory cache eviction. Kept short so a long browsing session over a
-      // large activity history doesn't pin every visited query (feed cards,
-      // charts, sections) in the Hermes heap.
-      gcTime: 1000 * 60 * 60 * 2, // 2 hours
-      retry: 2,
-      // Every queryFn reads the engine's on-device SQLite and the network belongs to
-      // Rust, so no query is gated on the online manager. Under `offlineFirst` a
-      // retry after one thrown read pauses while the manager says offline.
-      // `refetchOnReconnect` still reads the manager.
-      networkMode: 'always',
-      refetchOnReconnect: true,
-      // Prevent refetches on every screen navigation - only refetch on explicit pull-to-refresh
-      refetchOnMount: false,
-      refetchOnWindowFocus: false,
-    },
+    queries: appQueryOptions,
   },
 });
 

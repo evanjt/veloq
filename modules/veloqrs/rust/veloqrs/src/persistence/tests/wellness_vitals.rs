@@ -83,7 +83,7 @@ fn read(engine: &PersistentEngine, date: &str) -> Day {
         .unwrap()
 }
 
-/// A day the fitness series Veloq folds has written, as it writes one.
+/// A day an earlier build folded, as it wrote one.
 fn folded_day(engine: &PersistentEngine, date: &str) {
     crate::persistence::wellness_store::write_computed_days(
         &engine.db,
@@ -108,7 +108,7 @@ fn the_vitals_fill_a_folded_day_and_leave_its_fitness_series_and_mark() {
         .store_garmin_vitals(&[garmin_day("2025-03-04")])
         .unwrap();
 
-    assert_eq!(written, 1);
+    assert_eq!(written, vec!["2025-03-04".to_string()]);
     let day = read(&engine, "2025-03-04");
     assert_eq!(
         (day.ctl, day.atl, day.ramp_rate, day.source.as_deref()),
@@ -470,4 +470,57 @@ fn a_platform_days_steps_land_in_the_wellness_row_with_their_source() {
         .upsert_health_platform_wellness(FfiSourceKind::AppleHealth, &[day(Some(9_000.0))])
         .unwrap();
     assert_eq!(read(&engine, "2025-03-04").steps, Some(9_000.0));
+}
+
+#[test]
+fn a_platform_total_of_zero_clears_the_stored_sleep_of_that_day_only() {
+    use crate::WholeNumber;
+    use crate::persistence::library_sources::FfiSourceKind;
+    use crate::persistence::wellness::HealthPlatformDay;
+
+    let (_dir, mut engine) = engine();
+    let day = |date: &str, sleep: Option<i64>, steps: Option<f64>| HealthPlatformDay {
+        date: date.to_string(),
+        hrv: None,
+        hrv_method: None,
+        resting_hr: None,
+        weight: None,
+        sleep_secs: sleep.map(WholeNumber),
+        steps,
+    };
+    engine
+        .upsert_health_platform_wellness(
+            FfiSourceKind::AppleHealth,
+            &[
+                day("2025-03-04", Some(1_800), Some(5_000.0)),
+                day("2025-03-05", Some(28_800), None),
+            ],
+        )
+        .unwrap();
+    assert_eq!(read(&engine, "2025-03-04").sleep_secs, Some(1_800));
+
+    engine
+        .upsert_health_platform_wellness(
+            FfiSourceKind::AppleHealth,
+            &[
+                day("2025-03-04", Some(0), None),
+                day("2025-03-05", Some(28_800), None),
+                day("2025-03-06", Some(0), None),
+            ],
+        )
+        .unwrap();
+
+    let cleared = read(&engine, "2025-03-04");
+    assert_eq!(cleared.sleep_secs, None);
+    assert_eq!(cleared.steps, Some(5_000.0));
+    assert_eq!(read(&engine, "2025-03-05").sleep_secs, Some(28_800));
+    let rows: i64 = engine
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM wellness_upstream WHERE date = '2025-03-06'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(rows, 0);
 }

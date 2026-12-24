@@ -48,6 +48,7 @@ pub(crate) async fn perform_sync_from<S: Source>(
     let athlete_id = source.account();
     if svc.is_cancelled() || svc.is_parked() || !svc.still_signed_in(athlete_id) {
         svc.finish_run(source, SyncState::Idle, None, false);
+        start_garmin_after_run(svc, athlete_id, install, force);
         return;
     }
     svc.begin_steps(SYNC_STEPS);
@@ -65,6 +66,7 @@ pub(crate) async fn perform_sync_from<S: Source>(
         ($step:expr, $body:expr) => {{
             if svc.is_cancelled() || svc.is_parked() || !svc.still_signed_in(athlete_id) {
                 svc.finish_run(source, SyncState::Idle, last_error, false);
+                start_garmin_after_run(svc, athlete_id, install, force);
                 return;
             }
             svc.begin_step($step);
@@ -82,12 +84,14 @@ pub(crate) async fn perform_sync_from<S: Source>(
                 // credential already known to be dead.
                 Err(NetError::Unauthorized) => {
                     svc.end_unauthorized(source).await;
+                    start_garmin_after_run(svc, athlete_id, install, force);
                     return;
                 }
                 // A refusal speaks for every step after it, so the run ends
                 // here, sends nothing more and resumes when it lifts.
                 Err(e) if e.is_refusal() => {
                     svc.finish_refused(source, $step, &e, last_error);
+                    start_garmin_after_run(svc, athlete_id, install, force);
                     return;
                 }
                 // A failed step is not a completed one, so the counter stays
@@ -244,17 +248,44 @@ pub(crate) async fn perform_sync_from<S: Source>(
         // connection, so the tracks still owed their elevation are asked now.
         crate::net::elevation_backfill::start_source_pass();
     }
-    // Garmin is its own service: a sync that intervals.icu refused is no
-    // reason to leave Garmin's rides unpulled. A cut short run is different,
-    // since the athlete it was for is being cleared or has changed.
-    if !interrupted {
-        // A refusal needs no answer here: no key is held, or a writer holds
-        // the library and the next trigger asks again.
-        let _ = crate::net::garmin::pull::start(install);
-    }
+    start_garmin_after_run(svc, athlete_id, install, force);
     if success {
         crate::net::garmin_auto_swap::start(install);
     }
+}
+
+/// Start Garmin's pull once an intervals.icu run has ended, by whatever road.
+///
+/// Garmin is its own service: a run intervals.icu refused or rejected is no
+/// reason to leave Garmin's activities unpulled. A run the athlete stopped is
+/// different, and so is one whose athlete has been signed out or changed, since
+/// the athlete it was for is being cleared. A forced run, a refresh, wakes a
+/// pass that is waiting out a pause.
+fn start_garmin_after_run(svc: &SyncService, athlete_id: &str, install: u64, force: bool) {
+    if svc.is_stopped() || !svc.still_signed_in(athlete_id) {
+        return;
+    }
+    #[cfg(test)]
+    GARMIN_STARTS.with(|starts| starts.borrow_mut().push(force));
+    // A refusal needs no answer here: no key is held, or a writer holds the
+    // library and the next trigger asks again.
+    let _ = if force {
+        crate::net::garmin::pull::pull_now(install)
+    } else {
+        crate::net::garmin::pull::start(install)
+    };
+}
+
+/// The Garmin starts a run made on this thread, each with its `force`.
+#[cfg(test)]
+thread_local! {
+    static GARMIN_STARTS: std::cell::RefCell<Vec<bool>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Take the Garmin starts made on this thread since the last call.
+#[cfg(test)]
+pub(crate) fn take_garmin_starts() -> Vec<bool> {
+    GARMIN_STARTS.with(|starts| std::mem::take(&mut *starts.borrow_mut()))
 }
 
 /// [`perform_window_sync_from`] over the intervals.icu session a transport and

@@ -1,3 +1,4 @@
+import { FfiRecordAccount, FfiSourceKind } from 'veloqrs';
 import '@/composition/lifecycleRegistrations';
 // Mock split: veloqrs runs as a set of stub variants switched per case here, where backup.test.ts mocks it once with the plain stub.
 import React from 'react';
@@ -541,7 +542,8 @@ const mockEngine = {
     record: { unplaced: 0, missingActivityIds: [] as string[] },
   })),
   checkRecordZip: jest.fn(async () => ({
-    namesAccount: true,
+    account: FfiRecordAccount.Matched,
+    accountKinds: [FfiSourceKind.Intervals],
     names: 0,
     settings: 0,
     decisions: 0,
@@ -743,7 +745,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
     confirm: [],
     where:
       "settings-table keys Rust's clear deletes: owner, detector, cutover, record restore, curve stamps",
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/shared/storage/libraryMirror.ts', 'modules/veloqrs/src/delegates/settings.ts'],
     holds: 'the demo marker, the detector configuration, activity ids owed to a restore',
@@ -773,7 +777,8 @@ const DEVICE_WRITES: DeviceWrite[] = [
   },
   {
     confirm: [],
-    where: 'shared-into/ in the App Group, the copy the iOS share extension makes of each shared file',
+    where:
+      'shared-into/ in the App Group, the copy the iOS share extension makes of each shared file',
     deviceBackup: 'excluded',
     leftover: 'library',
     writers: ['share/ios/ShareIntoViewController.swift'],
@@ -810,7 +815,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'the periodic widget redraw, a WorkManager schedule on Android',
-    deviceBackup: { carried: 'a preference, schedule or cache the platform keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a preference, schedule or cache the platform keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['modules/veloqrs/android/src/main/java/com/veloq/WidgetAgeRefreshWorker.kt'],
     holds: 'nothing: a schedule that redraws the widgets from the snapshot file every 15 minutes',
@@ -819,7 +826,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'the periodic widget data refresh, a WorkManager schedule on Android',
-    deviceBackup: { carried: 'a preference, schedule or cache the platform keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a preference, schedule or cache the platform keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['modules/veloqrs/android/src/main/java/com/veloq/WidgetDataRefreshWorker.kt'],
     holds: 'nothing: a six-hour schedule that runs the native widget refresh',
@@ -941,7 +950,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: ['localBackups'],
     where: 'Documents/backups/, the local backups and old database copies',
-    deviceBackup: { carried: 'a backup the athlete chose to keep, sealed or in a folder they hold' },
+    deviceBackup: {
+      carried: 'a backup the athlete chose to keep, sealed or in a folder they hold',
+    },
     leftover: 'library',
     writers: [
       'src/features/settings/lib/autobackup/backends/localBackend.ts',
@@ -1130,7 +1141,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'veloq-pending-terrain-snapshots in AsyncStorage, written by an earlier install',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: [],
     holds: 'activity ids waiting for a preview',
@@ -1139,7 +1152,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'terrain-preview-cache-version in AsyncStorage',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/features/maps/lib/storage/terrainPreviewCache.ts'],
     holds: 'the preview format version',
@@ -1191,6 +1206,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
       'src/features/recording/lib/storage/recordingFiles.ts',
       `${RUST}/net/upload_recording.rs`,
       `${RUST}/strength/recording.rs`,
+      `${RUST}/persistence/strength/sessions.rs`,
     ],
     holds:
       'rides recorded on this device, and the FIT of a Garmin original staged for the length of its upload, named by its src-garmin key',
@@ -1224,7 +1240,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'recording-notification-actions.txt in filesDir',
-    deviceBackup: { carried: 'a preference, schedule or cache the platform keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a preference, schedule or cache the platform keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: [
       'modules/veloq-recording-notification/android/src/main/java/com/veloq/recording/RecordingActionReceiver.kt',
@@ -1254,7 +1272,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
     confirm: [],
     where:
       'the veloq-recording-interrupted preferences and the notice posted from them when a process dies mid-ride',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: [
       'modules/veloq-recording-notification/android/src/main/java/com/veloq/recording/InterruptedRideNotifier.kt',
@@ -1266,7 +1286,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
     confirm: [],
     where:
       'the recording and workout notifications, the Android channels they post on, and the iOS Live Activity',
-    deviceBackup: { carried: 'a preference, schedule or cache the platform keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a preference, schedule or cache the platform keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: [
       'modules/veloq-recording-notification/android/src/main/java/com/veloq/recording/VeloqRecordingNotificationModule.kt',
@@ -1281,7 +1303,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'the recording preferences',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/features/recording/stores/RecordingPreferencesStore.ts'],
     holds: 'display and behaviour choices for recording',
@@ -1290,7 +1314,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'the switch for linking a device on the same network without the relay',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/features/settings/lib/deviceLink/linkDirect.ts'],
     holds:
@@ -1300,7 +1326,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'the strength summary switch',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/app/recording-settings.tsx'],
     holds: "whether a strength upload's description lists its sets",
@@ -1309,7 +1337,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'the default rest between sets',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/app/recording-settings.tsx'],
     holds: 'the seconds of rest a new workout takes between sets',
@@ -1317,26 +1347,40 @@ const DEVICE_WRITES: DeviceWrite[] = [
   },
   {
     confirm: [],
-    where: 'apple_health.anchor',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    where: 'apple_health.anchor and apple_health.oldest_workout',
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/features/health/lib/appleHealthAnchor.ts'],
-    holds: 'the anchor of the last stored Apple Health page',
-    wiped: { settings: ['apple_health.anchor'] },
+    holds: 'the anchor of the last stored Apple Health page, and the oldest workout read',
+    wiped: { settings: ['apple_health.anchor', 'apple_health.oldest_workout'] },
   },
   {
     confirm: [],
-    where: 'apple_health.wellness_read_from and apple_health.wellness_enabled',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    where:
+      'apple_health.wellness_nights_from, apple_health.wellness_oldest and apple_health.wellness_enabled',
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/features/health/lib/appleHealthWellnessState.ts'],
-    holds: 'whether the Apple Health wellness read is on, and the first day not yet read',
-    wiped: { settings: ['apple_health.wellness_read_from', 'apple_health.wellness_enabled'] },
+    holds:
+      'whether the Apple Health wellness read is on, the first day not yet read, and the oldest reading of each field',
+    wiped: {
+      settings: [
+        'apple_health.wellness_nights_from',
+        'apple_health.wellness_oldest',
+        'apple_health.wellness_enabled',
+      ],
+    },
   },
   {
     confirm: [],
     where: 'health_connect_sync_state and health_connect.wellness_read_from',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/features/health/lib/healthConnectSyncState.ts'],
     holds:
@@ -1346,7 +1390,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'veloq-upload-permission',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/features/recording/stores/UploadPermissionStore.ts'],
     holds: 'the scopes the previous account granted',
@@ -1356,7 +1402,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: ['garminKey'],
     where: 'the Garmin Personal key and the connector choices',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/features/settings/lib/garmin/garminConnector.ts', 'src/shared/app/AuthStore.ts'],
     holds:
@@ -1379,7 +1427,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: "the image loader's disk cache: Fresco's on Android, the shared URL cache on iOS",
-    deviceBackup: { carried: 'a preference, schedule or cache the platform keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a preference, schedule or cache the platform keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: [],
     holds: "the athlete's profile photo, fetched by the core Image component",
@@ -1389,7 +1439,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'widget-snapshot.json, in the App Group on iOS and filesDir on Android, and its .tmp',
-    deviceBackup: { carried: 'a preference, schedule or cache the platform keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a preference, schedule or cache the platform keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: [
       'modules/veloq-widget/ios/WidgetSnapshotFile.swift',
@@ -1407,7 +1459,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'native-widget-refresh preferences and its one-shot WorkManager job on Android',
-    deviceBackup: { carried: 'a preference, schedule or cache the platform keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a preference, schedule or cache the platform keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: [
       'modules/veloqrs/android/src/main/java/com/veloq/NativeWidgetSnapshot.kt',
@@ -1419,7 +1473,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: "the Android launcher's dynamic record shortcuts",
-    deviceBackup: { carried: 'a preference, schedule or cache the platform keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a preference, schedule or cache the platform keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['modules/veloq-widget/android/src/main/java/com/veloq/widget/VeloqWidgetModule.kt'],
     holds: 'the sports most recently recorded',
@@ -1428,7 +1484,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'the veloq_summary_widget and veloq_insights_widget preference files',
-    deviceBackup: { carried: 'a preference, schedule or cache the platform keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a preference, schedule or cache the platform keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: [
       'widget/android/java/SummaryWidgetChoice.kt',
@@ -1442,28 +1500,35 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'the tray and the schedule',
-    deviceBackup: { carried: 'a preference, schedule or cache the platform keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a preference, schedule or cache the platform keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: [
       'src/features/settings/lib/notifications/notificationService.ts',
+      'src/features/settings/lib/notifications/panelNotice.ts',
+      'src/features/settings/lib/autobackup/backupKeyReminder.ts',
       'src/features/recording/lib/liveActivity/restAlert.ts',
       'modules/veloqrs/android/src/main/java/com/veloq/ActivityNotificationPoster.kt',
       'modules/veloqrs/android/src/main/java/com/veloq/ImportService.kt',
       'modules/veloq-widget/ios/VeloqImportTask.swift',
     ],
     holds:
-      "ride names, PRs, route pictures, the next set of a strength rest, the athlete id a tap checks, a linked browser asking this phone to open, and an import's progress and outcome counts",
+      "the recovery key reminder, ride names, PRs, route pictures, the next set of a strength rest, the athlete id a tap checks, a linked browser asking this phone to open, and an import's progress and outcome counts",
     wiped: { tray: true },
   },
   {
     confirm: [],
     where:
       'the per-kind activity, link wake and veloq-import channels and the background insight task registration',
-    deviceBackup: { carried: 'a preference, schedule or cache the platform keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a preference, schedule or cache the platform keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: [
       'src/features/insights/backgroundInsightTask.ts',
       'src/features/settings/lib/notifications/notificationService.ts',
+      'src/features/settings/lib/notifications/panelNotice.ts',
       'modules/veloqrs/android/src/main/java/com/veloq/ActivityChannels.kt',
       'modules/veloqrs/android/src/main/java/com/veloq/ActivityNotificationPoster.kt',
       'modules/veloqrs/android/src/main/java/com/veloq/ImportService.kt',
@@ -1474,7 +1539,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'the import notification wording in UserDefaults, veloq.import.noticeTexts',
-    deviceBackup: { carried: 'a preference, schedule or cache the platform keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a preference, schedule or cache the platform keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['modules/veloq-widget/ios/VeloqImportTask.swift'],
     holds: "the notification texts in the athlete's language, with the counts left as markers",
@@ -1483,7 +1550,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'veloq-insight-task-runs in AsyncStorage',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/features/insights/lib/taskRunLog.ts'],
     holds: 'activity ids and events the background task handled',
@@ -1492,7 +1561,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: "WorkManager's database: activity-push-<athlete>-<activity> jobs and finished records",
-    deviceBackup: { carried: 'a preference, schedule or cache the platform keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a preference, schedule or cache the platform keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['modules/veloqrs/android/src/main/java/com/veloq/ActivityPushWorker.kt'],
     holds: 'the athlete id and an activity id',
@@ -1502,7 +1573,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
     confirm: [],
     where:
       'the background Garmin check on Android: its WorkManager schedule and the veloq-garmin-check preferences',
-    deviceBackup: { carried: 'a preference, schedule or cache the platform keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a preference, schedule or cache the platform keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: [
       'modules/veloqrs/android/src/main/java/com/veloq/GarminCheckWorker.kt',
@@ -1515,7 +1588,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'the Garmin token the background check keeps in the keychain on iOS',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['modules/veloq-widget/ios/VeloqGarminCheck.swift'],
     holds: 'a Garmin token good for a day, with a digest of the key it was exchanged for',
@@ -1524,7 +1599,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'veloq-insights-fingerprint',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: [
       'src/features/insights/lib/insightFingerprint.ts',
@@ -1536,7 +1613,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: ['notificationChoices'],
     where: 'veloq-notification-preferences',
-    deviceBackup: { carried: 'a preference, schedule or cache the platform keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a preference, schedule or cache the platform keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/features/settings/stores/NotificationPreferencesStore.ts'],
     holds: 'consent, categories, and the athlete a failed unregister is owed for',
@@ -1545,7 +1624,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'veloq-push-token-registered and veloq-push-token-refreshed-at',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/features/settings/lib/notifications/pushTokenRegistration.ts'],
     holds: "the device's push token and when it was refreshed",
@@ -1554,7 +1635,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: ['notificationChoices'],
     where: 'veloq-notification-prompt-dismissed',
-    deviceBackup: { carried: 'a preference, schedule or cache the platform keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a preference, schedule or cache the platform keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: [
       'src/features/settings/stores/NotificationPromptStore.ts',
@@ -1568,7 +1651,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'the sign-in credential in SecureStore: key, token, athlete id, key owner',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: [
       'src/shared/app/AuthStore.ts',
@@ -1581,7 +1666,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'oauth_pending_flow in SecureStore',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/features/auth/lib/oauth.ts'],
     holds: 'the state and PKCE verifier of a sign-in waiting on the browser',
@@ -1589,8 +1676,64 @@ const DEVICE_WRITES: DeviceWrite[] = [
   },
   {
     confirm: [],
+    where: 'install_marker in AsyncStorage, written on every launch',
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
+    leftover: 'replaced',
+    writers: ['src/shared/app/freshInstall.ts'],
+    holds:
+      'one flag: this sandbox has run before, which tells a launch whose keychain outlived a reinstall from a first one. The same file deletes the session and connector keychain items on a fresh install',
+    kept: 'it holds no athlete data, and deleting it would make the next launch read an in-use install as fresh and sign the athlete out',
+  },
+  {
+    confirm: [],
+    where: 'veloq_push_key in SecureStore',
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
+    leftover: 'replaced',
+    writers: ['src/shared/app/pushKey.ts'],
+    holds:
+      'a random 32-byte key and no athlete data, which activity pushes to this install are sealed under',
+    kept: 'it is not a credential and names no athlete, the notification extension opens pushes with it while the phone is locked, and the next registration sends it for whoever signs in',
+  },
+  {
+    confirm: [],
+    where: 'veloq_device_secret in SecureStore',
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
+    leftover: 'replaced',
+    writers: ['src/shared/native/deviceSecret.ts'],
+    holds:
+      "a random 32-byte secret that seals this phone's private key for linked computers, never synced off the device",
+    kept: 'it holds no athlete data, and the engine wipe takes the sealed key and the links with the library, so the secret opens nothing afterwards',
+  },
+  {
+    confirm: [],
+    where:
+      'the app lock: veloq_app_lock preferences on Android, the app lock keys in UserDefaults on iOS',
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
+    leftover: 'replaced',
+    writers: [
+      'modules/veloq-app-lock/android/src/main/java/com/veloq/applock/AppLockCover.kt',
+      'modules/veloq-app-lock/android/src/main/java/com/veloq/applock/VeloqAppLockModule.kt',
+      'modules/veloq-app-lock/ios/AppLockCover.swift',
+      'modules/veloq-app-lock/ios/VeloqAppLockModule.swift',
+    ],
+    holds:
+      'whether the lock is on, how long to stay away before it asks, and whether Veloq is locked now',
+    kept: "it is the phone owner's choice, holds no athlete data, and a wipe or sign-out that dropped it would unlock the phone's app for whoever holds it; removing the app clears it",
+  },
+  {
+    confirm: [],
     where: 'veloq_push_release_key in SecureStore',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/features/settings/lib/notifications/pushReleaseKey.ts'],
     holds:
@@ -1600,7 +1743,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'pending_garmin_setup in AsyncStorage',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/shared/app/pendingGarminSetup.ts'],
     holds: 'one flag: the athlete chose to set up intervals.icu and a Garmin key together',
@@ -1609,7 +1754,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'intervals_pending_api_key in SecureStore',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/features/auth/lib/pendingSignIn.ts'],
     holds: 'a key typed offline',
@@ -1618,7 +1765,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: ['backupSetup'],
     where: 'the WebDAV server, user and password in SecureStore',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/features/settings/lib/autobackup/webdavConfig.ts'],
     holds: "the athlete's backup server login",
@@ -1629,16 +1778,42 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: ['backupSetup'],
     where: 'the backup key entry in SecureStore: data key, wraps and recovery key',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/features/settings/lib/backup/backupKey.ts'],
     holds: "the key every backup of the athlete's library is sealed under",
     wiped: { keychain: ['backup_key'] },
   },
   {
+    confirm: [],
+    where: 'the backup key id in the engine settings, beside the backup key entry',
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
+    leftover: 'replaced',
+    writers: [],
+    holds: 'the id of the key the keychain holds, so a lost keychain entry is told from none made',
+    wiped: { engineSettings: ['__backup_key_id'] },
+  },
+  {
+    confirm: [],
+    where: 'the install id in the engine settings, written when a backup names its device',
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
+    leftover: 'replaced',
+    writers: ['src/features/settings/lib/backup/backupEntryLabel.ts'],
+    holds: 'a random id of this install, telling its backups from those of another phone',
+    kept: 'it names the install, not the athlete, and no record carries it',
+  },
+  {
     confirm: ['backupSetup'],
     where: 'the Google account the Drive carrier writes to, in SecureStore',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/features/settings/lib/autobackup/googleDriveAccount.ts'],
     holds: "the address of the athlete's Google account",
@@ -1648,13 +1823,16 @@ const DEVICE_WRITES: DeviceWrite[] = [
     confirm: ['backupSetup'],
     where:
       "the backup backend, toggle, last run, last failure, the carriers still owed, each destination's last backup and the iCloud Drive switch",
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: [
       'src/features/settings/lib/autobackup/autoBackup.ts',
       'src/features/settings/lib/autobackup/backupLedger.ts',
       'src/features/settings/lib/autobackup/backends/icloudBackend.ts',
       'src/features/settings/lib/backup/owedPackLedger.ts',
+      'src/features/settings/lib/backup/restorePackOffer.ts',
     ],
     holds: "where and when the athlete's records were sent",
     wiped: {
@@ -1666,6 +1844,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
         '__backup_owed_carriers',
         '__backup_waiting_on_key',
         '__pack_restore_owed',
+        '__pack_rides_released',
         '__last_backup_by_destination',
         '__backup_icloud_enabled',
         // Written by an earlier build, not by any write in this entry's files, and cleared by a wipe.
@@ -1677,7 +1856,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
     confirm: ['backupSetup'],
     where:
       'the backup folder the athlete picked: its tree grant or bookmark, its name, and whether the Android device copy is stopped',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/shared/native/backupFolder.ts'],
     holds: "where on the athlete's own storage their records are copied",
@@ -1686,7 +1867,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'the folder the last collection import read, under __import_folder',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/shared/native/importFolder.ts'],
     holds:
@@ -1697,7 +1880,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
     confirm: ['backupSetup'],
     where:
       'Documents/veloq-ride-packs/, the sealed month packs and manifest staged for the carriers, and the objects each carrier is still owed',
-    deviceBackup: { carried: 'a backup the athlete chose to keep, sealed or in a folder they hold' },
+    deviceBackup: {
+      carried: 'a backup the athlete chose to keep, sealed or in a folder they hold',
+    },
     leftover: 'library',
     writers: [
       'src/features/settings/lib/autobackup/ridePacks.ts',
@@ -1715,7 +1900,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'Documents/Veloq in Android shared storage, the device copy of each backup',
-    deviceBackup: { carried: 'a backup the athlete chose to keep, sealed or in a folder they hold' },
+    deviceBackup: {
+      carried: 'a backup the athlete chose to keep, sealed or in a folder they hold',
+    },
     leftover: 'library',
     writers: ['src/shared/native/backupFolder.ts'],
     holds: 'record zips, one a run',
@@ -1724,7 +1911,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'Documents/Veloq in Android shared storage, written through MediaStore',
-    deviceBackup: { carried: 'a backup the athlete chose to keep, sealed or in a folder they hold' },
+    deviceBackup: {
+      carried: 'a backup the athlete chose to keep, sealed or in a folder they hold',
+    },
     leftover: 'library',
     writers: [
       'modules/veloq-device-storage/android/src/main/java/com/veloq/devicestorage/SharedDocuments.kt',
@@ -1735,7 +1924,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'the folder the athlete picked on iOS, written with a copy into the bookmarked location',
-    deviceBackup: { carried: 'a backup the athlete chose to keep, sealed or in a folder they hold' },
+    deviceBackup: {
+      carried: 'a backup the athlete chose to keep, sealed or in a folder they hold',
+    },
     leftover: 'library',
     writers: ['modules/veloq-device-storage/ios/FolderBookmark.swift'],
     holds: 'the file the athlete exports or backs up into a folder they hold',
@@ -1753,7 +1944,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'stored_activity_count, cached_library_id and demo_library in AsyncStorage',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/shared/storage/libraryMirror.ts'],
     holds: "the size of the library, the library's own id and whether it holds the demo fixtures",
@@ -1763,7 +1956,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'files_source_session in AsyncStorage',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/shared/storage/filesSession.ts'],
     holds: 'one flag: the athlete chose a library filled from files, with no account',
@@ -1775,7 +1970,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
     confirm: ['exportPrivacy'],
     where:
       '__export_home_lat, __export_home_lng, __export_home_chosen and __export_privacy_radius_m',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: [
       'src/features/settings/components/ExportPrivacyRow.tsx',
@@ -1787,7 +1984,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'oldest_activity_date, activity_year_counts and sync.last_success_at',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/shared/app/seedDemoEngine.ts'],
     holds: "the span and yearly counts of the athlete's history, and the last sync",
@@ -1796,7 +1995,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: ['mapChoices'],
     where: '@terrain_camera_overrides, veloq-map-activity-overrides, veloq-track-fetch-dismissed',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: [
       'src/features/maps/lib/storage/terrainCameraOverrides.ts',
@@ -1817,7 +2018,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: '@map_camera_state',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/features/maps/lib/storage/mapCameraState.ts'],
     holds: 'where the map was last centred',
@@ -1826,7 +2029,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: ['sensors'],
     where: 'veloq-known-sensors',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/features/sensors/store.ts', 'src/shared/storage/migrateSettingsToSqlite.ts'],
     holds: 'paired sensor ids and the names they advertise',
@@ -1835,7 +2040,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: ['sectionEdits'],
     where: 'the legacy section and route id keys an old build left, and their engine copies',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/shared/storage/migrateSettingsToSqlite.ts'],
     holds: 'disabled, superseded, dismissed and geocoded section and route ids',
@@ -1852,7 +2059,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'veloq-insight-push-history in AsyncStorage, written by an earlier install',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: [],
     holds: 'the times of the most recent insight pushes',
@@ -1861,7 +2070,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'veloq-crash-log in AsyncStorage, and the fatal crash file beside it',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/shared/debug/crashLog.ts'],
     holds: 'error messages and stacks, which can carry a name or an id',
@@ -1870,7 +2081,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'version stamps: section health check, settings store',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: [
       'src/features/routes/hooks/useSectionHealthCheck.ts',
@@ -1883,7 +2096,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
     confirm: [],
     where:
       'device preferences: units, language, theme, sport, wellness smoothing, form display, computed fitness figures, dashboard, map, routes, heatmap and its filter switch, tiles, debug, the developer section row style, experimental, support, what is new, the tour offer and the sections-changed answer, days of use',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: [
       'src/shared/app/UnitPreferenceStore.ts',
@@ -1892,11 +2107,11 @@ const DEVICE_WRITES: DeviceWrite[] = [
       'src/features/fitness/stores/SportPreferenceStore.ts',
       'src/features/fitness/lib/wellnessSmoothingPreference.ts',
       'src/features/settings/hooks/useFormDisplay.ts',
-      'src/features/settings/hooks/useComputedFigures.ts',
       'src/features/maps/stores/HeatmapPreferenceStore.ts',
       'src/features/maps/lib/storage/tileCacheSettings.ts',
       'src/features/routes/stores/RouteSettingsStore.ts',
       'src/features/settings/stores/DebugStore.ts',
+      'src/features/settings/hooks/useLinkedSettingsFollowEngine.ts',
       'src/features/settings/stores/WhatsNewStore.ts',
       'src/features/settings/lib/usageDays.ts',
       'src/shared/app/SupportStore.ts',
@@ -1923,7 +2138,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'the platform key for a sealed backup, in the synced keychain',
-    deviceBackup: { carried: 'a setting or credential the platform store keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['modules/veloq-device-storage/ios/PlatformKeychain.swift'],
     holds: 'a random 32-byte key and no athlete data, which opens a sealed backup',
@@ -1932,7 +2149,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'the wipe and backup sweep, which name the roots they delete from',
-    deviceBackup: { carried: 'a preference, schedule or cache the platform keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a preference, schedule or cache the platform keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: [
       'src/shared/storage/libraryWipe.ts',
@@ -1944,7 +2163,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'the storage sizes, which name the roots they measure',
-    deviceBackup: { carried: 'a preference, schedule or cache the platform keeps, holding no activity files' },
+    deviceBackup: {
+      carried: 'a preference, schedule or cache the platform keeps, holding no activity files',
+    },
     leftover: 'replaced',
     writers: ['src/shared/storage/librarySize.ts'],
     holds: 'nothing of its own',

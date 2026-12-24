@@ -16,7 +16,7 @@ claims:
     proof: src/shared/app/source/index.ts#scoped
   - says: A new recording stays on the device when no credential that can upload is held, when the grant has no write permission, or when you turned automatic upload off.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/recording_destination.rs#FfiKeptReason
-  - says: Soreness, fatigue, stress, mood and motivation come from intervals.icu alone, and fitness and eFTP fall back to Veloq's own figures.
+  - says: Soreness, fatigue, stress, mood and motivation come from intervals.icu alone, and fitness, fatigue, form and eFTP come from intervals.icu alone, blank without it.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/wellness_resolve.rs#PRECEDENCE
   - says: A library of imported files has no account, no credential and no connector.
     proof: src/shared/app/source/index.ts#files
@@ -38,9 +38,9 @@ The table is read from the code when this site is built.
 
 ## Garmin and intervals.icu together
 
-Both can be connected at once, from the first screen with **{{label login.startBoth}}** or later from the Garmin connector. The Garmin key is added beside the intervals.icu sign-in and never replaces it, so by data kind:
+Both can be connected at once, from the first screen with **{{label login.startBoth}}** or later from the Garmin connector. The Garmin key is added beside the intervals.icu sign-in and never replaces it. Which source each kind of figure is tried from, in order, is in [which figure wins](../which-figure-wins/).
 
-With both connected, the intervals.icu push is the alert, and the Garmin pull fills in activities that have not arrived yet. The first screen lists what each start brings, so the comparison is read from the same table the Sources page reads.
+With both connected, the intervals.icu push is the alert, and the Garmin pull fills in activities that have not arrived yet. The first screen lists what each start brings.
 
 ## What it means
 
@@ -55,7 +55,7 @@ An activity you record is stored on the phone whatever you signed in with. It go
 
 ## Figures
 
-Without intervals.icu, fitness, fatigue and eFTP are Veloq's own figures, which are what stands in last in [which figure wins](../which-figure-wins/). The five self-report values (soreness, fatigue, stress, mood and motivation) have no other source, so a day shows none of them.
+Without intervals.icu, load, fitness, fatigue, form, ramp rate and eFTP are blank. See [which figure wins](../which-figure-wins/). The five self-report values (soreness, fatigue, stress, mood and motivation) have no other source, so a day shows none of them. [Whose number it is](../../../fitness/whose-number-it-is/) lists what a library without intervals.icu still shows.
 
 ## What stays the same
 

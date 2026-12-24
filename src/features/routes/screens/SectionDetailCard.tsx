@@ -26,6 +26,7 @@ import {
   sectionHeroName,
   sectionStreamsState,
 } from '../components/section';
+import type { ComparedBlocks } from '@/shared/format/efficiencyBlocks';
 import { attemptBasis } from '../lib/attemptBasis';
 import { useRouteSettings } from '../stores/RouteSettingsStore';
 import { useSectionActions } from '../hooks/useSectionActions';
@@ -97,12 +98,15 @@ interface SectionDetailCardProps {
   activityId?: string | undefined;
   /** What the section was opened from, when that sets the window it opens on. */
   origin?: string | undefined;
+  /** The two blocks of efforts the insight card compared, marked on the heart rate chart. */
+  compared?: ComparedBlocks | undefined;
 }
 
 function SectionDetailCardContent({
   id,
   activityId: navActivityId,
   origin,
+  compared,
 }: SectionDetailCardProps) {
   // Performance timing
   const perfEndRef = useRef<(() => void) | null>(null);
@@ -489,7 +493,11 @@ function SectionDetailCardContent({
     <>
       {effortsPlace === side ? effortsBlock : null}
       {efficiencySide === side ? (
-        <SectionEfficiencyCard trend={performance?.efficiencyTrend} isDark={isDark} />
+        <SectionEfficiencyCard
+          trend={performance?.efficiencyTrend}
+          isDark={isDark}
+          compared={compared}
+        />
       ) : null}
     </>
   );

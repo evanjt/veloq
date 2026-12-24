@@ -60,6 +60,7 @@ function backup(overrides: Partial<RecordingBackup> = {}): RecordingBackup {
     activityType: 'Ride',
     mode: 'gps',
     status: 'stopped',
+    sessionId: START,
     startTime: START,
     stopTime: START + 60_000,
     pausedDuration: 0,

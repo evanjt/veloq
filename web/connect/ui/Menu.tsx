@@ -18,6 +18,8 @@ export type MenuItem = {
   disabled?: boolean;
   /** Why the item cannot be chosen, shown as its title. */
   hint?: string;
+  /** A second line under the label, shown on the item itself. */
+  note?: string;
   /** Makes the item a check: on or off, announced as such and marked with a tick when on. */
   checked?: boolean;
   /** Draws a divider above the item, where a group of items begins. */
@@ -48,6 +50,7 @@ function Items(props: { items: readonly MenuItem[] }) {
         onClick={() => item.onSelect()}
       >
         {item.label}
+        {item.note === undefined ? null : <span data-kit="menu-note">{item.note}</span>}
       </KitMenu.Item>
     </Fragment>
   ));

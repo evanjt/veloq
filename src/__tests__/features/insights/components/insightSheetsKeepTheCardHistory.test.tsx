@@ -170,6 +170,14 @@ describe('the stale record sheet', () => {
     const [bottom, top] = chart.props.yDomain as [number, number];
     expect(top).toBeLessThan(bottom);
   });
+
+  it('draws the efforts as separate dots, with no line between them', async () => {
+    await render(<InsightDetailContent insight={staleRecord(efforts)} />);
+    await layout();
+
+    const chart = within(screen.getByTestId('stale-pr-efforts-chart')).UNSAFE_getByType(CurveChart);
+    expect(chart.props.joined).toBe(false);
+  });
 });
 
 describe('the fitness milestone sheet', () => {
@@ -314,6 +322,29 @@ describe('which way a sheet chart reads', () => {
     expect(within(chart).getByTestId('insight-series-caption').props.children).toBe('Faster is up');
     expect(chartData().map((d) => d.value)).toEqual(efforts.map((p) => p.value));
     expect(screen.getByTestId('route-insight-row-orchard:Run')).toBeTruthy();
+  });
+});
+
+describe('which way the heart rate sheet reads', () => {
+  it('draws a falling heart rate rising, with a caption that is not about speed', async () => {
+    const readings = dated([150, 149, 148, 147, 146, 144], 4);
+    await render(
+      <InsightDetailContent
+        insight={insight('efficiency_trend', {
+          kind: 'sparkline',
+          efforts: true,
+          inverted: true,
+          target: '/section/lane',
+          series: [{ label: 'Heart rate', points: readings }],
+        })}
+      />
+    );
+    await layout();
+
+    const chart = screen.getByTestId('insight-history-chart');
+    const caption = within(chart).getByTestId('insight-series-caption').props.children;
+    expect(caption).not.toBe('Faster is up');
+    expect(caption).toMatch(/heart rate/i);
   });
 });
 

@@ -124,6 +124,7 @@ beforeEach(() => {
     status: 'stopped',
     athleteId: 'athlete-a',
     mode: 'gps',
+    sessionId: START,
     startTime: START,
   });
   (saveRecording as jest.Mock).mockResolvedValue({ id: 'rec-1', uploadStatus: 'pending' });

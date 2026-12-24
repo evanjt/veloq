@@ -12,6 +12,7 @@ import type { FfiSectionCorrelation } from 'veloqrs';
 import { Badge, ChartCard, InfoButton, Stack, Switch, Txt } from '@/shared/ui';
 import {
   hrvLabel,
+  trendSourceKind,
   useHasWellnessSource,
   useWellnessSource,
   wellnessSourceKind,
@@ -90,9 +91,13 @@ export function SectionCorrelationCard({
   const [showRaw, setShowRaw] = useState(false);
   const hasWellnessSource = useHasWellnessSource();
   const source = useWellnessSource();
-  const sourceKind = wellnessSourceKind(source);
+  const libraryKind = wellnessSourceKind(source);
   const rows = correlations;
   if (rows.length === 0 || !hasWellnessSource) return null;
+  // The HRV the rows read came from the sources of the days they used, which
+  // need not be the library's first source. The engine names them on the HRV row.
+  const hrvRow = rows.find((r) => r.variable === 'hrv');
+  const sourceKind = trendSourceKind(hrvRow?.hrvSources, libraryKind);
   const sourceLine = wellnessSourceLine(sourceKind, t);
 
   const renderRow = (row: FfiSectionCorrelation) => {

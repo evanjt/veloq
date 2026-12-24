@@ -1,6 +1,6 @@
-//! The stats, fitness and wellness reads, taken while a writer holds the
-//! engine. Each is committed rows and nothing the engine keeps in memory, so a
-//! sync page mid-transaction must not hold the screen that asked.
+//! The recent-record filter: a stale personal record is excluded only in the
+//! sport it is stale in, and the sections list and the insights records agree
+//! on it.
 
 use super::FitnessManager;
 use crate::test_globals::{init_global_engine, serial_global_state};

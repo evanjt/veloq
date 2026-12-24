@@ -7,6 +7,8 @@
 //! [`file_digest`] is the key a file is known by. Nothing here opens a database,
 //! so what the phone already holds is a question for the phone.
 
+#![forbid(unsafe_code)]
+
 pub mod fit;
 pub mod fit_raw;
 mod gpx;
@@ -19,6 +21,7 @@ mod tcx;
 pub mod testkit;
 pub mod walk;
 pub mod wellness;
+pub mod wellness_fit;
 mod xml_ride;
 
 use fit::FitActivity;

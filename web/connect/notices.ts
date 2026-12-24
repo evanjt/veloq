@@ -7,6 +7,9 @@ import { BAD_ID_ERROR } from './link';
 /** What the engine answers a write made while the app is not in front. */
 export const PHONE_LOCKED = 'phone locked';
 
+/** What the engine answers a request the phone's app did not answer in time. */
+export const PHONE_NO_ANSWER = 'the phone did not answer';
+
 /**
  * Whether a refused write is the phone being away rather than a failure: the
  * app is not in front, so the phone holds the write back and takes it once it
@@ -25,6 +28,7 @@ export function phoneAway(error: unknown): boolean {
 export function writeNotice(error: unknown): ParseKeys | undefined {
   if (phoneAway(error)) return 'connectPage.notice.phoneLocked';
   const text = error instanceof Error ? error.message : String(error);
+  if (text === PHONE_NO_ANSWER) return 'connectPage.notice.phoneNoAnswer';
   if (text === BAD_ID_ERROR) return 'connectPage.notice.badId';
   return undefined;
 }

@@ -274,6 +274,15 @@ describe('destructive confirmations name what they delete', () => {
   });
 });
 
+describe('recording delete confirmation', () => {
+  it.each(['en-GB', 'en-AU', 'en-US'])('%s says the activity stays in the library', (locale) => {
+    const text = (resolvedLocale(locale).recording as { library: { deleteConfirmMessage: string } })
+      .library.deleteConfirmMessage;
+    expect(text).toContain('The activity stays in your library');
+    expect(text).not.toMatch(/permanent/i);
+  });
+});
+
 /**
  * The elevation backfill progress count is drawn on the sections list and the
  * background job page. Every locale needs a real translation with its
@@ -416,9 +425,53 @@ describe('translations', () => {
   });
 });
 
+describe('shared folder restore hint', () => {
+  it.each(locales)('%s does not send the athlete to Import backup', (locale) => {
+    const { backup } = resolvedLocale(locale) as unknown as { backup: Record<string, string> };
+    expect(backup.sharedFolderRestoreHint).not.toContain(backup.importBackup);
+  });
+});
+
+describe('wellness unprotected line', () => {
+  it.each(locales)('%s does not say the days are before the oldest date', (locale) => {
+    const { backup } = resolvedLocale(locale) as unknown as { backup: Record<string, string> };
+    expect(backup.wellnessUnprotected).toContain('{{date}}');
+    expect(backup.wellnessUnprotected).toContain('{{sources}}');
+  });
+
+  it('en-GB names the date as the oldest, not a bound', () => {
+    expect(enGB.backup.wellnessUnprotected).toContain('the oldest from {{date}}');
+    expect(enGB.backup.wellnessUnprotected).not.toContain('before');
+  });
+});
+
 describe('sport names', () => {
   it('names every sport type the engine declares in en-GB', () => {
     const named = new Set(Object.keys(enGB.activityTypes));
     expect(ACTIVITY_TYPES.filter((type) => !named.has(type))).toEqual([]);
+  });
+});
+
+describe('stale record sheet strings', () => {
+  const placeholdersOf = (text: string) =>
+    [...new Set([...text.matchAll(/\{\{\s*(\w+)/g)].map((m) => m[1]!))].sort();
+  const stalePr = (locale: string) =>
+    (resolvedLocale(locale) as { insights: { stalePr: Record<string, string> } }).insights.stalePr;
+
+  it.each(
+    locales.flatMap((locale) =>
+      ['methodology', 'sheetSummary'].map((key) => [locale, key] as const)
+    )
+  )('%s %s names the same placeholders as en-GB', (locale, key) => {
+    expect(placeholdersOf(stalePr(locale)[key]!)).toEqual(
+      placeholdersOf(enGB.insights.stalePr[key as 'methodology' | 'sheetSummary'])
+    );
+  });
+
+  it('en-GB carries the window and the record age the engine applies', () => {
+    expect(placeholdersOf(enGB.insights.stalePr.methodology)).toEqual(
+      expect.arrayContaining(['age', 'window'])
+    );
+    expect(placeholdersOf(enGB.insights.stalePr.sheetSummary)).toContain('window');
   });
 });

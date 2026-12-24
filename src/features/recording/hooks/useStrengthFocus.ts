@@ -1,32 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FfiFocusState, FfiLiveStrengthSession } from 'veloqrs';
 
-import {
-  clearRecordingNotification,
-  updateStrengthNotification,
-} from '@/features/recording/lib/recordingNotification';
-import {
-  endStrengthLiveActivity,
-  pushStrengthLiveActivity,
-} from '@/features/recording/lib/liveActivity/controller';
-import { strengthRestAlert } from '@/features/recording/lib/strengthSurfaces';
-import { buildStrengthContentState } from '@/features/recording/lib/liveActivity/strengthContentState';
-import {
-  focusNames,
-  focusSetText,
-  type FocusNames,
-  type FocusTranslate,
-} from '@/features/recording/lib/strengthFocus';
-import { i18n } from '@/i18n';
+import { drawStrengthSurfaces } from '@/features/recording/lib/strengthSurfaces';
+import { focusNames, type FocusNames } from '@/features/recording/lib/strengthFocus';
 
 interface StrengthFocusHandle {
   names: FocusNames;
   /** Epoch ms, advanced once a second while a rest runs, so the screen's countdown moves. */
   nowMs: number;
 }
-
-const translate: FocusTranslate = (key, fallback, values) =>
-  (i18n.t as unknown as FocusTranslate)(key, fallback, values);
 
 /**
  * The lock-screen surfaces drawn from the engine's focus read, and the clock a rest counts on.
@@ -58,27 +40,7 @@ export function useStrengthFocus(
   }, [resting]);
 
   useEffect(() => {
-    if (!session || !focus) {
-      clearRecordingNotification();
-      return;
-    }
-    updateStrengthNotification(focus, names, session.startedAt ?? 0);
-  }, [session, focus, names]);
-
-  // The iPhone card and the one rest-end alert of both platforms follow the same focus read.
-  useEffect(() => {
-    const now = Date.now();
-    const state = session ? buildStrengthContentState(focus, names, now, translate) : null;
-    if (!state || !focus?.current) {
-      endStrengthLiveActivity();
-      void strengthRestAlert.clear();
-      return;
-    }
-    pushStrengthLiveActivity(state, 'WeightTraining');
-    const title = translate('strength.focus.nextSet', 'Next: {{set}}', {
-      set: `${names.current} · ${focusSetText(focus.current, translate)}`,
-    });
-    void strengthRestAlert.sync(state.restEndsAt, now, title);
+    drawStrengthSurfaces(session, focus, names);
   }, [session, focus, names]);
 
   return { names, nowMs };

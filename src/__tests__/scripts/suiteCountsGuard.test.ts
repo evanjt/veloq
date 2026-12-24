@@ -1,8 +1,8 @@
 /**
- * Scenario: a change adds a tagged flow or a core Jest file past the
- * size the suite was cut to.
+ * Scenario: a change adds a tagged flow past the size the suite was cut to.
  *
  * Expected behaviour: the check fails naming the count and its ceiling, and passes at the ceiling.
+ * The core Jest file count is printed and never refused, since the lane is held to a time budget.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -63,11 +63,10 @@ function run(
   execFileSync('git', ['add', '-A'], { cwd: root, env: gitFreeEnv() });
   const jestFile = join(scratch, 'jest.txt');
   writeFileSync(jestFile, fixture.jestFiles.join('\n'));
-  const env = { ...gitFreeEnv(), ...(landing ? { VELOQ_CEILINGS: 'lower' } : {}) };
   try {
     const output = execFileSync('node', [SCRIPT, '--root', root, '--jest-files', jestFile], {
       encoding: 'utf8',
-      env,
+      env: { ...gitFreeEnv(), ...(landing ? { VELOQ_CEILINGS: 'lower' } : {}) },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     return { status: 0, output, root };
@@ -87,7 +86,7 @@ const AT_CEILING: Fixture = {
   jestFiles: ['a.test.ts', 'b.test.ts'],
   diskSites: DISK_SITES,
 };
-const CEILINGS = { taggedFlows: 2, coreJestFiles: 2, rustTempDirs: 2 };
+const CEILINGS = { taggedFlows: 2, rustTempDirs: 2 };
 
 it('passes every count at its ceiling, leaving vault tests and untagged flows out', () => {
   expect(run(AT_CEILING, CEILINGS).status).toBe(0);
@@ -110,13 +109,13 @@ it('does not hold the guard or core Rust test counts', () => {
   expect(status).toBe(0);
 });
 
-it('fails one more core Jest file than its ceiling', () => {
+it('prints the core Jest file count and never refuses on it', () => {
   const { status, output } = run(
-    { ...AT_CEILING, jestFiles: [...AT_CEILING.jestFiles, 'c.test.ts'] },
+    { ...AT_CEILING, jestFiles: [...AT_CEILING.jestFiles, 'c.test.ts', 'd.test.ts'] },
     CEILINGS
   );
-  expect(status).toBe(1);
-  expect(output).toContain('coreJestFiles is 3, over its ceiling of 2.');
+  expect(status).toBe(0);
+  expect(output).toContain('coreJestFiles: 4');
 });
 
 it('refuses a ceiling a change has cut under, saying how far to lower it', () => {
@@ -126,7 +125,7 @@ it('refuses a ceiling a change has cut under, saying how far to lower it', () =>
 });
 
 it('refuses a ceilings file with no integer for a count', () => {
-  const { status, output } = run(AT_CEILING, { coreJestFiles: 2 });
+  const { status, output } = run(AT_CEILING, { rustTempDirs: 2 });
   expect(status).toBe(1);
   expect(output).toContain('has no integer for taggedFlows');
 });

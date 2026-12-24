@@ -52,7 +52,7 @@ type AttributionBarSpan = 'hug' | 'span';
  * when its single line, with the horizontal padding on both sides, fits the map. A credit that
  * wraps has no single-line width and is passed as `Infinity`, so it spans.
  */
-export function attributionBarSpan(
+function attributionBarSpan(
   textWidth: number,
   mapWidth: number,
   padding: number

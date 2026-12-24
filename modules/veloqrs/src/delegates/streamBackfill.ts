@@ -23,23 +23,14 @@ import type { DelegateHost } from './host';
  * Live and terminal states the pass reports. `stopped` is the athlete's own
  * stop, `partial` is the connection going away, and both mean the same thing
  * for the queue: the rows the pass did not reach are unchanged.
- * `awaiting_consent` is the engine holding a queue past the large-download
- * threshold until the athlete answers. `deferred` is the automatic start
+ * `deferred` is the automatic start
  * waiting for the elevation backfill or the detector cutover to finish first.
  * `waiting` is the request budget or intervals.icu holding the rest, and the
  * progress carries when it resumes.
  */
 
 export type StreamBackfillPhase =
-  | 'idle'
-  | 'fetching'
-  | 'complete'
-  | 'partial'
-  | 'stopped'
-  | 'failed'
-  | 'awaiting_consent'
-  | 'deferred'
-  | 'waiting';
+  'idle' | 'fetching' | 'complete' | 'partial' | 'stopped' | 'failed' | 'deferred' | 'waiting';
 
 export const STREAM_PHASE_NAMES: Record<FfiStreamBackfillPhase, StreamBackfillPhase> = {
   [FfiStreamBackfillPhase.Idle]: 'idle',
@@ -48,7 +39,6 @@ export const STREAM_PHASE_NAMES: Record<FfiStreamBackfillPhase, StreamBackfillPh
   [FfiStreamBackfillPhase.Partial]: 'partial',
   [FfiStreamBackfillPhase.Stopped]: 'stopped',
   [FfiStreamBackfillPhase.Failed]: 'failed',
-  [FfiStreamBackfillPhase.AwaitingConsent]: 'awaiting_consent',
   [FfiStreamBackfillPhase.Deferred]: 'deferred',
   [FfiStreamBackfillPhase.Waiting]: 'waiting',
 };

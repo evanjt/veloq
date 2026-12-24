@@ -111,12 +111,14 @@ fn make_raw() -> Raw {
                 total_duration: 23_400.0,
                 total_distance: 184_000.0,
                 total_tss: 412.0,
+                loadless_count: 0,
             },
             prev_week: FfiPeriodStats {
                 count: 3,
                 total_duration: 19_000.0,
                 total_distance: 150_000.0,
                 total_tss: 349.0,
+                loadless_count: 0,
             },
             ftp_trend: FfiFtpTrend {
                 latest_ftp: Some(251),
@@ -149,9 +151,11 @@ fn make_raw() -> Raw {
             enabled: true,
             hero_metric: "fitness".to_string(),
             show_sparkline: true,
+            show_fatigue_line: false,
             supporting_metrics: ["fitness", "ftp", "weekHours", "weight"]
                 .map(String::from)
                 .to_vec(),
+            period: "1m".to_string(),
         }),
         form_as_percent: false,
         is_metric: true,
@@ -729,12 +733,33 @@ fn prefs(hero: &str, supporting: &[&str]) -> SummaryPrefs {
         enabled: true,
         hero_metric: hero.to_string(),
         show_sparkline: true,
+        show_fatigue_line: false,
         supporting_metrics: supporting.iter().map(|id| id.to_string()).collect(),
+        period: "1m".to_string(),
     }
 }
 
 fn card_of(raw: &Raw) -> SummaryCard {
     compose_raw(raw).summary_card.expect("a summary card")
+}
+
+#[test]
+fn carries_the_fatigue_line_choice_and_reads_off_when_the_pref_lacks_it() {
+    let mut raw = make_raw();
+    raw.summary_prefs = Some(SummaryPrefs {
+        show_fatigue_line: true,
+        ..prefs("fitness", &["rhr"])
+    });
+    assert!(card_of(&raw).fatigue_line);
+    raw.summary_prefs = Some(prefs("fitness", &["rhr"]));
+    assert!(!card_of(&raw).fatigue_line);
+
+    let from_old: SummaryPrefs = serde_json::from_str(
+        r#"{"enabled":true,"heroMetric":"hrv","showSparkline":false,"supportingMetrics":["rhr"]}"#,
+    )
+    .unwrap();
+    assert!(!from_old.show_fatigue_line);
+    assert!(!from_old.show_sparkline, "the other choices are kept");
 }
 
 #[test]

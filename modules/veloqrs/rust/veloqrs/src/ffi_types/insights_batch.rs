@@ -104,13 +104,18 @@ pub struct FfiRouteInsight {
     /// the recent record window.
     pub is_recent_record: bool,
     /// -1 slower, 0 stable or too few attempts, 1 faster, on the median
-    /// window rule sections use.
+    /// window rule sections use, counting only attempts within its reach of
+    /// the newest.
     /// Unit: code.
     pub trend: i8,
     /// The trend's size: the recent median moving time minus the previous
     /// median, in seconds, negative faster. `None` where `trend` is 0.
     /// Unit: second.
     pub trend_seconds: Option<f64>,
+    /// The date of the oldest of the six attempts the trend compares, so the
+    /// sheet can name the month it goes back to. `None` where `trend` is 0.
+    /// Unit: epoch_second.
+    pub trend_since: Option<f64>,
     /// The fastest counted attempt's moving time, in seconds.
     /// Unit: second.
     pub best_time: f64,
@@ -189,9 +194,6 @@ pub struct FfiInsightsData {
     pub has_strength_data: bool,
     /// Strength volume over the requested month and weeks, when data exists
     pub strength_series: Option<FfiStrengthInsightSeries>,
-    /// Form as the newest day in the requested wellness window has it, or
-    /// `None` when the window holds no day at all
-    pub form: Option<FfiInsightForm>,
     /// This week against last, absent when neither total gives the earlier
     /// week something to divide by.
     pub week_over_week: Option<FfiPeriodComparison>,
@@ -208,9 +210,6 @@ pub struct FfiInsightsData {
     /// Sections a fitness gain makes worth revisiting, already excluding the
     /// ones `recent_prs` covers
     pub stale_pr_opportunities: Vec<FfiStalePrOpportunity>,
-    /// How many rides of the active window Veloq scored.
-    /// Unit: count.
-    pub veloq_scored_rides: u32,
     /// How many rides of the active window intervals.icu served the figures of.
     /// Unit: count.
     pub served_rides: u32,
@@ -297,30 +296,3 @@ pub struct FfiInsightsParams {
     pub recent_pr_min_outings: u32,
 }
 
-/// Fitness and fatigue, as the newest day in the window has them.
-///
-/// The two were derived per recompute by sorting the window's rows, over rows
-/// that had crossed the boundary only to be reduced to these. The day is carried so a stale reading can be named rather than
-/// passed off as today's.
-#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
-#[serde(rename_all = "camelCase")]
-pub struct FfiInsightForm {
-    /// The day the reading is from, `YYYY-MM-DD`
-    pub date: String,
-    /// Chronic training load, zero when the day carries none
-    /// Unit: tss.
-    pub ctl: f64,
-    /// Acute training load, zero when the day carries none
-    /// Unit: tss.
-    pub atl: f64,
-    /// Form in the unit the athlete reads it in, as `FfiWellnessDays::form`
-    /// gives it for the same day.
-    /// Unit: tss_or_percent.
-    pub form: Option<f64>,
-    /// The zone `form` falls in, absent where `form` is.
-    pub form_zone: Option<String>,
-    /// `form` as printed in the athlete's unit, absent where `form` is.
-    pub form_text: Option<String>,
-    /// Whether `form` is a percentage of fitness rather than absolute TSB.
-    pub form_as_percent: bool,
-}

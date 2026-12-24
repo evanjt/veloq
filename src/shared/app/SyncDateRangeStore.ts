@@ -10,9 +10,10 @@
  */
 
 import { create } from 'zustand';
-import { formatLocalDate, addLocalDays } from '@/shared/time/localDay';
+import { formatLocalDate } from '@/shared/time/localDay';
 import { debug } from '@/shared/debug/debug';
 import { DEFAULT_ACTIVITY_DAYS } from '@/shared/native/activityWindow.generated';
+import { defaultWindowOldest } from '@/shared/app/syncRangeSeed';
 import {
   ExtendedFetchState,
   IDLE_EXTENDED_FETCH,
@@ -92,9 +93,8 @@ interface SyncDateRangeState {
 
 function getDefaultRange() {
   const today = new Date();
-  const defaultStart = addLocalDays(today, -DEFAULT_ACTIVITY_DAYS);
   return {
-    oldest: formatLocalDate(defaultStart),
+    oldest: defaultWindowOldest(today),
     newest: formatLocalDate(today),
   };
 }

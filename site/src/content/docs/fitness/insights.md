@@ -10,12 +10,14 @@ claims:
     proof: src/features/insights/lib/aboutCopy.ts
   - says: The total and the number per kind of card are capped.
     proof: src/features/insights/lib/rules.ts#applyMixAndCap
-  - says: A card for a fitness milestone appears when estimated FTP rises or falls by enough over thirty days.
-    proof: src/features/insights/lib/config.ts#INSIGHTS_CONFIG
+  - says: A card for a fitness milestone compares the latest estimated FTP with a reading 30 to 112 days earlier, is dated by the day the reading cleared its threshold, and leaves after 28 days.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs#INSIGHT_STEP_LIFE_DAYS
+  - says: A route record needs three attempts.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations/highlights.rs#MIN_RECORD_ATTEMPTS
   - says: Given enough readings, a heart rate variability card is always shown, including when the week shows no clear change.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/wellness.rs#HRV_WORTHWHILE_SPREADS
-  - says: Heart rate at a matched pace needs a number of efforts before it gives a direction.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs#MIN_EFFICIENCY_DIRECTION_EFFORTS
+  - says: Heart rate at a matched pace compares your most recent activities on a section with the ones before them, and needs a number of activities before it gives a direction.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs#EFFICIENCY_COMPARISON_MIN
   - says: The sheet for a section card shows its ranking terms.
     proof: src/features/insights/lib/aboutCopy.ts
 ---
@@ -28,16 +30,16 @@ Everything on it is worked out by fixed rules on your own phone. There is no mod
 
 ## At the top
 
-The head of the list shows today's form and its zone and, when you have one planned, that workout. Under today's workout it also counts the section records you set this week. A small **{{label insights.beta}}** badge in the corner is still on the tab, because the cards are still being tuned.
+The head of the list shows your planned workout for today, or for tomorrow when today has none, and your own plan lines for the day. Under the workout it also counts the section records you set this week. Your form and its zone are on the Fitness page and the Feed. A small **{{label insights.beta}}** badge in the corner is still on the tab, because the cards are still being tuned.
 
 ## The cards
 
 You will see some of these, depending on what you have done:
 
-- **A section record:** a new best on a section you have ridden or run at least three times.
-- **Heart rate at a matched pace:** on a section you do often, whether your heart rate for the same effort is drifting. It needs a good run of efforts before it says which way, and says nothing when the change is small.
+- **A section record:** a new best on a section you have ridden or run at least three times. The row says how many efforts it is the fastest of, and names the month and year of the best it beat when that was set over a year ago. A route record also needs three attempts.
+- **Heart rate at a matched pace:** on a section you do often, whether your heart rate for the same effort has moved, from your last few activities there against the ones before them. The card says which activities it compared. It needs a good run of activities before it says which way, and says nothing when the change is small.
 - **Fitness has risen since your record:** a record you set a while ago, on a day you were less fit than today.
-- **A fitness milestone:** your estimated FTP, or your critical speed, has moved enough in a month to mention.
+- **A fitness milestone:** your estimated FTP, or your critical speed, has moved enough to mention, against a reading from 30 to 112 days earlier. The card is dated by the day the reading crossed its threshold and leaves after 28 days.
 - **HRV:** how this week sits against last. Once there are enough readings in the week, this card always gives an answer, and "no clear change" is a fair one.
 - **This week against last:** when the difference is big enough to matter.
 - **A section trend or a route card:** you are getting faster or slower on a stretch you keep returning to.

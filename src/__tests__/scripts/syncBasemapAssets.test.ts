@@ -11,7 +11,6 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   readdirSync,
   rmSync,
   symlinkSync,
@@ -19,6 +18,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileText } from '../__shared__/scriptFixture';
 
 const SCRIPT = resolve(__dirname, '../../../modules/veloqrs/scripts/sync-basemap-assets.js');
 const { syncBasemapAssets } = require(SCRIPT) as {
@@ -55,9 +55,7 @@ describe('syncBasemapAssets', () => {
 
     expect(lstatSync(destination).isSymbolicLink()).toBe(false);
     expect(listFiles(destination).sort()).toEqual(listFiles(source).sort());
-    expect(readFileSync(join(destination, 'fonts', 'Stack One', '0-255.pbf'), 'utf8')).toBe(
-      'glyphs'
-    );
+    expect(fileText(join(destination, 'fonts', 'Stack One', '0-255.pbf'))).toBe('glyphs');
   });
 
   it('replaces a symlink left by an older checkout', () => {
@@ -77,9 +75,7 @@ describe('syncBasemapAssets', () => {
     syncBasemapAssets(source, destination);
 
     expect(listFiles(destination)).toEqual([join('fonts', 'Stack One', '0-255.pbf')]);
-    expect(readFileSync(join(destination, 'fonts', 'Stack One', '0-255.pbf'), 'utf8')).toBe(
-      'newer'
-    );
+    expect(fileText(join(destination, 'fonts', 'Stack One', '0-255.pbf'))).toBe('newer');
   });
 
   it('stops when the source is missing and leaves the existing copy', () => {

@@ -19,6 +19,8 @@ export type LocaleEnv = {
   languages: readonly string[];
   /** The chunk path for each supported tag, as the build wrote it into the page. */
   chunks: Readonly<Record<string, string>>;
+  /** The chunk for the namespaces a page reads once it draws, fetched after the first open. */
+  deferredChunks?: Readonly<Record<string, string>>;
   fetchJson: (path: string) => Promise<Record<string, never>>;
   setLanguage: (tag: string) => void;
   /** The tag the athlete chose on an earlier visit, if any. */
@@ -53,10 +55,36 @@ export const LANGUAGE_NAMES: Readonly<Record<SupportedLocale, string>> = {
 
 const ROOT = 'en-GB' as const;
 
+/** Marks a locale whose deferred namespaces are in, so a switch back does not fetch them twice. */
+const DEFERRED_BUNDLE = 'deferred';
+
 function chunkFor(env: LocaleEnv, tag: string): string {
   const path = env.chunks[tag];
   if (!path) throw new Error(`the page carries no chunk for ${tag}`);
   return path;
+}
+
+let deferredReady: Promise<void> = Promise.resolve();
+
+/**
+ * Resolves once the deferred namespaces of the running locale are in the instance. A page draws
+ * after it, so no page shows a raw key. A chunk that will not load resolves too: the keys show,
+ * but the page works.
+ */
+export function whenDeferredNamespaces(): Promise<void> {
+  return deferredReady;
+}
+
+function loadDeferred(env: LocaleEnv, instance: i18n, tag: string): Promise<void> {
+  const path = env.deferredChunks?.[tag];
+  if (!path || instance.hasResourceBundle(tag, DEFERRED_BUNDLE)) return Promise.resolve();
+  return env.fetchJson(path).then(
+    (resources) => {
+      instance.addResourceBundle(tag, 'translation', resources, true, false);
+      instance.addResourceBundle(tag, DEFERRED_BUNDLE, {}, true, false);
+    },
+    () => undefined
+  );
 }
 
 /** The locale the page speaks, and the instance holding its strings. */
@@ -83,6 +111,7 @@ export async function startI18n(env: LocaleEnv): Promise<{ locale: string; i18n:
     interpolation: { escapeValue: false },
     initAsync: false,
   });
+  deferredReady = loadDeferred(env, instance, locale);
   env.setLanguage(locale);
   return { locale, i18n: instance };
 }
@@ -93,6 +122,9 @@ export async function changeLanguage(env: LocaleEnv, instance: i18n, tag: string
     const resources = await env.fetchJson(chunkFor(env, tag));
     instance.addResourceBundle(tag, 'translation', resources, true, true);
   }
+  deferredReady = Promise.all([deferredReady, loadDeferred(env, instance, tag)]).then(
+    () => undefined
+  );
   await instance.changeLanguage(tag);
   env.setLanguage(tag);
   env.store(tag);
@@ -108,6 +140,9 @@ export function browserLocaleEnv(): LocaleEnv {
   return {
     languages: navigator.languages?.length ? navigator.languages : [navigator.language],
     chunks: JSON.parse(block?.textContent || '{}'),
+    deferredChunks: JSON.parse(
+      document.getElementById('deferred-locale-chunks')?.textContent || '{}'
+    ),
     fetchJson: async (path) => {
       const response = await fetch(path);
       if (!response.ok) throw new Error(`${path}: ${response.status}`);

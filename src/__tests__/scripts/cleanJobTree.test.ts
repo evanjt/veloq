@@ -67,6 +67,11 @@ describe('clean-job-tree', () => {
   it('leaves a tree with a running process in it alone', async () => {
     const { tree } = fixture();
     const running = spawn('sleep', ['30'], { cwd: path.join(tree, 'android'), env: gitFreeEnv() });
+    // The process must exist with its working directory set before the cleanup looks for it.
+    await new Promise<void>((resolve, reject) => {
+      running.once('spawn', () => resolve());
+      running.once('error', reject);
+    });
     try {
       const r = spawnSync(script, [], { cwd: tree, encoding: 'utf8', env: gitFreeEnv() });
       expect(r.status).toBe(0);
@@ -75,7 +80,7 @@ describe('clean-job-tree', () => {
     } finally {
       running.kill();
     }
-  });
+  }, 60_000);
 
   it('does not remove a symlinked node_modules target, only the link', () => {
     const { tree } = fixture();
@@ -117,7 +122,10 @@ function jobCheckWrite(root: string, file: string, text: string, mode = 0o644): 
 }
 
 /** A committed repository with the script and recording stand-ins; `changed` is then edited. */
-function jobCheck(changed: string[]): { status: number; out: string; calls: string[] } {
+function jobCheck(
+  changed: string[],
+  staleBindings = false
+): { status: number; out: string; calls: string[] } {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'job-check-'));
   jobCheckRoots.push(root);
   const files = [
@@ -135,6 +143,18 @@ function jobCheck(changed: string[]): { status: number; out: string; calls: stri
     `${ENGINE}/tests/ledger/main.rs`,
     '#[path = "../ledger_support/mod.rs"]\nmod ledger_support;\n'
   );
+  jobCheckWrite(
+    root,
+    `${ENGINE}/src/persistence/foo.rs`,
+    '#[cfg(test)]\n#[path = "tests/foo.rs"]\nmod tests;\n'
+  );
+  jobCheckWrite(root, `${ENGINE}/src/persistence/tests/foo.rs`, '#[test]\nfn a() {}\n');
+  jobCheckWrite(
+    root,
+    `${ENGINE}/src/persistence/bar.rs`,
+    '#[cfg(test)]\n#[path = "tests/bar.rs"]\nmod bar_tests;\n'
+  );
+  jobCheckWrite(root, `${ENGINE}/src/persistence/tests/bar.rs`, '#[test]\nfn b() {}\n');
   jobCheckWrite(root, `${ENGINE}/tests/replay_probe.rs`, 'mod ledger_support;\n');
   const sources: Record<string, string> = {
     'src/features/alpha.ts': 'export const alpha = 1;\n',
@@ -158,6 +178,9 @@ function jobCheck(changed: string[]): { status: number; out: string; calls: stri
     'job-check.sh',
     'related-suites.mjs',
     'lib/indexedSources.mjs',
+    'lib/generator-inputs.mjs',
+    'lib/rust-mount-path.mjs',
+    'lib/contract-paths.regex',
     'lib/importGraph/relatedSuites.mjs',
     'lib/importGraph/resolve.mjs',
   ]) {
@@ -169,6 +192,13 @@ function jobCheck(changed: string[]): { status: number; out: string; calls: stri
   for (const name of ['npm', 'npx', 'cargo']) {
     jobCheckWrite(root, `bin/${name}`, `#!/bin/sh\necho "${name} $*" >> "${log}"\n`, 0o755);
   }
+  jobCheckWrite(
+    root,
+    'scripts/check-bindings-fresh.mjs',
+    `import { appendFileSync } from 'node:fs';\n` +
+      `appendFileSync(${JSON.stringify(log)}, 'node scripts/check-bindings-fresh.mjs\\n');\n` +
+      (staleBindings ? `console.error('stale bindings');\nprocess.exitCode = 1;\n` : '')
+  );
   jobCheckWrite(root, '.gitignore', 'bin/\nnode_modules\n');
   git(root, 'init', '-q', '-b', 'main');
   git(root, 'add', '-A');
@@ -263,6 +293,28 @@ describe('job-check', () => {
     expect(r.out).toContain('cargo nextest');
   });
 
+  it('builds the term of a #[path]-mounted test file from its mount line, and fails on zero tests', () => {
+    const r = jobCheck([`${ENGINE}/src/persistence/tests/foo.rs`]);
+    const cargo = r.calls.filter((c) => c.startsWith('cargo'));
+    expect(cargo).toHaveLength(1);
+    expect(cargo[0]).toContain('persistence::foo::tests::');
+    expect(cargo[0]).not.toContain('persistence::tests::foo::');
+    expect(cargo[0]).toContain('--no-tests=fail');
+    expect(r.out).toContain('src/persistence/tests/foo.rs');
+  });
+
+  it('takes the mod name from the mount line rather than assuming tests', () => {
+    const r = jobCheck([`${ENGINE}/src/persistence/tests/bar.rs`]);
+    expect(r.calls.filter((c) => c.startsWith('cargo'))[0]).toContain(
+      'persistence::bar::bar_tests::'
+    );
+  });
+
+  it('lets a changed source file with no tests of its own select none', () => {
+    const r = jobCheck([`${ENGINE}/src/sections/overlap.rs`]);
+    expect(r.calls.filter((c) => c.startsWith('cargo'))[0]).toContain('--no-tests=pass');
+  });
+
   it('filters a changed integration test file by its binary', () => {
     const r = jobCheck([`${ENGINE}/tests/ride_store.rs`]);
     const cargo = r.calls.filter((c) => c.startsWith('cargo'));
@@ -287,6 +339,20 @@ describe('job-check', () => {
     expect(r.status).not.toBe(0);
     expect(r.calls.some((c) => c.startsWith('cargo'))).toBe(false);
     expect(r.out).toMatch(/no filter/);
+  });
+
+  it('checks the engine bindings are fresh when a Rust source changed, and fails when they are stale', () => {
+    const fresh = jobCheck([`${ENGINE}/src/sections/overlap.rs`]);
+    expect(fresh.status).toBe(0);
+    expect(fresh.calls).toContain('node scripts/check-bindings-fresh.mjs');
+    const stale = jobCheck([`${ENGINE}/src/sections/overlap.rs`], true);
+    expect(stale.status).not.toBe(0);
+    expect(stale.out).toMatch(/regenerate-link-files/);
+  });
+
+  it('does not check the bindings when no generator input changed', () => {
+    const r = jobCheck(['src/features/beta.ts']);
+    expect(r.calls).not.toContain('node scripts/check-bindings-fresh.mjs');
   });
 
   it('stops without running cargo when Rust changed and no filter can be built', () => {

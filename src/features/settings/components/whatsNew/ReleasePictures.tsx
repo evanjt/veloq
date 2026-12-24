@@ -9,6 +9,7 @@ function picture(titleKey: string, icon: IconName) {
   };
 }
 
+export const SourcesPicture = picture('whatsNew.v050.sourcesTitle', 'database-plus-outline');
 export const GarminSignInPicture = picture('whatsNew.v050.garminSignInTitle', 'watch-variant');
 export const StrengthPicture = picture('whatsNew.v050.strengthTitle', 'arm-flex-outline');
 export const LibraryPicture = picture('whatsNew.v050.libraryTitle', 'database-export-outline');

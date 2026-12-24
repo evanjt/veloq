@@ -332,6 +332,23 @@ describe('pushTokenRegistration.pushTokenRegistersOnChange', () => {
       expect(headerOf(0).Authorization).toBe('Bearer token');
     });
 
+    it('sends the credential once the last answer is past half the row life, since a renewal inside it writes nothing', async () => {
+      await ensurePushTokenRegistered(ATHLETE);
+      await dayLater(13);
+      expect(headerOf(0).Authorization).toBeUndefined();
+      await dayLater(31);
+      expect(headerOf(0).Authorization).toBe('Bearer token');
+    });
+
+    it('sends the credential on the day the row may already have lapsed after a long break', async () => {
+      await ensurePushTokenRegistered(ATHLETE);
+      jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 14 * DAY_MS);
+      await ensurePushTokenRegistered(ATHLETE);
+      jest.spyOn(Date, 'now').mockRestore();
+      await dayLater(14 + 17);
+      expect(headerOf(0).Authorization).toBe('Bearer token');
+    });
+
     it('sends the credential when the token changed', async () => {
       await ensurePushTokenRegistered(ATHLETE);
       (global.fetch as jest.Mock).mockClear();
@@ -480,6 +497,26 @@ describe('pushTokenRegistration.endOfPush', () => {
     (remote.linkedRooms as jest.Mock).mockReturnValue(['room']);
     await AsyncStorage.setItem('veloq-push-token-registered', 'ExponentPushToken[aaa]');
     await unregisterPushToken(ATHLETE);
+    expect(Notifications.unregisterForNotificationsAsync).not.toHaveBeenCalled();
+  });
+
+  it('leaves the token a later registration sent when a slow unregister settles', async () => {
+    await AsyncStorage.setItem('veloq-push-token-registered', 'ExponentPushToken[aaa]');
+    let release: (value: { ok: boolean; status: number }) => void = () => undefined;
+    global.fetch = jest.fn(
+      (url: string) =>
+        new Promise((resolve) => {
+          if (String(url).endsWith('/devices/unregister')) release = resolve;
+          else resolve({ ok: true, status: 200 });
+        })
+    ) as unknown as typeof fetch;
+
+    const off = unregisterPushToken(ATHLETE);
+    await Promise.resolve();
+    await registerPushToken(ATHLETE);
+    release({ ok: true, status: 200 });
+    await off;
+
     expect(Notifications.unregisterForNotificationsAsync).not.toHaveBeenCalled();
   });
 

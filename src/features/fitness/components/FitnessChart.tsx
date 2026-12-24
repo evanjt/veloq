@@ -18,17 +18,14 @@ import {
   type Palette,
 } from '@/theme';
 import { calendarDays, carriedLoads } from '@/features/wellness';
-import { formatShortDate } from '@/shared/format/format';
+import { formatShortDate, isolateNumeric } from '@/shared/format/format';
 import { formatLocalDate } from '@/shared/time/localDay';
 import { ComponentErrorBoundary, EmptyState, StatTile, Txt } from '@/shared/ui';
-import { useLibraryOrigin, type LibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 import {
   ChartCanvas,
   ChartCrosshair,
-  ChartDot,
   ChartKey,
   chartStroke,
-  CurveArea,
   ChartSurface,
   type ChartReadingSource,
   CurveLine,
@@ -73,8 +70,6 @@ interface FitnessChartProps {
   held?: boolean;
   /** The period the plot covers, named in the Show data sheet above the table. */
   periodLabel?: string | undefined;
-  /** The figures switch is off and withholds the only fitness, fatigue and form the library holds. */
-  figuresWithheld?: boolean;
 }
 
 interface ChartDataPoint {
@@ -91,8 +86,6 @@ interface ChartDataPoint {
   formText: string | null;
   /** Fitness points a week as the wellness row logs it, null when it logs none. */
   rampRate: number | null;
-  /** True when the day's figures hold Veloq's own work, drawn as a dot on the fitness line. */
-  holdsVeloq: boolean;
 }
 
 // The bottom tick label centres on the floor; the card's date axis runs under its last lane.
@@ -110,6 +103,10 @@ const xOf = (d: ChartDataPoint) => d.x;
 const MARKER_INSET = TRIANGLE_SIZE / 2 + chartStroke.ring;
 /** Steps the load axis is cut into, so the gutter carries three or four round values. */
 const Y_INTERVALS = 3;
+/** The least fitness or fatigue range an axis draws, so a steady month does not fill the plot. */
+const MIN_SPAN = 10;
+const fitLoad = (values: number[]) =>
+  fittedAxis(values, { baseline: 'free', minSpan: MIN_SPAN, intervals: Y_INTERVALS, floor: 0 });
 
 /** The chart indices of the days that carry a marker, in chart order. */
 function markerIndicesOf(chartData: { date: string }[], markers: EftpChange[]): number[] {
@@ -120,13 +117,6 @@ function markerIndicesOf(chartData: { date: string }[], markers: EftpChange[]): 
     if (dates.has(d.date)) indices.push(idx);
   });
   return indices;
-}
-
-/** What the empty chart blames: the switch when it withholds the figures, else intervals.icu when the library holds that account, else Veloq's own load. */
-function noDataCauseKey(origin: LibraryOrigin, figuresWithheld: boolean) {
-  if (figuresWithheld) return 'fitness.noDataCauseFiguresOff';
-  if (origin.intervals) return 'fitness.noDataCause';
-  return 'fitness.noDataCauseOwnLoad';
 }
 
 export const FitnessChart = React.memo(function FitnessChart({
@@ -140,15 +130,14 @@ export const FitnessChart = React.memo(function FitnessChart({
   coverage,
   held = false,
   periodLabel,
-  figuresWithheld = false,
 }: FitnessChartProps) {
   const { t } = useTranslation();
-  const origin = useLibraryOrigin();
   const { isDark } = useTheme();
   const styles = themedStyles(makeStyles, isDark);
   const largeText = useLargeText();
   const chartColors = useChartColors();
   const plotBox = plotBoxHeight(plotHeight, CHART_PADDING);
+  const laneBox = plotBoxHeight(chartHeight.glance, CHART_PADDING);
   const [tooltipData, setTooltipData] = useState<ChartDataPoint | null>(null);
   const [visibleLines, setVisibleLines] = useState({
     fitness: true,
@@ -159,12 +148,9 @@ export const FitnessChart = React.memo(function FitnessChart({
   }, []);
 
   // Process data for the chart
-  const { chartData, yScale } = useMemo(() => {
+  const { chartData, yScale, fatigueScale } = useMemo(() => {
     if (!data || data.length === 0) {
-      return {
-        chartData: [],
-        yScale: fittedAxis([], { baseline: 'zero', intervals: Y_INTERVALS }),
-      };
+      return { chartData: [], yScale: fitLoad([]), fatigueScale: fitLoad([]) };
     }
 
     const points: ChartDataPoint[] = [];
@@ -173,11 +159,13 @@ export const FitnessChart = React.memo(function FitnessChart({
     const sorted = calendarDays(data);
     const loads = carriedLoads(sorted);
 
-    const lines: number[] = [];
+    const fitnessValues: number[] = [];
+    const fatigueValues: number[] = [];
 
     sorted.forEach((day, idx) => {
       const { ctl: fitness, atl: fatigue } = loads[idx] ?? { ctl: 0, atl: 0 };
-      lines.push(fitness, fatigue);
+      fitnessValues.push(fitness);
+      fatigueValues.push(fatigue);
 
       points.push({
         x: idx,
@@ -189,21 +177,15 @@ export const FitnessChart = React.memo(function FitnessChart({
         formZone: day.formZone ?? null,
         formText: day.formText ?? null,
         rampRate: day.rampRate ?? null,
-        holdsVeloq: day.source?.includes('veloq') ?? false,
       });
     });
 
     return {
       chartData: points,
-      yScale: fittedAxis(lines, { baseline: 'zero', intervals: Y_INTERVALS }),
+      yScale: fitLoad(fitnessValues),
+      fatigueScale: fitLoad(fatigueValues),
     };
   }, [data]);
-
-  // The first day whose figures hold Veloq's own work, named in the legend.
-  const veloqFrom = useMemo(
-    () => calendarDays(data).find((day) => day.source?.includes('veloq'))?.id ?? null,
-    [data]
-  );
 
   // What a screen reader hears and the Show data sheet lists: the lines drawn, day by day.
   const reading = useMemo<ChartReadingSource>(() => {
@@ -286,7 +268,7 @@ export const FitnessChart = React.memo(function FitnessChart({
           <EmptyState
             variant="inline"
             title={t('fitness.noData')}
-            description={t(noDataCauseKey(origin, figuresWithheld))}
+            description={t('fitness.noDataCause')}
           />
         )}
       </View>
@@ -308,12 +290,16 @@ export const FitnessChart = React.memo(function FitnessChart({
     newest,
   });
   const formZone = displayData?.formZone ?? null;
-  const formText = displayData?.formText ?? ABSENT;
+  // Signed, so the sign stays with its digits under a right-to-left layout.
+  const rawFormText = displayData?.formText;
+  const formText = rawFormText != null ? isolateNumeric(rawFormText) : ABSENT;
   const fitnessText = displayData?.fitnessText ?? ABSENT;
   const fatigueText = displayData?.fatigueText ?? ABSENT;
   const rampRate = displayData?.rampRate ?? null;
   const yDomain: [number, number] = [yScale.low, yScale.high];
   const yTicks = yScale.ticks.map((value) => ({ value, label: String(value) }));
+  const fatigueDomain: [number, number] = [fatigueScale.low, fatigueScale.high];
+  const fatigueTicks = fatigueScale.ticks.map((value) => ({ value, label: String(value) }));
   const markerChanges = tooltipData ? eftpChangesOn(markers, tooltipData.date) : [];
   const markerIndices = markerIndicesOf(chartData, markers);
   // The day the scrub, a step or the sibling chart pinned, which each line marks with a dot.
@@ -398,22 +384,6 @@ export const FitnessChart = React.memo(function FitnessChart({
                 </Txt>
               </Txt>
             ) : null}
-            {veloqFrom != null && (
-              <ChartKey
-                isDark={isDark}
-                testID="fitness-legend-veloq"
-                entries={[
-                  {
-                    kind: 'swatch',
-                    color: chartColors.fitness,
-                    label: t('fitnessScreen.veloqFiguresLegend', {
-                      date: formatShortDate(veloqFrom),
-                    }),
-                    labelTestID: 'fitness-veloq-figures',
-                  },
-                ]}
-              />
-            )}
             {/* The eFTP key shows only on a day the plot marks, naming the change. */}
             {markerChanges.length > 0 && (
               <ChartKey
@@ -439,90 +409,88 @@ export const FitnessChart = React.memo(function FitnessChart({
           showDataButton={false}
           testID="fitness-chart-plot"
         >
-          <View style={[styles.plotRow, { height: plotBox }]} testID="fitness-chart-plot-row">
-            <GestureDetector gesture={gesture}>
-              <View
-                style={chartStyles.chartWrapper}
-                testID="fitness-chart-surface"
-                {...accessibilityProps}
-              >
-                <ChartCanvas
-                  data={chartData}
-                  x={xOf}
-                  series={SERIES}
-                  yDomain={yDomain}
-                  padding={CHART_PADDING}
-                  gridValues={yScale.ticks}
-                >
-                  {({ points, bounds }) => {
-                    syncBounds(bounds);
-                    syncXCoords(points.fitness, (p) => p.x);
-                    return (
-                      <>
-                        {visibleLines.fitness ? (
-                          <>
-                            <CurveArea
-                              points={points.fitness}
-                              yDomain={yDomain}
-                              y0={bounds.bottom}
-                              color={chartColors.fitness}
-                              isDark={isDark}
-                            />
+          <GestureDetector gesture={gesture}>
+            <View style={styles.stack} testID="fitness-chart-surface" {...accessibilityProps}>
+              <View style={[styles.plotRow, { height: plotBox }]} testID="fitness-chart-plot-row">
+                <View style={chartStyles.chartWrapper}>
+                  <ChartCanvas
+                    data={chartData}
+                    x={xOf}
+                    series={SERIES}
+                    yDomain={yDomain}
+                    padding={CHART_PADDING}
+                    gridValues={yScale.ticks}
+                  >
+                    {({ points, bounds }) => {
+                      syncBounds(bounds);
+                      syncXCoords(points.fitness, (p) => p.x);
+                      return (
+                        <>
+                          {visibleLines.fitness ? (
                             <CurveLine points={points.fitness} color={chartColors.fitness} />
-                          </>
-                        ) : null}
-                        {visibleLines.fatigue ? (
-                          <>
-                            <CurveLine points={points.fatigue} color={chartColors.fatigue} />
-                          </>
-                        ) : null}
-                        {visibleLines.fitness
-                          ? chartData.map((d, idx) => {
-                              const at = points.fitness[idx];
-                              return d.holdsVeloq && at ? (
-                                <ChartDot
-                                  key={d.date}
-                                  x={at.x}
-                                  y={at.y}
-                                  color={chartColors.fitness}
-                                />
-                              ) : null;
-                            })
-                          : null}
-                        {markerIndices.map((idx) => {
-                          const day = chartData[idx];
-                          const at = points.fitness[idx];
-                          return day && at ? (
-                            <TriangleMark
-                              key={day.date}
-                              x={at.x}
-                              y={bounds.top + MARKER_INSET}
-                              color={chartColors.ftp}
-                            />
-                          ) : null;
-                        })}
-                        {visibleLines.fitness ? (
-                          <ScrubDot at={points.fitness[scrubIndex]} color={chartColors.fitness} />
-                        ) : null}
-                        {visibleLines.fatigue ? (
-                          <ScrubDot at={points.fatigue[scrubIndex]} color={chartColors.fatigue} />
-                        ) : null}
-                      </>
-                    );
-                  }}
-                </ChartCanvas>
-
-                {/* Animated crosshair - runs at native 120Hz using synced point coordinates */}
-                <ChartCrosshair style={crosshairStyle} topOffset={8} />
+                          ) : null}
+                          {markerIndices.map((idx) => {
+                            const day = chartData[idx];
+                            const at = points.fitness[idx];
+                            return day && at ? (
+                              <TriangleMark
+                                key={day.date}
+                                x={at.x}
+                                y={bounds.top + MARKER_INSET}
+                                color={chartColors.ftp}
+                              />
+                            ) : null;
+                          })}
+                          {visibleLines.fitness ? (
+                            <ScrubDot at={points.fitness[scrubIndex]} color={chartColors.fitness} />
+                          ) : null}
+                        </>
+                      );
+                    }}
+                  </ChartCanvas>
+                  <YAxisLabels
+                    ticks={yTicks}
+                    domain={yDomain}
+                    padding={CHART_PADDING}
+                    testID="fitness-chart-y-axis"
+                  />
+                </View>
               </View>
-            </GestureDetector>
-            <YAxisLabels
-              ticks={yTicks}
-              domain={yDomain}
-              padding={CHART_PADDING}
-              testID="fitness-chart-y-axis"
-            />
-          </View>
+              {visibleLines.fatigue ? (
+                <View
+                  style={[styles.plotRow, { height: laneBox }]}
+                  testID="fitness-chart-fatigue-row"
+                >
+                  <View style={chartStyles.chartWrapper}>
+                    <ChartCanvas
+                      data={chartData}
+                      x={xOf}
+                      series={SERIES}
+                      yDomain={fatigueDomain}
+                      padding={CHART_PADDING}
+                      gridValues={fatigueScale.ticks}
+                    >
+                      {({ points }) => (
+                        <>
+                          <CurveLine points={points.fatigue} color={chartColors.fatigue} />
+                          <ScrubDot at={points.fatigue[scrubIndex]} color={chartColors.fatigue} />
+                        </>
+                      )}
+                    </ChartCanvas>
+                    <YAxisLabels
+                      ticks={fatigueTicks}
+                      domain={fatigueDomain}
+                      padding={CHART_PADDING}
+                      testID="fitness-chart-fatigue-y-axis"
+                    />
+                  </View>
+                </View>
+              ) : null}
+
+              {/* Animated crosshair - runs at native 120Hz using synced point coordinates */}
+              <ChartCrosshair style={crosshairStyle} topOffset={8} />
+            </View>
+          </GestureDetector>
         </ChartSurface>
       </View>
     </ComponentErrorBoundary>
@@ -570,6 +538,9 @@ const makeStyles = (_palette: Palette) =>
       alignItems: 'center',
       columnGap: spacing.md,
       minHeight: typography.caption.lineHeight,
+    },
+    stack: {
+      position: 'relative',
     },
     plotRow: {
       flexDirection: 'row',

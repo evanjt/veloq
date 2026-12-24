@@ -90,6 +90,7 @@ struct Lap {
     direction: &'static str,
     ride: (Vec<GpsPoint>, Vec<u32>),
     coverage: f64,
+    sport: &'static str,
 }
 
 impl Lap {
@@ -105,7 +106,13 @@ impl Lap {
             direction,
             ride,
             coverage: 1.0,
+            sport: "Ride",
         }
+    }
+
+    fn of_sport(mut self, sport: &'static str) -> Self {
+        self.sport = sport;
+        self
     }
 
     fn time(&self) -> f64 {
@@ -791,6 +798,12 @@ mod series {
                 let id = laps_in.iter().find(|l| l.id == id)?.id;
                 streams.get(&(id, kind)).cloned()
             },
+            |id| {
+                laps_in
+                    .iter()
+                    .find(|l| l.id == id)
+                    .map(|l| l.sport.to_owned())
+            },
         )
     }
 
@@ -831,6 +844,45 @@ mod series {
                 &format!("beats at {} m", k * 10),
             );
         }
+    }
+
+    /// Scenario: a run, a ride, a swim and a lap of a sport nothing names, all
+    /// on one line, asked for cadence in one read.
+    ///
+    /// Expected behaviour: each lap names the unit its own sport counts
+    /// cadence in, steps for the run, strokes for the swim, revolutions for
+    /// the ride and for the sport nothing names, so one read of mixed sports
+    /// carries a unit per lap.
+    #[test]
+    fn each_lap_names_the_cadence_unit_of_its_sport() {
+        use crate::FfiCadenceUnit as Unit;
+        let laps_in = vec![
+            Lap::new("run", 0, "same", ride(0.0, LENGTH, false, steady)).of_sport("Run"),
+            Lap::new("ride", 1, "same", ride(0.0, LENGTH, false, steady)),
+            Lap::new("swim", 2, "same", ride(0.0, LENGTH, false, steady)).of_sport("Swim"),
+            Lap::new("other", 3, "same", ride(0.0, LENGTH, false, steady)).of_sport("Kitesurf"),
+        ];
+        let got = read(
+            &laps_in,
+            &Streams::new(),
+            &["run", "ride", "swim", "other"],
+            &[Kind::Cadence],
+        )
+        .expect("series");
+        let units: Vec<(&str, Unit)> = got
+            .laps
+            .iter()
+            .map(|lap| (lap.activity_id.as_str(), lap.cadence_unit))
+            .collect();
+        assert_eq!(
+            units,
+            vec![
+                ("run", Unit::StepsPerMinute),
+                ("ride", Unit::Rpm),
+                ("swim", Unit::StrokesPerMinute),
+                ("other", Unit::Rpm),
+            ]
+        );
     }
 
     /// Scenario: a steady lap and one that fades after halfway, asked for the
@@ -1100,6 +1152,53 @@ mod stored {
                 .as_ref()
                 .is_err_and(|e| e.contains("ghost"))
         );
+    }
+
+    /// Scenario: two laps of a section store a flat cadence of 85, one of a
+    /// Run and one of a Ride.
+    ///
+    /// Expected behaviour: the run's series reads in steps, 170, as its
+    /// activity page shows, and the ride's stays at 85.
+    #[test]
+    fn a_runs_cadence_series_reads_in_steps_and_a_rides_in_revolutions() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let path = dir.path().join("lap_series_cadence.db");
+        let db_path = path.to_str().expect("utf-8");
+        crate::persistence::read_pool::bind(db_path);
+        let laps_in = reference_and_fading();
+        let engine = engine_with(db_path, &laps_in);
+        for lap in &laps_in {
+            engine
+                .store_activity_streams(
+                    lap.id,
+                    &[crate::net::types::StreamDto {
+                        kind: "cadence".into(),
+                        data: vec![Some(85.0); lap.ride.0.len()],
+                        data2: None,
+                        lists: None,
+                    }],
+                )
+                .expect("stored cadence");
+        }
+        engine
+            .db
+            .execute(
+                "UPDATE activity_metrics SET sport_type = 'Run' WHERE activity_id = 'steady'",
+                [],
+            )
+            .expect("sport");
+
+        let asked = [("steady".to_string(), 0), ("fading".to_string(), 0)];
+        let read = section_series(&asked, &[crate::FfiLapSeriesKind::Cadence]);
+        let read = read.as_ref().as_ref().expect("a series");
+        let cadence = |id: &str| {
+            let lap = read.laps.iter().find(|l| l.activity_id == id).expect("lap");
+            let values = lap.cadence.as_ref().expect("cadence");
+            values[50]
+        };
+        assert_near(cadence("steady"), 170.0, 0.01, "the run's steps");
+        assert_near(cadence("fading"), 85.0, 0.01, "the ride's revolutions");
     }
 
     /// Three Ride attempts as one route, each its whole activity: `steady`

@@ -12,7 +12,7 @@ import { activityExportItems } from '../activityExportItems';
 import { useSingleExport } from '../useSingleExport';
 import { ActivityLanes, withPace, type Position } from '../charts/ActivityLanes';
 import type { IndexRange } from '../charts/scale';
-import { totalClock, km, localDateTime } from '../format';
+import { totalClock, km, localDateTime, climb } from '../format';
 import { ActivityMap } from '../map/ActivityMap';
 import { useSportName, useUploadStatusName } from '../names';
 import { sportMark } from '../preview';
@@ -47,7 +47,7 @@ function Figures({ recording }: { recording: Recording }) {
     [t('connectPage.facts.distance'), km(recording.distanceMeters)],
     [
       t('connectPage.facts.climbing'),
-      recording.elevationGain == null ? null : `${Math.round(recording.elevationGain)} m`,
+      recording.elevationGain == null ? null : climb(recording.elevationGain),
     ],
     [
       t('connectPage.facts.averageHr'),

@@ -31,7 +31,8 @@ fn set_text(set: &SessionSet, unit: WeightUnit) -> String {
         (Some(reps), None, _) => reps.to_string(),
         (None, _, Some(secs)) => format!("{} s", plain(secs)),
         (None, Some(kg), None) => shown(kg),
-        (None, None, None) => "1".to_string(),
+        // A done set nobody counted: a mark, never a number the reader would take for a count.
+        (None, None, None) => "?".to_string(),
     }
 }
 
@@ -150,6 +151,8 @@ mod tests {
             current_set: None,
             rest_started_at: None,
             rest_target_secs: None,
+            paired_event_id: None,
+            line_id: None,
             heart_rate: Vec::new(),
             notes: Vec::new(),
         }
@@ -245,5 +248,24 @@ mod tests {
         )
         .unwrap();
         assert_eq!(text, "Barbell Bench Press: 12\nAbs Jabs: 45 s");
+    }
+
+    #[test]
+    fn a_done_set_with_no_count_is_marked_and_never_written_as_one_rep() {
+        let uncounted = SessionSet {
+            done: true,
+            ..SessionSet::default()
+        };
+        let text = description(
+            &session(vec![exercise_named(
+                "barbell_bench_press",
+                vec![uncounted.clone(), uncounted.clone(), uncounted],
+            )]),
+            true,
+            None,
+            WeightUnit::Kilogram,
+        )
+        .unwrap();
+        assert_eq!(text, "Barbell Bench Press: ?, ?, ?");
     }
 }

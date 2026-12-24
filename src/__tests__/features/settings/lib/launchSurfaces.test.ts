@@ -38,7 +38,6 @@ const quiet: LaunchFacts = {
   lastSeenVersion: '1.2.0',
   currentVersion: '1.2.0',
   missedSlideCount: 0,
-  libraryRebuilt: false,
   restoreOffered: false,
   tourOpen: false,
   firstSyncSettled: true,
@@ -58,59 +57,17 @@ function eligible(...asks: LaunchAsk[]): Pick<LaunchFacts, 'eligibleAsks'> {
   return { eligibleAsks: asks };
 }
 
-describe('the one modal a launch may raise', () => {
+describe('a launch raises no modal', () => {
   it('opens a first sign-in straight onto the feed, with no tour', () => {
     const surfaces = launchSurfaces({ ...quiet, ...quietPeriod, lastSeenVersion: null });
     expect(surfaces.modal).toBeNull();
     expect(surfaces.ask).toBeNull();
   });
 
-  it('raises the rebuilt library’s notice on a first load that also found a backup', () => {
-    const surfaces = launchSurfaces({
-      ...quiet,
-      ...quietPeriod,
-      lastSeenVersion: null,
-      libraryRebuilt: true,
-      restoreOffered: true,
-    });
-    expect(surfaces.modal).toBe('libraryRebuilt');
-    expect(surfaces.ask).toBeNull();
-  });
-
-  it('raises the rebuilt library’s notice after an update with slides missed', () => {
-    const surfaces = launchSurfaces({
-      ...quiet,
-      lastSeenVersion: '1.1.0',
-      missedSlideCount: 3,
-      libraryRebuilt: true,
-    });
-    expect(surfaces.modal).toBe('libraryRebuilt');
-    expect(surfaces.whatsNewCard).toBeNull();
-  });
-
   it('raises nothing when the version moved with no slide to show', () => {
     const surfaces = launchSurfaces({ ...quiet, lastSeenVersion: '1.1.0' });
     expect(surfaces.modal).toBeNull();
     expect(surfaces.whatsNewCard).toBeNull();
-  });
-
-  it('decides nothing before the settings are read', () => {
-    expect(
-      launchSurfaces({ ...quiet, settingsLoaded: false, libraryRebuilt: true }).modal
-    ).toBeNull();
-  });
-
-  it('raises the notice and no tour where no tour may open', () => {
-    const surfaces = launchSurfaces({
-      ...quiet,
-      tourEligible: false,
-      lastSeenVersion: null,
-      libraryRebuilt: true,
-    });
-    expect(surfaces.modal).toBe('libraryRebuilt');
-    expect(launchSurfaces({ ...quiet, tourEligible: false, lastSeenVersion: null }).modal).toBe(
-      null
-    );
   });
 
   it('never makes the restore offer a modal', () => {
@@ -241,16 +198,6 @@ describe('the one ask a session may raise', () => {
     expect(launchSurfaces({ ...held, tourOpen: true }).ask).toBeNull();
     expect(launchSurfaces(held).ask).toBe('support');
   });
-
-  it('asks nothing while a launch modal is up', () => {
-    const surfaces = launchSurfaces({
-      ...quiet,
-      libraryRebuilt: true,
-      ...eligible('support'),
-    });
-    expect(surfaces.modal).toBe('libraryRebuilt');
-    expect(surfaces.ask).toBeNull();
-  });
 });
 
 describe('the What’s New card after an update', () => {
@@ -286,10 +233,6 @@ describe('the What’s New card after an update', () => {
     expect(launchSurfaces({ ...updated, tourEligible: false }).whatsNewCard).toBeNull();
     expect(launchSurfaces({ ...updated, settingsLoaded: false }).whatsNewCard).toBeNull();
     expect(launchSurfaces({ ...updated, tourOpen: true }).whatsNewCard).toBeNull();
-  });
-
-  it('shows nothing under a modal the launch already raised', () => {
-    expect(launchSurfaces({ ...updated, taken: 'libraryRebuilt' }).whatsNewCard).toBeNull();
   });
 
   it('takes no ask’s slot, so an eligible ask shows beside it', () => {

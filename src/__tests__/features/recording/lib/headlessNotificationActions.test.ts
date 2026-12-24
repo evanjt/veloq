@@ -100,6 +100,7 @@ function recordingBackup(): RecordingBackup {
     activityType: 'Ride',
     mode: 'gps',
     status: 'recording',
+    sessionId: START_TIME,
     startTime: START_TIME,
     stopTime: null,
     pausedDuration: 0,
@@ -213,5 +214,51 @@ describe('notification buttons after a headless restore', () => {
     uninstall?.();
     uninstall = null;
     expect(mockListeners).toHaveLength(1);
+  });
+});
+
+describe('a lift Finish pressed after its process died', () => {
+  const LIFT_STARTED = 1_781_000_000;
+  const PRESSED_AT_MS = 1_781_000_240_000;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockNative.drainPendingActions.mockReset();
+    mockNative.drainPendingActions.mockReturnValue([]);
+  });
+
+  it('ends the lift at the press when the app launches, with no lift screen mounted', () => {
+    freshRuntime();
+    const { strength } = require('veloqrs');
+    const { followLiveLiftOnWatch } = require('@/features/recording/lib/liftWatch');
+    const live = { startedAt: LIFT_STARTED, endedAt: null, watchPausedAt: null };
+    strength.getLiveStrengthSession.mockReturnValue(live);
+    strength.editLiveStrengthSession.mockReturnValue({
+      session: { ...live, endedAt: LIFT_STARTED + 300 },
+      focus: null,
+      carriedTo: [],
+    });
+    mockNative.drainPendingActions.mockReturnValueOnce([
+      `${LIFT_STARTED}\tfinishLift\t${PRESSED_AT_MS}`,
+    ]);
+
+    followLiveLiftOnWatch();
+
+    expect(strength.editLiveStrengthSession).toHaveBeenCalledWith(
+      { kind: 'Stop' },
+      PRESSED_AT_MS / 1000
+    );
+  });
+
+  it('leaves the queue alone when no lift is live', () => {
+    freshRuntime();
+    const { strength } = require('veloqrs');
+    const { followLiveLiftOnWatch } = require('@/features/recording/lib/liftWatch');
+    strength.getLiveStrengthSession.mockReturnValue(null);
+
+    followLiveLiftOnWatch();
+
+    expect(mockNative.drainPendingActions).not.toHaveBeenCalled();
+    expect(strength.editLiveStrengthSession).not.toHaveBeenCalled();
   });
 });

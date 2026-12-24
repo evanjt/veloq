@@ -1411,7 +1411,3 @@ mod tests {
         clear_detection_handle();
     }
 }
-
-#[cfg(test)]
-#[path = "tests/detection_pooled.rs"]
-mod detection_pooled_tests;

@@ -20,6 +20,7 @@ import {
   metresOfDistance,
   monthTitleOf,
   plainNumber,
+  climb,
 } from '../format';
 import type { Card } from '../feedReads';
 import { periodSlug } from '../period';
@@ -73,7 +74,7 @@ export function measureText(measure: Measure, value: number): string {
     case 'distance':
       return km(value) ?? '';
     case 'climb':
-      return `${groupedNumber(Math.round(value))} m`;
+      return climb(value) ?? '';
     default:
       return groupedNumber(Math.round(value));
   }
@@ -89,7 +90,7 @@ const chartText = (measure: Measure, value: number): string =>
     : measure === 'distance'
       ? (km(value * metresOfDistance(1)) ?? '')
       : measure === 'climb'
-        ? `${groupedNumber(Math.round(value))} m`
+        ? (climb(value) ?? '')
         : groupedNumber(Math.round(value));
 
 export function VolumePage({ route }: PageProps) {

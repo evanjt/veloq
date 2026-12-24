@@ -5,14 +5,14 @@
 // preview methods also offers the detection lab, where a value is tried on the
 // map before it is kept.
 
-import { Alert, LinkButton, Skeleton, Switch, TextField, WriteReason } from './ui';
-import { useCallback, useState } from 'react';
+import { Alert, ConfirmDialog, LinkButton, Skeleton, Switch, TextField, WriteReason } from './ui';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ParseKeys } from 'i18next';
 
 import { labHref, labListed } from './detectionLab';
-import { DETECTION_FIELDS, detectionWrite, enabledWrite } from './detectionSettings';
-import type { DetectionSettings } from './detectionSettings';
+import { DETECTION_FIELDS, detectionWrites, enabledWrite } from './detectionSettings';
+import type { DetectionSettings, FieldWrite } from './detectionSettings';
 import { ReadNotice } from './shell/StatePanes';
 import { useQueries, useRead } from './useRead';
 import { useSavedWrite } from './useSavedWrite';
@@ -52,12 +52,43 @@ export function DetectionPane() {
               ]
             : [],
       });
-      if (taken) {
-        setNotice(null);
-        setDrafts({});
-      }
+      if (taken) setNotice(null);
+      return taken;
     },
     [save]
+  );
+
+  // Records the phone has taken since the settings were last read, so a second edit made before the
+  // read answers builds on them and not on the older record.
+  const taken = useRef<Partial<Pick<DetectionSettings, 'strictness' | 'sectionConfig'>>>({});
+  useEffect(() => {
+    taken.current = {};
+  }, [held]);
+  const [pending, setPending] = useState<{
+    writes: FieldWrite[];
+    previous: DetectionSettings;
+  } | null>(null);
+
+  const confirmed = useRef(false);
+
+  const sendPending = useCallback(
+    async (change: { writes: FieldWrite[]; previous: DetectionSettings }) => {
+      for (const { write, typed } of change.writes) {
+        if (write.method === 'detection.setEnabled') return;
+        const strictness = write.method === 'detection.setStrictness';
+        const before = strictness ? change.previous.strictness : change.previous.sectionConfig;
+        if (!(await send(write, { method: write.method, params: before }))) return;
+        taken.current = {
+          ...taken.current,
+          [strictness ? 'strictness' : 'sectionConfig']: write.params,
+        };
+        // Only the fields this write carried lose their typing, and only if it is still what was sent.
+        setDrafts((current) =>
+          Object.fromEntries(Object.entries(current).filter(([key, text]) => typed[key] !== text))
+        );
+      }
+    },
+    [send]
   );
 
   if (read.error && !held)
@@ -75,6 +106,9 @@ export function DetectionPane() {
       </div>
     );
   }
+
+  const groupingOnly =
+    pending?.writes.every(({ write }) => write.method === 'detection.setStrictness') ?? false;
 
   return (
     <div id="detection-pane">
@@ -105,17 +139,26 @@ export function DetectionPane() {
           const draft = drafts[field.key] ?? String(field.read(held));
           const commit = () => {
             setNoticeAt(field.key);
-            const write = detectionWrite(held, field.key, draft);
-            if (write.ok) {
-              // Undo sends the record as the phone held it before this edit.
-              void send(write, {
-                method: write.method,
-                params: field.group === 'strictness' ? held.strictness : held.sectionConfig,
-              });
-            } else {
+            const base: DetectionSettings = { ...held, ...taken.current };
+            const result = detectionWrites(base, { ...drafts, [field.key]: draft });
+            if (!result.ok) {
               clearRefusal();
-              setNotice(write.error ? { key: write.error } : null);
-              if (!write.error) setDrafts({});
+              setNoticeAt(result.key);
+              setNotice({ key: result.error });
+              return;
+            }
+            clearRefusal();
+            setNotice(null);
+            if (result.unchanged.length > 0) {
+              setDrafts((current) =>
+                Object.fromEntries(
+                  Object.entries(current).filter(([key]) => !result.unchanged.includes(key))
+                )
+              );
+            }
+            if (result.writes.length > 0) {
+              confirmed.current = false;
+              setPending({ writes: result.writes, previous: base });
             }
           };
           return (
@@ -153,6 +196,31 @@ export function DetectionPane() {
           );
         })}
       </ul>
+      <ConfirmDialog
+        open={pending !== null}
+        title={t(groupingOnly ? 'settings.groupingKeepTitle' : 'settings.previewKeepTitle')}
+        description={t(
+          groupingOnly ? 'settings.groupingKeepWarning' : 'settings.previewKeepWarning'
+        )}
+        confirmLabel={t('settings.previewKeep')}
+        cancelLabel={t('common.cancel')}
+        variant="primary"
+        onClose={() => {
+          // The dialog closes after Confirm too, and a refused write keeps its typing.
+          if (pending && !confirmed.current) {
+            const typedKeys = new Set(pending.writes.flatMap(({ typed }) => Object.keys(typed)));
+            setDrafts((current) =>
+              Object.fromEntries(Object.entries(current).filter(([key]) => !typedKeys.has(key)))
+            );
+          }
+          confirmed.current = false;
+          setPending(null);
+        }}
+        onConfirm={() => {
+          confirmed.current = true;
+          if (pending) void sendPending(pending);
+        }}
+      />
       {(notice || refusal) && noticeAt === null ? (
         <Alert tone="error" id="detection-notice">
           {notice ? t(notice.key) : refusal}

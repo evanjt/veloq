@@ -9,7 +9,7 @@ import * as accountChange from '@/features/auth/lib/accountChange';
 import { accountChangeAction } from '@/features/auth/lib/accountChange';
 import { resolveLoginLibrary } from '@/features/auth/lib/loginLibrary';
 import { connectGarminKey } from '@/features/settings/lib/garmin/garminConnector';
-import { GarminKeyStatus, type GarminAccount } from 'veloqrs';
+import { FfiSourceAdd, GarminKeyStatus, type GarminAccount } from 'veloqrs';
 import { confirmAction } from '@/shared/ui/dialog';
 import { settleVariants, useVariant } from '../../__shared__/moduleVariants';
 
@@ -165,7 +165,7 @@ describe('source', () => {
       it('wipes nothing and asks nothing', async () => {
         const steps = {
           wipe: jest.fn(async () => undefined),
-          reopen: jest.fn(() => true),
+          reopen: jest.fn(async () => true),
           proceed: jest.fn(),
         };
         const settled = await completeLaunchIdentity(launchIdentityAction(false, 'i1'), steps);
@@ -327,6 +327,80 @@ describe('source', () => {
         mockStore.clear();
         mockEngineState.settings.clear();
         (confirmAction as jest.Mock).mockReset();
+      });
+
+      it('says once, with the count, that another Garmin account stayed, and nothing for the same account', async () => {
+        const { inform } = require('@/shared/ui/dialog');
+        inform.mockClear();
+        const translate = jest.spyOn(require('@/i18n').i18n, 't');
+        const held = new Map<string, string>();
+        const io = {
+          read: jest.fn(async (key: string) => held.get(key) ?? null),
+          write: jest.fn(async (key: string, value: string) => {
+            held.set(key, value);
+          }),
+          remove: jest.fn(async (key: string) => {
+            held.delete(key);
+          }),
+        };
+        const engineWith = (replaced: FfiSourceAdd | undefined) => ({
+          connectGarmin: jest.fn(async () => GarminKeyStatus.Connected),
+          garminAccount: jest.fn(async () => ({ accountId: '8841' }) as GarminAccount),
+          takeGarminReplacement: jest.fn(() => replaced),
+          holdGarminKey: jest.fn(),
+          clearGarminKey: jest.fn(),
+        });
+        const deps = { io, setEnabled: jest.fn(), pull: jest.fn() };
+
+        await connectGarminKey('abc', { ...deps, engine: engineWith(undefined) });
+        expect(inform).not.toHaveBeenCalled();
+
+        await connectGarminKey('abc', {
+          ...deps,
+          engine: engineWith(
+            FfiSourceAdd.Replaced.new({ previousAccount: 'first', ridesKept: 7 }) as FfiSourceAdd
+          ),
+        });
+        expect(inform).toHaveBeenCalledTimes(1);
+        expect(translate).toHaveBeenCalledWith(
+          'alerts.garminAccountReplacedMessage',
+          expect.objectContaining({ count: 7 })
+        );
+        translate.mockRestore();
+      });
+
+      it('hands the count to a caller that shows the notice itself', async () => {
+        const inform = require('@/shared/ui/dialog').inform as jest.Mock;
+        inform.mockClear();
+        const held = new Map<string, string>();
+        const io = {
+          read: jest.fn(async (key: string) => held.get(key) ?? null),
+          write: jest.fn(async (key: string, value: string) => {
+            held.set(key, value);
+          }),
+          remove: jest.fn(async (key: string) => {
+            held.delete(key);
+          }),
+        };
+        const engine = {
+          connectGarmin: jest.fn(async () => GarminKeyStatus.Connected),
+          garminAccount: jest.fn(async () => ({ accountId: '8841' }) as GarminAccount),
+          takeGarminReplacement: jest.fn(() =>
+            FfiSourceAdd.Replaced.new({ previousAccount: 'first', ridesKept: 7 })
+          ),
+          holdGarminKey: jest.fn(),
+          clearGarminKey: jest.fn(),
+        };
+        const onReplaced = jest.fn();
+        await connectGarminKey('abc', {
+          io,
+          engine: engine as never,
+          setEnabled: jest.fn(),
+          pull: jest.fn(),
+          onReplaced,
+        });
+        expect(onReplaced).toHaveBeenCalledWith(7);
+        expect(inform).not.toHaveBeenCalled();
       });
 
       it('keeps the library, so a Garmin sign-in by that account keeps it', async () => {

@@ -13,6 +13,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { BackupSlide } from '@/features/settings/components/whatsNew/BackupSlide';
 import { isAutoBackupEnabled } from '@/features/settings/lib/autobackup';
+import { SETTING_AUTO_BACKUP_ENABLED } from '@/features/settings/lib/autobackup/backupLedger';
 import { NO_TOUR_OFFER } from '@/features/settings/lib/tour/tourOffer';
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 
@@ -98,11 +99,19 @@ describe('Turn on', () => {
     expect(screen.queryByText('whatsNew.tutorial.backupOn')).toBeNull();
   });
 
-  it('says backups start once the key is saved, with a Save key button, while unsaved', async () => {
+  it('says backups are paused for the key, with a Save key button, while unsaved', async () => {
     await render(<BackupSlide />);
     await press('tour-backup-turn-on');
 
-    expect(screen.getByText('whatsNew.tutorial.backupAwaitingKey')).toBeTruthy();
+    expect(screen.getByText('backup.pausedForKey')).toBeTruthy();
+    expect(screen.getByTestId('tour-backup-save-key')).toBeTruthy();
+  });
+
+  it('says backups are paused for the key when automatic backup was already on and the key is unsaved', async () => {
+    mockSettings.set(SETTING_AUTO_BACKUP_ENABLED, '1');
+    await render(<BackupSlide />);
+
+    expect(screen.getByText('backup.pausedForKey')).toBeTruthy();
     expect(screen.getByTestId('tour-backup-save-key')).toBeTruthy();
   });
 

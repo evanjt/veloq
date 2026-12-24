@@ -30,6 +30,8 @@ struct Call {
 enum DuringCensus {
     Nothing,
     SignOut,
+    Park,
+    Cancel,
 }
 
 /// What the fake does on each detail request made during the record activity
@@ -172,6 +174,8 @@ impl Source for FakeSource<'_> {
         match self.during_census {
             DuringCensus::Nothing => {}
             DuringCensus::SignOut => self.svc.clear_credentials(),
+            DuringCensus::Park => self.svc.park_auth_expired_now(),
+            DuringCensus::Cancel => self.svc.request_cancel(),
         }
         self.note("census", &[today], Some(dispatch))?;
         let acts: Vec<CensusRecord> =
@@ -372,6 +376,102 @@ fn a_401_on_the_census_confirmed_parks_the_service() {
     );
 }
 
+/// Scenario: both sources are connected and intervals.icu answers 401 on its
+/// census, whether or not the rejection is confirmed.
+///
+/// Expected behaviour: Garmin's pull is still started once, and a refresh
+/// starts it forced.
+#[test]
+fn a_rejected_run_still_starts_garmin_and_a_refresh_forces_it() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _engine = crate::test_globals::init_global_engine("sync_source_garmin_401.db");
+    for rejected in [true, false] {
+        let svc = signed_in();
+        let mut source = FakeSource::new(&svc);
+        source.refuse = Some("census");
+        source.rejected = rejected;
+        take_garmin_starts();
+
+        run(&svc, &source);
+
+        assert_eq!(take_garmin_starts(), [false]);
+    }
+
+    let svc = signed_in();
+    let mut source = FakeSource::new(&svc);
+    source.refuse = Some("census");
+    crate::runtime::block_on(perform_sync_from(
+        &svc,
+        crate::persistence::engine_install(),
+        &source,
+        true,
+    ));
+    assert_eq!(take_garmin_starts(), [true]);
+}
+
+/// Scenario: another path parks the credential while the census is answering,
+/// so the next step finds the park and the run ends there.
+///
+/// Expected behaviour: Garmin's pull still starts, since the run ended on a
+/// rejected credential and not on the athlete's own stop.
+#[test]
+fn a_park_from_another_path_mid_run_still_starts_garmin() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _engine = crate::test_globals::init_global_engine("sync_source_park_mid.db");
+    let svc = signed_in();
+    let mut source = FakeSource::new(&svc);
+    source.during_census = DuringCensus::Park;
+    take_garmin_starts();
+
+    run(&svc, &source);
+
+    assert_eq!(source.methods().last(), Some(&"census"));
+    assert_eq!(take_garmin_starts(), [false]);
+}
+
+/// Scenario: the athlete cancels while the census is answering, so the run
+/// stops before its next step.
+///
+/// Expected behaviour: a deliberate stop starts no Garmin pull, so a cancel
+/// does not restart Garmin behind the athlete's back.
+#[test]
+fn a_cancel_mid_run_starts_no_garmin() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _engine = crate::test_globals::init_global_engine("sync_source_cancel_mid.db");
+    let svc = signed_in();
+    let mut source = FakeSource::new(&svc);
+    source.during_census = DuringCensus::Cancel;
+    take_garmin_starts();
+
+    run(&svc, &source);
+
+    assert_eq!(source.methods().last(), Some(&"census"));
+    assert!(
+        take_garmin_starts().is_empty(),
+        "a cancelled run started a Garmin pull"
+    );
+}
+
+/// Scenario: the credential is already parked when the run begins, so the run
+/// ends at its first check and sends nothing.
+///
+/// Expected behaviour: Garmin's pull still starts, as it does for a run that
+/// the park ends mid-way.
+#[test]
+fn a_run_begun_on_a_parked_credential_still_starts_garmin() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _engine = crate::test_globals::init_global_engine("sync_source_parked_start.db");
+    let svc = signed_in();
+    svc.park_auth_expired_now();
+    let source = FakeSource::new(&svc);
+    take_garmin_starts();
+
+    run(&svc, &source);
+
+    assert!(source.methods().is_empty());
+    assert_eq!(take_garmin_starts(), [false]);
+}
+
 #[test]
 fn a_sign_out_inside_the_census_asks_nothing_after_it() {
     let _serial = crate::test_globals::serial_global_state();
@@ -383,6 +483,10 @@ fn a_sign_out_inside_the_census_asks_nothing_after_it() {
     run(&svc, &source);
 
     assert_eq!(source.methods().last(), Some(&"census"));
+    assert!(
+        take_garmin_starts().is_empty(),
+        "a signed-out athlete's run starts no pull"
+    );
 }
 
 /// The last step of a sync is the record activity walk, which owes one

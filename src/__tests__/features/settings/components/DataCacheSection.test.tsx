@@ -6,6 +6,9 @@ import { getEngine } from '@/shared/native/engine';
 import { getAppStorageSize } from '@/shared/storage/librarySize';
 import { useAppStorageBytes } from '@/features/settings/hooks/useAppStorageBytes';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+import { formatDateOrDash } from '@/shared/format/format';
+import { addLocalDays, formatLocalDate } from '@/shared/time/localDay';
+import { DEFAULT_ACTIVITY_DAYS } from '@/shared/native/activityWindow.generated';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('veloqrs', [
@@ -452,6 +455,76 @@ describe('DataCacheSection', () => {
 
         await waitFor(() => expect(mockPanels.basemapTiles?.totalBytes).toBe(50 * 1024 * 1024));
       });
+    });
+  });
+
+  describe('the clear cache confirm names the window the sync reloads', () => {
+    beforeAll(() => {
+      useVariant('veloqrs', 0);
+      useVariant('react-i18next', 0);
+      useVariant('@/shared/app', 0);
+      useVariant('@/features/maps', 0);
+      useVariant('@/features/settings/components/CacheManagementPanel', 1);
+      useVariant('@/shared/app/navigation', 0);
+      useVariant('@/shared/ui/haptics', 0);
+      useVariant('@/features/settings/components/StorageStatsPanel', 0);
+    });
+
+    let alert: jest.SpyInstance;
+
+    beforeEach(() => {
+      alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      alert.mockRestore();
+    });
+
+    /**
+     * Scenario: an athlete widened the library to five years, then cleared the cache
+     * to shrink it, having read that local data covers the last 90 days. The next full
+     * sync reloads back to the held window, not to 90 days.
+     *
+     * Expected behaviour: the confirm names the date the engine's held window reaches
+     * back to, and does not promise 90 days.
+     */
+    it('names the date the engine holds the window back to, not 90 days', async () => {
+      const heldOldest = '2021-12-22';
+      mockedGetEngine.mockReturnValue({
+        getStats: jest.fn(() => ({ activityWindowOldest: heldOldest })),
+      } as never);
+      await render(<DataCacheSection />);
+
+      mockPanels.onClearCache?.();
+
+      expect(alert.mock.calls[0][1]).toBe(
+        `alerts.clearCacheMessage:${formatDateOrDash(heldOldest)}`
+      );
+    });
+
+    /**
+     * Scenario: the engine cannot answer for its stats when the athlete taps Clear
+     * cache. The window it holds is unknown, so the confirm falls back to the default
+     * window's start, which the engine holds until the library is widened.
+     *
+     * Expected behaviour: the confirm still names a date, the default window's start,
+     * and the failed read does not stop the confirm from opening.
+     */
+    it('falls back to the default window when the engine cannot read its stats', async () => {
+      mockedGetEngine.mockReturnValue({
+        getStats: jest.fn(() => {
+          throw new Error('Engine not initialised');
+        }),
+      } as never);
+      await render(<DataCacheSection />);
+
+      mockPanels.onClearCache?.();
+
+      expect(alert.mock.calls[0][1]).toBe(
+        `alerts.clearCacheMessage:${formatDateOrDash(
+          formatLocalDate(addLocalDays(new Date(), -DEFAULT_ACTIVITY_DAYS))
+        )}`
+      );
     });
   });
 

@@ -4,7 +4,7 @@
  */
 
 import { router } from 'expo-router';
-import { settings } from 'veloqrs';
+import { FfiBackupScope, settings } from 'veloqrs';
 import type { TFunction } from 'i18next';
 
 import type { AdoptOutcome } from './backupKey';
@@ -29,8 +29,18 @@ export interface RestoreReport extends RestoreDrops {
    * disregards it.
    */
   exportHomeLeftOut: boolean;
+  /**
+   * Scopes the backed-up library sent that this phone's own choice does not. The restore never
+   * changes the choice, so these only say what a later file or recording will not reach.
+   */
+  widerScopes?: FfiBackupScope[] | undefined;
   /** What the restore did about this phone's recovery key, when it went through a record. */
   recoveryKey?: AdoptOutcome | undefined;
+  /**
+   * The file was a copy of an older database. Its record is restored, but its activities are not
+   * in it, so they are not brought in by this restore.
+   */
+  databaseCopy?: boolean | undefined;
 }
 
 /** `held`: the backup waits for the sign-in that lets it land. Otherwise it is in, with its drops. */
@@ -71,20 +81,52 @@ function listedSources(): boolean {
   }
 }
 
+/**
+ * What a database copy's restore says of its activities, which the file still holds but the
+ * restore does not bring in. They download again only where the restored line says the rides
+ * come back, so the two lines agree.
+ */
+function databaseCopyLineKey(
+  origin: LibraryOrigin
+): 'backup.databaseCopyActivities' | 'backup.databaseCopyNoActivities' {
+  return restoredLineKey(origin) === 'backup.recordRestored'
+    ? 'backup.databaseCopyActivities'
+    : 'backup.databaseCopyNoActivities';
+}
+
 /** The line saying what became of the recovery key, none when a saved key was left alone. */
 function recoveryKeyLine(
   outcome: AdoptOutcome | undefined
-): 'backup.recoveryKeyStays' | 'backup.recoveryKeyNewOlder' | 'backup.recoveryKeyNew' | null {
+):
+  | 'backup.recoveryKeyStays'
+  | 'backup.recoveryKeyNewOlder'
+  | 'backup.recoveryKeyNewUnlisted'
+  | 'backup.recoveryKeyNew'
+  | null {
   switch (outcome) {
     case 'adopted':
       return 'backup.recoveryKeyStays';
     case 'older':
       return 'backup.recoveryKeyNewOlder';
+    case 'unlisted':
+      return 'backup.recoveryKeyNewUnlisted';
     case 'platform':
       return 'backup.recoveryKeyNew';
     default:
       return null;
   }
+}
+
+/** The line saying what the last phone backed up that this one does not, none when nothing. */
+function widerScopesLine(
+  scopes: FfiBackupScope[] | undefined
+): 'backup.widerScopesBoth' | 'backup.widerScopesActivity' | 'backup.widerScopesWellness' | null {
+  const activity = scopes?.includes(FfiBackupScope.Activity) ?? false;
+  const wellness = scopes?.includes(FfiBackupScope.Wellness) ?? false;
+  if (activity && wellness) return 'backup.widerScopesBoth';
+  if (activity) return 'backup.widerScopesActivity';
+  if (wellness) return 'backup.widerScopesWellness';
+  return null;
 }
 
 /**
@@ -100,12 +142,24 @@ export function showRestoreNotice(
     showNotice({ message: t('backup.heldUntilSignIn'), duration: NOTICE_LONG_MS });
     return;
   }
-  const restored = restoredLineKey(libraryOriginNow());
-  const lines = [t(restored), ...restoreDropLines(outcome, t)];
+  const origin = libraryOriginNow();
+  const lines = [t(restoredLineKey(origin)), ...restoreDropLines(outcome, t)];
+  if (outcome.databaseCopy) lines.push(t(databaseCopyLineKey(origin)));
   const keyLine = recoveryKeyLine(outcome.recoveryKey);
   if (keyLine) lines.push(t(keyLine));
   if (alone) lines.push(t('backup.restoreSiblingsHint'));
-  showNotice({ message: lines.join('\n'), duration: NOTICE_LONG_MS });
+  const widerLine = widerScopesLine(outcome.widerScopes);
+  if (widerLine) lines.push(t(widerLine));
+  showNotice({
+    message: lines.join('\n'),
+    duration: NOTICE_LONG_MS,
+    ...(widerLine && {
+      action: {
+        label: t('backup.sectionDestinations'),
+        onPress: () => router.navigate('/backup-destinations'),
+      },
+    }),
+  });
   if (outcome.exportHomeLeftOut) askAboutExportHome(t);
 }
 

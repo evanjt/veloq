@@ -26,6 +26,21 @@ fn trim(section_id: &str, start_index: u32, end_index: u32) -> FfiSectionBoundsE
         section_id: section_id.into(),
         start_index,
         end_index,
+        line_version: None,
+    }
+}
+
+fn trim_of_version(
+    section_id: &str,
+    start_index: u32,
+    end_index: u32,
+    line_version: f64,
+) -> FfiSectionBoundsEdit {
+    FfiSectionBoundsEdit::Trim {
+        section_id: section_id.into(),
+        start_index,
+        end_index,
+        line_version: Some(line_version),
     }
 }
 
@@ -180,7 +195,8 @@ fn set_and_reset_reference_run_as_section_edits() {
     ))
     .expect("reset reference");
     assert_eq!(stored_polyline(&id), drawn);
-    assert!(!reference_of(&id).1);
+    // A section the athlete drew stays theirs: reset puts the drawn line back.
+    assert!(reference_of(&id).1);
 }
 
 /// A section's reference activity and whether the athlete drew it, off the
@@ -282,4 +298,43 @@ fn a_merge_runs_off_the_thread_and_names_the_kept_section() {
     assert!(refused.is_err(), "a section does not merge with itself");
     crate::runtime::block_on(sections.run_section_bounds_edit(trim(&outcome.section_id, 0, 5)))
         .expect("the slot is free after a refused merge");
+}
+
+/// Scenario: a trim reads its indices from the stored line, then a recut
+/// replaces that line before the trim is saved.
+///
+/// Expected behaviour: the trim is refused and writes nothing. A trim carrying
+/// the version the line holds now is written.
+#[test]
+fn a_trim_of_a_replaced_line_writes_nothing() {
+    let _guard = serial_global_state();
+    let _tmp = seeded_global_engine();
+    let sections = SectionManager::new();
+    let id = sections
+        .create("Ride".into(), None, "a0".into(), 1, 6)
+        .expect("custom section");
+    let read = sections.get_line_version(id.clone()).expect("version");
+
+    crate::runtime::block_on(
+        sections.run_section_bounds_edit(FfiSectionBoundsEdit::Expand {
+            section_id: id.clone(),
+            activity_id: "a0".into(),
+            start_index: 0,
+            end_index: 7,
+        }),
+    )
+    .expect("expand replaces the line");
+    let replaced = stored_polyline(&id);
+    assert!(sections.get_line_version(id.clone()).expect("version") > read);
+
+    let refused = crate::runtime::block_on(
+        sections.run_section_bounds_edit(trim_of_version(&id, 1, 6, read)),
+    );
+    assert!(refused.is_err(), "a trim of a replaced line must fail");
+    assert_eq!(stored_polyline(&id), replaced);
+
+    let now = sections.get_line_version(id.clone()).expect("version");
+    crate::runtime::block_on(sections.run_section_bounds_edit(trim_of_version(&id, 1, 6, now)))
+        .expect("a trim of the current line is written");
+    assert_ne!(stored_polyline(&id), replaced);
 }

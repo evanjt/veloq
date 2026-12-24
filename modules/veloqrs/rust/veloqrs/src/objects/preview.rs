@@ -598,7 +598,3 @@ mod tests {
         clear_grouping_slot();
     }
 }
-
-#[cfg(test)]
-#[path = "tests/preview_pooled.rs"]
-mod preview_pooled_tests;

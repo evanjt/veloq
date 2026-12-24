@@ -531,7 +531,7 @@ parameters and answer in `web/connect/schema.d.ts`.
 
 ## Tests
 
-    cargo test -p veloq-link --features client,vault
+    cargo test -p veloq-link --features client
     cargo test -p veloq-link-client
     cargo test -p veloq-cli --features vault
 

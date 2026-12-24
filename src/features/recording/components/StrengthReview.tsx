@@ -39,7 +39,6 @@ export function StrengthReview({
   session,
   finishedAt,
   activityType,
-  pairedEventId,
   lineId,
   onBack,
 }: {
@@ -47,7 +46,6 @@ export function StrengthReview({
   /** When the workout was stopped, in epoch seconds. */
   finishedAt: number;
   activityType: ActivityType;
-  pairedEventId: number | undefined;
   lineId?: string | undefined;
   onBack: () => void;
 }) {
@@ -62,6 +60,9 @@ export function StrengthReview({
   const [saved, setSaved] = useState(false);
   const [noSets, setNoSets] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The engine keeps the line with the session, so a relaunch or a return from the pill keeps it
+  // when the route no longer carries it.
+  const sessionLineId = session.lineId ?? lineId;
   // Back holds the review until it saves, and returns to the workout instead of leaving. The
   // manual form that a session with no sets falls back to keeps its own discard guard. The save's
   // own return to the root is not a back, so it goes through.
@@ -73,7 +74,13 @@ export function StrengthReview({
     setSaving(true);
     setError(null);
     try {
-      const outcome = await finishStrengthSession({ name, rpe, ownerId, saveAsWorkout });
+      const outcome = await finishStrengthSession({
+        name,
+        rpe,
+        ownerId,
+        saveAsWorkout,
+        lineId: sessionLineId,
+      });
       if (outcome.kind === 'noSets') {
         discardStrengthSession();
         setNoSets(true);
@@ -94,7 +101,7 @@ export function StrengthReview({
       setError(t(engineErrorKey(err, 'recording.saveError')));
       setSaving(false);
     }
-  }, [name, rpe, saveAsWorkout, saving, queryClient, t]);
+  }, [name, rpe, saveAsWorkout, saving, sessionLineId, queryClient, t]);
 
   const prefill = useMemo(
     () => manualPrefill(session, finishedAt, name),
@@ -105,8 +112,8 @@ export function StrengthReview({
     return (
       <ManualEntry
         activityType={activityType}
-        pairedEventId={pairedEventId}
-        lineId={lineId}
+        pairedEventId={session.pairedEventId ?? undefined}
+        lineId={sessionLineId}
         prefill={prefill}
         rpe={rpe}
         unsaved

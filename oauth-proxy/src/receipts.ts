@@ -39,7 +39,10 @@ export async function checkPushReceipts(env: Env): Promise<void> {
   const dead = new Map<string, string[]>();
   for (let start = 0; start < pending.length; start += RECEIPT_BATCH) {
     const batch = pending.slice(start, start + RECEIPT_BATCH);
-    const receipts = await fetchReceipts(batch.map(([id]) => id), env.EXPO_ACCESS_TOKEN);
+    const receipts = await fetchReceipts(
+      batch.map(([id]) => id),
+      env.EXPO_ACCESS_TOKEN
+    );
     if (!receipts) continue;
     for (const [id, sent] of batch) {
       const receipt = receipts[id];

@@ -8,7 +8,7 @@
 // the reason it does. The full-screen takeovers (the landscape chart, the
 // full-screen maps, the QR camera), the menu and the developer panel stay a
 // `Modal` because a formSheet cannot hold a landscape lock or a full-screen
-// camera, and their entries say so. A confirmation is `Alert.alert`, not a
+// camera, and their entries say so. A confirmation is a `confirmAction` dialog, not a
 // sheet.
 //
 // An entry whose file no longer renders `<Modal` fails as stale, so a
@@ -81,7 +81,9 @@ if (
 if (unlisted.length > 0) {
   console.error('A react-native Modal in a file the baseline does not list. A sheet that returns');
   console.error('a choice is a formSheet route under src/app/sheets/, opened through openSheet in');
-  console.error('src/shared/app/sheetRequest.ts. A confirmation is Alert.alert.\n');
+  console.error(
+    'src/shared/app/sheetRequest.ts. A confirmation is confirmAction in src/shared/ui/dialog.ts.\n'
+  );
   for (const file of unlisted) console.error(`  ${file}`);
 }
 if (stale.length > 0) {

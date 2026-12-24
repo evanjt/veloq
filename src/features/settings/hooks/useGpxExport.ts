@@ -61,13 +61,13 @@ export function useGpxExport() {
    * told why, when the engine builds nothing. A failure is reported, not thrown.
    */
   const share = useCallback(
-    async <F extends { filename: string }>(
+    async function shareFile<F extends { filename: string }>(
       kind: ExportKind,
       build: () => F | null,
       send: (file: F) => Promise<void>,
       failure: FailureKey,
       asksPrivacy = false
-    ) => {
+    ): Promise<void> {
       if (exporting) return;
       if (asksPrivacy && !privacyAnswered()) {
         chooseAction({
@@ -78,14 +78,15 @@ export function useGpxExport() {
             {
               label: t('export.privacyAskWhole'),
               onPress: () => {
-                if (writeSettingsNow({ [RADIUS_KEY]: '0' })) void share(kind, build, send, failure);
+                if (writeSettingsNow({ [RADIUS_KEY]: '0' }))
+                  void shareFile(kind, build, send, failure);
               },
             },
             {
               label: t('export.privacyAskLeaveOut'),
               onPress: () => {
                 if (writeSettingsNow({ [RADIUS_KEY]: LEAVE_OUT_RADIUS_M, [HOME_CHOSEN_KEY]: '1' }))
-                  void share(kind, build, send, failure);
+                  void shareFile(kind, build, send, failure);
               },
             },
           ],

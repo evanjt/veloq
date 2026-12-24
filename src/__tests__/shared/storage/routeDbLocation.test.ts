@@ -1,6 +1,7 @@
+import { useEngineStatus } from '@/shared/native/engineStatus';
 import { excludeExistingFromBackup } from '@/shared/native/backupExclusion';
 import {
-  openLibrary,
+  openLibraryAsync,
   ROUTE_DB_FILES,
   routeDbDirectory,
   routeDbFilePaths,
@@ -70,14 +71,15 @@ function fileSystem(disk: FakeDisk, failOn?: string, free: number | null = null)
   };
 }
 
-describe('openLibrary', () => {
+describe('openLibraryAsync', () => {
   /**
    * Scenario: the engine opens the library after launch, on a first sign-in, after
    * an identity wipe and after a snapshot rollback. Each open can create the
    * database or a sidecar, and an unmarked file rides the iOS device backup.
    *
-   * Expected behaviour: every open goes through `openLibrary`, which marks the
-   * database and both sidecars once the engine reports it opened.
+   * Expected behaviour: every open goes through `openLibraryAsync`, which awaits
+   * the engine's open and marks the database and both sidecars once it reports
+   * the library opened.
    */
 
   beforeEach(() => {
@@ -87,11 +89,69 @@ describe('openLibrary', () => {
     mark.mockReturnValue(true);
   });
 
-  describe('openLibrary', () => {
-    it('marks the database, its sidecars and its journal after the engine opened', () => {
+  describe('the library-opening status', () => {
+    beforeEach(() => useEngineStatus.setState({ libraryOpening: false }));
+
+    it('is raised while an open held on a Rust thread runs, then cleared', async () => {
+      let finish: (opened: boolean) => void = () => {};
+      const engine = {
+        openWithPath: jest.fn((_path: string, onOffThread?: () => void) => {
+          onOffThread?.();
+          return new Promise<boolean>((resolve) => {
+            finish = resolve;
+          });
+        }),
+      };
+
+      const opening = openLibraryAsync(engine, DB);
+      expect(useEngineStatus.getState().libraryOpening).toBe(true);
+
+      finish(true);
+      await opening;
+      expect(useEngineStatus.getState().libraryOpening).toBe(false);
+    });
+
+    it('is cleared when the held open fails or throws', async () => {
+      const failing = {
+        openWithPath: jest.fn(async (_path: string, onOffThread?: () => void) => {
+          onOffThread?.();
+          return false;
+        }),
+      };
+      await expect(openLibraryAsync(failing, DB)).resolves.toBe(false);
+      expect(useEngineStatus.getState().libraryOpening).toBe(false);
+
+      const throwing = {
+        openWithPath: jest.fn(async (_path: string, onOffThread?: () => void) => {
+          onOffThread?.();
+          throw new Error('gone');
+        }),
+      };
+      await expect(openLibraryAsync(throwing, DB)).rejects.toThrow('gone');
+      expect(useEngineStatus.getState().libraryOpening).toBe(false);
+    });
+
+    it('is never raised by an ordinary open', async () => {
+      const seen: boolean[] = [];
+      const engine = {
+        openWithPath: jest.fn(async () => {
+          seen.push(useEngineStatus.getState().libraryOpening);
+          return true;
+        }),
+      };
+
+      await openLibraryAsync(engine, DB);
+
+      expect(seen).toEqual([false]);
+      expect(useEngineStatus.getState().libraryOpening).toBe(false);
+    });
+  });
+
+  describe('marking after the open', () => {
+    it('marks the database, its sidecars and its journal after the engine opened', async () => {
       const order: string[] = [];
       const engine = {
-        initWithPath: jest.fn(() => {
+        openWithPath: jest.fn(async () => {
           order.push('open');
           return true;
         }),
@@ -101,9 +161,9 @@ describe('openLibrary', () => {
         return true;
       });
 
-      expect(openLibrary(engine, DB)).toBe(true);
+      await expect(openLibraryAsync(engine, DB)).resolves.toBe(true);
 
-      expect(engine.initWithPath).toHaveBeenCalledWith(DB);
+      expect(engine.openWithPath).toHaveBeenCalledWith(DB, expect.any(Function));
       expect(mark.mock.calls.map(([path]) => path)).toEqual([
         DB,
         `${DB}-wal`,
@@ -114,10 +174,10 @@ describe('openLibrary', () => {
       expect(order).toEqual(['open', 'mark', 'mark', 'mark', 'mark', 'mark']);
     });
 
-    it('marks nothing when the engine did not open', () => {
-      const engine = { initWithPath: jest.fn(() => false) };
+    it('marks nothing when the engine did not open', async () => {
+      const engine = { openWithPath: jest.fn(async () => false) };
 
-      expect(openLibrary(engine, DB)).toBe(false);
+      await expect(openLibraryAsync(engine, DB)).resolves.toBe(false);
 
       expect(mark).not.toHaveBeenCalled();
       expect(mockCreated).toEqual([]);

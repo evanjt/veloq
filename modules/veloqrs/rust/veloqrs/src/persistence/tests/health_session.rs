@@ -376,12 +376,274 @@ fn deleting_the_only_session_a_section_is_cut_from_keeps_the_row_and_lets_go() {
     );
 }
 
+/// One row of the athlete's own, of each kind that follows an activity.
+const ATHLETE_ROWS: [(&str, &str); 4] = [
+    (
+        "edit",
+        "INSERT INTO activity_edits (activity_id, name, edited_at) VALUES (?1, 'Morning spin', 1)",
+    ),
+    (
+        "label",
+        "INSERT INTO activity_labels (activity_id, label, label_key, added_at)
+         VALUES (?1, 'Commute', 'commute', 1)",
+    ),
+    (
+        "set correction",
+        "INSERT INTO exercise_set_corrections
+             (activity_id, set_order, from_category, exercise_category, corrected_at)
+         VALUES (?1, 0, 1, 2, 1)",
+    ),
+    (
+        "plan link",
+        "INSERT INTO week_plan_lines (id, week_start, sport, position, recorded_activity_id)
+         VALUES ('line-1', '2026-03-09', 'Ride', 0, ?1)",
+    ),
+];
+
+fn health_holder(engine: &PersistentEngine, key: &str) -> crate::persistence::ride_sources::Holder {
+    crate::persistence::ride_sources::holders_of(&engine.db, key)
+        .unwrap()
+        .into_iter()
+        .find(|holder| holder.kind == SOURCE)
+        .expect("the health store's holder stays")
+}
+
+#[test]
+fn deleting_a_session_the_athlete_added_to_keeps_the_ride_named_by_the_store() {
+    for (kind, insert) in ATHLETE_ROWS {
+        let mut engine = engine();
+        let key = stored_key(store_session(&mut engine, SOURCE, &session("rec-1", START)).unwrap());
+        engine.db.execute(insert, [&key]).unwrap();
+
+        assert_eq!(
+            remove_session(&mut engine, SOURCE, "rec-1").unwrap(),
+            Removed::Kept,
+            "{kind}"
+        );
+        assert_eq!(rows(&engine), 1, "{kind}");
+        let holder = health_holder(&engine, &key);
+        assert!(holder.gone_at.is_some(), "{kind}");
+        let holders = crate::persistence::ride_sources::holders_of(&engine.db, &key).unwrap();
+        assert_eq!(
+            crate::persistence::ride_sources::label_of(&holders),
+            SOURCE,
+            "{kind}"
+        );
+        assert_eq!(
+            remove_session(&mut engine, SOURCE, "rec-1").unwrap(),
+            Removed::Nothing,
+            "{kind}: the deletion is not seen twice"
+        );
+        assert_eq!(rows(&engine), 1, "{kind}");
+    }
+}
+
+#[test]
+fn deleting_a_session_the_athlete_added_to_and_a_section_is_cut_from_keeps_the_store_name() {
+    for (kind, insert) in ATHLETE_ROWS {
+        let mut engine = engine();
+        let first =
+            stored_key(store_session(&mut engine, SOURCE, &session("rec-1", START)).unwrap());
+        let second = stored_key(
+            store_session(&mut engine, SOURCE, &session("rec-2", START + 3_600)).unwrap(),
+        );
+        seed_section(&engine, &first, &[&first, &second]);
+        engine.db.execute(insert, [&first]).unwrap();
+
+        assert_eq!(
+            remove_session(&mut engine, SOURCE, "rec-1").unwrap(),
+            Removed::Kept,
+            "{kind}"
+        );
+        assert_eq!(rows(&engine), 2, "{kind}");
+        assert!(health_holder(&engine, &first).gone_at.is_some(), "{kind}");
+    }
+}
+
 #[test]
 fn a_type_maps_whatever_its_case_or_separators() {
     assert_eq!(sport_of("BIKING"), "Ride");
     assert_eq!(sport_of("Strength_Training"), "WeightTraining");
     assert_eq!(sport_of("running"), "Run");
     assert_eq!(sport_of(""), "Other");
+}
+
+/// Expected behaviour: every exercise type the phone's health stores send
+/// reads as the sport Veloq files it under. Apple Health's words are the ones
+/// its reader sends, and Health Connect's are its exercise session and segment
+/// constants. A type with no sport here is `Other`, and the activity is named
+/// from the platform's word instead.
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+#[test]
+fn a_platform_exercise_type_maps_to_the_sport_it_names() {
+    let cases = [
+        ("cycling", "Ride"),
+        ("bikingStationary", "Ride"),
+        ("running", "Run"),
+        ("runningTreadmill", "Treadmill"),
+        ("walking", "Walk"),
+        ("hiking", "Hike"),
+        ("swimming", "Swim"),
+        ("rowing", "Rowing"),
+        ("elliptical", "Elliptical"),
+        ("stairClimbing", "StairStepper"),
+        ("strengthTraining", "WeightTraining"),
+        ("yoga", "Yoga"),
+        ("pilates", "Pilates"),
+        (
+            "highIntensityIntervalTraining",
+            "HighIntensityIntervalTraining",
+        ),
+        ("crossCountrySkiing", "NordicSki"),
+        ("downhillSkiing", "AlpineSki"),
+        ("snowboarding", "Snowboard"),
+        ("paddling", "Kayaking"),
+        ("surfing", "Surfing"),
+        ("sailing", "Sail"),
+        ("tennis", "Tennis"),
+        ("golf", "Golf"),
+        ("climbing", "RockClimbing"),
+        ("other", "Other"),
+        ("BIKING", "Ride"),
+        ("BIKING_STATIONARY", "Ride"),
+        ("RUNNING", "Run"),
+        ("RUNNING_TREADMILL", "Treadmill"),
+        ("WALKING", "Walk"),
+        ("HIKING", "Hike"),
+        ("SWIMMING_POOL", "Swim"),
+        ("SWIMMING_OPEN_WATER", "OpenWaterSwim"),
+        ("ROWING", "Rowing"),
+        ("ROWING_MACHINE", "Rowing"),
+        ("ELLIPTICAL", "Elliptical"),
+        ("STAIR_CLIMBING", "StairStepper"),
+        ("STAIR_CLIMBING_MACHINE", "StairStepper"),
+        ("STRENGTH_TRAINING", "WeightTraining"),
+        ("WEIGHTLIFTING", "WeightTraining"),
+        ("CALISTHENICS", "Workout"),
+        ("YOGA", "Yoga"),
+        ("PILATES", "Pilates"),
+        (
+            "HIGH_INTENSITY_INTERVAL_TRAINING",
+            "HighIntensityIntervalTraining",
+        ),
+        ("ICE_SKATING", "IceSkate"),
+        ("SNOWBOARDING", "Snowboard"),
+        ("SNOWSHOEING", "Snowshoe"),
+        ("PADDLING", "Kayaking"),
+        ("SURFING", "Surfing"),
+        ("SAILING", "Sail"),
+        ("WHEELCHAIR", "Wheelchair"),
+        ("ROCK_CLIMBING", "RockClimbing"),
+        ("BADMINTON", "Badminton"),
+        ("SQUASH", "Squash"),
+        ("SOCCER", "Soccer"),
+        ("TENNIS", "Tennis"),
+        ("TABLE_TENNIS", "TableTennis"),
+        ("RACQUETBALL", "Racquetball"),
+        ("GOLF", "Golf"),
+        ("DEADLIFT", "WeightTraining"),
+        ("BENCH_PRESS", "WeightTraining"),
+        ("SQUAT", "WeightTraining"),
+        ("BOXING", "Other"),
+        ("SKATING", "Other"),
+        ("VOLLEYBALL", "Other"),
+        ("MARTIAL_ARTS", "Other"),
+        ("OTHER_WORKOUT", "Other"),
+        ("wheelchairRunPace", "Wheelchair"),
+        ("wheelchairWalkPace", "Wheelchair"),
+        ("handCycling", "Handcycle"),
+    ];
+    for (kind, sport) in cases {
+        assert_eq!(sport_of(kind), sport, "{kind}");
+    }
+}
+
+/// A route of `fixes` points, `along` maps each fraction of its length to the
+/// metres north of the start and `altitude` to the metres above sea level.
+fn route_along(
+    fixes: usize,
+    along: impl Fn(f64) -> f64,
+    altitude: impl Fn(f64) -> f64,
+) -> Vec<HealthRoutePoint> {
+    (0..fixes)
+        .map(|i| {
+            let f = i as f64 / (fixes - 1) as f64;
+            HealthRoutePoint {
+                time_ms: i as i64 * 10_000,
+                lat: 46.0 + along(f) / 111_190.0,
+                lon: 7.0,
+                altitude: Some(altitude(f)),
+                ..HealthRoutePoint::default()
+            }
+        })
+        .collect()
+}
+
+/// Expected behaviour: a skiing session names no kind, so its route decides it.
+/// A route that falls about 150 metres a kilometre is an alpine day. A route
+/// that climbs as much as it falls is cross-country, and a route with too
+/// little altitude or under a kilometre has nothing to read, so it is `Other`.
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+#[test]
+fn skiing_is_alpine_when_its_route_descends_and_cross_country_when_it_does_not() {
+    let skiing = |route| HealthSession {
+        kind: "SKIING".into(),
+        route,
+        ..HealthSession::default()
+    };
+    let fall = route_along(21, |f| 2.0 * f * 1_000.0, |f| 1_000.0 - 300.0 * f);
+    let flat = route_along(21, |f| 2.0 * f * 1_000.0, |f| 1_000.0 - 20.0 * f);
+    let loop_out = route_along(
+        21,
+        |f| (1.0 - (2.0 * f - 1.0).abs()) * 1_000.0,
+        |f| 1_000.0 + 100.0 * (1.0 - (2.0 * f - 1.0).abs()),
+    );
+    let short = route_along(21, |f| 0.8 * f * 1_000.0, |f| 1_000.0 - 300.0 * f);
+    let no_altitude: Vec<HealthRoutePoint> = route_along(21, |f| 2.0 * f * 1_000.0, |_| 0.0)
+        .into_iter()
+        .map(|p| HealthRoutePoint {
+            altitude: None,
+            ..p
+        })
+        .collect();
+
+    assert_eq!(sport_for(&skiing(fall)), "AlpineSki");
+    assert_eq!(sport_for(&skiing(flat)), "NordicSki");
+    assert_eq!(sport_for(&skiing(loop_out)), "NordicSki");
+    assert_eq!(sport_for(&skiing(short)), "Other");
+    assert_eq!(sport_for(&skiing(no_altitude)), "Other");
+    assert_eq!(sport_for(&skiing(Vec::new())), "Other");
+}
+
+/// Expected behaviour: an activity no sport fits is named from the platform's
+/// word, and the stored type is the sport the table gives. A sport the profile
+/// has no number for, such as squash, is stored as itself rather than `Other`.
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+#[test]
+fn a_session_is_stored_under_its_sport_and_named_from_its_platform_word() {
+    let stored = |kind: &str| {
+        let held = HealthSession {
+            kind: kind.into(),
+            ..session("rec-1", START)
+        };
+        let prepared = prepare_session("src-health-connect-rec-1".into(), &held).unwrap();
+        serde_json::from_str::<serde_json::Value>(&prepared.body.raw).unwrap()
+    };
+
+    let boxing = stored("BOXING");
+    assert_eq!(boxing["type"], "Other");
+    assert_eq!(boxing["name"], "Boxing");
+
+    let squash = stored("SQUASH");
+    assert_eq!(squash["type"], "Squash");
+    assert_eq!(squash["name"], "Squash");
+
+    let martial = stored("martialArts");
+    assert_eq!(martial["name"], "Martial arts");
+
+    let generic = stored("OTHER_WORKOUT");
+    assert_eq!(generic["type"], "Other");
+    assert_eq!(generic["name"], "Other");
 }
 
 /// A session as a reader sends it, each series apart: a route, power and, when
@@ -731,6 +993,419 @@ fn a_session_read_again_the_same_or_poorer_rewrites_nothing() {
     assert_eq!(engine.get_gps_track(&key).map(|t| t.len()), Some(60));
 }
 
+/// `session` as read for a change the platform reported, with `gone` the ids
+/// it reported deleted in the same read.
+fn changed(mut session: HealthSession, gone: &[&str]) -> HealthSession {
+    session.changed = Some(gone.iter().map(|id| (*id).to_string()).collect());
+    session
+}
+
+fn set_aside_texts(engine: &PersistentEngine, key: &str) -> i64 {
+    engine
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM ride_original_extras WHERE activity_id = ?1",
+            [key],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+fn athlete_name(engine: &PersistentEngine, key: &str) -> Option<String> {
+    engine
+        .db
+        .query_row(
+            "SELECT name FROM activity_edits WHERE activity_id = ?1",
+            [key],
+            |r| r.get(0),
+        )
+        .ok()
+}
+
+/// Scenario: the athlete trims, retypes or moves a workout in the health app,
+/// after naming the ride in Veloq, and the platform reports the change under
+/// the same id.
+///
+/// Expected behaviour: the ride takes the new session, keeps the athlete's
+/// name for it and holds the old text beside the new one.
+#[test]
+fn a_changed_session_under_one_id_replaces_the_ride_and_keeps_the_athlete_work() {
+    let trimmed = routed_session("rec-1", 30, 30);
+    let mut retyped = routed_session("rec-1", 60, 60);
+    retyped.kind = "RUNNING".into();
+    let mut moved = routed_session("rec-1", 60, 60);
+    moved.start_unix += 600;
+    for (what, read) in [("trimmed", trimmed), ("retyped", retyped), ("moved", moved)] {
+        let mut engine = engine();
+        let key = key_of(SOURCE, "rec-1");
+        store_session(&mut engine, SOURCE, &routed_session("rec-1", 60, 60)).unwrap();
+        engine.db.execute(ATHLETE_ROWS[0].1, [&key]).unwrap();
+        let before = body_raw(&engine, &key);
+
+        let stored = store_session(&mut engine, SOURCE, &changed(read, &[])).unwrap();
+
+        assert!(matches!(stored, Stored::Row { .. }), "{what}: {stored:?}");
+        assert_ne!(body_raw(&engine, &key), before, "{what}");
+        if what == "trimmed" {
+            assert_eq!(engine.get_gps_track(&key).map(|t| t.len()), Some(30));
+        }
+        assert_eq!(rows(&engine), 1, "{what}");
+        assert_eq!(athlete_name(&engine, &key).as_deref(), Some("Morning spin"));
+        assert_eq!(set_aside_texts(&engine, &key), 1, "{what}");
+    }
+}
+
+fn parked_rows(engine: &PersistentEngine) -> i64 {
+    engine
+        .db
+        .query_row(
+            "SELECT (SELECT COUNT(*) FROM activity_edits WHERE activity_id LIKE '%#changed')
+                  + (SELECT COUNT(*) FROM activity_labels WHERE activity_id LIKE '%#changed')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+/// Scenario: the athlete named and labelled a health workout, it is changed
+/// in the health app, and the library cannot store the new session.
+///
+/// Expected behaviour: the old ride, its name and its label are all still
+/// there and none of the athlete's rows is left under a parking key.
+#[test]
+fn a_changed_session_that_fails_to_store_leaves_the_ride_and_the_athlete_work() {
+    let mut engine = engine();
+    let key = key_of(SOURCE, "rec-1");
+    store_session(&mut engine, SOURCE, &routed_session("rec-1", 60, 60)).unwrap();
+    engine.db.execute(ATHLETE_ROWS[0].1, [&key]).unwrap();
+    engine.db.execute(ATHLETE_ROWS[1].1, [&key]).unwrap();
+    let before = body_raw(&engine, &key);
+    engine
+        .db
+        .execute_batch(
+            "CREATE TRIGGER refuse_body BEFORE INSERT ON activity_bodies
+             BEGIN SELECT RAISE(ABORT, 'refused'); END",
+        )
+        .unwrap();
+
+    let result = store_session(
+        &mut engine,
+        SOURCE,
+        &changed(routed_session("rec-1", 30, 30), &[]),
+    );
+
+    assert!(result.is_err(), "{result:?}");
+    assert!(engine.has_stored_activity(&key));
+    assert_eq!(body_raw(&engine, &key), before);
+    assert_eq!(athlete_name(&engine, &key).as_deref(), Some("Morning spin"));
+    let labels: i64 = engine
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM activity_labels WHERE activity_id = ?1",
+            [&key],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(labels, 1);
+    assert_eq!(parked_rows(&engine), 0);
+    assert_eq!(rows(&engine), 1);
+    assert!(engine.get_gps_track(&key).is_some());
+}
+
+/// Scenario: the athlete excluded one lap of a section on a health workout and
+/// named it, then the workout is trimmed in the health app, with foreign keys
+/// on as the engine runs.
+///
+/// Expected behaviour: the change is stored, the lap stays excluded on the new
+/// ride, the name stays and nothing is left under a parking key.
+#[test]
+fn a_changed_session_with_an_excluded_section_lap_is_stored_with_the_lap_kept() {
+    let mut engine = engine();
+    let key = key_of(SOURCE, "rec-1");
+    let other = key_of(SOURCE, "rec-2");
+    store_session(&mut engine, SOURCE, &routed_session("rec-1", 60, 60)).unwrap();
+    let mut later = routed_session("rec-2", 60, 60);
+    later.start_unix += 7_200;
+    later.end_unix = later.end_unix.map(|e| e + 7_200);
+    store_session(&mut engine, SOURCE, &later).unwrap();
+    seed_section(&engine, &other, &[&key, &other]);
+    engine
+        .db
+        .execute(
+            "UPDATE section_activities SET excluded = 1 WHERE activity_id = ?1",
+            [&key],
+        )
+        .unwrap();
+    engine.db.execute(ATHLETE_ROWS[0].1, [&key]).unwrap();
+    let foreign_keys: i64 = engine
+        .db
+        .query_row("PRAGMA foreign_keys", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(foreign_keys, 1);
+
+    let stored = store_session(
+        &mut engine,
+        SOURCE,
+        &changed(routed_session("rec-1", 30, 30), &[]),
+    );
+
+    assert!(matches!(stored, Ok(Stored::Row { .. })), "{stored:?}");
+    assert_eq!(engine.get_gps_track(&key).map(|t| t.len()), Some(30));
+    assert_eq!(athlete_name(&engine, &key).as_deref(), Some("Morning spin"));
+    let excluded: i64 = engine
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM section_activities WHERE activity_id = ?1 AND excluded = 1",
+            [&key],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(excluded, 1);
+    let parked: i64 = engine
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM section_activities WHERE activity_id LIKE '%#changed'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(parked, 0);
+    assert_eq!(parked_rows(&engine), 0);
+}
+
+/// Scenario: an earlier build parked the athlete's rows under a `#changed` key
+/// and lost the ride's replacement.
+///
+/// Expected behaviour: the next read of the workout moves the rows back to the
+/// ride that holds the record.
+#[test]
+fn rows_parked_by_an_earlier_failed_change_return_to_the_ride_holding_the_record() {
+    let mut engine = engine();
+    let key = key_of(SOURCE, "rec-1");
+    store_session(&mut engine, SOURCE, &routed_session("rec-1", 60, 60)).unwrap();
+    let parked = format!("{key}#changed");
+    engine.db.execute(ATHLETE_ROWS[0].1, [&parked]).unwrap();
+    engine.db.execute(ATHLETE_ROWS[1].1, [&parked]).unwrap();
+    assert_eq!(parked_rows(&engine), 2);
+
+    store_session(&mut engine, SOURCE, &routed_session("rec-1", 60, 60)).unwrap();
+
+    assert_eq!(parked_rows(&engine), 0);
+    assert_eq!(athlete_name(&engine, &key).as_deref(), Some("Morning spin"));
+}
+
+/// Scenario: a workout is first read through the change feed, which sets
+/// `changed` on everything it hands over, and the athlete then trims or
+/// retypes it before it is read again.
+///
+/// Expected behaviour: the first read keeps its original text, and the later
+/// change replaces the ride; a session with no series apart is followed too.
+#[test]
+fn a_workout_first_read_through_the_change_feed_is_followed_when_changed() {
+    let mut engine = engine();
+    let key = key_of(SOURCE, "rec-1");
+    store_session(
+        &mut engine,
+        SOURCE,
+        &changed(routed_session("rec-1", 60, 60), &[]),
+    )
+    .unwrap();
+    assert!(
+        crate::persistence::originals::original_with_format_of(&engine.db, &key)
+            .unwrap()
+            .is_some(),
+        "the first read kept no original"
+    );
+
+    let stored = store_session(
+        &mut engine,
+        SOURCE,
+        &changed(routed_session("rec-1", 30, 30), &[]),
+    )
+    .unwrap();
+
+    assert!(matches!(stored, Stored::Row { .. }), "{stored:?}");
+    assert_eq!(engine.get_gps_track(&key).map(|t| t.len()), Some(30));
+    assert_eq!(rows(&engine), 1);
+}
+
+#[test]
+fn a_session_with_no_series_first_read_through_the_change_feed_is_followed_when_retyped() {
+    let mut engine = engine();
+    let key = key_of(SOURCE, "rec-1");
+    store_session(&mut engine, SOURCE, &changed(session("rec-1", START), &[])).unwrap();
+    let before = body_raw(&engine, &key);
+    let mut retyped = session("rec-1", START);
+    retyped.kind = "RUNNING".into();
+
+    let stored = store_session(&mut engine, SOURCE, &changed(retyped.clone(), &[])).unwrap();
+
+    assert!(matches!(stored, Stored::Row { .. }), "{stored:?}");
+    assert_ne!(body_raw(&engine, &key), before);
+    assert_eq!(rows(&engine), 1);
+    let mut shorter = retyped;
+    shorter.end_unix = Some(START + 20);
+    shorter.samples.truncate(20);
+    let before = body_raw(&engine, &key);
+    store_session(&mut engine, SOURCE, &changed(shorter, &[])).unwrap();
+    assert_ne!(body_raw(&engine, &key), before);
+}
+
+/// Scenario: the platform reports a trimmed workout as a new id and deletes
+/// the old one in the same read.
+///
+/// Expected behaviour: one ride remains, under the new id, with the athlete's
+/// work and the old text set aside; an unrelated new id leaves the old ride
+/// to its own deletion.
+#[test]
+fn a_new_id_with_the_old_one_deleted_is_the_same_change() {
+    let mut engine = engine();
+    let old = key_of(SOURCE, "rec-1");
+    let new = key_of(SOURCE, "rec-2");
+    store_session(&mut engine, SOURCE, &routed_session("rec-1", 60, 60)).unwrap();
+    engine.db.execute(ATHLETE_ROWS[0].1, [&old]).unwrap();
+
+    let stored = store_session(
+        &mut engine,
+        SOURCE,
+        &changed(routed_session("rec-2", 30, 30), &["rec-1"]),
+    )
+    .unwrap();
+
+    assert!(
+        matches!(stored, Stored::Row { ref key, .. } if *key == new),
+        "{stored:?}"
+    );
+    assert_eq!(rows(&engine), 1);
+    assert!(!engine.has_stored_activity(&old));
+    assert_eq!(
+        crate::persistence::ride_sources::stored_key(&engine.db, &old).unwrap(),
+        new,
+        "an alert that names the old key opens the new ride"
+    );
+    assert_eq!(engine.get_gps_track(&new).map(|t| t.len()), Some(30));
+    assert_eq!(athlete_name(&engine, &new).as_deref(), Some("Morning spin"));
+    assert_eq!(set_aside_texts(&engine, &new), 1);
+}
+
+#[test]
+fn a_new_id_beside_a_deletion_of_another_workout_takes_nothing_from_it() {
+    let mut engine = engine();
+    store_session(&mut engine, SOURCE, &routed_session("rec-1", 60, 60)).unwrap();
+    let mut later = routed_session("rec-2", 60, 60);
+    later.start_unix += 7_200;
+
+    store_session(&mut engine, SOURCE, &changed(later, &["rec-1"])).unwrap();
+
+    assert!(engine.has_stored_activity(&key_of(SOURCE, "rec-1")));
+    assert_eq!(rows(&engine), 2);
+}
+
+/// Scenario: a changed read of a session whose start, end and type are as
+/// held, with a series missing because a permission is not held.
+///
+/// Expected behaviour: nothing is written.
+#[test]
+fn a_changed_read_with_the_same_span_and_a_series_missing_changes_nothing() {
+    let mut engine = engine();
+    let key = key_of(SOURCE, "rec-1");
+    store_session(&mut engine, SOURCE, &routed_session("rec-1", 60, 60)).unwrap();
+    let before = body_raw(&engine, &key);
+
+    let stored = store_session(
+        &mut engine,
+        SOURCE,
+        &changed(routed_session("rec-1", 60, 0), &[]),
+    )
+    .unwrap();
+
+    assert_eq!(stored, Stored::AlreadyHeld);
+    assert_eq!(body_raw(&engine, &key), before);
+    assert_eq!(heart_rate_readings(&engine, &key), 60);
+    assert_eq!(engine.get_gps_track(&key).map(|t| t.len()), Some(60));
+}
+
+/// Scenario: a health store's first read hands over a page of sessions.
+///
+/// Expected behaviour: the page's curves and fitness are worked out once, not
+/// once per session, and the rows stored match those stored one at a time.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_page_of_sessions_finishes_one_batch_and_stores_what_one_at_a_time_stores() {
+    let page: Vec<HealthSession> = (0..25)
+        .map(|i| session(&format!("page-{i}"), START + i * 3_600))
+        .collect();
+    let mut singly = engine();
+    for s in &page {
+        store_session(&mut singly, SOURCE, s).unwrap();
+    }
+
+    let mut paged = engine();
+    crate::net::garmin::ingest::reset_finished_batches();
+    let stored = store_page(&mut paged, SOURCE, &page);
+
+    assert_eq!(crate::net::garmin::ingest::finished_batches(), 1);
+    assert_eq!(stored.len(), 25);
+    assert!(stored.iter().all(|s| matches!(s, Ok(Stored::Row { .. }))));
+    assert_eq!(rows(&paged), rows(&singly));
+    for s in &page {
+        let key = key_of(SOURCE, &s.record_id);
+        assert_eq!(body_raw(&paged, &key), body_raw(&singly, &key));
+    }
+}
+
+/// Scenario: a page holds a session the store refuses and one it accepts.
+///
+/// Expected behaviour: the refusal is answered at its place and the other is
+/// stored; a page that stores nothing finishes no batch.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_refused_session_in_a_page_does_not_stop_the_rest() {
+    let mut engine = engine();
+    let page = vec![session("", START), session("ok", START + 3_600)];
+    crate::net::garmin::ingest::reset_finished_batches();
+
+    let stored = store_page(&mut engine, SOURCE, &page);
+
+    assert!(stored[0].is_err());
+    assert!(matches!(stored[1], Ok(Stored::Row { .. })));
+    assert_eq!(crate::net::garmin::ingest::finished_batches(), 1);
+
+    crate::net::garmin::ingest::reset_finished_batches();
+    store_page(&mut engine, SOURCE, &page[..1]);
+    assert_eq!(crate::net::garmin::ingest::finished_batches(), 0);
+}
+
+/// Scenario: a full read of a range delivered some ids, and the library holds
+/// more of the store's sessions than that.
+///
+/// Expected behaviour: a held session inside the range that the read did not
+/// deliver is settled as deleted. One the read delivered stays, and so does one
+/// whose start lies outside the range the read covered.
+#[test]
+fn an_unseen_session_inside_the_range_is_settled_and_one_outside_is_left() {
+    let mut engine = engine();
+    store_session(&mut engine, SOURCE, &session("kept", START)).unwrap();
+    store_session(&mut engine, SOURCE, &session("deleted", START + 1_000)).unwrap();
+    store_session(&mut engine, SOURCE, &session("before", START - 400_000)).unwrap();
+    store_session(&mut engine, SOURCE, &session("after", START + 400_000)).unwrap();
+
+    let seen = vec!["kept".to_string()];
+    let settled =
+        settle_unseen_sessions(&mut engine, SOURCE, &seen, START - 86_400, START + 86_400).unwrap();
+
+    assert_eq!(settled, 1);
+    assert_eq!(rows(&engine), 3);
+    assert_eq!(
+        remove_session(&mut engine, SOURCE, "deleted").unwrap(),
+        Removed::Nothing
+    );
+    assert_ne!(
+        remove_session(&mut engine, SOURCE, "before").unwrap(),
+        Removed::Nothing
+    );
+}
+
 fn set_first_seen(engine: &PersistentEngine, record_id: &str, first_seen: i64) {
     engine
         .db
@@ -787,4 +1462,356 @@ fn recent_sessions_are_one_page_newest_first() {
 
     let expected: Vec<String> = (5..30).rev().map(|i| format!("rec-{i:02}")).collect();
     assert_eq!(listed, expected);
+}
+
+/// The Garmin id of the watch ride the health store also holds.
+const WATCH_ID: i64 = 24_686_966_035;
+
+/// The watch's original of the synthetic ride, as Garmin lists it: named,
+/// described, with its calories, two laps and the thresholds the ride is
+/// scored by.
+fn watch_original() -> (crate::net::garmin::wire::ListedActivity, Vec<u8>) {
+    use crate::fit::synthetic::{Lap, Thresholds};
+    let mut ride = outdoor_ride();
+    ride.thresholds = Some(Thresholds {
+        ftp: Some(250),
+        threshold_hr: Some(170),
+        max_hr: Some(190),
+        resting_hr: Some(50),
+        ..Thresholds::default()
+    });
+    ride.laps = [(0, 15.0), (15, 15.0)]
+        .into_iter()
+        .map(|(start, elapsed_secs)| Lap {
+            start,
+            elapsed_secs,
+            timer_secs: Some(elapsed_secs),
+            distance: Some(elapsed_secs * 6.0),
+            ..Lap::default()
+        })
+        .collect();
+    let listed = serde_json::from_value(serde_json::json!({
+        "activityId": WATCH_ID,
+        "activityName": "Lake loop",
+        "description": "Tailwind home",
+        "startTimeLocal": "2026-03-14 09:00:00",
+        "startTimeGMT": "2026-03-14 07:00:00",
+        "activityType": {"typeKey": "cycling"},
+        "duration": 28.0,
+        "elapsedDuration": 30.0,
+        "distance": 174.0
+    }))
+    .unwrap();
+    (listed, ride.to_fit())
+}
+
+/// The same ride as the health store holds it, five seconds later: its route,
+/// a lower power and a shorter distance, with no calories and no laps.
+fn health_copy() -> HealthSession {
+    let at = |i: i64| (START + 5 + i) * 1_000;
+    HealthSession {
+        record_id: "watch-copy".into(),
+        kind: "BIKING".into(),
+        start_unix: START + 5,
+        end_unix: Some(START + 35),
+        utc_offset_secs: Some(7_200),
+        route: (0..30)
+            .map(|i| HealthRoutePoint {
+                time_ms: at(i),
+                lat: 46.5 + i as f64 * 0.0001,
+                lon: 7.25 + i as f64 * 0.00005,
+                altitude: Some(500.0),
+                ..HealthRoutePoint::default()
+            })
+            .collect(),
+        heart_rate: (0..30)
+            .map(|i| HealthReading {
+                start_ms: at(i),
+                end_ms: None,
+                value: 110.0,
+            })
+            .collect(),
+        power: (0..30)
+            .map(|i| HealthReading {
+                start_ms: at(i),
+                end_ms: None,
+                value: 150.0,
+            })
+            .collect(),
+        distance: vec![HealthDistance {
+            start_ms: at(0),
+            end_ms: at(29),
+            metres: 120.0,
+        }],
+        ..HealthSession::default()
+    }
+}
+
+/// What the athlete reads of the one row a joined ride is stored as.
+#[derive(Debug, PartialEq)]
+struct Joined {
+    rows: i64,
+    name: Option<String>,
+    description: Option<String>,
+    device: Option<String>,
+    distance: Option<f64>,
+    calories: Option<f64>,
+    laps: usize,
+    /// The load, in hundredths.
+    load: Option<i64>,
+    label: SourceKind,
+}
+
+/// The one row the library holds.
+fn only_row(engine: &PersistentEngine) -> String {
+    engine
+        .db
+        .query_row("SELECT activity_id FROM activity_bodies", [], |r| r.get(0))
+        .unwrap()
+}
+
+/// The format of the original a repair would rebuild the row's series from.
+fn repaired_from(engine: &PersistentEngine) -> Option<String> {
+    let row = only_row(engine);
+    crate::net::import::repair::parts_from_original(&engine.db, &row)
+        .unwrap()
+        .then(|| crate::persistence::originals::original_format_of(&engine.db, &row).unwrap())
+        .flatten()
+}
+
+fn joined(engine: &PersistentEngine) -> Joined {
+    let row = only_row(engine);
+    let body: serde_json::Value = serde_json::from_str(&body_raw(engine, &row)).unwrap();
+    let text = |field: &str| body[field].as_str().map(str::to_owned);
+    let laps = engine
+        .get_interval_body(&row)
+        .unwrap()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|raw| raw["icu_intervals"].as_array().map(Vec::len))
+        .unwrap_or(0);
+    let load: Option<f64> = engine
+        .db
+        .query_row(
+            "SELECT training_load FROM activity_metrics WHERE activity_id = ?1",
+            [&row],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let holders = crate::persistence::ride_sources::holders_of(&engine.db, &row).unwrap();
+    Joined {
+        rows: rows(engine),
+        name: text("name"),
+        description: text("description"),
+        device: text("device_name"),
+        distance: body["distance"].as_f64(),
+        calories: body["calories"].as_f64(),
+        laps,
+        load: load.map(|l| (l * 100.0).round() as i64),
+        label: crate::persistence::ride_sources::label_of(&holders),
+    }
+}
+
+/// Scenario: a watch ride reaches the library twice, as its Garmin original
+/// and as the health store's copy, in either order, with the original kept or
+/// not.
+///
+/// Expected behaviour: one row, read the same whichever came first: the
+/// watch's name, notes, device, distance, calories, laps and load, named as
+/// Garmin's, and the health copy is never what a repair rebuilds the series
+/// from.
+#[test]
+fn a_health_copy_and_a_garmin_original_of_one_ride_read_the_same_in_either_order() {
+    let (listed, fit) = watch_original();
+    let arrive = |engine: &mut PersistentEngine, garmin_first: bool, keep: bool| {
+        let garmin = |engine: &mut PersistentEngine| {
+            crate::net::garmin::ingest::ingest_into(engine, keep, &listed, &fit).unwrap();
+        };
+        let health = |engine: &mut PersistentEngine| {
+            store_session(engine, SOURCE, &health_copy()).unwrap();
+        };
+        if garmin_first {
+            garmin(engine);
+            health(engine);
+        } else {
+            health(engine);
+            garmin(engine);
+        }
+    };
+    for keep in [false, true] {
+        let mut reads = Vec::new();
+        for garmin_first in [true, false] {
+            let mut engine = engine();
+            arrive(&mut engine, garmin_first, keep);
+            let read = joined(&engine);
+            assert_eq!(read.rows, 1, "keep {keep}, Garmin first {garmin_first}");
+            assert_eq!(read.name.as_deref(), Some("Lake loop"), "{read:?}");
+            assert_eq!(
+                read.description.as_deref(),
+                Some("Tailwind home"),
+                "{read:?}"
+            );
+            assert_eq!(read.calories, Some(11.0), "{read:?}");
+            assert_eq!(read.distance, Some(174.0), "{read:?}");
+            assert_eq!(read.laps, 2, "{read:?}");
+            assert_eq!(read.load, None, "no load is worked out: {read:?}");
+            assert_eq!(read.label, SourceKind::Garmin, "{read:?}");
+            assert_ne!(
+                repaired_from(&engine).as_deref(),
+                Some("health"),
+                "keep {keep}, Garmin first {garmin_first}"
+            );
+            reads.push(read);
+        }
+        assert_eq!(
+            reads[0], reads[1],
+            "keep {keep}: the order changed the ride"
+        );
+    }
+}
+
+/// An hour of heart rate alone, as a strength or yoga session arrives.
+fn heart_rate_only(record_id: &str, kind: &str, start_unix: i64) -> HealthSession {
+    HealthSession {
+        record_id: record_id.into(),
+        kind: kind.into(),
+        start_unix,
+        end_unix: Some(start_unix + 3_600),
+        heart_rate: (0..60)
+            .map(|i| HealthReading {
+                start_ms: (start_unix + i * 60) * 1_000,
+                end_ms: None,
+                value: 110.0,
+            })
+            .collect(),
+        ..HealthSession::default()
+    }
+}
+
+#[test]
+fn a_session_with_heart_rate_only_counts_its_whole_duration_in_the_totals() {
+    let mut engine = engine();
+    let lift = heart_rate_only("lift", "strengthTraining", START);
+    let stored = store_session(&mut engine, SOURCE, &lift).unwrap();
+    let key = stored_key(stored);
+
+    let moving: i64 = engine
+        .db
+        .query_row(
+            "SELECT moving_time FROM activity_metrics WHERE activity_id = ?1",
+            [&key],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(moving, 3_600);
+    let totals = crate::persistence::fitness::derivations::pooled::try_period_stats(
+        &engine.db,
+        START - 1,
+        START + 86_400,
+    )
+    .unwrap();
+    assert_eq!(totals.total_duration, 3_600.0);
+}
+
+#[test]
+fn a_session_with_a_route_it_cannot_measure_keeps_no_moving_time() {
+    let mut engine = engine();
+    let mut routed = read_session("walk", true, false);
+    routed.power = Vec::new();
+    routed.end_unix = Some(START + 3_600);
+    let key = stored_key(store_session(&mut engine, SOURCE, &routed).unwrap());
+    let moving: i64 = engine
+        .db
+        .query_row(
+            "SELECT moving_time FROM activity_metrics WHERE activity_id = ?1",
+            [&key],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(moving, 0);
+}
+
+/// The health copy of the watch ride read again with every series denser than
+/// the file's.
+fn denser_health_copy() -> HealthSession {
+    let mut copy = health_copy();
+    let at = |i: i64| (START + 5 + i) * 1_000;
+    let readings = |value: f64| -> Vec<HealthReading> {
+        (0..300)
+            .map(|i| HealthReading {
+                start_ms: at(i),
+                end_ms: None,
+                value,
+            })
+            .collect()
+    };
+    copy.heart_rate = readings(111.0);
+    copy.power = readings(151.0);
+    copy.speed = readings(5.0);
+    copy.cadence = (0..300)
+        .map(|i| HealthCadenceReading {
+            start_ms: at(i),
+            end_ms: None,
+            value: 70.0,
+            record_type: None,
+        })
+        .collect();
+    copy.route = (0..300)
+        .map(|i| HealthRoutePoint {
+            time_ms: at(i),
+            lat: 46.5 + i as f64 * 0.0001,
+            lon: 7.25 + i as f64 * 0.00005,
+            altitude: Some(500.0),
+            ..HealthRoutePoint::default()
+        })
+        .collect();
+    copy.distance = (0..300)
+        .map(|i| HealthDistance {
+            start_ms: at(i),
+            end_ms: at(i),
+            metres: i as f64 * 6.0,
+        })
+        .collect();
+    copy
+}
+
+/// What a row's track, series stamps and original read as.
+fn parts_read(
+    engine: &PersistentEngine,
+    row: &str,
+) -> (usize, Vec<Option<String>>, Option<String>) {
+    use crate::persistence::ride_parts::{Part, origin_of};
+    let stamp = |part| {
+        origin_of(&engine.db, row, part)
+            .unwrap()
+            .map(|o| format!("{o:?}"))
+    };
+    (
+        engine.get_gps_track(row).map_or(0, |t| t.len()),
+        vec![stamp(Part::Track), stamp(Part::Series), stamp(Part::Body)],
+        crate::persistence::originals::original_format_of(&engine.db, row).unwrap(),
+    )
+}
+
+/// Scenario: the health store's copy of a ride is stored, a device file of the
+/// same ride joins its row and gives the track and series, and the store is
+/// read again holding more of every series than the file.
+///
+/// Expected behaviour: the row's track, the stamps of what gave its parts and
+/// its kept original stay the device file's.
+#[test]
+fn a_health_session_read_again_leaves_the_track_and_series_a_device_file_gave() {
+    let (listed, fit) = watch_original();
+    let mut engine = engine();
+    store_session(&mut engine, SOURCE, &health_copy()).unwrap();
+    crate::net::garmin::ingest::ingest_into(&mut engine, true, &listed, &fit).unwrap();
+    let row = only_row(&engine);
+    let before = parts_read(&engine, &row);
+    assert_eq!(
+        before.1[0].as_deref(),
+        Some("Source(Garmin)"),
+        "the file gave the track: {before:?}"
+    );
+    store_session(&mut engine, SOURCE, &denser_health_copy()).unwrap();
+    assert_eq!(parts_read(&engine, &row), before);
+    assert_eq!(rows(&engine), 1);
 }

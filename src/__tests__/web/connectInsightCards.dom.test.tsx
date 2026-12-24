@@ -41,7 +41,6 @@ const card = (id: string, category: InsightCategory, title: string) =>
 
 describe('insights page', () => {
   const reply = {
-    form: null,
     rankedSections: [],
     routeInsights: [],
     recentPrs: [],
@@ -72,7 +71,6 @@ describe('insights page', () => {
 
 describe("a card's face", () => {
   const reply = {
-    form: null,
     rankedSections: [],
     routeInsights: [],
     recentPrs: [],

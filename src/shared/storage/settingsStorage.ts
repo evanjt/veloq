@@ -92,6 +92,21 @@ export function writeSettingsNow(values: Record<string, string>): boolean {
 }
 
 /**
+ * Run an engine write that throws when the engine refuses it. A refusal raises the same
+ * not-saved notice as every other writer and answers false, so the caller leaves its control
+ * on the stored value instead of throwing out of a press handler.
+ */
+export function runSettingCommand(write: () => void): boolean {
+  try {
+    write();
+    return true;
+  } catch {
+    reportRefusal();
+    return false;
+  }
+}
+
+/**
  * Read a setting. Tries SQLite first, falls back to AsyncStorage.
  */
 export async function getSetting(key: string): Promise<string | null> {

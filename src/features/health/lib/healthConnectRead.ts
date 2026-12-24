@@ -4,11 +4,13 @@ import { activities, FfiSourceKind, fitness } from 'veloqrs';
 import { formatLocalDate } from '@/shared/time/localDay';
 import {
   createHealthConnectPlatform,
+  healthConnectHistoryGranted,
   healthConnectSessionsGranted,
   requestHealthConnectPermissions,
 } from './healthConnectPlatform';
 import type { HealthConnectApi } from './healthConnectPlatform';
 import { healthConnectSyncSettings, healthConnectWellnessStore } from './healthConnectSyncState';
+import { guarded, runHealthRead, type HealthReadTicket } from './healthReadGate';
 import { HealthPermissionWithdrawn } from './healthSourceStamp';
 import type { PlatformWellnessEngine } from './platformWellness';
 import {
@@ -35,11 +37,21 @@ function library(): typeof import('react-native-health-connect') | null {
 function api(): HealthConnectApi {
   const healthConnect = library();
   if (healthConnect == null) throw new Error('Health Connect is not linked in this build');
-  return healthConnect as unknown as HealthConnectApi;
+  const held = healthConnect as unknown as HealthConnectApi;
+  return Object.assign(Object.create(held) as HealthConnectApi, {
+    historyAllowed: historyAllowed,
+  });
 }
 
 // The library reports no route grant, so it is read from Android itself.
 const ALL_ROUTES = 'android.permission.health.READ_EXERCISE_ROUTES' as Permission;
+
+const READ_HISTORY = 'android.permission.health.READ_HEALTH_DATA_HISTORY' as Permission;
+
+/** Whether Android holds the history read, which the library never reports. */
+async function historyAllowed(): Promise<boolean> {
+  return PermissionsAndroid.check(READ_HISTORY);
+}
 
 /** Whether the athlete shared every route, which leaves a route request without a dialog. */
 async function allRoutesShared(): Promise<boolean> {
@@ -53,8 +65,11 @@ async function allRoutesShared(): Promise<boolean> {
 
 const engine: HealthConnectEngine = {
   storeHealthSession: async (source, json) => activities.storeHealthSession(source, json),
+  storeHealthSessions: async (source, jsons) => activities.storeHealthSessions(source, jsons),
   removeHealthSession: async (source, id) => activities.removeHealthSession(source, id),
   recentHealthSessions: async (source, now) => activities.recentHealthSessions(source, now),
+  settleUnseenHealthSessions: async (source, seen, from, to) =>
+    activities.settleUnseenHealthSessions(source, seen, from, to),
 };
 
 const wellnessEngine: PlatformWellnessEngine = {
@@ -102,6 +117,20 @@ export async function requestHealthConnectAccess(): Promise<boolean> {
 }
 
 /**
+ * Whether the athlete has granted the history read. Null when the phone cannot
+ * say: off Android, without Health Connect, or when the grant cannot be read.
+ */
+export async function healthConnectHistoryHeld(): Promise<boolean | null> {
+  try {
+    if (!(await healthConnectReady())) return null;
+    return await healthConnectHistoryGranted(api());
+  } catch {
+    // empty-on-error: a grant that cannot be read is not shown as missing.
+    return null;
+  }
+}
+
+/**
  * One read of the sessions and daily vitals Health Connect holds, into the library.
  * Answers whether a route was left that only a read allowed to ask could fetch.
  * `askForRoutes` lets the read show the platform's route dialog, and a read asks without
@@ -114,20 +143,33 @@ export async function requestHealthConnectAccess(): Promise<boolean> {
 export async function readHealthConnect(
   options: { askForRoutes?: boolean } = {}
 ): Promise<boolean | null> {
+  return runHealthRead((ticket) => readUnderTicket(options, ticket));
+}
+
+async function readUnderTicket(
+  options: { askForRoutes?: boolean },
+  ticket: HealthReadTicket
+): Promise<boolean | null> {
   if (!(await healthConnectReady())) return null;
   if (!(await healthConnectSessionsGranted(api()))) throw new HealthPermissionWithdrawn();
   const withheld = await syncHealthConnect(
     createHealthConnectPlatform(api()),
-    engine,
-    healthConnectSyncSettings,
+    guarded(engine, ticket, [
+      'storeHealthSession',
+      'storeHealthSessions',
+      'removeHealthSession',
+      'settleUnseenHealthSessions',
+    ]),
+    guarded(healthConnectSyncSettings, ticket, ['save']),
     {
       askForRoutes: options.askForRoutes === true || (await allRoutesShared()),
     }
   );
+  ticket.check();
   await syncHealthConnectWellness(
     api(),
-    wellnessEngine,
-    healthConnectWellnessStore,
+    guarded(wellnessEngine, ticket, ['upsertHealthPlatformWellness']),
+    guarded(healthConnectWellnessStore, ticket, ['save', 'saveKinds', 'saveOldest']),
     formatLocalDate(new Date())
   );
   return withheld;

@@ -87,7 +87,11 @@ pub fn away_words(reason: Away) -> &'static str {
     match reason {
         Away::Background => "Veloq left the front of the phone",
         Away::Dropped => "the connection dropped",
-        Away::Silent => "the phone did not answer",
+        Away::Silent => {
+            "the phone did not answer: Veloq is not on screen, or the versions differ and Veloq \
+or this client needs an update; if the phone is on another network, pass an address it \
+answers on with --phone ADDR:PORT, listed under Linked devices in Veloq"
+        }
         Away::Locked => "the phone refuses imports and exports while Veloq is not in front",
     }
 }
@@ -373,5 +377,21 @@ mod tests {
         assert_eq!(event["event"], "waiting");
         assert_eq!(event["reason"], "background");
         assert_eq!(event["message"], waiting_line(Away::Background));
+    }
+
+    #[test]
+    fn a_silent_phone_names_both_causes() {
+        let line = waiting_line(Away::Silent);
+        assert!(line.contains("not on screen"), "{line}");
+        assert!(line.contains("versions differ"), "{line}");
+        assert!(line.contains("update"), "{line}");
+    }
+
+    #[test]
+    fn a_silent_phone_names_the_phone_flag_and_where_the_addresses_are_shown() {
+        let line = waiting_line(Away::Silent);
+        assert!(line.contains("--phone"), "{line}");
+        assert!(line.contains("Linked devices"), "{line}");
+        assert!(!away_words(Away::Dropped).contains("--phone"));
     }
 }

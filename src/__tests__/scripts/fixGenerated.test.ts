@@ -78,7 +78,12 @@ function lock(version: string | null) {
   fs.writeFileSync(path.join(root, 'package-lock.json'), JSON.stringify({ packages }));
 }
 
-function generate(host: string, library: string, cache = path.join(root, 'engine cache')) {
+function generate(
+  host: string,
+  library: string,
+  cache = path.join(root, 'engine cache'),
+  extra: Record<string, string> = {}
+) {
   return spawnSync('bash', ['scripts/generate-bindings.sh'], {
     cwd: root,
     encoding: 'utf8',
@@ -93,8 +98,22 @@ function generate(host: string, library: string, cache = path.join(root, 'engine
       TEST_LIBRARY: library,
       TEST_BUILD_ARGS: path.join(root, 'build-args.json'),
       TEST_SELECTED_LIBRARY: path.join(root, 'selected-library'),
+      TEST_NPX_LOG: path.join(root, 'npx-calls.log'),
+      TEST_CLANG_LOG: path.join(root, 'clang-calls.log'),
+      ...extra,
     },
   });
+}
+
+/** The argument vectors a stub logged, one JSON array per line. */
+function calls(file: string): string[][] {
+  const log = path.join(root, file);
+  if (!fs.existsSync(log)) return [];
+  return fs
+    .readFileSync(log, 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
 }
 
 describe('fixGenerated', () => {
@@ -195,10 +214,18 @@ console.log(JSON.stringify({reason:'compiler-artifact', target:{name:'veloqrs', 
       `#!/usr/bin/env node
 const fs = require('fs');
 const args = process.argv.slice(2);
-if (args[0] === 'prettier') process.exit(0);
+fs.appendFileSync(process.env.TEST_NPX_LOG, JSON.stringify(args) + '\\n');
+if (args[0] === 'oxfmt') process.exit(process.env.TEST_OXFMT_FAIL ? 1 : 0);
 const library = args.find(arg => /\\.(so|dylib)$/.test(arg));
 fs.writeFileSync(process.env.TEST_SELECTED_LIBRARY, library || '');
 if (!library || !fs.existsSync(library)) process.exit(1);
+`
+    );
+    executable(
+      'bin/clang-format',
+      `#!/usr/bin/env node
+const fs = require('fs');
+fs.appendFileSync(process.env.TEST_CLANG_LOG, JSON.stringify(process.argv.slice(2)) + '\\n');
 `
     );
   });
@@ -255,6 +282,70 @@ if (!library || !fs.existsSync(library)) process.exit(1);
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain('Host library not found');
     expect(fs.existsSync(path.join(root, 'selected-library'))).toBe(false);
+  });
+
+  describe('formatting', () => {
+    // The generator writes unformatted text and the script formats it once, so
+    // the bindings are not formatted twice, which took forty seconds of prettier.
+    const debugLibrary = () => {
+      const file = path.join(root, 'external target/debug/libveloqrs.so');
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, 'host metadata');
+      return file;
+    };
+
+    it('runs the generator without its own formatter', () => {
+      const result = generate('x86_64-unknown-linux-gnu', debugLibrary());
+
+      expect(result.status).toBe(0);
+      const generator = calls('npx-calls.log').find(
+        (args) => args[0] === 'uniffi-bindgen-react-native'
+      );
+      expect(generator).toContain('--no-format');
+      expect(calls('npx-calls.log').some((args) => args.includes('prettier'))).toBe(false);
+    });
+
+    it('formats the TypeScript with oxfmt at the width the bindings are committed at', () => {
+      const result = generate('x86_64-unknown-linux-gnu', debugLibrary());
+
+      expect(result.status).toBe(0);
+      const oxfmt = calls('npx-calls.log').find((args) => args[0] === 'oxfmt');
+      expect(oxfmt).toEqual(
+        expect.arrayContaining([
+          '-c',
+          expect.stringMatching(/scripts\/oxfmt-bindings\.json$/),
+          expect.stringMatching(/src\/generated\/veloqrs\.ts$/),
+          expect.stringMatching(/src\/generated\/veloqrs-ffi\.ts$/),
+        ])
+      );
+      const config = JSON.parse(
+        fs.readFileSync(
+          path.join(projectRoot, 'modules/veloqrs/scripts/oxfmt-bindings.json'),
+          'utf8'
+        )
+      );
+      expect(config).toEqual({ printWidth: 80 });
+    });
+
+    it('formats the C++ with clang-format in the repository style', () => {
+      const result = generate('x86_64-unknown-linux-gnu', debugLibrary());
+
+      expect(result.status).toBe(0);
+      const clang = calls('clang-calls.log')[0] ?? [];
+      expect(clang).toEqual(
+        expect.arrayContaining(['-i', '--style=file', '--fallback-style=LLVM'])
+      );
+      expect(clang.some((arg) => arg.endsWith('cpp/generated/veloqrs.cpp'))).toBe(true);
+      expect(clang.some((arg) => arg.endsWith('cpp/generated/veloqrs.hpp'))).toBe(true);
+    });
+
+    it('fails the generation when oxfmt fails rather than passing unformatted bindings', () => {
+      const result = generate('x86_64-unknown-linux-gnu', debugLibrary(), undefined, {
+        TEST_OXFMT_FAIL: '1',
+      });
+
+      expect(result.status).not.toBe(0);
+    });
   });
 
   describe('the installed generator', () => {

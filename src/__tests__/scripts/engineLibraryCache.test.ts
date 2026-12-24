@@ -29,6 +29,8 @@ beforeEach(() => {
   builds = path.join(box, 'builds.log');
   fs.mkdirSync(path.join(box, 'bin'));
   executable('bin/rustc', '#!/bin/sh\nprintf "rustc 1.95.0\\nhost: x86_64-unknown-linux-gnu\\n"\n');
+  // The generator's C++ formatter, which this test does not read.
+  executable('bin/clang-format', '#!/bin/sh\nexit 0\n');
   // Cargo as the generator reads it: one artifact line naming the library it
   // wrote into the tree's own target directory, which carries the tree's name.
   executable(
@@ -55,7 +57,7 @@ console.log(JSON.stringify({ reason: 'compiler-artifact', target: { name: 'veloq
 const fs = require('fs');
 const path = require('path');
 const args = process.argv.slice(2);
-if (args[0] === 'prettier') process.exit(0);
+if (args[0] === 'oxfmt') process.exit(0);
 const library = args.find((arg) => /\\.(so|dylib)$/.test(arg));
 const bytes = fs.readFileSync(library);
 for (const [flag, file] of [['--ts-dir', 'veloqrs.ts'], ['--cpp-dir', 'veloqrs.cpp']]) {

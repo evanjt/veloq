@@ -34,6 +34,7 @@ pub use super::table_rows::{Cell, TableRows};
 use super::table_rows::{Held, place_rows, rows_of};
 use super::{Dek, Kind, Randomness, Sealing, open_with_dek};
 use crate::persistence::export::held_read;
+use crate::persistence::sql::table_exists;
 use crate::persistence::suspension;
 use crate::persistence::tables::{BackupScope, scope_rows_of};
 use crate::remote::digest::Sha256Stream;
@@ -69,6 +70,32 @@ fn sql(e: rusqlite::Error) -> String {
 /// Fails when a table cannot be read.
 pub fn wellness_rows(conn: &Connection) -> Result<Vec<TableRows>, String> {
     rows_of(conn, &scope_rows_of(BackupScope::Wellness))
+}
+
+/// Whether the wellness object would hold a row: a table or part of a table the
+/// wellness scope declares has one. Read on every backup screen read, so it
+/// stops at the first row and reads no values.
+///
+/// # Errors
+///
+/// Fails when a table cannot be read.
+pub fn wellness_held(conn: &Connection) -> Result<bool, String> {
+    for (table, condition, _) in scope_rows_of(BackupScope::Wellness) {
+        if !table_exists(conn, table).map_err(sql)? {
+            continue;
+        }
+        let held: bool = conn
+            .query_row(
+                &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE {condition})"),
+                [],
+                |row| row.get(0),
+            )
+            .map_err(sql)?;
+        if held {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn listing(tables: &[TableRows]) -> Result<Vec<u8>, PackError> {
@@ -129,8 +156,9 @@ pub fn read_wellness(bytes: &[u8], dek: &Dek) -> Result<Vec<TableRows>, PackErro
     Ok(file.tables)
 }
 
-/// Write `tables` back, each row replacing a row of the same key, a row already
-/// held as it is left alone. Only the tables and rows the wellness scope
+/// Write `tables` back, each row replacing a row of the same key unless the
+/// library's own row carries a later stamp, a row already held as it is left
+/// alone. Only the tables and rows the wellness scope
 /// declares are written, and only the columns this build's table has. Returns
 /// the rows written.
 ///
@@ -143,7 +171,7 @@ pub fn place_wellness(conn: &Connection, tables: &[TableRows]) -> Result<u32, St
         conn,
         tables,
         &scope_rows_of(BackupScope::Wellness),
-        Held::Replaced,
+        Held::Newer,
     )
 }
 
@@ -280,7 +308,7 @@ fn stage_wellness(
         return Err(why);
     }
     let object = seal_bare(&plaintext, Kind::Wellness, sealing, rng).map_err(|e| e.to_string())?;
-    *written = Some(stage(staging, &name, &object)?);
+    *written = Some(stage(staging, &name, &object, sealing)?);
     let same_key = previous.as_ref().filter(|state| state.key_id == key_id);
     save_state(
         conn,

@@ -7,9 +7,12 @@ import {
   useWellnessDays,
   useFormScale,
   formDisplayChanged,
+  useWellnessForDate,
 } from '@/features/wellness/hooks/useWellness';
+import { appQueryOptions } from '@/shared/query/QueryProvider';
 import { FfiSourceKind, RangeCoverage, type WellnessDay, type WellnessDays } from 'veloqrs';
 import { queryKeys } from '@/shared/query/queryKeys';
+import { useClosedScreenInvalidation } from '@/shared/query/useClosedScreenInvalidation';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { NO_STATED_FORM } from '@/__tests__/__shared__/noStatedForm';
 import { useAuthStore } from '@/shared/app/AuthStore';
@@ -146,6 +149,8 @@ function wrapperWellnessInvalidation({ children }: { children: React.ReactNode }
 }
 
 async function openWellness() {
+  // The app mounts the wellness wake once, beside the sync, rather than per reader.
+  await renderHook(() => useClosedScreenInvalidation(), { wrapper: wrapperWellnessInvalidation });
   const view = await renderHook(() => useWellness('1y'), { wrapper: wrapperWellnessInvalidation });
   await waitFor(() => expect(view.result.current.data).not.toBeUndefined());
   return view;
@@ -389,6 +394,47 @@ describe('wellnessInvalidation', () => {
       });
 
       await waitFor(() => expect(engine.reads).toBeGreaterThan(readsAtOpen));
+    });
+  });
+
+  describe('a day held while its activity is closed', () => {
+    /**
+     * Scenario: an activity is opened before its day's wellness has synced, so its
+     * form reads an empty day. The activity is closed and the wellness lands.
+     *
+     * Expected behaviour: the next open reads the day. The wellness announcement
+     * marks the read out of date, and the app's query defaults refetch a marked
+     * read on mount, so the form does not stay empty for the cache's lifetime.
+     */
+    it('reads the day wellness landed for while the activity was closed', async () => {
+      const appClient = new QueryClient({
+        defaultOptions: { queries: { ...appQueryOptions, retry: false } },
+      });
+      const appWrapper = ({ children }: { children: React.ReactNode }) =>
+        React.createElement(QueryClientProvider, { client: appClient }, children);
+
+      await renderHook(() => useClosedScreenInvalidation(), { wrapper: appWrapper });
+      engine.getWellnessDays.mockImplementationOnce(() => {
+        engine.reads += 1;
+        return { days: [], coverage: RangeCoverage.Empty, ...NO_STATED_FORM };
+      });
+
+      const firstOpen = await renderHook(() => useWellnessForDate('2026-03-01'), {
+        wrapper: appWrapper,
+      });
+      await waitFor(() => expect(firstOpen.result.current.isSuccess).toBe(true));
+      expect(firstOpen.result.current.data).toBeNull();
+      firstOpen.unmount();
+
+      await act(async () => {
+        announce('bodyStored', { kind: 'wellness' });
+      });
+
+      const nextOpen = await renderHook(() => useWellnessForDate('2026-03-01'), {
+        wrapper: appWrapper,
+      });
+      await waitFor(() => expect(nextOpen.result.current.data?.ctl).toBe(50));
+      appClient.clear();
     });
   });
   describe('the form scale', () => {

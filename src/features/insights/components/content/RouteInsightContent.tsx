@@ -14,6 +14,7 @@ import { composeAccessibilityLabel, Row, Stack, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import type { TFunc } from '../../types';
 import { sectionWithSport } from '../../lib/cardSport';
+import { HISTORY_MIN_POINTS } from '../../lib/sparkline';
 import { rowTrendColor, rowTrendIcon } from '../../lib/rowTrend';
 import { NameText } from '@/shared/ui/NameText';
 
@@ -76,7 +77,7 @@ const RouteRow = React.memo(function RouteRow({ route }: { route: SupportingRout
             .join(' · ')}
         </Txt>
       </View>
-      {range ? (
+      {efforts.length >= HISTORY_MIN_POINTS && range ? (
         // A time is better lower, so the fastest effort sits at the top, as the
         // section timelines draw times.
         <Sparkline

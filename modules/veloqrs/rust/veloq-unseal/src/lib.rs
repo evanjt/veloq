@@ -7,6 +7,8 @@
 //! need the engine's database (restoring and writing packs, packing a ride's
 //! rows) are left out by the `veloq_unseal` cfg that `build.rs` sets.
 
+#![forbid(unsafe_code)]
+
 /// The path the seal sources reach their hash and MAC by.
 mod remote {
     pub(crate) use veloq_link::digest;

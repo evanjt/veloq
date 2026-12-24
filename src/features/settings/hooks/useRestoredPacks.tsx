@@ -8,7 +8,12 @@ import React, { useEffect } from 'react';
 import { Card } from '@/shared/ui';
 
 import { PackRestoreCard } from '../components/PackRestoreCard';
-import { acceptShownPackOffer, declineShownPackOffer } from '../lib/backup/offerBesideRecord';
+import {
+  acceptShownPackOffer,
+  declineShownPackOffer,
+  isHeldPackOffer,
+  letHeldPacksGo,
+} from '../lib/backup/offerBesideRecord';
 import { resumeOwedPacksOnDevice } from '../lib/backup/owedPackResume';
 import { useWhatsNewStore } from '../stores/WhatsNewStore';
 
@@ -29,6 +34,8 @@ export function useRestoredPacks() {
       summary={run.summary}
       onAccept={acceptShownPackOffer}
       onDismiss={declineShownPackOffer}
+      held={isHeldPackOffer()}
+      onLetGo={letHeldPacksGo}
     />
   ) : null;
 

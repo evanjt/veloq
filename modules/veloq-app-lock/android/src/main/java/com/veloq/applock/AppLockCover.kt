@@ -34,7 +34,6 @@ object AppLockCover {
   private var activity: WeakReference<Activity>? = null
   private var callbacksRegistered = false
   private var cover: View? = null
-  private var secureSet = false
 
   private fun state(context: Context): LockCover =
     state
@@ -114,12 +113,11 @@ object AppLockCover {
       activity.setRecentsScreenshotEnabled(rule != PictureRule.RECENTS)
     }
     val window = activity.window ?: return
-    if (rule == PictureRule.SECURE && !secureSet) {
-      window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-      secureSet = true
-    } else if (rule != PictureRule.SECURE && secureSet) {
-      window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-      secureSet = false
+    val hasFlag = window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
+    when (secureFlagChange(rule, hasFlag)) {
+      SecureFlagChange.ADD -> window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+      SecureFlagChange.CLEAR -> window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+      SecureFlagChange.KEEP -> Unit
     }
   }
 

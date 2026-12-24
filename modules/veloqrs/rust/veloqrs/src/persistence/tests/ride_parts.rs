@@ -1,7 +1,7 @@
 //! What gave each part of a ride, from the write that stores the part to the
 //! one that deletes it.
 
-use super::{Part, origins_of, stamp_at};
+use super::{Part, origins_of, stamp_at, supplied_by};
 use crate::GpsPoint;
 use crate::net::types::StreamDto;
 use crate::persistence::derivation;
@@ -98,4 +98,31 @@ fn a_new_origin_takes_the_version_of_its_own_write() {
         (row.origin, row.stamped_at, row.derivation),
         (Origin::GARMIN, 20, 1)
     );
+}
+
+/// Scenario: the phone recorded a ride and a Garmin file joined it without
+/// giving a part, and the figures are intervals.icu's.
+///
+/// Expected behaviour: each part is named by the source that gave it, the file
+/// that gave nothing is named for nothing, and a part Veloq worked out is left
+/// out.
+#[test]
+fn the_parts_a_ride_is_read_from_name_only_the_sources_that_gave_them() {
+    use crate::persistence::SourceKind;
+    let engine = PersistentEngine::in_memory().unwrap();
+    stamp_at(&engine.db, SERVED, Part::Track, Origin::PHONE, 10, 1).unwrap();
+    stamp_at(&engine.db, SERVED, Part::Laps, Origin::PHONE, 10, 1).unwrap();
+    stamp_at(&engine.db, SERVED, Part::Figures, Origin::INTERVALS, 10, 1).unwrap();
+    stamp_at(&engine.db, SERVED, Part::Zones, Origin::Veloq, 10, 1).unwrap();
+    stamp_at(&engine.db, SERVED, Part::Series, Origin::GARMIN, 20, 1).unwrap();
+    assert_eq!(
+        supplied_by(&engine.db, SERVED).unwrap(),
+        vec![
+            (Part::Track, SourceKind::Phone),
+            (Part::Series, SourceKind::Garmin),
+            (Part::Laps, SourceKind::Phone),
+            (Part::Figures, SourceKind::Intervals),
+        ]
+    );
+    assert!(supplied_by(&engine.db, "unknown").unwrap().is_empty());
 }

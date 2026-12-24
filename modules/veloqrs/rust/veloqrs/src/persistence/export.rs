@@ -601,6 +601,31 @@ pub(crate) fn activity_strength(
     conn: &rusqlite::Connection,
     activity_id: &str,
 ) -> Result<Option<StrengthSession>, String> {
+    labelled_strength(conn, activity_id, SetLabels::Chosen)
+}
+
+/// [`activity_strength`] with each corrected set labelled as the file it was read from labelled
+/// it, so the sets written back take their corrections again when they are stored.
+pub(crate) fn activity_strength_as_file(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+) -> Result<Option<StrengthSession>, String> {
+    labelled_strength(conn, activity_id, SetLabels::File)
+}
+
+/// Which exercise a stored set is written with: the one the athlete chose, or the one the file
+/// gave for a set the athlete corrected.
+#[derive(Clone, Copy)]
+enum SetLabels {
+    Chosen,
+    File,
+}
+
+fn labelled_strength(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+    labels: SetLabels,
+) -> Result<Option<StrengthSession>, String> {
     let failed = |e: rusqlite::Error| format!("Query failed: {}", e);
     let unit = athlete_weight_unit_on(conn).map_err(failed)?;
     if let Some(session) = finished_session_claiming(conn, activity_id).map_err(failed)? {
@@ -626,15 +651,19 @@ pub(crate) fn activity_strength(
             let duration_secs = set.duration_secs.unwrap_or(0.0).max(0.0);
             next = start_offset_secs.saturating_add(duration_secs.round() as u32);
             let rest = set.set_type == crate::fit::STORED_REST;
+            let (category, name) = match (labels, set.corrected_from) {
+                (SetLabels::File, Some(file)) => file,
+                _ => (set.exercise_category, set.exercise_name),
+            };
             WrittenSet {
                 kind: if rest { SetKind::Rest } else { SetKind::Active },
-                category: (!rest).then_some(set.exercise_category),
-                name: set.exercise_name,
+                category: (!rest).then_some(category),
+                name,
                 repetitions: set.repetitions,
                 weight_kg: set.weight_kg,
                 start_offset_secs,
                 duration_secs,
-                side: None,
+                side: set.side,
             }
         })
         .collect();
@@ -681,10 +710,18 @@ fn activity_start_unix(
 fn trackless_strength_fit(mut strength: StrengthSession, recording: &FfiRecordingFit) -> Vec<u8> {
     let began = (recording.start_unix_millis / 1000.0).floor() as i64 - strength.start_unix;
     let streams = &recording.streams;
-    let heart_rate: Vec<HeartRateSample> = streams
-        .time
-        .iter()
-        .zip(&streams.heartrate)
+    let heart_rate = heart_rate_samples(&streams.time, &streams.heartrate, began);
+    if !heart_rate.is_empty() {
+        strength.heart_rate = heart_rate;
+    }
+    strength.to_fit()
+}
+
+/// The readings of a heart rate series on a clock of seconds after `began`, as offsets from a
+/// session's start.
+fn heart_rate_samples(time: &[f64], heart_rate: &[f64], began: i64) -> Vec<HeartRateSample> {
+    time.iter()
+        .zip(heart_rate)
         .filter_map(|(time, bpm)| {
             let bpm = reading(Some(bpm))?.round().clamp(1.0, 254.0) as u8;
             let offset = (began + time.floor() as i64).max(0);
@@ -693,11 +730,128 @@ fn trackless_strength_fit(mut strength: StrengthSession, recording: &FfiRecordin
                 bpm,
             })
         })
-        .collect();
+        .collect()
+}
+
+/// The heart rate stored under a row that has no recording to read, on the clock of `strength`.
+/// Empty when the row holds none.
+fn stored_heart_rate(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+    strength: &StrengthSession,
+) -> Result<Vec<HeartRateSample>, String> {
+    let failed = |e: rusqlite::Error| format!("Query failed: {}", e);
+    let streams =
+        crate::persistence::streams::pooled::activity_streams(conn, activity_id).map_err(failed)?;
+    let series = |kind: &str| -> Vec<f64> {
+        streams
+            .iter()
+            .find(|s| s.kind == kind)
+            .map(|s| s.data.iter().map(|v| v.unwrap_or(f64::NAN)).collect())
+            .unwrap_or_default()
+    };
+    let began = activity_start_unix(conn, activity_id)
+        .map_err(failed)?
+        .map_or(0, |start| start - strength.start_unix);
+    Ok(heart_rate_samples(
+        &series("time"),
+        &series("heartrate"),
+        began,
+    ))
+}
+
+/// Give `strength` the heart rate stored under `activity_id`, when the row holds any.
+fn fill_stored_heart_rate(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+    strength: &mut StrengthSession,
+) -> Result<(), String> {
+    let heart_rate = stored_heart_rate(conn, activity_id, strength)?;
     if !heart_rate.is_empty() {
         strength.heart_rate = heart_rate;
     }
-    strength.to_fit()
+    Ok(())
+}
+
+/// The file of a lift the phone recorded and another source also holds: the phone's sets and
+/// the stored heart rate. `None` for an activity that is not such a pair. The export, an
+/// upload and a corrected file all take it from here, so a pair is one file wherever it goes.
+pub(crate) fn paired_lift_fit(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+) -> Result<Option<Vec<u8>>, String> {
+    let paired = super::lift_pairing::lift_pairing_of(conn, activity_id)
+        .map_err(|e| format!("Query failed: {}", e))?
+        .is_some_and(|pairing| pairing.paired);
+    if !paired {
+        return Ok(None);
+    }
+    let Some(mut strength) = activity_strength(conn, activity_id)? else {
+        return Ok(None);
+    };
+    fill_stored_heart_rate(conn, activity_id, &mut strength)?;
+    Ok(Some(strength.to_fit()))
+}
+
+/// Where a FIT export takes its bytes. The export and the screen that offers the file read the
+/// same choice, so the sheet says what the athlete will get.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FitSource {
+    /// The file the device wrote, as kept, without the profile, zones and watch serial number.
+    Kept,
+    /// A file Veloq writes from the samples and sets it has saved.
+    Rebuilt,
+}
+
+/// What an activity's FIT export is made of, decided once for the file and for its source.
+enum FitPlan {
+    /// No file to hand out, and why.
+    Absent(ActivityFit),
+    Ready {
+        recording: Option<crate::fit::recording::FfiRecordingFit>,
+        strength: Option<StrengthSession>,
+        paired: bool,
+        /// The kept original and the source it came from, when it is handed out in place of a
+        /// rebuilt file.
+        kept: Option<(super::SourceKind, Vec<u8>)>,
+    },
+}
+
+fn fit_plan(conn: &rusqlite::Connection, activity_id: &str) -> Result<FitPlan, String> {
+    let recording = crate::persistence::seal::ride_bytes::activity_recording_of(conn, activity_id)
+        .map_err(|e| format!("Query failed: {}", e))?;
+    let strength = activity_strength(conn, activity_id)?;
+    let (recording, cut) = match (recording, PrivacyTrim::for_activity(conn)?) {
+        (None, _) if strength.is_none() => return Ok(FitPlan::Absent(ActivityFit::NoRows)),
+        (None, _) => (None, false),
+        (Some(recording), None) => (Some(recording), false),
+        (Some(recording), Some(trim)) => match trim_recording(&trim, recording) {
+            Some((recording, cut)) => (Some(recording), cut),
+            None => return Ok(FitPlan::Absent(ActivityFit::TrimmedAway)),
+        },
+    };
+    // A kept FIT original is the file as the device wrote it, and it holds the athlete's age,
+    // sex, zones and the watch's serial number. A file handed to somebody else keeps only the
+    // messages that describe the activity. The rebuilt file is the fallback when the trim cut the
+    // track or the original does not tokenise whole.
+    // A lift the phone recorded and another source also holds has no single device's file to
+    // hand out: the file is written from the phone's sets and the stored heart rate.
+    let paired = strength.is_some()
+        && super::lift_pairing::lift_pairing_of(conn, activity_id)
+            .map_err(|e| format!("Query failed: {}", e))?
+            .is_some_and(|pairing| pairing.paired);
+    let kept = kept_fit_original_with_source(conn, activity_id)
+        .filter(|_| !cut && !paired)
+        .and_then(|(source, original)| {
+            veloq_import::fit_raw::without_personal_data(&original).map(|bytes| (source, bytes))
+        });
+    Ok(FitPlan::Ready {
+        recording,
+        strength,
+        paired,
+        kept,
+    })
 }
 
 /// The FIT file for one stored activity, written from the same rows and the
@@ -709,34 +863,29 @@ pub(crate) fn activity_fit_file_from(
     conn: &rusqlite::Connection,
     activity_id: &str,
 ) -> Result<ActivityFit, String> {
-    let recording = crate::persistence::seal::ride_bytes::activity_recording_of(conn, activity_id)
-        .map_err(|e| format!("Query failed: {}", e))?;
-    let strength = activity_strength(conn, activity_id)?;
-    let (recording, cut) = match (recording, PrivacyTrim::for_activity(conn)?) {
-        (None, _) if strength.is_none() => return Ok(ActivityFit::NoRows),
-        (None, _) => (None, false),
-        (Some(recording), None) => (Some(recording), false),
-        (Some(recording), Some(trim)) => match trim_recording(&trim, recording) {
-            Some((recording, cut)) => (Some(recording), cut),
-            None => return Ok(ActivityFit::TrimmedAway),
-        },
+    let (recording, strength, paired, kept) = match fit_plan(conn, activity_id)? {
+        FitPlan::Absent(absent) => return Ok(absent),
+        FitPlan::Ready {
+            recording,
+            strength,
+            paired,
+            kept,
+        } => (recording, strength, paired, kept),
     };
     let name = activity_name(conn, activity_id)?.unwrap_or_else(|| activity_id.to_string());
-    // A kept FIT original is the file as the device wrote it, and it holds the athlete's age,
-    // sex, zones and the watch's serial number. A file handed to somebody else keeps only the
-    // messages that describe the activity. The rebuilt file is the fallback when the trim cut the
-    // track or the original does not tokenise whole.
-    let shared = kept_fit_original(conn, activity_id)
-        .filter(|_| !cut)
-        .and_then(|original| veloq_import::fit_raw::without_personal_data(&original));
-    let content = match shared {
-        Some(original) => original,
+    let content = match kept {
+        Some((_, original)) => original,
         None => match (recording, strength) {
             (Some(recording), Some(strength)) if !has_fix(&recording) => {
                 trackless_strength_fit(strength, &recording)
             }
             (Some(recording), strength) => recording.to_fit_with_sets(strength.as_ref()),
-            (None, Some(strength)) => strength.to_fit(),
+            (None, Some(mut strength)) => {
+                if paired {
+                    fill_stored_heart_rate(conn, activity_id, &mut strength)?;
+                }
+                strength.to_fit()
+            }
             (None, None) => return Ok(ActivityFit::NoRows),
         },
     };
@@ -744,6 +893,22 @@ pub(crate) fn activity_fit_file_from(
         filename: format!("{}.fit", gpx_file_stem(&name)),
         content,
     }))
+}
+
+/// Where the FIT file `activity_fit_file_from` hands out comes from, and for a kept original the
+/// source that served it. `None` when it hands out no file.
+pub(crate) fn fit_source_of(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+) -> Result<Option<(FitSource, Option<super::SourceKind>)>, String> {
+    Ok(match fit_plan(conn, activity_id)? {
+        FitPlan::Absent(_) => None,
+        FitPlan::Ready {
+            kept: Some((source, _)),
+            ..
+        } => Some((FitSource::Kept, Some(source))),
+        FitPlan::Ready { kept: None, .. } => Some((FitSource::Rebuilt, None)),
+    })
 }
 
 /// The FIT original `activity_id` keeps, byte for byte: no privacy trim, and none of the
@@ -842,11 +1007,19 @@ pub(crate) fn recording_fit_file_from(
 
 /// The bytes of the original `activity_id` keeps when it is a FIT file that passes its digest.
 fn kept_fit_original(conn: &rusqlite::Connection, activity_id: &str) -> Option<Vec<u8>> {
-    let format: String = conn
+    kept_fit_original_with_source(conn, activity_id).map(|(_, bytes)| bytes)
+}
+
+/// The FIT original `activity_id` keeps and the source that served it, when it passes its digest.
+fn kept_fit_original_with_source(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+) -> Option<(super::SourceKind, Vec<u8>)> {
+    let (format, source): (String, super::SourceKind) = conn
         .query_row(
-            "SELECT format FROM ride_originals WHERE activity_id = ?1",
+            "SELECT format, source FROM ride_originals WHERE activity_id = ?1",
             [activity_id],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()
         .ok()
@@ -857,6 +1030,7 @@ fn kept_fit_original(conn: &rusqlite::Connection, activity_id: &str) -> Option<V
     super::originals::original_of(conn, activity_id)
         .ok()
         .flatten()
+        .map(|bytes| (source, bytes))
 }
 
 /// Which export files an activity can be written to, read from the rows the two writers read.
@@ -866,6 +1040,10 @@ pub(crate) struct ExportSources {
     pub has_gps_track: bool,
     /// The FIT writer has something to write: timed samples, with or without a track, or sets.
     pub has_samples: bool,
+    /// Where the FIT file comes from, `None` when the export hands out no file.
+    pub fit_source: Option<FitSource>,
+    /// The source the kept original came from, set exactly when `fit_source` is `Kept`.
+    pub fit_kept_from: Option<super::SourceKind>,
 }
 
 /// What the GPX and FIT exports of this activity would find, so a screen offers a format only
@@ -874,6 +1052,7 @@ pub(crate) fn activity_export_sources(
     conn: &rusqlite::Connection,
     activity_id: &str,
 ) -> ExportSources {
+    let fit = fit_source_of(conn, activity_id).ok().flatten();
     ExportSources {
         has_gps_track: crate::persistence::activities::pooled::gps_track(conn, activity_id)
             .is_some_and(|points| points.iter().any(is_finite_point)),
@@ -885,6 +1064,8 @@ pub(crate) fn activity_export_sources(
                 .ok()
                 .flatten()
                 .is_some(),
+        fit_source: fit.map(|(source, _)| source),
+        fit_kept_from: fit.and_then(|(_, kept_from)| kept_from),
     }
 }
 
@@ -2484,5 +2665,70 @@ mod export_connection_and_single_file_tests {
     fn engine(dir: &TempDir) -> PersistentEngine {
         let path = dir.path().join("routes.db");
         PersistentEngine::new(path.to_str().unwrap()).expect("engine")
+    }
+}
+
+#[cfg(test)]
+mod strength_side_tests {
+    use super::*;
+    use crate::fit::SetSide;
+    use crate::fit::parse::parse_fit_strength_sets;
+
+    /// A one-arm row from a watch: left, a rest, right, and a two-handed set.
+    fn watch_file() -> Vec<u8> {
+        let set = |kind: SetKind, side: Option<SetSide>, start: u32| WrittenSet {
+            kind,
+            category: (kind != SetKind::Rest).then_some(23),
+            name: (kind != SetKind::Rest).then_some(24),
+            repetitions: (kind != SetKind::Rest).then_some(8),
+            weight_kg: (kind != SetKind::Rest).then_some(22.5),
+            start_offset_secs: start,
+            duration_secs: 30.0,
+            side,
+        };
+        StrengthSession {
+            start_unix: 1_767_592_800,
+            sets: vec![
+                set(SetKind::Active, Some(SetSide::Left), 0),
+                set(SetKind::Rest, None, 30),
+                set(SetKind::Active, Some(SetSide::Right), 90),
+                set(SetKind::Active, None, 150),
+            ],
+            heart_rate: Vec::new(),
+            weight_unit: crate::strength::weight::WeightUnit::Kilogram,
+        }
+        .to_fit()
+    }
+
+    /// Scenario: a watch's file naming a left and a right set is parsed and stored, then
+    /// exported and the export parsed again, as a second device would read it.
+    ///
+    /// Expected behaviour: the stored sets keep their sides, the export writes them, and
+    /// the file read back names the same sides as the one the watch wrote.
+    #[test]
+    fn a_stored_sets_side_survives_the_export() {
+        let engine = PersistentEngine::in_memory().unwrap();
+        let parsed = parse_fit_strength_sets(&watch_file()).unwrap();
+        engine.store_exercise_sets("lift", &parsed).unwrap();
+        let expected = vec![Some(SetSide::Left), None, Some(SetSide::Right), None];
+
+        let stored: Vec<_> = engine
+            .get_exercise_sets("lift")
+            .unwrap()
+            .iter()
+            .map(|set| set.side)
+            .collect();
+        assert_eq!(stored, expected);
+
+        let exported = activity_strength(&engine.db, "lift").unwrap().unwrap();
+        let written: Vec<_> = exported.sets.iter().map(|set| set.side).collect();
+        assert_eq!(written, expected);
+
+        let read_back: Vec<_> = parse_fit_strength_sets(&exported.to_fit())
+            .unwrap()
+            .iter()
+            .map(|set| set.side)
+            .collect();
+        assert_eq!(read_back, expected);
     }
 }

@@ -12,6 +12,7 @@ export {
   linkWakeOf,
   openTappedPush,
   pushDataAthleteId,
+  pushDataLibraryId,
   tapTargetFromPushData,
 } from './lib/pushPayload';
 export type { LinkWake } from './lib/pushPayload';

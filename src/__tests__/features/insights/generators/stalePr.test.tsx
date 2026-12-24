@@ -10,6 +10,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { navigateTo } from '@/shared/app/navigation';
 import { StalePRContent } from '@/features/insights/components/content/StalePRContent';
 import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
+import { passesRecency } from '@/features/insights/lib/rules';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
@@ -141,6 +142,14 @@ describe('stalePr', () => {
 
   // Engine wall-clock stamps (local time read as UTC), so the record day reads the same in every zone.
 
+  describe('stalePrMethodologyNamesNoVeloqEftp', () => {
+    it('names the one method text, with no Veloq variant of it', () => {
+      const [insight] = generateStalePRInsights([opportunity({})], mockT as unknown as TFunc, 0);
+      expect(insight.methodology?.description).toContain('insights.stalePr.methodology');
+      expect(insight.methodology?.description).not.toContain('Veloq');
+    });
+  });
+
   describe('stalePrDetection', () => {
     describe('stalePROpportunityToInsight', () => {
       const opportunity: StalePROpportunity = {
@@ -178,14 +187,16 @@ describe('stalePr', () => {
         expect(insight.body).toBeUndefined();
       });
 
-      it('dates the card by the traversal, not by when it was built', () => {
-        const now = Date.UTC(2026, 7, 22, 9, 0, 0);
-        const insight = stalePROpportunityToInsight(opportunity, mockT, now);
+      it('passes a fresh crossing of a record 370 days old through the recency gate', () => {
+        const now = Date.UTC(2026, 11, 22, 9, 0, 0);
+        const lastDecember = {
+          ...opportunity,
+          prDate: localWallClockToEpochSeconds(new Date(now - 370 * 86_400_000)),
+          daysSinceLast: 60,
+        };
+        const insight = stalePROpportunityToInsight(lastDecember, mockT, now);
 
-        // The recency gate reads sourceTimestamp. Stamping it with `now` would
-        // report every card as zero days old and fail the minimum-age check.
-        const ageDays = (now - insight.meta!.sourceTimestamp!) / 86_400_000;
-        expect(ageDays).toBeCloseTo(opportunity.daysSinceLast, 6);
+        expect(passesRecency(insight, now).passed).toBe(true);
         expect(insight.meta!.repetitionCount).toBe(opportunity.traversalCount);
       });
     });

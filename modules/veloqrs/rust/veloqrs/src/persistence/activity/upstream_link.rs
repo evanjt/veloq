@@ -143,7 +143,7 @@ impl PersistentEngine {
                 |row| row.get(0),
             )?;
             let provisional = (tracked || stored)
-                && super::super::ride_sources::intervals_ref_of(&self.db, activity_id).is_none();
+                && super::super::ride_sources::live_intervals_ref(&self.db, activity_id).is_none();
             // The server's copy, however the sync stored it: claimed by a
             // tracked row, claimed by a trackless one, or a trackless one
             // keyed by the server's id because nothing claimed it then.
@@ -205,12 +205,10 @@ impl PersistentEngine {
                 crate::persistence::ride_uploads::INTERVALS,
                 intervals_id,
             )?;
-            super::super::ride_rows::move_athlete_rows(
-                self,
-                activity_id,
-                synced_id,
-                Some(intervals_id),
-            )?;
+            // The ride's own upload landed as this id, so its session takes it.
+            self.rehome_sessions_held_by(activity_id, synced_id, Some(intervals_id))?;
+            super::super::ride_rows::move_athlete_rows(self, activity_id, synced_id)?;
+            super::super::ride_rows::move_sources(&self.db, activity_id, synced_id)?;
             let memory = self.remove_activity_rows(activity_id)?;
             self.commit_activity_removal(memory)
         })();
@@ -260,10 +258,11 @@ impl PersistentEngine {
                 crate::persistence::ride_uploads::INTERVALS,
                 intervals_id,
             )?;
-            super::super::ride_rows::move_athlete_rows(self, copy, kept, Some(intervals_id))?;
+            super::super::ride_rows::move_athlete_rows(self, copy, kept)?;
+            super::super::ride_rows::move_sources(&self.db, copy, kept)?;
             super::super::activity_held_back::carry(&self.db, copy, kept)?;
             let memory = self.remove_activity_rows(copy)?;
-            if super::super::ride_sources::intervals_ref_of(&self.db, kept).is_none() {
+            if super::super::ride_sources::live_intervals_ref(&self.db, kept).is_none() {
                 super::super::ride_sources::link_intervals(
                     &self.db,
                     kept,

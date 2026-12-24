@@ -8,7 +8,7 @@ import Foundation
 /// Everything here decodes from the JSON `contentState.ts` builds. Optional fields
 /// decode to nil rather than failing, so a card started by an older build survives an
 /// update from a newer one.
-struct VeloqRecordingAttributes: ActivityAttributes {
+struct VeloqRecordingAttributes: ActivityAttributes, Equatable {
   public struct ContentState: Codable, Hashable {
     /// "recording", "paused" or "ended". A string rather than an enum so an unknown value
     /// from a newer build reads as recording instead of failing to decode the whole card.

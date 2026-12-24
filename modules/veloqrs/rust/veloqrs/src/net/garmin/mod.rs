@@ -195,6 +195,14 @@ impl GarminClient {
         self.cached_token()
     }
 
+    /// A digest of the key, so a caller can tell keys apart without holding one.
+    pub fn key_fingerprint(&self) -> String {
+        veloq_link::digest::sha256(&[self.key.as_bytes()])
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+
     fn forget_token(&self) {
         *self.cached.lock_recover() = None;
     }

@@ -213,12 +213,21 @@ pub(crate) fn check_record_athlete_from_conn(
     record: &Accounts,
     signed_in: Option<&str>,
 ) -> Result<(), String> {
+    record_account_from_conn(conn, record, signed_in).map(drop)
+}
+
+/// How the accounts `record` names meet this library's, counting the account
+/// signed in among the library's where the caller has one. A record of another
+/// athlete is refused, as `check_record_athlete_from_conn` refuses it.
+pub(crate) fn record_account_from_conn(
+    conn: &Connection,
+    record: &Accounts,
+    signed_in: Option<&str>,
+) -> Result<identity::RecordAccount, String> {
     let mut held = identity::held_accounts(conn).map_err(|e| e.to_string())?;
     identity::add_account(&mut held, SourceKind::Intervals, signed_in);
-    if !identity::same_athlete(&held, record) {
-        return Err("Record belongs to another athlete".to_string());
-    }
-    Ok(())
+    identity::account_match(&held, record)
+        .ok_or_else(|| "Record belongs to another athlete".to_string())
 }
 
 pub(super) fn paused_import_from_conn(conn: &Connection) -> Result<Option<RecordPayload>, String> {

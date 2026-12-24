@@ -212,16 +212,28 @@ describe('PeriodDayBar', () => {
     expect(onDaySelect).toHaveBeenLastCalledWith('2026-11-18');
   });
 
-  it('names the selected day in place of the segments, and clears it', async () => {
+  it('names the selected day over the segments, which keep their room, and clears it', async () => {
     await mount({ selectedDate: THURSDAY });
 
-    expect(screen.queryByTestId('fitness-range-1m')).toBeNull();
+    expect(screen.getByTestId('fitness-range-1m', { includeHiddenElements: true })).toBeTruthy();
     expect(screen.getByTestId('fitness-range-day-line')).toHaveTextContent(
       'Thu 10 Dec · 1 activity · 1 h 12 min'
     );
 
     await fireEvent.press(screen.getByTestId('fitness-range-day-clear'));
     expect(onDaySelect.mock.calls).toEqual([[null]]);
+  });
+
+  it('lays the day line over the segments as an absolute fill', async () => {
+    await mount({ selectedDate: THURSDAY });
+
+    expect(styleOf('fitness-range-day-overlay')).toMatchObject({
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+    });
   });
 
   it('opens the activities of the selected day from its line', async () => {

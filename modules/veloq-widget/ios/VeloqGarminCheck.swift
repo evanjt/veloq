@@ -52,24 +52,57 @@ enum VeloqGarminCheck {
         let title = entry["title"] as? String, !title.isEmpty
       else { continue }
       let body = entry["body"] as? String ?? ""
-      guard post(id: id, title: title, body: body) else { continue }
+      guard
+        post(
+          id: id, title: title, body: body,
+          libraryId: entry["libraryId"] as? String)
+      else { continue }
       id.withCString { k in
         title.withCString { t in body.withCString { b in veloq_garmin_confirm_posted(k, t, b) } }
       }
       posted += 1
+    }
+    if let notice = object["notice"] as? [String: Any],
+      let id = notice["key"] as? String, !id.isEmpty,
+      let title = notice["title"] as? String, !title.isEmpty
+    {
+      let body = notice["body"] as? String ?? ""
+      if postNotice(
+        title: title, body: body, libraryId: notice["libraryId"] as? String)
+      {
+        id.withCString { k in
+          title.withCString { t in body.withCString { b in veloq_garmin_confirm_posted(k, t, b) } }
+        }
+        posted += 1
+      }
     }
     NSLog("[garmin] background check: \(object["outcome"] as? String ?? "?"), \(posted) posted")
   }
 
   /// The entry the app posts for the same ride: the same identifier, so a second
   /// post replaces the first, and the same route, so a tap opens the ride.
-  private static func post(id: String, title: String, body: String) -> Bool {
+  private static func post(id: String, title: String, body: String, libraryId: String?) -> Bool {
+    var info: [String: Any] = ["route": "/activity/\(id)", "activityId": id]
+    if let libraryId, !libraryId.isEmpty { info["libraryId"] = libraryId }
+    return add(identifier: "activity-\(id)", title: title, body: body, userInfo: info)
+  }
+
+  /// The refusal notice: its tap opens the Garmin connector.
+  private static func postNotice(title: String, body: String, libraryId: String?) -> Bool {
+    var info: [String: Any] = ["route": "/garmin-connector"]
+    if let libraryId, !libraryId.isEmpty { info["libraryId"] = libraryId }
+    return add(identifier: "garmin-key-refused", title: title, body: body, userInfo: info)
+  }
+
+  private static func add(identifier: String, title: String, body: String, userInfo: [String: Any])
+    -> Bool
+  {
     let content = UNMutableNotificationContent()
     content.title = title
     content.body = body
     content.sound = .default
-    content.userInfo = ["route": "/activity/\(id)", "activityId": id]
-    let request = UNNotificationRequest(identifier: "activity-\(id)", content: content, trigger: nil)
+    content.userInfo = userInfo
+    let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
     let done = DispatchSemaphore(value: 0)
     var added = false
     UNUserNotificationCenter.current().add(request) { error in

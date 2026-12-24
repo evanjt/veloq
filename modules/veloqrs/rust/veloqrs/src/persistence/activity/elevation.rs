@@ -75,6 +75,33 @@ pub(crate) fn elevation_is_owed(conn: &rusqlite::Connection, id: &str) -> SqlRes
     })
 }
 
+/// Whether the elevation of `id` is owed and a request can still settle it: the
+/// track carries the corrected series, the walk has asked fewer than
+/// the attempt limit times, and a live intervals.icu holder names the
+/// ride and does not hold it back. The same rule the source queue reads, so a
+/// track the walk will never ask for is not told it is being fetched.
+pub(crate) fn elevation_can_still_be_asked(
+    conn: &rusqlite::Connection,
+    id: &str,
+) -> SqlResult<bool> {
+    conn.prepare_cached(concat!(
+        "SELECT EXISTS (SELECT 1 FROM gps_tracks g
+                         WHERE g.activity_id = ?1 AND g.elevation_source = ?2
+                           AND g.elevation_attempts < ?3
+                           AND ",
+        crate::net::elevation_backfill::upstream_named_sql!(),
+        ")"
+    ))?
+    .query_row(
+        params![
+            id,
+            i64::from(ELEVATION_SOURCE_CORRECTED),
+            i64::from(crate::net::elevation_backfill::ELEVATION_ATTEMPT_LIMIT)
+        ],
+        |row| row.get(0),
+    )
+}
+
 /// The same points with no elevation on any of them.
 pub(crate) fn without_elevation(mut points: Vec<GpsPoint>) -> Vec<GpsPoint> {
     for point in &mut points {

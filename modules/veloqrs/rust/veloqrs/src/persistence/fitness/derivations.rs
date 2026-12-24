@@ -296,7 +296,338 @@ pub(crate) fn efficiency_trend(
         effort_count: count as u32,
         efforts_needed,
         signal_delta,
+        comparison: None,
     })
+}
+
+/// One traversal of a section by one activity: an activity that lapped the
+/// section holds several.
+#[derive(Debug, Clone)]
+pub(crate) struct Traversal {
+    pub(crate) activity_id: String,
+    pub(crate) effort: Effort,
+}
+
+/// Fewest activities the insight's comparison makes a claim from.
+const EFFICIENCY_COMPARISON_MIN: usize = 8;
+
+/// Activities in the comparison's recent block, from fifteen activities.
+const EFFICIENCY_RECENT_BLOCK: usize = 5;
+
+/// Most activities in the block the recent one is compared against.
+const EFFICIENCY_BASELINE_BLOCK: usize = 10;
+
+/// Most activities the comparison reads: the recent block and the block
+/// before it at their full sizes.
+const EFFICIENCY_COMPARISON_MAX: usize = EFFICIENCY_RECENT_BLOCK + EFFICIENCY_BASELINE_BLOCK;
+
+/// Oldest effort, in days before the read, the comparison takes. The limit
+/// only keeps a comparison from reaching back many years; the count of
+/// activities decides the blocks.
+const EFFICIENCY_COMPARISON_OLDEST_DAYS: i64 = 760;
+
+/// How far past its 95 % margin the block difference must lie to be called.
+const EFFICIENCY_COMPARISON_MARGINS: f64 = 1.25;
+
+/// Days before the read the rule is evaluated again to decide whether a
+/// claim is new.
+pub(crate) const EFFICIENCY_NEW_CLAIM_DAYS: i64 = 28;
+
+const DAY_SECS: i64 = 86_400;
+
+/// The recent block and the earlier block for `activities` activities, or
+/// `None` under eight. Fifteen or more compare the newest five against the
+/// ten before; from eight to thirteen the recent block is `n - 5` held
+/// between three and five, and fourteen compare four against ten.
+pub(crate) fn efficiency_comparison_blocks(activities: usize) -> Option<(usize, usize)> {
+    match activities {
+        n if n < EFFICIENCY_COMPARISON_MIN => None,
+        n if n >= EFFICIENCY_COMPARISON_MAX => {
+            Some((EFFICIENCY_RECENT_BLOCK, EFFICIENCY_BASELINE_BLOCK))
+        }
+        n if n == EFFICIENCY_COMPARISON_MAX - 1 => {
+            Some((EFFICIENCY_RECENT_BLOCK - 1, EFFICIENCY_BASELINE_BLOCK))
+        }
+        n => {
+            // The earlier block keeps five, the recent one at least three.
+            let recent = (n - 5).clamp(3, EFFICIENCY_RECENT_BLOCK);
+            Some((recent, n - recent))
+        }
+    }
+}
+
+/// One activity's effort on the section: its laps of three minutes or more
+/// pooled, heart rate and power weighted by time.
+struct ActivityEffort {
+    date: i64,
+    pace_secs_per_km: f64,
+    avg_hr: f64,
+    avg_power: Option<f64>,
+}
+
+fn activity_efforts(traversals: &[Traversal], section_metres: f64) -> Vec<ActivityEffort> {
+    let mut by_activity: std::collections::BTreeMap<&str, Vec<&Effort>> =
+        std::collections::BTreeMap::new();
+    for traversal in traversals {
+        let effort = &traversal.effort;
+        if effort.time_secs < MIN_EFFICIENCY_EFFORT_SECS
+            || !effort.avg_hr.is_finite()
+            || effort.avg_hr <= 0.0
+        {
+            continue;
+        }
+        by_activity
+            .entry(&traversal.activity_id)
+            .or_default()
+            .push(effort);
+    }
+    by_activity
+        .into_values()
+        .filter_map(|laps| {
+            let time: f64 = laps.iter().map(|e| e.time_secs).sum();
+            let pace_secs_per_km = time / (laps.len() as f64 * section_metres / 1000.0);
+            if !(60.0..=1800.0).contains(&pace_secs_per_km) {
+                return None;
+            }
+            let avg_hr = laps.iter().map(|e| e.avg_hr * e.time_secs).sum::<f64>() / time;
+            let powered = laps
+                .iter()
+                .map(|e| e.avg_power.filter(|w| w.is_finite() && *w > 0.0))
+                .collect::<Option<Vec<f64>>>();
+            let avg_power = powered.map(|watts| {
+                watts
+                    .iter()
+                    .zip(&laps)
+                    .map(|(w, e)| w * e.time_secs)
+                    .sum::<f64>()
+                    / time
+            });
+            Some(ActivityEffort {
+                date: laps.iter().map(|e| e.date).min().unwrap_or_default(),
+                pace_secs_per_km,
+                avg_hr,
+                avg_power,
+            })
+        })
+        .collect()
+}
+
+/// The comparison as read before `as_of`, an exclusive end.
+struct Comparison {
+    /// The compared efforts, oldest first, the recent block last.
+    efforts: Vec<ActivityEffort>,
+    recent: usize,
+    on_power: bool,
+    mean_load: f64,
+    load_coefficient: f64,
+    change: f64,
+    margin: f64,
+    direction: crate::EfficiencyDirection,
+}
+
+fn efficiency_comparison(
+    sport_type: &str,
+    section_metres: f64,
+    traversals: &[Traversal],
+    as_of: i64,
+) -> Option<Comparison> {
+    if section_metres <= 0.0 {
+        return None;
+    }
+    let oldest = as_of - DAY_SECS - EFFICIENCY_COMPARISON_OLDEST_DAYS * DAY_SECS;
+    let in_window: Vec<Traversal> = traversals
+        .iter()
+        .filter(|t| t.effort.date < as_of && t.effort.date >= oldest)
+        .cloned()
+        .collect();
+    let mut efforts = activity_efforts(&in_window, section_metres);
+    // A ride matches on power over the activities that carry it, as the
+    // section's own trend does.
+    let powered = efforts.iter().filter(|e| e.avg_power.is_some()).count();
+    let on_power = crate::sport::is_cycling(sport_type) && powered >= MIN_EFFICIENCY_EFFORTS;
+    if on_power {
+        efforts.retain(|e| e.avg_power.is_some());
+    }
+    efforts.sort_by_key(|e| e.date);
+    let skip = efforts.len().saturating_sub(EFFICIENCY_COMPARISON_MAX);
+    efforts.drain(..skip);
+    let (recent, baseline) = efficiency_comparison_blocks(efforts.len())?;
+    efforts.drain(..efforts.len() - recent - baseline);
+
+    let load = |e: &ActivityEffort| -> f64 {
+        if on_power {
+            e.avg_power.unwrap_or_default()
+        } else {
+            1000.0 / e.pace_secs_per_km
+        }
+    };
+    let rows: Vec<(f64, f64, f64)> = efforts
+        .iter()
+        .enumerate()
+        .map(|(i, e)| (if i < baseline { 0.0 } else { 1.0 }, load(e), e.avg_hr))
+        .collect();
+    // Heart rate on the block and the load together, so the load coefficient
+    // is this section's own; a load that never varies leaves the difference
+    // of the two blocks' means.
+    let (change, load_coefficient) = match crate::stats::trend::adjusted_slope(&rows) {
+        Some(fit) => fit,
+        None => {
+            let hr = |r: &(f64, f64, f64)| r.2;
+            let older: Vec<f64> = rows[..baseline].iter().map(hr).collect();
+            let newer: Vec<f64> = rows[baseline..].iter().map(hr).collect();
+            (crate::stats::trend::mean_shift(&older, &newer)?, 0.0)
+        }
+    };
+    let margin = crate::stats::trend::t_critical_95(change.dof) * change.std_error;
+    let margin = if margin.is_finite() {
+        margin
+    } else {
+        f64::INFINITY
+    };
+    let n = rows.len() as f64;
+    let mean_load = rows.iter().map(|r| r.1).sum::<f64>() / n;
+    let mean_hr = rows.iter().map(|r| r.2).sum::<f64>() / n;
+    let called = change.size.is_finite()
+        && change.size.abs() > EFFICIENCY_COMPARISON_MARGINS * margin
+        && change.size.abs() > MIN_EFFICIENCY_CHANGE * mean_hr;
+    // A falling heart rate at the same load is drawn as the lower value.
+    let direction = match (called, change.size < 0.0) {
+        (false, _) => crate::EfficiencyDirection::Flat,
+        (true, true) => crate::EfficiencyDirection::Improving,
+        (true, false) => crate::EfficiencyDirection::Worsening,
+    };
+    Some(Comparison {
+        efforts,
+        recent,
+        on_power,
+        mean_load,
+        load_coefficient,
+        change: change.size,
+        margin,
+        direction,
+    })
+}
+
+/// The insight's heart rate claim for one section: its most recent
+/// activities against the ones before them, as of the day starting at
+/// `today_start`. `None` under eight activities.
+///
+/// One effort per activity, the newest fifteen at most and none over 760 days
+/// old, split by [`efficiency_comparison_blocks`]. Heart rate is regressed on
+/// a recent-or-earlier flag and on the load together, so the flag's
+/// coefficient is the difference at one load. A direction is called only past
+/// one and a quarter times its 95 % margin and past two per cent of the mean
+/// heart rate; `hr_change_interval_bpm` is the plain margin. Pace reads the
+/// section's length. A claim is new when an effort landed in the 28 days
+/// before the read and the rule did not call the same direction then.
+pub(crate) fn efficiency_claim(
+    subject_id: &str,
+    sport_type: &str,
+    subject_name: &str,
+    section_metres: f64,
+    traversals: &[Traversal],
+    today_start: i64,
+) -> Option<crate::FfiEfficiencyTrend> {
+    let as_of = today_start + DAY_SECS;
+    let comparison = efficiency_comparison(sport_type, section_metres, traversals, as_of)?;
+    let earlier = as_of - EFFICIENCY_NEW_CLAIM_DAYS * DAY_SECS;
+    let landed = traversals
+        .iter()
+        .any(|t| t.effort.date >= earlier && t.effort.date < as_of);
+    let held = efficiency_comparison(sport_type, section_metres, traversals, earlier)
+        .is_some_and(|before| before.direction == comparison.direction);
+    let is_new = comparison.direction != crate::EfficiencyDirection::Flat && landed && !held;
+    Some(comparison_trend(
+        subject_id,
+        sport_type,
+        subject_name,
+        &comparison,
+        is_new,
+    ))
+}
+
+/// How strongly a claim's data back it: its change over its own 95 %
+/// margin, the order the insight keeps its claims in. A perfect fit ranks
+/// above any measured one.
+pub(crate) fn efficiency_claim_evidence(trend: &crate::FfiEfficiencyTrend) -> f64 {
+    if trend.hr_change_interval_bpm > 0.0 {
+        trend.hr_change_bpm.abs() / trend.hr_change_interval_bpm
+    } else {
+        f64::INFINITY
+    }
+}
+
+fn comparison_trend(
+    subject_id: &str,
+    sport_type: &str,
+    subject_name: &str,
+    comparison: &Comparison,
+    is_new: bool,
+) -> crate::FfiEfficiencyTrend {
+    let load = |e: &ActivityEffort| -> f64 {
+        if comparison.on_power {
+            e.avg_power.unwrap_or_default()
+        } else {
+            1000.0 / e.pace_secs_per_km
+        }
+    };
+    let points: Vec<crate::FfiEfficiencyPoint> = comparison
+        .efforts
+        .iter()
+        .map(|e| crate::FfiEfficiencyPoint {
+            date: e.date as f64,
+            pace_secs_per_km: e.pace_secs_per_km,
+            avg_hr: e.avg_hr,
+            avg_power: e.avg_power,
+            hr_at_reference_pace: e.avg_hr
+                - comparison.load_coefficient * (load(e) - comparison.mean_load),
+        })
+        .collect();
+    let baseline = points.len() - comparison.recent;
+    let level = |points: &[crate::FfiEfficiencyPoint]| {
+        crate::stats::signal::mean(
+            &points
+                .iter()
+                .map(|p| p.hr_at_reference_pace)
+                .collect::<Vec<_>>(),
+        )
+        .unwrap_or_default()
+    };
+    let moved: Vec<f64> = points.iter().map(|p| p.hr_at_reference_pace).collect();
+    let signal_delta = crate::stats::signal::mean(&moved)
+        .and_then(|mean| crate::stats::signal::signal_delta(*moved.last()?, mean, &moved));
+    let comparison_record = crate::FfiEfficiencyComparison {
+        recent_count: comparison.recent as u32,
+        baseline_count: baseline as u32,
+        recent_from: points[baseline].date,
+        baseline_from: points[0].date,
+        recent_hr_bpm: level(&points[baseline..]),
+        baseline_hr_bpm: level(&points[..baseline]),
+        is_new,
+    };
+    crate::FfiEfficiencyTrend {
+        section_id: subject_id.to_string(),
+        sport_type: sport_type.to_string(),
+        section_name: subject_name.to_string(),
+        effort_count: points.len() as u32,
+        points,
+        direction: comparison.direction,
+        hr_change_bpm: comparison.change,
+        hr_change_interval_bpm: if comparison.margin.is_finite() {
+            comparison.margin
+        } else {
+            0.0
+        },
+        reference_pace_secs_per_km: if comparison.on_power {
+            None
+        } else {
+            Some(1000.0 / comparison.mean_load)
+        },
+        reference_power_watts: comparison.on_power.then_some(comparison.mean_load),
+        efforts_needed: 0,
+        signal_delta,
+        comparison: Some(comparison_record),
+    }
 }
 
 pub(crate) mod pooled {
@@ -352,15 +683,58 @@ pub(crate) mod pooled {
         if section_distance_meters <= 0.0 {
             return None;
         }
+        let efforts: Vec<super::Effort> =
+            section_efficiency_traversals(conn, section_id, sport_type, since, until)
+                .into_iter()
+                .map(|t| t.effort)
+                .collect();
+        super::efficiency_trend(section_id, sport_type, section_name, &efforts)
+    }
 
+    /// The insight's claim for one section, its recent activities against
+    /// the ones before them as of the day starting at `today_start`: see
+    /// [`super::efficiency_claim`].
+    pub(crate) fn section_efficiency_claim(
+        conn: &Connection,
+        section_id: &str,
+        sport_type: &str,
+        section_name: &str,
+        section_distance_meters: f64,
+        today_start: i64,
+    ) -> Option<crate::FfiEfficiencyTrend> {
+        if section_distance_meters <= 0.0 {
+            return None;
+        }
+        let traversals =
+            section_efficiency_traversals(conn, section_id, sport_type, i64::MIN, i64::MAX);
+        super::efficiency_claim(
+            section_id,
+            sport_type,
+            section_name,
+            section_distance_meters,
+            &traversals,
+            today_start,
+        )
+    }
+
+    /// One sport's complete traversals of a section dated from `since` to
+    /// `until`, oldest first, in the direction of the latest one.
+    fn section_efficiency_traversals(
+        conn: &Connection,
+        section_id: &str,
+        sport_type: &str,
+        since: i64,
+        until: i64,
+    ) -> Vec<super::Traversal> {
         // Query section_activities joined with activity_metrics for date,
         // filtering to one sport's complete traversals with both lap_time and
         // avg_hr: a fragment's pace is its own ground's, not the section's,
         // and a ride's pace against a run's is not one series.
         let efforts = efficiency_effort_clause();
-        let mut stmt = conn
+        let Ok(mut stmt) = conn
             .prepare(&format!(
-                "SELECT sa.lap_time, sa.avg_hr, sa.distance_meters, am.date, sa.avg_power, sa.direction
+                "SELECT sa.lap_time, sa.avg_hr, sa.distance_meters, am.date, sa.avg_power, sa.direction,
+                        sa.activity_id
                  FROM section_activities sa
                  JOIN activity_metrics am ON sa.activity_id = am.activity_id
                  LEFT JOIN sections s ON s.id = sa.section_id
@@ -375,47 +749,51 @@ pub(crate) mod pooled {
                     section_id,
                     e
                 );
-                e
             })
-            .ok()?;
+        else {
+            return Vec::new();
+        };
 
-        let rows: Vec<(super::Effort, String)> = stmt
-            .query_map(rusqlite::params![section_id, sport_type, since, until], |row| {
+        let rows: Vec<(super::Traversal, String)> = match stmt.query_map(
+            rusqlite::params![section_id, sport_type, since, until],
+            |row| {
                 Ok((
-                    super::Effort {
-                        time_secs: row.get(0)?,
-                        avg_hr: row.get(1)?,
-                        distance_meters: row.get(2)?,
-                        date: row.get(3)?,
-                        avg_power: row.get(4)?,
+                    super::Traversal {
+                        activity_id: row.get(6)?,
+                        effort: super::Effort {
+                            time_secs: row.get(0)?,
+                            avg_hr: row.get(1)?,
+                            distance_meters: row.get(2)?,
+                            date: row.get(3)?,
+                            avg_power: row.get(4)?,
+                        },
                     },
                     row.get(5)?,
                 ))
-            })
-            .map_err(|e| {
+            },
+        ) {
+            Ok(rows) => rows
+                .filter_map(|r| match r {
+                    Ok(row) => Some(row),
+                    Err(e) => {
+                        log::warn!("[fitness] get_section_efficiency_trend: skipping corrupt row for section {}: {}", section_id, e);
+                        None
+                    }
+                })
+                .collect(),
+            Err(e) => {
                 log::warn!("[fitness] get_section_efficiency_trend: query_map failed for section {}: {}", section_id, e);
-                e
-            })
-            .ok()?
-            .filter_map(|r| match r {
-                Ok(row) => Some(row),
-                Err(e) => {
-                    log::warn!("[fitness] get_section_efficiency_trend: skipping corrupt row for section {}: {}", section_id, e);
-                    None
-                }
-            })
-            .collect();
+                return Vec::new();
+            }
+        };
 
         // One direction of the ground is a different climb from the other, so
         // the trend reads the latest effort's direction, as the ranking does.
         let latest_direction = rows.last().map(|(_, direction)| direction.clone());
-        let efforts: Vec<super::Effort> = rows
-            .into_iter()
+        rows.into_iter()
             .filter(|(_, direction)| Some(direction) == latest_direction.as_ref())
-            .map(|(effort, _)| effort)
-            .collect();
-
-        super::efficiency_trend(section_id, sport_type, section_name, &efforts)
+            .map(|(traversal, _)| traversal)
+            .collect()
     }
 
     use std::collections::HashSet;
@@ -445,11 +823,12 @@ pub(crate) mod pooled {
         complete: bool,
         estimated: bool,
         history: &[(&str, f64, bool)],
+        outings: &crate::persistence::records::Outings,
     ) -> EncounterStanding {
         let standing = crate::persistence::records::standing_tier(history.to_vec(), |lap| lap.2);
         let rivals: Vec<f64> = standing
             .iter()
-            .filter(|(id, _, _)| *id != activity_id)
+            .filter(|(id, _, _)| outings.key(id) != outings.key(activity_id))
             .map(|(_, time, _)| *time)
             .collect();
         let best_time = standing.iter().map(|lap| lap.1).min_by(f64::total_cmp);
@@ -464,6 +843,7 @@ pub(crate) mod pooled {
                 lap_time,
                 activity_id,
                 standing.iter().map(|(id, time, _)| (*id, *time)),
+                outings,
             );
         EncounterStanding {
             is_pr,
@@ -672,6 +1052,10 @@ pub(crate) mod pooled {
                 trav.complete,
                 trav.estimated,
                 &laps,
+                &crate::persistence::ride_identity::outings_among(
+                    conn,
+                    laps.iter().map(|(id, _, _)| *id).chain([activity_id]),
+                ),
             );
 
             let (lap_pace_metric_text, lap_pace_imperial_text) =
@@ -1033,7 +1417,14 @@ pub(crate) mod pooled {
             &super::highlights::route_names(conn),
             |id| efforts.get(id).cloned(),
             activity_ids,
-            crate::notifications::preferences::Significance::on(conn).faster_deadband(),
+            &super::highlights::HighlightJudging {
+                trend_deadband: crate::notifications::preferences::Significance::on(conn)
+                    .faster_deadband(),
+                outings: &crate::persistence::ride_identity::outings_among(
+                    conn,
+                    member_ids.iter().copied(),
+                ),
+            },
         )
     }
 
@@ -1071,6 +1462,7 @@ pub(crate) mod pooled {
             excluded.get(&group_id),
             activity_id,
             &|id| efforts.get(id).cloned(),
+            &crate::persistence::ride_identity::outings_among(conn, member_ids.iter().copied()),
         )
     }
 
@@ -1143,6 +1535,7 @@ pub(crate) mod pooled {
                 trend_deadband: crate::notifications::preferences::Significance::on(conn)
                     .faster_deadband(),
             },
+            &crate::persistence::ride_identity::outings_among(conn, member_ids.iter().copied()),
         );
         let named: Vec<&str> = rows.iter().map(|r| r.route_id.as_str()).collect();
         let names = crate::persistence::routes::pooled::route_names_for(conn, &named);
@@ -1413,6 +1806,7 @@ pub(crate) mod pooled {
             total_duration: 0.0,
             total_distance: 0.0,
             total_tss: 0.0,
+            loadless_count: 0,
         })
     }
 
@@ -1433,7 +1827,8 @@ pub(crate) mod pooled {
     ) -> SqlResult<crate::FfiPeriodStats> {
         conn.query_row(
             "SELECT COUNT(*), COALESCE(SUM(moving_time), 0), COALESCE(SUM(distance), 0),
-                    COALESCE(SUM(training_load), 0)
+                    COALESCE(SUM(training_load), 0),
+                    COALESCE(SUM(training_load IS NULL), 0)
              FROM activity_metrics WHERE date BETWEEN ?1 AND ?2",
             params![start_ts, end_ts],
             |row| {
@@ -1442,6 +1837,7 @@ pub(crate) mod pooled {
                     total_duration: row.get(1)?,
                     total_distance: row.get(2)?,
                     total_tss: row.get(3)?,
+                    loadless_count: row.get::<_, i64>(4)? as u32,
                 })
             },
         )
@@ -1699,6 +2095,114 @@ pub(crate) mod pooled {
         ftp_trend_with_windows(conn, today, lookback_days, lookback_days)
     }
 
+    /// The baseline for an Insights eFTP step reaches back no further than this
+    /// from the newest reading. Older than that is not a month's change.
+    const INSIGHT_BASELINE_MAX_DAYS: i64 = 112;
+
+    /// A step card leaves this many days after the day the reading cleared the
+    /// card's threshold against its baseline.
+    const INSIGHT_STEP_LIFE_DAYS: i64 = 28;
+
+    /// Watts a reading must move off its baseline to be a step, rising and
+    /// falling. The Insights card's own thresholds.
+    const INSIGHT_FTP_RISE_WATTS: i32 = 5;
+    const INSIGHT_FTP_FALL_WATTS: i32 = 10;
+
+    /// [`ftp_trend_to`] for the Insights cards: a baseline 30 to 112 days
+    /// before the newest reading or none, and the trend dated by the day the
+    /// reading first cleared the card's threshold against that baseline. A step
+    /// older than [`INSIGHT_STEP_LIFE_DAYS`] has expired and carries no
+    /// baseline. The Fitness screen and the threshold history keep
+    /// [`ftp_trend_to`].
+    pub fn ftp_trend_for_insights(conn: &Connection, today: &str) -> crate::FfiFtpTrend {
+        let mut trend = ftp_trend_to(conn, today);
+        let (Some(latest_date), Some(previous_date), Some(previous_ftp), Some(latest_ftp)) = (
+            trend.latest_date,
+            trend.previous_date,
+            trend.previous_ftp,
+            trend.latest_ftp,
+        ) else {
+            return trend;
+        };
+        let latest_day = utc_day(latest_date);
+        let baseline_age = (latest_date - previous_date) / SECONDS_PER_DAY as f64;
+        let rising = latest_ftp >= previous_ftp;
+        let threshold = if rising {
+            INSIGHT_FTP_RISE_WATTS
+        } else {
+            INSIGHT_FTP_FALL_WATTS
+        };
+        let step_day = daily_cycling_ftp(conn, today, FTP_LOOKBACK_DAYS)
+            .ok()
+            .and_then(|rows| {
+                rows.into_iter()
+                    .filter(|(date, _)| epoch_seconds(date) as f64 > previous_date)
+                    .find(|(_, ftp)| {
+                        let moved = i32::from(*ftp) - i32::from(previous_ftp);
+                        if rising {
+                            moved >= threshold
+                        } else {
+                            -moved >= threshold
+                        }
+                    })
+                    .map(|(date, _)| date)
+            })
+            .unwrap_or(latest_day);
+        let expired = crate::calendar_days_between(epoch_seconds(&step_day), epoch_seconds(today))
+            > INSIGHT_STEP_LIFE_DAYS as _;
+        if baseline_age > INSIGHT_BASELINE_MAX_DAYS as f64 || expired {
+            trend.previous_ftp = None;
+            trend.previous_date = None;
+            trend.delta_watts = None;
+            trend.sample_count = 1;
+            trend.glyph =
+                crate::stats::trend_table::glyph("ftp", Some(f64::from(latest_ftp)), None);
+            trend.previous_source = None;
+            trend.previous_computed = false;
+        } else {
+            trend.latest_date = Some(epoch_seconds(&step_day) as f64);
+            (trend.latest_source, trend.latest_computed) = eftp_origin(conn, &step_day);
+        }
+        trend
+    }
+
+    /// [`pace_trend_through`] for the Insights cards, dated by the first
+    /// snapshot at the new critical speed, and carrying no baseline once that
+    /// snapshot is older than [`INSIGHT_STEP_LIFE_DAYS`] before `now`.
+    pub fn pace_trend_for_insights(
+        conn: &Connection,
+        sport_type: &str,
+        now: i64,
+    ) -> crate::FfiPaceTrend {
+        let mut trend = pace_trend_through(conn, sport_type, now);
+        let Some(previous_date) = trend.previous_date else {
+            return trend;
+        };
+        let step = trend
+            .history
+            .iter()
+            .map(|point| point.date)
+            .find(|date| *date > previous_date)
+            .or(trend.latest_date);
+        let Some(step) = step else {
+            return trend;
+        };
+        if now as f64 - step > (INSIGHT_STEP_LIFE_DAYS * SECONDS_PER_DAY) as f64 {
+            trend.previous_pace = None;
+            trend.previous_date = None;
+            trend.gain_percent = None;
+            trend.delta_seconds = None;
+            trend.previous_pace_metric_text = None;
+            trend.previous_pace_imperial_text = None;
+            trend.previous_pace_metric_parts = None;
+            trend.previous_pace_imperial_parts = None;
+            trend.glyph = Some("→".to_string());
+        } else {
+            trend.latest_date = Some(step);
+        }
+        trend
+    }
+
     fn ftp_trend_with_windows(
         conn: &Connection,
         today: &str,
@@ -1719,6 +2223,10 @@ pub(crate) mod pooled {
             lookback_days: lookback,
             sample_count: 0,
             history_days: Vec::new(),
+            latest_source: None,
+            latest_computed: false,
+            previous_source: None,
+            previous_computed: false,
         };
 
         // The read stops at the day the longer window reaches back to, so a
@@ -1751,7 +2259,15 @@ pub(crate) mod pooled {
                 (f64::from(*ftp), epoch_seconds(date) as f64)
             });
         let history_days = history.iter().map(|point| utc_day(point.date)).collect();
+        let (latest_source, latest_computed) = eftp_origin(conn, &latest_date);
+        let (previous_source, previous_computed) = previous
+            .map(|(date, _)| eftp_origin(conn, date))
+            .unwrap_or_default();
         crate::FfiFtpTrend {
+            latest_source,
+            latest_computed,
+            previous_source,
+            previous_computed,
             changes,
             latest_ftp: Some(latest_ftp),
             latest_date: Some(epoch_seconds(&latest_date) as f64),
@@ -1768,6 +2284,32 @@ pub(crate) mod pooled {
             history,
             history_days,
         }
+    }
+
+    /// Where one day's eFTP came from: the connector that served it, or
+    /// Veloq's own estimate (the flag). A day naming neither gives `(None,
+    /// false)`.
+    fn eftp_origin(
+        conn: &Connection,
+        day: &str,
+    ) -> (
+        Option<crate::persistence::library_sources::FfiSourceKind>,
+        bool,
+    ) {
+        let word: Option<String> = conn
+            .query_row(
+                "SELECT eftp_from FROM wellness WHERE date = ?",
+                [day],
+                |r| r.get(0),
+            )
+            .ok()
+            .flatten();
+        let computed =
+            word.as_deref() == Some(crate::persistence::wellness_resolve::Source::Veloq.as_str());
+        (
+            crate::persistence::wellness_resolve::Source::kind_of_word(word.as_deref()),
+            computed,
+        )
     }
 
     /// The stored days the trend needs, oldest first.
@@ -1953,7 +2495,8 @@ pub(crate) mod pooled {
             "SELECT CAST(strftime('%Y', date, 'unixepoch') AS INTEGER),
                     CAST(strftime('%m', date, 'unixepoch') AS INTEGER),
                     COUNT(*), COALESCE(SUM(moving_time), 0),
-                    COALESCE(SUM(distance), 0), COALESCE(SUM(training_load), 0)
+                    COALESCE(SUM(distance), 0), COALESCE(SUM(training_load), 0),
+                    COALESCE(SUM(training_load IS NULL), 0)
              FROM activity_metrics
              WHERE date BETWEEN ?1 AND ?2
              GROUP BY 1, 2
@@ -1969,6 +2512,7 @@ pub(crate) mod pooled {
                     total_duration: row.get(3)?,
                     total_distance: row.get(4)?,
                     total_tss: row.get(5)?,
+                    loadless_count: row.get::<_, i64>(6)? as u32,
                 },
             })
         })?
@@ -2975,10 +3519,6 @@ impl PersistentEngine {
 pub(crate) mod highlights;
 
 #[cfg(test)]
-#[path = "tests/cycling_eftp_rule.rs"]
-mod cycling_eftp_rule;
-
-#[cfg(test)]
 #[path = "tests/eftp_change_markers.rs"]
 mod eftp_change_markers;
 
@@ -2987,12 +3527,15 @@ mod eftp_change_markers;
 mod tests;
 
 /// Scenario: an efficiency series whose efforts scatter a few per cent either
-/// side of a constant cost, and one that moves cleanly over a long season.
+/// side of a constant cost, and one that moves cleanly over a long season;
+/// then the insight's claim, a section's newest activities against the ones
+/// before them, read at a fixed day.
 ///
-/// Expected behaviour: the direction is called only when the slope's 95 per
-/// cent interval excludes zero and the modelled change over the window is
-/// worth calling, so scatter over a week is flat and a steady fall over a
-/// season is a trend however small its daily rate.
+/// Expected behaviour: the series calls a direction only when the slope's 95
+/// per cent interval excludes zero and the modelled change is worth calling.
+/// The claim compares one effort per activity within 760 days, calls a
+/// direction only past 1.25 margins and 2 % of heart rate, and is new only
+/// when an effort landed in the last 28 days and the claim did not hold then.
 #[cfg(test)]
 #[path = "tests/efficiency_direction_tests.rs"]
 mod efficiency_direction_tests;

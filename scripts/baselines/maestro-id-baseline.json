@@ -1,16 +1,3 @@
 {
-  "unresolved": [
-    "fitness-range-1y",
-    "fitness-range-3m",
-    "fitness-range-6m",
-    "strength-exercise-0",
-    "strength-period-6m",
-    "strength-set-0-0-add",
-    "strength-set-0-0-chip",
-    "strength-set-0-0-done",
-    "strength-set-0-0-reps",
-    "strength-set-0-0-weight",
-    "strength-set-0-3",
-    "threshold-Ride-Ftp"
-  ]
+  "unresolved": []
 }

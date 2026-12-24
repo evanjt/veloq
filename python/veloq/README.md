@@ -71,6 +71,13 @@ prints a twelve-character code instead, to type there. `scope` is the rights ask
 `~/.config/veloq-link-python.json` (or `$VELOQ_LINK_STATE`), and later calls reconnect
 from it. A pairing kept by the pure-Python 0.1.0 is not read: delete the file and pair again.
 
+When the phone has removed this computer, the call fails and says so when the phone answers. When it
+does not answer, a removed computer and a phone that is away look alike, so the error also offers
+`connect(pair=True)`, which then
+pairs afresh, with a QR code or the `by` given, and the new pairing replaces the kept one once
+the athlete accepts it. Nothing pairs again on its own, so a phone that is only away is
+reconnected to, as before.
+
 `connect(address="192.0.2.20:29170")` dials the phone's direct address, the one Veloq
 shows under Linked devices, with no relay, for the first pairing by QR code and every
 later call. `VELOQ_LINK_PHONE` names it too, and `VELOQ_LINK_DIRECT_ONLY=1` (or

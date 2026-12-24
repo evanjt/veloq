@@ -8,11 +8,12 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 import { gitFreeEnv, runGit } from '../__shared__/gitFixture';
+import { fileText } from '../__shared__/scriptFixture';
 
 const REPO = resolve(__dirname, '../../..');
 const GENERATED = [
@@ -90,7 +91,7 @@ describe('regenerating the link files at a landing', () => {
 
     expect(landed.status).toBe(0);
     expect(git('rev-parse', 'HEAD').trim()).not.toBe(base);
-    expect(readFileSync(join(root, 'web/connect/methods.json'), 'utf8')).toContain('beta');
+    expect(fileText(join(root, 'web/connect/methods.json'))).toContain('beta');
     expect(git('status', '--porcelain').trim()).toBe('');
   });
 });

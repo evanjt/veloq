@@ -34,7 +34,7 @@ claims:
 
 ## Form
 
-**{{label settings.formDisplay}}** chooses how form is written: Auto, as an absolute number, or as a percent. There is a switch beside it for Veloq's own fitness figures. Turn it off and only the figures intervals.icu serves are shown.
+**{{label settings.formDisplay}}** chooses how form is written: Auto, as an absolute number, or as a percent. Form comes from intervals.icu, so it is blank without an intervals.icu account.
 
 ## Primary sport
 

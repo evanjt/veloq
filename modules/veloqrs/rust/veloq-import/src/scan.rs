@@ -52,6 +52,16 @@ impl Scanned {
     }
 }
 
+/// One ride file [`pack`] wrote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sent {
+    /// The digest of its bytes, as [`Local::sha256`].
+    pub sha256: String,
+    /// Its name in the archive, which no other entry has and which the phone
+    /// names a failure by.
+    pub name: String,
+}
+
 /// What [`pack`] wrote.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Packed {
@@ -59,6 +69,8 @@ pub struct Packed {
     pub files: usize,
     /// Index files written beside them.
     pub indexes: usize,
+    /// The ride files written, in the order they were.
+    pub sent: Vec<Sent>,
 }
 
 /// Walk every root and digest each ride file in it.
@@ -79,7 +91,7 @@ pub fn scan(roots: &[PathBuf]) -> Result<Scanned, WalkError> {
                         sha256: file_digest(&bytes),
                         size: bytes.len() as u64,
                     }),
-                    Err(reason) => scanned.unreadable.push((name, reason)),
+                    Err(reason) => scanned.unreadable.push((name, reason.detail)),
                 },
                 Entry::Skipped { .. } => scanned.skipped += 1,
             }
@@ -112,19 +124,22 @@ fn unused(name: &str, used: &mut BTreeSet<String>) -> String {
 ///
 /// # Errors
 ///
-/// A root or an archive that can no longer be read, or an output that cannot
-/// be written.
+/// A root or an archive that can no longer be read, a ride whose bytes changed
+/// since the scan, or an output that cannot be written.
 pub fn pack(
     roots: &[PathBuf],
     scanned: &Scanned,
     held: &BTreeSet<String>,
     out: &Path,
 ) -> Result<Packed, WalkError> {
-    let mut sending: BTreeMap<usize, BTreeSet<u64>> = BTreeMap::new();
+    let mut sending: BTreeMap<usize, BTreeMap<u64, &str>> = BTreeMap::new();
     let mut chosen = BTreeSet::new();
     for file in &scanned.files {
         if !held.contains(&file.sha256) && chosen.insert(file.sha256.as_str()) {
-            sending.entry(file.root).or_default().insert(file.index);
+            sending
+                .entry(file.root)
+                .or_default()
+                .insert(file.index, file.sha256.as_str());
         }
     }
     if sending.is_empty() {
@@ -143,11 +158,11 @@ pub fn pack(
         let _walked = walk_only(
             path,
             0,
-            &|index| indexes.contains(&index),
+            &|index| indexes.contains_key(&index),
             &mut |index, entry| {
-                if !indexes.contains(&index) {
+                let Some(&sha256) = indexes.get(&index) else {
                     return ControlFlow::Continue(());
-                }
+                };
                 let (Entry::Fit {
                     name,
                     bytes: Ok(bytes),
@@ -159,13 +174,22 @@ pub fn pack(
                 else {
                     return ControlFlow::Continue(());
                 };
+                if file_digest(&bytes) != sha256 {
+                    failure = Some(format!("{name} changed while it was being imported"));
+                    return ControlFlow::Break(());
+                }
+                let stored = unused(&name, &mut used);
                 let written = zip
-                    .start_file(unused(&name, &mut used), options)
+                    .start_file(stored.clone(), options)
                     .map_err(|e| e.to_string())
                     .and_then(|()| zip.write_all(&bytes).map_err(|e| e.to_string()));
                 match written {
                     Ok(()) => {
                         packed.files += 1;
+                        packed.sent.push(Sent {
+                            sha256: sha256.to_owned(),
+                            name: stored,
+                        });
                         ControlFlow::Continue(())
                     }
                     Err(reason) => {

@@ -5,6 +5,7 @@ import { errorMessage } from '@/shared/format/errorMessage';
 
 import { getSetting } from '@/shared/storage';
 import { debug } from '@/shared/debug/debug';
+import { withEngineForWake } from '@/shared/native/engineSuspension';
 import { sourceFor } from '@/shared/app/source';
 import { ensureI18nInitialised } from '@/shared/app/ensureI18nInitialised';
 import {
@@ -34,6 +35,45 @@ const ACTIVITY_DETAIL_TIMEOUT_MS = 15_000;
  * the budget the narrow track download had before the streams replaced it.
  */
 const ACTIVITY_READY_TIMEOUT_MS = 15_000;
+
+/**
+ * The time a wait may take: its own cap, cut to what is left of the window the
+ * engine is open for. `deadline` is null where the engine is not suspended.
+ */
+function waitWithin(capMs: number, deadline: number | null): number {
+  if (deadline === null) return capMs;
+  return Math.max(0, Math.min(capMs, deadline - Date.now()));
+}
+
+/**
+ * Run `serve` with the engine open. A push that wakes the app out of front on
+ * iOS finds the engine stopped, and writes wait for a resume nothing else
+ * makes, so the work runs inside a window that resumes the engine and stops it
+ * again before the system suspends the process. `serve` gets the window's end,
+ * or null where the engine is already open. A window that cannot open drops
+ * the work and answers null.
+ */
+async function withEngineOpen<T>(
+  serve: (deadline: number | null) => Promise<T>
+): Promise<T | null> {
+  if (Platform.OS !== 'ios' || AppState.currentState === 'active') return serve(null);
+  return withEngineForWake(serve, () => undefined);
+}
+
+/**
+ * Refresh the home-screen widget. The engine already holds the newly ingested
+ * activity, so this is a cheap snapshot write. Lazy-required (deep path, no
+ * React components) to keep the headless module graph lean. No-op until the
+ * native widget module is built in.
+ */
+function refreshWidgetSnapshot(): void {
+  try {
+    const { updateWidgetSnapshot } = require('@/features/home') as typeof import('@/features/home');
+    updateWidgetSnapshot();
+  } catch (e) {
+    log.warn('widget snapshot update failed:', e);
+  }
+}
 
 /**
  * Read notification preferences through the settings reader, so an open
@@ -88,16 +128,16 @@ async function indexActivity(activityId: string): Promise<void> {
  * platform. The fetch carries on in the engine past the deadline, and only the
  * task stops waiting for it.
  */
-async function readyActivity(activityId: string): Promise<void> {
+async function readyActivity(activityId: string, deadline: number | null): Promise<void> {
   const start = Date.now();
   let detail: string;
   try {
     const { sync } = require('veloqrs') as typeof import('veloqrs');
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = new Promise<null>((resolve) => {
-      timer = setTimeout(() => resolve(null), ACTIVITY_READY_TIMEOUT_MS);
+    const timedOut = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), waitWithin(ACTIVITY_READY_TIMEOUT_MS, deadline));
     });
-    const ready = await Promise.race([sync.readyActivityBodies(activityId), deadline]);
+    const ready = await Promise.race([sync.readyActivityBodies(activityId), timedOut]);
     clearTimeout(timer);
     const elapsed = `${Date.now() - start}ms`;
     detail =
@@ -119,7 +159,8 @@ async function readyActivity(activityId: string): Promise<void> {
  */
 async function fetchAndIngestActivity(
   activityId: string,
-  expectedAthleteId: string
+  expectedAthleteId: string,
+  deadline: number | null
 ): Promise<ActivityInfo | null> {
   try {
     const {
@@ -143,7 +184,11 @@ async function fetchAndIngestActivity(
     const { awaitActivityBody } =
       require('./lib/awaitActivityBody') as typeof import('./lib/awaitActivityBody');
 
-    const activity = await awaitActivityBody(engine, activityId, ACTIVITY_DETAIL_TIMEOUT_MS);
+    const activity = await awaitActivityBody(
+      engine,
+      activityId,
+      waitWithin(ACTIVITY_DETAIL_TIMEOUT_MS, deadline)
+    );
     if (!activity) return null;
     if (getStoredCredentials().athleteId !== expectedAthleteId) return null;
 
@@ -166,7 +211,7 @@ async function fetchAndIngestActivity(
     // A push the platform handler already readied owes nothing and costs one
     // read; otherwise the streams carry the track, and the intervals come with
     // them, so the athlete who taps the entry offline opens the whole screen.
-    await readyActivity(activityId);
+    await readyActivity(activityId, deadline);
 
     activityInfo.ingested = (() => {
       try {
@@ -294,7 +339,11 @@ export async function handleBackgroundInsightTask({
     let activityInfo: ActivityInfo | null = null;
     if (isActivityEvent && activityId && pushAthleteId) {
       const ingestStart = Date.now();
-      activityInfo = await fetchAndIngestActivity(activityId, pushAthleteId);
+      activityInfo = await withEngineOpen(async (deadline) => {
+        const info = await fetchAndIngestActivity(activityId, pushAthleteId, deadline);
+        refreshWidgetSnapshot();
+        return info;
+      });
       const { getStoredCredentials } = require('@/shared/app/AuthStore');
       if (getStoredCredentials().athleteId !== pushAthleteId) {
         await appendTaskRun({ stage: 'bailed', detail: 'signed-in athlete changed' });
@@ -310,16 +359,10 @@ export async function handleBackgroundInsightTask({
       });
     }
 
-    // 7b. Refresh the home-screen widget - the engine already holds the newly
-    // ingested activity, so this is a cheap snapshot write. Lazy-required (deep
-    // path, no React components) to keep the headless module graph lean. No-op
-    // until the native widget module is built in.
-    try {
-      const { updateWidgetSnapshot } =
-        require('@/features/home') as typeof import('@/features/home');
-      updateWidgetSnapshot();
-    } catch (e) {
-      log.warn('widget snapshot update failed:', e);
+    // The widget snapshot of a push with no activity behind it needs the
+    // engine open too.
+    if (!(isActivityEvent && activityId && pushAthleteId)) {
+      await withEngineOpen(async () => refreshWidgetSnapshot());
     }
 
     // 9. Replace the placeholder with the enriched activity notification.

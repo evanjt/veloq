@@ -104,7 +104,7 @@ describe('statsReadFailure', () => {
     });
 
     it('a read that answers nothing is not an error', async () => {
-      const none = { count: 0, totalDuration: 0, totalDistance: 0, totalTss: 0 };
+      const none = { count: 0, totalDuration: 0, totalDistance: 0, totalTss: 0, loadlessCount: 0 };
       engine.getFitnessScreenData.mockImplementation(
         () =>
           ({

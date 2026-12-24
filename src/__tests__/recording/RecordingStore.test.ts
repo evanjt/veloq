@@ -994,6 +994,34 @@ describe('RecordingStore', () => {
           const largestGap = (time: number[]) =>
             Math.max(...time.slice(1).map((t, i) => t - time[i]!));
 
+          // Fixes stamped by the receiver, whose clock the phone's being set does not move.
+          const receiverNow = () => phoneNow - phoneAheadOfBoot;
+          const receiverBatch = (from: number, count: number) => {
+            const store = useRecordingStore.getState();
+            const points = [];
+            for (let i = from; i < from + count; i++) {
+              tick(1);
+              points.push(makePoint({ latitude: 45 + i * 0.00005, timestamp: receiverNow() }));
+            }
+            store.observeFixClock(points[points.length - 1]!.timestamp);
+            for (const point of points) store.addGpsPoint(point, { batch: true });
+          };
+
+          it.each([600_000, -600_000])(
+            'keeps every background fix of a receiver clock when the phone is set by %d ms',
+            (ms) => {
+              useRecordingStore.getState().startRecording('Ride', 'gps');
+              for (let i = 0; i < 3; i++) receiverBatch(i * 10, 10);
+              step(ms);
+              for (let i = 3; i < 6; i++) receiverBatch(i * 10, 10);
+              const { time } = useRecordingStore.getState().streams;
+              expect(time.length).toBeGreaterThanOrEqual(58);
+              expect(time.at(-1)).toBeGreaterThan(58);
+              expect(time.at(-1)).toBeLessThan(62);
+              expect(largestGap(time)).toBeLessThan(2);
+            }
+          );
+
           it('keeps recording after the clock is set back', () => {
             useRecordingStore.getState().startRecording('Ride', 'gps');
             for (let i = 0; i < 30; i++) fix(i);
@@ -1056,6 +1084,31 @@ describe('RecordingStore', () => {
             useRecordingStore.getState().observeClock();
             const after = movingMsAt(useRecordingStore.getState(), Date.now());
             expect(Math.abs(after - before)).toBeLessThan(100);
+          });
+
+          it('keeps the session id where the ride started while the start time moves', () => {
+            useRecordingStore.getState().startRecording('Ride', 'gps');
+            const { sessionId, startTime } = useRecordingStore.getState();
+            expect(sessionId).toBe(startTime);
+            tick(30);
+            step(5_000);
+            useRecordingStore.getState().observeClock();
+            tick(30);
+            step(-600_000);
+            useRecordingStore.getState().observeClock();
+            expect(useRecordingStore.getState().startTime).toBe(startTime! - 595_000);
+            expect(useRecordingStore.getState().sessionId).toBe(sessionId);
+          });
+
+          it('marks the ride saved by its session id after a step', () => {
+            useRecordingStore.getState().startRecording('Ride', 'gps');
+            const { sessionId, athleteId } = useRecordingStore.getState();
+            tick(30);
+            step(5_000);
+            useRecordingStore.getState().observeClock();
+            useRecordingStore.getState().stopRecording();
+            useRecordingStore.getState().markSavedToLibrary(athleteId as string, sessionId!);
+            expect(useRecordingStore.getState().savedToLibrary).toBe(true);
           });
 
           it('shifts nothing when the phone sleeps and its clock keeps pace', () => {
@@ -1167,16 +1220,22 @@ describe('RecordingStore', () => {
           useRecordingStore.getState().startRecording('Ride', 'gps');
           const startTime = useRecordingStore.getState().startTime!;
 
-          useRecordingStore
-            .getState()
-            .addGpsPoint(
-              makePoint({ latitude: 45.0, longitude: 10.0, timestamp: startTime + 1000 })
-            );
-          useRecordingStore
-            .getState()
-            .addGpsPoint(
-              makePoint({ latitude: 45.001, longitude: 10.0, timestamp: startTime + 11_000 })
-            );
+          useRecordingStore.getState().addGpsPoint(
+            makePoint({
+              latitude: 45.0,
+              longitude: 10.0,
+              speed: null,
+              timestamp: startTime + 1000,
+            })
+          );
+          useRecordingStore.getState().addGpsPoint(
+            makePoint({
+              latitude: 45.001,
+              longitude: 10.0,
+              speed: null,
+              timestamp: startTime + 11_000,
+            })
+          );
 
           const { streams } = useRecordingStore.getState();
           // ~111m in 10s ≈ 11.1 m/s - matches delta distance / delta time
@@ -1246,11 +1305,14 @@ describe('RecordingStore', () => {
           useRecordingStore.getState().addIndoorSample();
 
           // ~111m from the last fix, 1s after the indoor sample, 1799s after the fix
-          useRecordingStore
-            .getState()
-            .addGpsPoint(
-              makePoint({ latitude: 45.001, longitude: 10.0, timestamp: startTime + 1_801_000 })
-            );
+          useRecordingStore.getState().addGpsPoint(
+            makePoint({
+              latitude: 45.001,
+              longitude: 10.0,
+              speed: null,
+              timestamp: startTime + 1_801_000,
+            })
+          );
 
           const { streams } = useRecordingStore.getState();
           expect(streams.time).toHaveLength(3);
@@ -1289,6 +1351,104 @@ describe('RecordingStore', () => {
               makePoint({ latitude: 45.001, longitude: 10.0, timestamp: rideStart + 6000 })
             );
           expect(useRecordingStore.getState().streams.time).toHaveLength(2);
+        });
+
+        it('stores the receiver speed across a position jump over a gap', () => {
+          useRecordingStore.getState().startRecording('Ride', 'gps');
+          const startTime = useRecordingStore.getState().startTime!;
+          const metresPerDegLat = 111_195;
+          const step = 6.7 / metresPerDegLat;
+
+          useRecordingStore
+            .getState()
+            .addGpsPoint(makePoint({ latitude: 45.0, speed: 6.7, timestamp: startTime + 1000 }));
+          useRecordingStore
+            .getState()
+            .addGpsPoint(
+              makePoint({ latitude: 45.0 + step, speed: 6.7, timestamp: startTime + 2000 })
+            );
+          useRecordingStore
+            .getState()
+            .addGpsPoint(
+              makePoint({ latitude: 45.0 + 2 * step, speed: 6.7, timestamp: startTime + 3000 })
+            );
+          const jumpTo = 45.0 + 2 * step + 345 / metresPerDegLat;
+          useRecordingStore
+            .getState()
+            .addGpsPoint(
+              makePoint({ latitude: jumpTo, speed: 6.7, timestamp: startTime + 13_000 })
+            );
+          useRecordingStore
+            .getState()
+            .addGpsPoint(
+              makePoint({ latitude: jumpTo + step, speed: 6.7, timestamp: startTime + 14_000 })
+            );
+          useRecordingStore
+            .getState()
+            .addGpsPoint(
+              makePoint({ latitude: jumpTo + 2 * step, speed: 6.7, timestamp: startTime + 15_000 })
+            );
+
+          const { streams } = useRecordingStore.getState();
+          expect(streams.speed).toHaveLength(6);
+          for (const speed of streams.speed) {
+            expect(Math.abs(speed - 6.7) / 6.7).toBeLessThan(0.1);
+          }
+          expect(streams.distance[3] - streams.distance[2]).toBeCloseTo(345, -1);
+        });
+
+        it.each([
+          ['null', null],
+          ['-1', -1],
+        ])(
+          'derives the stored speed from position when the receiver reports %s',
+          (_label, reported) => {
+            useRecordingStore.getState().startRecording('Ride', 'gps');
+            const startTime = useRecordingStore.getState().startTime!;
+            const metresPerDegLat = 111_195;
+
+            useRecordingStore
+              .getState()
+              .addGpsPoint(
+                makePoint({ latitude: 45.0, speed: reported, timestamp: startTime + 1000 })
+              );
+            useRecordingStore.getState().addGpsPoint(
+              makePoint({
+                latitude: 45.0 + 345 / metresPerDegLat,
+                speed: reported,
+                timestamp: startTime + 11_000,
+              })
+            );
+
+            expect(useRecordingStore.getState().streams.speed[1]).toBeCloseTo(34.5, 0);
+          }
+        );
+
+        it('stores the receiver speed on a run when a fix is 4 m off the line', () => {
+          useRecordingStore.getState().startRecording('Run', 'gps');
+          const startTime = useRecordingStore.getState().startTime!;
+          const metresPerDegLon = 111_195 * Math.cos((45 * Math.PI) / 180);
+
+          useRecordingStore.getState().addGpsPoint(
+            makePoint({
+              latitude: 45.0,
+              longitude: 10.0,
+              speed: 3.3,
+              timestamp: startTime + 1000,
+            })
+          );
+          useRecordingStore.getState().addGpsPoint(
+            makePoint({
+              latitude: 45.0,
+              longitude: 10.0 + 4 / metresPerDegLon,
+              speed: 3.3,
+              timestamp: startTime + 2000,
+            })
+          );
+
+          const { streams } = useRecordingStore.getState();
+          expect(streams.speed[1]).toBe(3.3);
+          expect(streams.distance[1]).toBeCloseTo(4, 0);
         });
 
         it('uses point.speed for first GPS point (no previous reference)', () => {

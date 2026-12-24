@@ -12,6 +12,7 @@ use super::*;
 use crate::objects::engine::FfiRecordSource;
 use crate::objects::engine::FfiSeal;
 use crate::persistence::archive_import::ArchiveForm;
+use crate::persistence::library::RecordAccount;
 use crate::persistence::library_export_tests::{RECOVERY_KEY, export_sealed, sampled, sealing};
 use crate::persistence::record_backup::RecordScope;
 use crate::persistence::seal::{OsRandom, Sealing};
@@ -64,7 +65,7 @@ fn the_same_athlete_opens_an_encrypted_export_with_the_recovery_key() {
     crate::net::sync::clear_test_credentials();
 
     let checked = checked.expect("the check refused the athlete's own export");
-    assert!(checked.names_account);
+    assert_eq!(checked.account, RecordAccount::Matched);
     assert!(checked.sealed);
     assert_eq!(checked.settings, 1, "the units setting");
     assert_eq!(written_by_check, (0, None), "the check wrote");
@@ -255,7 +256,7 @@ fn a_library_with_no_account_gets_every_ride_and_day_back_from_its_backup() {
     crate::runtime::block_on(engine.run_record_backup(
         at("record.zip"),
         RecordScope::Automatic,
-        Some(seal.clone()),
+        seal.clone(),
     ))
     .unwrap();
     crate::runtime::block_on(engine.run_pack_backup(dir.clone(), seal.clone(), Vec::new()))

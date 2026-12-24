@@ -440,9 +440,9 @@ pub(super) async fn sync_curves(
         }
     }
 
-    // The rides' own curves are stored by now, so the daily eFTP and pace
-    // history are fitted from them: a library restored from a backup holds
-    // none of them until this fold, and would otherwise wait for the next day.
+    // The rides' own curves are stored by now, so the library curves are worked
+    // out from them: a library restored from a backup holds none of them until
+    // this fold, and would otherwise wait for the next day.
     store_body_or_fail(install, "local_curves", String::new(), |engine| {
         crate::persistence::fitness::curves_local::fold_stored_result(&engine.db)
     })

@@ -153,7 +153,9 @@ fn a_widget_follows_the_stored_card_choice_and_a_placement_keeps_its_own() {
             enabled: true,
             hero_metric: "fitness".to_string(),
             show_sparkline: true,
+            show_fatigue_line: false,
             supporting_metrics: vec!["ftp".to_string()],
+            period: "1m".to_string(),
         }),
         ..context()
     });
@@ -164,7 +166,9 @@ fn a_widget_follows_the_stored_card_choice_and_a_placement_keeps_its_own() {
                 enabled: true,
                 hero_metric: "hrv".to_string(),
                 show_sparkline: false,
+                show_fatigue_line: false,
                 supporting_metrics: vec!["rhr".to_string()],
+                period: "1m".to_string(),
             },
         )
     })
@@ -194,4 +198,51 @@ fn a_widget_follows_the_stored_card_choice_and_a_placement_keeps_its_own() {
     for own_pick in ["fitness", "form", "ftp"] {
         assert!(offered.contains(&own_pick), "{own_pick} in {offered:?}");
     }
+}
+
+/// Scenario: a Garmin-only library with ride alerts on, the background check
+/// chosen or not.
+///
+/// Expected behaviour: the snapshot carries the engine's own answer on whether
+/// the check runs, so a widget draws its refresh control only where a tap has
+/// a run to start, without opening the engine itself.
+#[test]
+fn the_snapshot_says_whether_the_background_check_is_wanted() {
+    use crate::persistence::settings::settings_keys;
+    let _guard = serial_global_state();
+    let _tmp = crate::test_globals::init_global_engine("widget_check_wanted.db");
+    store_context(&context());
+    store_ride("i900", "Morning Ride", Clock::now().now_wall_seconds);
+    let wanted = |as_of_last_sync: bool| -> serde_json::Value {
+        let json = if as_of_last_sync {
+            native_snapshot_json_as_of_last_sync()
+        } else {
+            native_snapshot_json()
+        }
+        .expect("a snapshot");
+        serde_json::from_str::<serde_json::Value>(&json).expect("JSON")["garminCheckWanted"].clone()
+    };
+
+    assert_eq!(wanted(false), false);
+    assert_eq!(wanted(true), false);
+
+    crate::persistence::with_persistent_engine(|engine| {
+        engine
+            .set_setting(
+                settings_keys::NOTIFICATION_PREFERENCES,
+                r#"{"enabled":true}"#,
+            )
+            .expect("the preferences");
+        engine
+            .set_setting(
+                settings_keys::EXPERIMENTAL,
+                r#"{"features":{"garminBackgroundCheck":true}}"#,
+            )
+            .expect("the switch");
+    })
+    .expect("the engine");
+
+    assert_eq!(wanted(false), true);
+    assert_eq!(wanted(true), true);
+    crate::persistence::clear_persistent_engine();
 }

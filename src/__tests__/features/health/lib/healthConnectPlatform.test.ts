@@ -23,6 +23,15 @@ function at(secs: number): string {
   return new Date(Date.parse(START) + secs * 1000).toISOString(); // true-instant: a fixture timestamp
 }
 
+const WATCH = 'com.example.watch';
+const STEPS = 'com.example.steps';
+const BAND = 'com.example.band';
+
+/** The package that wrote a record, as the library names it in its metadata. */
+function originOf(record: unknown): string {
+  return (record as { metadata?: { dataOrigin?: string } }).metadata?.dataOrigin ?? '';
+}
+
 function sessionRecord(extra: Record<string, unknown> = {}) {
   return {
     recordType: 'ExerciseSession' as const,
@@ -81,7 +90,11 @@ function fakeApi(overrides: Partial<HealthConnectApi> = {}) {
     requestPermission: jest.fn(async (wanted) => wanted),
     requestExerciseRoute: jest.fn(async () => sessionRecord().exerciseRoute.route),
     readRecord: jest.fn(async () => sessionRecord()),
-    readRecords: jest.fn(async (type: string) => ({ records: series[type] ?? [] })),
+    readRecords: jest.fn(async (type: string, options?: { dataOriginFilter?: string[] }) => ({
+      records: (series[type] ?? []).filter(
+        (r) => !options?.dataOriginFilter || options.dataOriginFilter.includes(originOf(r))
+      ),
+    })),
     getChanges: jest.fn(async () => ({
       upsertionChanges: [],
       deletionChanges: [],
@@ -133,6 +146,78 @@ describe('readSessions', () => {
     expect(s?.distance).toEqual([
       { startMs: START_MS, endMs: START_MS + 300_000, metres: 2500 },
       { startMs: START_MS + 300_000, endMs: START_MS + 600_000, metres: 2400 },
+    ]);
+  });
+
+  it('reads each series from the app that wrote the workout, not from another app over the same minutes', async () => {
+    const { api, series } = fakeApi();
+    series.ExerciseSession = [sessionRecord({ metadata: { id: 'hc-1', dataOrigin: WATCH } })];
+    series.Distance = [
+      {
+        startTime: START,
+        endTime: END,
+        distance: { inMeters: 10000 },
+        metadata: { dataOrigin: WATCH },
+      },
+      {
+        startTime: START,
+        endTime: END,
+        distance: { inMeters: 10000 },
+        metadata: { dataOrigin: STEPS },
+      },
+    ];
+    series.HeartRate = [
+      {
+        startTime: START,
+        endTime: END,
+        samples: [{ time: at(0), beatsPerMinute: 120 }],
+        metadata: { dataOrigin: WATCH },
+      },
+      {
+        startTime: START,
+        endTime: END,
+        samples: [{ time: at(0), beatsPerMinute: 60 }],
+        metadata: { dataOrigin: STEPS },
+      },
+    ];
+    const [s] = (await createHealthConnectPlatform(api).readSessions({ includeRoute: true }))
+      .sessions;
+    expect(s?.distance).toEqual([{ startMs: START_MS, endMs: START_MS + 600_000, metres: 10000 }]);
+    expect(s?.heartRate).toEqual([{ startMs: START_MS, value: 120 }]);
+    expect(api.readRecords).toHaveBeenCalledWith(
+      'Distance',
+      expect.objectContaining({ dataOriginFilter: [WATCH] })
+    );
+  });
+
+  it('reads one other app for a series the workout app wrote none of, never a mix of apps', async () => {
+    const { api, series } = fakeApi();
+    series.ExerciseSession = [sessionRecord({ metadata: { id: 'hc-1', dataOrigin: WATCH } })];
+    series.HeartRate = [
+      {
+        startTime: START,
+        endTime: at(300),
+        samples: [{ time: at(0), beatsPerMinute: 120 }],
+        metadata: { dataOrigin: BAND },
+      },
+      {
+        startTime: at(300),
+        endTime: END,
+        samples: [{ time: at(300), beatsPerMinute: 124 }],
+        metadata: { dataOrigin: BAND },
+      },
+      {
+        startTime: START,
+        endTime: END,
+        samples: [{ time: at(0), beatsPerMinute: 90 }],
+        metadata: { dataOrigin: STEPS },
+      },
+    ];
+    const [s] = (await createHealthConnectPlatform(api).readSessions({ includeRoute: true }))
+      .sessions;
+    expect(s?.heartRate).toEqual([
+      { startMs: START_MS, value: 120 },
+      { startMs: START_MS + 300_000, value: 124 },
     ]);
   });
 
@@ -358,6 +443,34 @@ describe('changesToken and permissions', () => {
       { accessType: 'read', recordType: 'HeartRate' },
     ]);
     expect(await createHealthConnectPlatform(api).routeGranted()).toBe(false);
+  });
+
+  it('reads the history grant from Android when the library never lists it', async () => {
+    const { api } = fakeApi();
+    (api.getGrantedPermissions as jest.Mock).mockResolvedValue([
+      { accessType: 'read', recordType: 'ExerciseSession' },
+    ]);
+    api.historyAllowed = jest.fn(async () => true);
+    expect(await createHealthConnectPlatform(api).historyGranted()).toBe(true);
+    api.historyAllowed = jest.fn(async () => false);
+    expect(await createHealthConnectPlatform(api).historyGranted()).toBe(false);
+    api.historyAllowed = jest.fn(async () => {
+      throw new Error('no answer');
+    });
+    expect(await createHealthConnectPlatform(api).historyGranted()).toBe(false);
+  });
+
+  it('reads the history grant as held only when the athlete granted it', async () => {
+    const { api } = fakeApi();
+    (api.getGrantedPermissions as jest.Mock).mockResolvedValueOnce([
+      { accessType: 'read', recordType: 'ExerciseSession' },
+    ]);
+    expect(await createHealthConnectPlatform(api).historyGranted()).toBe(false);
+    (api.getGrantedPermissions as jest.Mock).mockResolvedValueOnce([
+      { accessType: 'read', recordType: 'ExerciseSession' },
+      { accessType: 'read', recordType: 'ReadHealthDataHistory' },
+    ]);
+    expect(await createHealthConnectPlatform(api).historyGranted()).toBe(true);
   });
 
   it('names the granted series a session read takes, and no other record type', async () => {

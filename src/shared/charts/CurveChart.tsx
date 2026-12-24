@@ -27,7 +27,7 @@ import {
 import { ChartSurface } from './ChartSurface';
 import { curveSummary, seriesSummary, seriesTable, type SummarySeries } from './chartSummary';
 import { CurveArea, CurveLine } from './CurvePaths';
-import type { CurveKind } from './curvePath';
+import { DEFAULT_CURVE, type CurveKind } from './curvePath';
 import { useChartColors } from './useChartColors';
 import { useChartGestures } from './useChartGestures';
 import { useMeasuredWidth } from './useMeasuredWidth';
@@ -112,6 +112,8 @@ interface CurveChartProps<T extends ChartSample> {
   area?: boolean;
   /** A dot on every sample, for a series of discrete events. */
   pointColor?: string;
+  /** Draw the line between samples. Off for separate efforts, which draw as dots alone. */
+  joined?: boolean;
   /**
    * One sample marked by its index in `data`: the record with the gold ring, or
    * this activity or period with the reticle. As bars, the marked sample's bars
@@ -125,6 +127,11 @@ interface CurveChartProps<T extends ChartSample> {
    * units: the window a claim was read over.
    */
   band?: { from: number; to: number } | null;
+  /**
+   * Levels held over a span of x, each a horizontal segment at its value in the
+   * line colour. A level outside `yDomain` is not drawn.
+   */
+  levels?: readonly { from: number; to: number; value: number }[];
   crosshairMode?: 'point' | 'finger';
   /** What a screen reader reads for a stepped sample. Defaults to its y value alone. */
   describePoint?: (point: T) => string;
@@ -165,12 +172,14 @@ export function CurveChart<T extends ChartSample>({
   plotHeight,
   reading,
   topAxisTestID,
-  curve = 'natural',
+  curve = DEFAULT_CURVE,
   area = false,
   pointColor,
+  joined = true,
   marker,
   bars = false,
   band,
+  levels,
   crosshairMode = 'point',
   describePoint,
   onSelect,
@@ -365,6 +374,23 @@ export function CurveChart<T extends ChartSample>({
                         <DashPathEffect intervals={REFERENCE_DASH} />
                       </SkiaLine>
                     ) : null}
+                    {(levels ?? [])
+                      .filter((level) => domainContains(yDomain, level.value))
+                      .map((level, i) => (
+                        <SkiaLine
+                          key={`level${i}`}
+                          p1={vec(
+                            Math.max(bounds.left, Math.min(bounds.right, xFor(level.from))),
+                            yFor(level.value)
+                          )}
+                          p2={vec(
+                            Math.max(bounds.left, Math.min(bounds.right, xFor(level.to))),
+                            yFor(level.value)
+                          )}
+                          color={color}
+                          strokeWidth={chartStroke.reference}
+                        />
+                      ))}
                     {others.map((other, i) => (
                       <CurveLine
                         key={i}
@@ -373,7 +399,7 @@ export function CurveChart<T extends ChartSample>({
                         curve={curve}
                       />
                     ))}
-                    <CurveLine points={points.y} color={color} curve={curve} />
+                    {joined ? <CurveLine points={points.y} color={color} curve={curve} /> : null}
                     {pointColor
                       ? points.y.map((p, i) => (
                           <ChartDot key={i} x={p.x} y={p.y} color={pointColor} />

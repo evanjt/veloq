@@ -5,13 +5,13 @@
  */
 
 /** Where a pass stands, by the name the link and the catalogue use. */
-export type GarminPullPhaseName = 'idle' | 'running' | 'paused' | 'done' | 'stopped';
+type GarminPullPhaseName = 'idle' | 'running' | 'paused' | 'done' | 'stopped';
 
 /** Why a pass stopped, by the name the link uses. */
-export type GarminHaltName = 'keyRejected' | 'unreachable' | 'unstorable';
+type GarminHaltName = 'keyRejected' | 'unreachable' | 'unstorable';
 
 /** The catalogue key of a pull's status line. */
-export type GarminPullKey =
+type GarminPullKey =
   | 'garmin.pullRunning'
   | 'garmin.pullPaused'
   | 'garmin.pullDone'

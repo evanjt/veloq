@@ -36,8 +36,10 @@ export function removeSectionWithUndo(sectionId: string, t: TFunction): boolean 
 
 /**
  * Keep one of two sections on the same ground; the other leaves the catalogue. The notice names
- * the kept section and offers Undo, which prefers the other way round. False when the engine is
- * not up or refused, in which case nothing changed and the athlete is told.
+ * the kept section and offers Undo, which prefers the other way round, only when the call
+ * changed something: a choice already in place has nothing to take back, and the opposite prefer
+ * would not restore it. False when the engine is not up or refused, in which case nothing changed
+ * and the athlete is told.
  */
 export async function preferSectionWithUndo(
   keptId: string,
@@ -47,7 +49,8 @@ export async function preferSectionWithUndo(
 ): Promise<boolean> {
   const engine = getEngine();
   if (!engine) return false;
-  if (!(await engine.preferSection(keptId, otherId))) {
+  const result = await engine.preferSection(keptId, otherId);
+  if (result === 'failed') {
     inform({
       title: t('sectionHistory.preferFailedTitle'),
       message: t('sectionHistory.preferFailed'),
@@ -56,19 +59,22 @@ export async function preferSectionWithUndo(
   }
   showNotice({
     message: t('sectionHistory.preferred', { name: keptName }),
-    action: {
-      label: t('common.undo'),
-      onPress: async () => {
-        await undoPreference(otherId, keptId, t);
+    ...(result === 'changed' && {
+      action: {
+        label: t('common.undo'),
+        onPress: async () => {
+          await undoPreference(otherId, keptId, t);
+        },
       },
-    },
+    }),
   });
   return true;
 }
 
 /** Undo for a prefer: the opposite write, said when refused, with no further Undo. */
 async function undoPreference(keptId: string, otherId: string, t: TFunction): Promise<void> {
-  if (await getEngine()?.preferSection(keptId, otherId)) return;
+  const result = await getEngine()?.preferSection(keptId, otherId);
+  if (result === 'changed' || result === 'unchanged') return;
   inform({
     title: t('sectionHistory.preferFailedTitle'),
     message: t('sectionHistory.preferFailed'),

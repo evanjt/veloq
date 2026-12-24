@@ -12,10 +12,9 @@
 // `scripts/`, `plugins/` or `modules/` stays in the `src/__tests__` directory named for that root.
 // A suite that drives several features sits in `src/__tests__/integration/`.
 //
-// Six counts are held in `config/suite-ceilings.json`, each set to today's value. A count over
+// Five counts are held in `config/suite-ceilings.json`, each set to today's value. A count over
 // its ceiling is refused. A change that removes files lowers its ceiling in the same change, and a
 // landing whose batch leaves a count under its ceiling lowers it there (see `lib/suiteCeilings.mjs`):
-//   appJestFiles      every Jest file under a `__tests__` directory
 //   bugsFiles         files under `src/__tests__/bugs/`
 //   secondHomeFiles   files that are a second home for a unit
 //   sourceReadingFiles  app-side files that read a source file's text
@@ -149,7 +148,6 @@ const files = [...sources.keys()]
 const text = (p) => sources.get(p).toString('utf8');
 
 const counts = {
-  appJestFiles: files.length,
   bugsFiles: 0,
   secondHomeFiles: 0,
   sourceReadingFiles: 0,
@@ -284,6 +282,8 @@ if (showHomes) {
   process.exit(0);
 }
 
+// The total is printed and never refused: the core Jest lane is held to a time budget instead.
+console.log(`appJestFiles: ${files.length}`);
 const failures = holdCeilings(root, counts, detail);
 if (failures.length > 0) {
   console.error(failures.join('\n'));

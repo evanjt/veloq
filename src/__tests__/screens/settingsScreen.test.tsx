@@ -1,7 +1,7 @@
 import React from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
 import { render, within, fireEvent } from '@testing-library/react-native';
-import { spacing } from '@/theme';
+import { colors, spacing } from '@/theme';
 import SettingsScreen from '@/app/(tabs)/settings';
 import BackupDestinationsRoute from '@/app/backup-destinations';
 import BackupExportRoute from '@/app/backup-export';
@@ -260,10 +260,14 @@ function japaneseDay(ms: number): string {
   );
 }
 
-function backupSubtitle(screen: Awaited<ReturnType<typeof render>>): string {
+function backupSubtitleNode(screen: Awaited<ReturnType<typeof render>>) {
   const row = screen.getByTestId('settings-nav-backup');
   const lines = within(row).getAllByText(/.+/);
-  return String(lines[lines.length - 1].props.children);
+  return lines[lines.length - 1];
+}
+
+function backupSubtitle(screen: Awaited<ReturnType<typeof render>>): string {
+  return String(backupSubtitleNode(screen).props.children);
 }
 
 const mockNavigateTo = jest.fn();
@@ -340,6 +344,31 @@ describe('settingsBackupSubtitle', () => {
       readRow.mockReturnValue({ kind: 'date', at: Date.UTC(2026, 0, 15, 12) });
       const screen = await render(<SettingsScreen />);
       expect(backupSubtitle(screen)).toBe('backup.pausedForKey');
+    });
+
+    it('draws the backup row in the danger tone while the recovery key holds backups', async () => {
+      readPaused.mockReturnValue(true);
+      readRow.mockReturnValue({ kind: 'date', at: Date.UTC(2026, 0, 15, 12) });
+      const screen = await render(<SettingsScreen />);
+      const row = screen.getByTestId('settings-nav-backup');
+      expect(backupSubtitleNode(screen)).toHaveStyle({ color: colors.errorText });
+      expect(within(row).UNSAFE_getByProps({ name: 'cloud-sync-outline' }).props.color).toBe(
+        colors.errorText
+      );
+    });
+
+    it('draws the backup row in its ordinary tone when the pause is not in force', async () => {
+      readRow.mockReturnValue({ kind: 'date', at: Date.UTC(2026, 0, 15, 12) });
+      const screen = await render(<SettingsScreen />);
+      const row = screen.getByTestId('settings-nav-backup');
+      expect(backupSubtitleNode(screen)).not.toHaveStyle({ color: colors.errorText });
+      expect(within(row).UNSAFE_getByProps({ name: 'cloud-sync-outline' }).props.color).not.toBe(
+        colors.errorText
+      );
+
+      readEnabled.mockReturnValue(false);
+      await screen.rerender(<SettingsScreen />);
+      expect(backupSubtitleNode(screen)).not.toHaveStyle({ color: colors.errorText });
     });
   });
 });

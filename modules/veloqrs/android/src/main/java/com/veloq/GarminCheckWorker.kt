@@ -78,8 +78,8 @@ class GarminCheckWorker(context: Context, params: WorkerParameters) : Worker(con
     }
 
     /**
-     * The widget timer's tick runs the check too, before it composes the snapshot, so a ride the
-     * check stores is on the widget it then draws. True when the check stored a ride.
+     * The widget timer's tick runs the check too. A ride the check stores is drawn by [check]
+     * itself, so the tick does not draw it again. True when the check stored a ride.
      */
     @JvmStatic
     fun checkFromWidget(context: Context): Boolean {
@@ -111,8 +111,32 @@ class GarminCheckWorker(context: Context, params: WorkerParameters) : Worker(con
         answer.owed,
         post = { owed -> ActivityNotificationPoster.post(app, owed.key, null, owed.title, owed.body) },
         confirm = { owed -> PushBridge.confirmPulledRide(owed.key, owed.title, owed.body) })
+      answer.notice?.let { notice ->
+        val shown = ActivityNotificationPoster.post(
+          app, GarminCheckDecision.NOTICE_TAG, null, notice.title, notice.body,
+          link = android.net.Uri.parse(GarminCheckDecision.NOTICE_LINK))
+        if (shown && notice.key.isNotEmpty()) {
+          PushBridge.confirmPulledRide(notice.key, notice.title, notice.body)
+        }
+      }
       Log.i(TAG, "background Garmin check: ${answer.outcome}, $posted posted")
+      if (GarminCheckDecision.redraws(answer)) redrawWidget(app)
       return answer
+    }
+
+    /**
+     * Rewrite the widget snapshot for the rides just stored, so the widget shows them as the
+     * notification does. A failure costs the widget a refresh and never the check, whose posts
+     * have already gone.
+     */
+    private fun redrawWidget(app: Context) {
+      try {
+        if (!NativeWidgetSnapshot.current(app)) {
+          Log.w(TAG, "no widget snapshot after the background Garmin check, keeping the last one")
+        }
+      } catch (e: Exception) {
+        Log.w(TAG, "widget redraw after the background Garmin check failed", e)
+      }
     }
 
     private fun open(app: Context): Boolean =

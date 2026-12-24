@@ -50,16 +50,29 @@ if (!locked) refuse(`package-lock.json records no ${name} at ${key}`);
 if (installed !== locked) refuse(`${name} ${installed} is installed but package-lock.json records ${locked}`);
 NODE
 
+# The C++ is formatted here with clang-format, as CI's verify-bindings job installs it,
+# so a machine without it refuses before building anything rather than leaving
+# unformatted bindings for the freshness check to find.
+command -v clang-format >/dev/null || {
+  echo 'generate-bindings: clang-format is not installed; it formats the C++ bindings' >&2
+  exit 1
+}
+
 # One debug host library per Rust source on this machine, built here only when
 # no tree has built it yet.
 LIBRARY=$("$MODULE_DIR/scripts/host-library.sh")
 cd rust
+# --no-format leaves the generator's TypeScript and C++ unformatted, so each file
+# is formatted once, below, rather than by the generator and again here.
 npx uniffi-bindgen-react-native generate jsi bindings \
-  "$LIBRARY" --library \
+  "$LIBRARY" --library --no-format \
   --ts-dir "$OUTPUT_DIR/src/generated" --cpp-dir "$OUTPUT_DIR/cpp/generated"
 
 cd "$MODULE_DIR"
-# The generator emits unformatted TypeScript when it cannot resolve prettier.
-npx prettier --no-config --write "$OUTPUT_DIR/src/generated/veloqrs.ts" "$OUTPUT_DIR/src/generated/veloqrs-ffi.ts" >/dev/null
+# oxfmt, pinned in the root package.json, at the width the bindings are committed at.
+npx oxfmt -c "$MODULE_DIR/scripts/oxfmt-bindings.json" \
+  "$OUTPUT_DIR/src/generated/veloqrs.ts" "$OUTPUT_DIR/src/generated/veloqrs-ffi.ts"
+clang-format -i --style=file --fallback-style=LLVM \
+  "$OUTPUT_DIR/cpp/generated/veloqrs.cpp" "$OUTPUT_DIR/cpp/generated/veloqrs.hpp"
 cd "$OUTPUT_DIR"
 "$MODULE_DIR/scripts/fix-generated.sh"

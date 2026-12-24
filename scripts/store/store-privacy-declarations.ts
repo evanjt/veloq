@@ -11,6 +11,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import { isDeepStrictEqual } from 'util';
 
 const PROJECT_ROOT = path.resolve(__dirname, '..', '..');
 
@@ -136,7 +137,10 @@ export function loadWranglerBindings(): string[] {
 
 interface AppJsonShape {
   expo?: {
-    ios?: { infoPlist?: Record<string, unknown> };
+    ios?: {
+      infoPlist?: Record<string, unknown>;
+      privacyManifests?: { NSPrivacyCollectedDataTypes?: CollectedDataTypeEntry[] };
+    };
     android?: { permissions?: string[] };
     plugins?: (string | [string, ...unknown[]])[];
   };
@@ -284,6 +288,80 @@ export function privacyDeclarationGaps(
     );
   }
 
+  return gaps;
+}
+
+/**
+ * Apple's identifiers for the App Store data types the record declares, keyed
+ * by the record's own spelling, and for the purposes it gives.
+ */
+const APPLE_DATA_TYPE_IDS: Record<string, string> = {
+  'User ID': 'NSPrivacyCollectedDataTypeUserID',
+  'Device ID': 'NSPrivacyCollectedDataTypeDeviceID',
+  Health: 'NSPrivacyCollectedDataTypeHealth',
+  Fitness: 'NSPrivacyCollectedDataTypeFitness',
+};
+
+const APPLE_PURPOSE_IDS: Record<string, string> = {
+  'App Functionality': 'NSPrivacyCollectedDataTypePurposeAppFunctionality',
+};
+
+/** One entry of `NSPrivacyCollectedDataTypes` in the iOS privacy manifest. */
+export interface CollectedDataTypeEntry {
+  NSPrivacyCollectedDataType: string;
+  NSPrivacyCollectedDataTypeLinked: boolean;
+  NSPrivacyCollectedDataTypeTracking: boolean;
+  NSPrivacyCollectedDataTypePurposes: string[];
+}
+
+/**
+ * Every way the iOS privacy manifest in `app.json` disagrees with the App Store
+ * collected data types in the record, one line each. Empty when the manifest
+ * lists the same types, with the same linked, tracking and purposes answers.
+ * Expo writes `ios.privacyManifests` into the app's `PrivacyInfo.xcprivacy`.
+ */
+export function privacyManifestGaps(appJson: unknown, record: StorePrivacyRecord): string[] {
+  const gaps: string[] = [];
+  const expected = new Map<string, CollectedDataTypeEntry>();
+  for (const dataType of record.appStore.dataTypes) {
+    const id = APPLE_DATA_TYPE_IDS[dataType.type];
+    if (id === undefined) {
+      gaps.push(`appStore: ${dataType.type} has no Apple identifier in the checker`);
+      continue;
+    }
+    const purposes = dataType.purposes.map((purpose) => APPLE_PURPOSE_IDS[purpose] ?? purpose);
+    expected.set(id, {
+      NSPrivacyCollectedDataType: id,
+      NSPrivacyCollectedDataTypeLinked: dataType.linked,
+      NSPrivacyCollectedDataTypeTracking: dataType.tracking,
+      NSPrivacyCollectedDataTypePurposes: purposes,
+    });
+  }
+
+  const manifest = (appJson as AppJsonShape).expo?.ios?.privacyManifests;
+  const listed = new Map(
+    (manifest?.NSPrivacyCollectedDataTypes ?? []).map((entry) => [
+      entry.NSPrivacyCollectedDataType,
+      entry,
+    ])
+  );
+  for (const [id, want] of expected) {
+    const got = listed.get(id);
+    if (got === undefined) {
+      gaps.push(
+        `ios privacy manifest: ${id} is declared on the App Store record but missing from app.json`
+      );
+    } else if (!isDeepStrictEqual(got, want)) {
+      gaps.push(`ios privacy manifest: ${id} differs from the App Store record`);
+    }
+  }
+  for (const id of listed.keys()) {
+    if (!expected.has(id)) {
+      gaps.push(
+        `ios privacy manifest: ${id} is in app.json but not declared on the App Store record`
+      );
+    }
+  }
   return gaps;
 }
 

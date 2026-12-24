@@ -1,11 +1,11 @@
 //! Schema management: migrations, version tracking, and data population.
 
+mod applied;
 mod blob_migrations;
 mod heatmap;
 use crate::{GpsPoint, persistence::schema_info};
 pub(in crate::persistence) use heatmap::{recompute_all_heatmap, recompute_heatmap_day};
 use rusqlite::{Connection, Result as SqlResult, params};
-use rusqlite_migration::{M, Migrations};
 
 use super::{PersistentEngine, codec, sections};
 
@@ -17,16 +17,41 @@ pub(super) mod template;
 
 /// App-level schema version, written to `schema_info` after the migration
 /// pass and read by the post-migration hooks. `PRAGMA user_version` is the
-/// other record, the one `rusqlite_migration` skips on, and it ends one for
+/// other record, the count of listed migrations applied, and it ends one for
 /// one with the migration list. It is the length of that list, so a merge of
-/// two branches that each add a migration has nothing to reconcile.
+/// two branches that each add a migration has nothing to reconcile. Which
+/// migrations ran is recorded by name in `schema_migrations`.
 pub const SUPPORTED_SCHEMA_VERSION: i32 = MIGRATION_SQL.len() as i32;
 
 /// The number of migrations applied once `013_wellness_raw_body.sql` has run.
 const WELLNESS_RAW_MIGRATION: i64 = 13;
 
-/// The migration SQL in application order. The supported version is its length.
-const MIGRATION_SQL: &[&str] = &[
+/// A migration and the file name it is known by. The name is its identity: a
+/// library records the names it has applied, so a build that lists the
+/// unshipped migrations in another order applies only the ones it lacks.
+#[derive(Clone, Copy)]
+pub(super) struct Migration {
+    path: &'static str,
+    pub(super) sql: &'static str,
+}
+
+impl Migration {
+    pub(super) fn name(&self) -> &'static str {
+        self.path.rsplit('/').next().unwrap_or(self.path)
+    }
+}
+
+/// Builds the list from one `include_str!` line per file, each entry keeping
+/// the path it was read from, so the line stays the only place a file is named.
+macro_rules! migration_list {
+    (const $list:ident: $ty:ty = &[$(include_str!($path:literal)),* $(,)?];) => {
+        const $list: $ty = &[$(Migration { path: $path, sql: include_str!($path) }),*];
+    };
+}
+
+// The migrations in application order. The supported version is its length.
+migration_list! {
+const MIGRATION_SQL: &[Migration] = &[
     include_str!("../migrations/001_initial_schema.sql"),
     include_str!("../migrations/002_unified_sections.sql"),
     include_str!("../migrations/003_drop_section_names.sql"),
@@ -235,7 +260,60 @@ const MIGRATION_SQL: &[&str] = &[
     include_str!("../migrations/m20261222_112500_link_once.sql"),
     include_str!("../migrations/m20261222_112600_remote_write_undo.sql"),
     include_str!("../migrations/m20261222_124523_removed_rides.sql"),
+    include_str!("../migrations/m20261222_203336_power_curves_held.sql"),
+    include_str!("../migrations/m20261222_212455_wellness_departed.sql"),
+    include_str!("../migrations/m20261222_212609_import_wellness_found.sql"),
+    include_str!("../migrations/m20261222_213251_strength_session_paired_event.sql"),
+    include_str!("../migrations/m20261222_223053_import_reason_kind.sql"),
+    include_str!("../migrations/m20261223_011500_garmin_threshold_source.sql"),
+    include_str!("../migrations/m20261223_012158_activity_edit_joined_sport.sql"),
+    include_str!("../migrations/m20261223_013917_intervals_local_refs.sql"),
+    include_str!("../migrations/m20261223_014704_rank_inputs_reach.sql"),
+    include_str!("../migrations/m20261223_015052_ride_identity_multisport.sql"),
+    include_str!("../migrations/m20261223_015103_filled_readings.sql"),
+    include_str!("../migrations/m20261223_020755_watch_pause.sql"),
+    include_str!("../migrations/m20261223_040926_strength_file_replace_wait.sql"),
+    include_str!("../migrations/m20261223_041000_lift_pair_carried.sql"),
+    include_str!("../migrations/m20261223_041100_merged_rides.sql"),
+    include_str!("../migrations/m20261223_053115_strength_description_sent.sql"),
+    include_str!("../migrations/m20261223_053255_drop_computed_figure_settings.sql"),
+    include_str!("../migrations/m20261223_072526_watch_link_address.sql"),
+    include_str!("../migrations/m20261223_092520_phone_series_checked.sql"),
+    include_str!("../migrations/m20261223_093517_strength_session_line.sql"),
+    include_str!("../migrations/m20261223_094710_exercise_set_side.sql"),
+    include_str!("../migrations/m20261223_100422_import_entry_copies.sql"),
+    include_str!("../migrations/m20261223_100600_health_session_elapsed_time.sql"),
+    include_str!("../migrations/m20261223_110500_ride_upload_held.sql"),
+    include_str!("../migrations/m20261223_143705_library_rebuilds.sql"),
+    include_str!("../migrations/m20261223_153346_library_rebuilds_unread.sql"),
+    include_str!("../migrations/m20261223_173000_ride_parts_by_part.sql"),
+    include_str!("../migrations/m20261224_030101_push_run_phases.sql"),
 ];
+}
+
+/// The script the last failed migration pass was running, until the open that
+/// hit it reads it.
+static FAILED_MIGRATION: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub(super) fn remember_failed_migration(position: usize, migration: &Migration) {
+    *FAILED_MIGRATION.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some(format!("migration {}: {}", position + 1, migration.name()));
+}
+
+/// The migration the last failed pass was running, named by its position and
+/// file name. Taken, so one failure is read once.
+pub(crate) fn take_failed_migration() -> Option<String> {
+    FAILED_MIGRATION
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+}
+
+/// Where a stop on the activity data download waits while the migrations run.
+const STREAM_HOLD_CARRY_KEY: &str = "__stream_backfill_held_carry";
+
+/// The retention window an earlier build stored, which a hold was made under.
+const STREAM_WINDOW_KEY: &str = "__stream_retention_days";
 
 /// The migration that drops the cutover archive tables, counted from one. The
 /// open carries their rows into the ledger before it runs.
@@ -328,7 +406,8 @@ pub(crate) fn refused_outcome(
 impl PersistentEngine {
     pub(super) const SCHEMA_VERSION: i32 = SUPPORTED_SCHEMA_VERSION;
 
-    /// Database migrations, tracked in `__rusqlite_migrations` table.
+    /// Database migrations, each recorded by name in `schema_migrations` once
+    /// it has run.
     ///
     /// The numbered notes below cover some of them; [`Self::migration_scripts`]
     /// names every file, in order, and the file names say what each adds.
@@ -378,8 +457,17 @@ impl PersistentEngine {
     /// section ledger first by [`Self::init_schema`].
     /// The nullable `polyline_json` rebuild is a pragma-guarded hook, not a
     /// numbered migration, so the version stays one for one with the SQL.
-    pub(super) fn migrations() -> Migrations<'static> {
-        Migrations::new(Self::migration_scripts().into_iter().map(M::up).collect())
+    ///
+    /// This form tracks only a count, as builds before the record did, so a
+    /// test seeds a library such a build left with it.
+    #[cfg(test)]
+    pub(super) fn migrations() -> rusqlite_migration::Migrations<'static> {
+        rusqlite_migration::Migrations::new(
+            Self::migration_scripts()
+                .into_iter()
+                .map(rusqlite_migration::M::up)
+                .collect(),
+        )
     }
 
     /// The migration SQL in application order. Exposed so migration tests can
@@ -388,7 +476,29 @@ impl PersistentEngine {
     /// drift from what ships.
     #[doc(hidden)]
     pub fn migration_scripts() -> Vec<&'static str> {
-        MIGRATION_SQL.to_vec()
+        MIGRATION_SQL.iter().map(|m| m.sql).collect()
+    }
+
+    /// Each migration's file name, in application order: the name a library
+    /// records it under.
+    #[doc(hidden)]
+    pub fn migration_names() -> Vec<&'static str> {
+        MIGRATION_SQL.iter().map(Migration::name).collect()
+    }
+
+    /// Apply `list`, each a file name and its SQL, as a build whose migration
+    /// list it was would have: what the file has not run, recorded by name.
+    #[doc(hidden)]
+    #[cfg(any(test, feature = "synthetic"))]
+    pub fn migrate_with(
+        conn: &mut Connection,
+        list: &[(&'static str, &'static str)],
+    ) -> SqlResult<()> {
+        let list: Vec<Migration> = list
+            .iter()
+            .map(|&(path, sql)| Migration { path, sql })
+            .collect();
+        applied::apply(conn, &list, list.len())
     }
 
     /// Run the schema pass on any connection, an in-memory one included.
@@ -513,17 +623,6 @@ impl PersistentEngine {
         )))
     }
 
-    /// Keeps the SQLite error a migration pass hit, so a busy file stays
-    /// retryable instead of reading as a corrupt one.
-    fn migration_error(e: rusqlite_migration::Error) -> rusqlite::Error {
-        match e {
-            rusqlite_migration::Error::RusqliteError { err, .. } => err,
-            other => rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(
-                other.to_string(),
-            ))),
-        }
-    }
-
     /// Initialise the database schema using migrations.
     pub(super) fn init_schema(conn: &mut Connection) -> SqlResult<()> {
         // Create schema_info table if not exists (for app-level version tracking)
@@ -556,7 +655,7 @@ impl PersistentEngine {
         // Either record can be the one ahead. A later build stamps
         // `schema_info` only after its pass, so a kill between the two leaves
         // the pragma ahead and the app record at this build's version, and the
-        // migration library would refuse that file without saying why.
+        // pass would take every listed migration as run on a count past them.
         let applied_migrations: i64 =
             conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         let known_migrations = Self::migration_scripts().len() as i64;
@@ -584,8 +683,8 @@ impl PersistentEngine {
         // Copy the file before anything changes it, and only then: a launch
         // with nothing to migrate pays nothing, and releases the copy the
         // last upgrade took once the detector cutover no longer owes it.
-        let migration_pending =
-            current_version < Self::SCHEMA_VERSION || applied_migrations < known_migrations;
+        let pending = applied::pending(conn, MIGRATION_SQL)?;
+        let migration_pending = current_version < Self::SCHEMA_VERSION || !pending.is_empty();
         #[cfg(any(test, feature = "synthetic"))]
         if migration_pending {
             template::MIGRATION_PASSES.with(|passes| passes.set(passes.get() + 1));
@@ -606,20 +705,12 @@ impl PersistentEngine {
 
         // Run all pending migrations
         let migrations_started = std::time::Instant::now();
+        Self::carry_stream_hold_out(conn)?;
         // 054 drops the cutover archive tables, and what they hold is carried
         // into the ledger by Rust that no SQL file can run. So the files
         // before it run first, the rows move, and the drop runs after.
-        if applied_migrations < ARCHIVE_DROP_MIGRATION as i64 {
-            let scripts = Self::migration_scripts();
-            Migrations::new(
-                scripts[..ARCHIVE_DROP_MIGRATION - 1]
-                    .iter()
-                    .copied()
-                    .map(M::up)
-                    .collect(),
-            )
-            .to_latest(conn)
-            .map_err(Self::migration_error)?;
+        if pending.contains(&(ARCHIVE_DROP_MIGRATION - 1)) {
+            applied::apply(conn, MIGRATION_SQL, ARCHIVE_DROP_MIGRATION - 1)?;
             // The ledger and live-row columns the carry reads and writes,
             // which older files gain only from these hooks.
             Self::ensure_section_geometry_provenance(conn)?;
@@ -631,9 +722,8 @@ impl PersistentEngine {
                 );
             }
         }
-        Self::migrations()
-            .to_latest(conn)
-            .map_err(Self::migration_error)?;
+        applied::apply(conn, MIGRATION_SQL, MIGRATION_SQL.len())?;
+        Self::carry_stream_hold_back(conn)?;
 
         let migrations_ms = crate::elapsed_ms(migrations_started);
         let hooks_started = std::time::Instant::now();
@@ -655,6 +745,18 @@ impl PersistentEngine {
         Self::ensure_section_geometry_provenance(conn)?;
         Self::ensure_sections_geometry_provenance(conn)?;
         Self::backfill_custom_section_reference(conn)?;
+        match super::ride_identity::mark_multisport_originals(conn) {
+            Ok(0) => {}
+            Ok(marked) => log::info!("veloqrs: [Migration] Marked {marked} multisport rides"),
+            Err(e) => log::warn!("veloqrs: [Migration] Multisport marks not read: {e}"),
+        }
+        // After the pass, because a library from before the identity table
+        // has no `ride_identity` until the pass creates it.
+        match super::ride_identity::backfill_recording_starts(conn) {
+            Ok(0) => {}
+            Ok(filled) => log::info!("veloqrs: [Migration] Gave {filled} recordings a UTC start"),
+            Err(e) => log::warn!("veloqrs: [Migration] Recording starts not read: {e}"),
+        }
         Self::ensure_wellness_raw_column(conn)?;
         // Once, after the migration that split the wellness sources.
         super::wellness_store::resolve_if_pending(conn)?;
@@ -857,6 +959,62 @@ impl PersistentEngine {
         .query_map([], |row| row.get::<_, String>(0))?
         .map(|sql| sql.map(|sql| sql.replacen("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ", 1)))
         .collect()
+    }
+
+    /// The athlete's stop on the activity data download, stored under a key the
+    /// stream-window migration deletes beside the window it was made under. A
+    /// hold still in force, one whose value equals the stored window, moves to
+    /// [`STREAM_HOLD_CARRY_KEY`] before the pass.
+    fn carry_stream_hold_out(conn: &Connection) -> SqlResult<()> {
+        let has_settings: bool = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'settings')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !has_settings {
+            return Ok(());
+        }
+        // A missing, unparseable or negative window row read as 0, the default.
+        let window: String = conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                [STREAM_WINDOW_KEY],
+                |row| row.get::<_, String>(0),
+            )
+            .ok()
+            .and_then(|value| value.trim().parse::<i64>().ok())
+            .filter(|days| *days >= 0)
+            .unwrap_or(0)
+            .to_string();
+        conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value, updated_at)
+             SELECT ?1, value, updated_at FROM settings
+             WHERE key = ?2 AND value = ?3",
+            rusqlite::params![
+                STREAM_HOLD_CARRY_KEY,
+                crate::net::stream_backfill::STREAM_HOLD_KEY,
+                window
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Write a carried hold back after the pass and drop the carry key. A crash
+    /// between the two leaves the carry key, and the next open finishes it.
+    fn carry_stream_hold_back(conn: &Connection) -> SqlResult<()> {
+        conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value, updated_at)
+             SELECT ?1, value, updated_at FROM settings WHERE key = ?2",
+            rusqlite::params![
+                crate::net::stream_backfill::STREAM_HOLD_KEY,
+                STREAM_HOLD_CARRY_KEY
+            ],
+        )?;
+        conn.execute(
+            "DELETE FROM settings WHERE key = ?1",
+            rusqlite::params![STREAM_HOLD_CARRY_KEY],
+        )?;
+        Ok(())
     }
 
     /// Add to `to` any column `from` carries that the rebuild's fixed DDL does

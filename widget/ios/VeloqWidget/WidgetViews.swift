@@ -176,9 +176,8 @@ func trendColor(_ verdict: String?, _ p: WidgetPalette) -> Color {
 
 // MARK: - trend chart (mirrors the in-app feed summary-card sparkline)
 
-// Plot geometry shared by the chart views: a left gutter for axis value labels,
-// a y domain buffered like the feed chart (so a line at the extremes
-// isn't clipped), and room for the form zone bar at the bottom.
+// Plot geometry: a left gutter for axis value labels, and a y domain that is exactly the scale's
+// limits, so the gridlines and their labels stand at the ends of the plot.
 private struct ChartPlot {
   let left: CGFloat
   let top: CGFloat
@@ -186,26 +185,27 @@ private struct ChartPlot {
   let bottom: CGFloat
   let domainMin: Double
   let domainMax: Double
-  let rawMin: Double
-  let rawMax: Double
+  let scale: ChartScale
 
   /// The axis labels' size, which sets the gutter they stand in.
   let axisFontSize: CGFloat
 
-  init(size: CGSize, rawMin: Double, rawMax: Double, axisFontSize: CGFloat) {
-    self.rawMin = rawMin
-    self.rawMax = rawMax
+  /// The plot height from which the midpoint gets a line of its own.
+  static let midMinHeight: CGFloat = 64
+
+  init(size: CGSize, scale: ChartScale, axisFontSize: CGFloat) {
+    self.scale = scale
     self.axisFontSize = axisFontSize
-    let minLabel = String(Int(rawMin.rounded()))
-    let maxLabel = String(Int(rawMax.rounded()))
+    let minLabel = String(Int(scale.low.rounded()))
+    let maxLabel = String(Int(scale.high.rounded()))
     let chars = CGFloat(max(minLabel.count, maxLabel.count))
     left = chars * (axisFontSize * 0.62) + 4
-    top = 2
-    right = size.width - 2
-    bottom = size.height - 2
-    let range = rawMax - rawMin > 0 ? rawMax - rawMin : 1
-    domainMin = rawMin - range * 0.06
-    domainMax = rawMax + range * 0.04
+    // Held in from the edge by the line's half width and the today dot's radius, so neither is cut.
+    top = 3
+    right = size.width - 3
+    bottom = size.height - 3
+    domainMin = scale.low
+    domainMax = scale.high > scale.low ? scale.high : scale.low + 1
   }
 
   func yOf(_ v: Double) -> CGFloat {
@@ -277,15 +277,18 @@ private struct ChartLine: View {
   }
 }
 
-// Axis rail: gridlines at the series min/max with their values in the left gutter. The top value
-// is held half a line from the top, so a chart with less than a line between that and its
-// bottom draws the gridlines alone, since the values would overlap or stand above the chart.
+// Axis rail: gridlines at both limits with their values in the left gutter, and at the midpoint
+// from 64 points of plot height when it is a whole number. The top value is held half a line from
+// the top, so a chart with less than a line between that and its bottom draws the gridlines alone,
+// since the values would overlap or stand above the chart.
 private struct ChartAxis: View {
   let plot: ChartPlot
   let palette: WidgetPalette
 
   var body: some View {
-    let marks = plot.rawMax > plot.rawMin ? [plot.rawMax, plot.rawMin] : [plot.rawMax]
+    let scale = plot.scale
+    let showsMid = plot.bottom - plot.top >= ChartPlot.midMinHeight
+    let marks = [scale.high] + (showsMid ? [scale.mid].compactMap { $0 } : []) + [scale.low]
     let labelled = plot.bottom >= plot.axisFontSize * 1.6
     ForEach(marks.indices, id: \.self) { i in
       let value = marks[i]
@@ -307,42 +310,15 @@ private struct ChartAxis: View {
   }
 }
 
-// Feed-style chart: monotone fitness + fatigue lines over a shared domain, and
-// the axis rail. Fatigue is dashed, so the two lines read apart without their
-// colours, and fitness is the accented one. Display-only (no link).
-struct FitnessChartView: View {
-  let snapshot: WidgetSnapshot?
-  let palette: WidgetPalette
-  @ScaledMetric(relativeTo: WidgetTheme.TypeStep.caption.style)
-  private var axisScaled = WidgetTheme.TypeStep.caption.size
-  private var axisFontSize: CGFloat { WidgetTheme.TypeStep.caption.capped(axisScaled) }
-
-  var body: some View {
-    GeometryReader { geo in
-      let fitness = snapshot?.sparklines.fitness ?? []
-      let fatigue = snapshot?.sparklines.fatigue ?? []
-      let all = fitness + fatigue
-      if fitness.count >= 2, let rawMin = all.min(), let rawMax = all.max() {
-        let plot = ChartPlot(
-          size: geo.size, rawMin: rawMin, rawMax: rawMax, axisFontSize: axisFontSize)
-        ChartAxis(plot: plot, palette: palette)
-        if fatigue.count >= 2 {
-          ChartLine(
-            values: fatigue, plot: plot, color: palette.chartFatigue, lineWidth: 1,
-            dash: WidgetTheme.Chart.fatigueDash)
-        }
-        ChartLine(values: fitness, plot: plot, color: palette.chartFitness, lineWidth: 1.5)
-        .widgetAccentable()
-      }
-    }
-  }
-}
-
-// Single-series variant (HRV): one line with a faint fill, same axis rail.
-struct SingleTrendChart: View {
+// One series on the scale the snapshot gives it: the axis rail, the line and a dot on today. No
+// fill, since the scale does not start at zero. The system redacts the axis values, which are
+// text, but not the line, so a private series draws the axis alone on a locked phone.
+struct ScaledTrendChart: View {
   let values: [Double]
+  let scale: ChartScale?
   let color: Color
   let palette: WidgetPalette
+  var isPrivate = false
   @ScaledMetric(relativeTo: WidgetTheme.TypeStep.caption.style)
   private var axisScaled = WidgetTheme.TypeStep.caption.size
   private var axisFontSize: CGFloat { WidgetTheme.TypeStep.caption.capped(axisScaled) }
@@ -350,34 +326,22 @@ struct SingleTrendChart: View {
 
   var body: some View {
     GeometryReader { geo in
-      if values.count >= 2, let rawMin = values.min(), let rawMax = values.max() {
-        let plot = ChartPlot(
-          size: geo.size, rawMin: rawMin, rawMax: rawMax, axisFontSize: axisFontSize)
+      if values.count >= 2, let scale {
+        let plot = ChartPlot(size: geo.size, scale: scale, axisFontSize: axisFontSize)
         ChartAxis(plot: plot, palette: palette)
-        // The system redacts the axis values, which are text, but not the line or its fill, so a
-        // locked phone draws the axis alone.
-        if !redactionReasons.contains(.privacy) {
-          FillPath(values: values, plot: plot, color: color)
+        if !(isPrivate && redactionReasons.contains(.privacy)) {
           ChartLine(values: values, plot: plot, color: color, lineWidth: 1.5)
+            .widgetAccentable()
+          if let last = values.last, let x = plot.xPositions(values.count).last {
+            Circle()
+              .fill(color)
+              .frame(width: 5, height: 5)
+              .position(x: x, y: plot.yOf(last))
+              .widgetAccentable()
+          }
         }
       }
     }
-  }
-}
-
-private struct FillPath: View {
-  let values: [Double]
-  let plot: ChartPlot
-  let color: Color
-
-  var body: some View {
-    let xs = plot.xPositions(values.count)
-    let ys = values.map { plot.yOf($0) }
-    var path = monotonePath(xs: xs, ys: ys)
-    path.addLine(to: CGPoint(x: xs[xs.count - 1], y: plot.bottom))
-    path.addLine(to: CGPoint(x: xs[0], y: plot.bottom))
-    path.closeSubpath()
-    return path.fill(color.opacity(0.15))
   }
 }
 
@@ -469,6 +433,25 @@ enum SnapshotAge {
     }
   }
 
+  /// The age line as it reads, and as it reads when stale, for the size rule to measure. The stale
+  /// words are nil while the line is fresh.
+  static func words(_ snapshot: WidgetSnapshot?, now: Date, locale: Locale)
+    -> (age: String, stale: String?)
+  {
+    guard let snapshot else { return ("", nil) }
+    if let demo = snapshot.display.demoLabel { return (demo, nil) }
+    let label = snapshot.display.dataAsOfLabel
+    let seconds = label != nil ? (snapshot.dataAsOf ?? 0) : snapshot.generatedAt
+    guard seconds > 0 else { return (label ?? "", nil) }
+    let prefix = label.map { $0 + " · " } ?? ""
+    if isStale(since: seconds, now: now) {
+      let date = Date(timeIntervalSince1970: seconds)
+        .formatted(.dateTime.month(.abbreviated).day().hour().minute().locale(locale))
+      return (prefix + date, prefix + date)
+    }
+    return (prefix + text(span(since: seconds, now: now), locale: locale), nil)
+  }
+
   /// Every moment strictly between `start` and `end` at which the age line's
   /// words change: each minute of the first hour, each hour after, and the
   /// moment the snapshot turns stale. The timeline carries an entry at each,
@@ -520,6 +503,9 @@ struct SnapshotAgeLine: View {
   @Environment(\.locale) private var locale
   let snapshot: WidgetSnapshot?
   let palette: WidgetPalette
+  /// The lines a long stale date may take before it is fitted: one, or two where the size rule
+  /// gave the age two.
+  var lines = 1
 
   private func when(_ seconds: Double) -> some View {
     let now = snapshotNow ?? Date()
@@ -543,7 +529,7 @@ struct SnapshotAgeLine: View {
       // The sample library is composed afresh for every write, so it has no age
       // to report and the line carries the words that say it is not the
       // athlete's own.
-      Text(demo).measuredText("demo label").modifier(AgeLineStyle(palette: palette))
+      Text(demo).measuredText("demo label").modifier(AgeLineStyle(palette: palette, lines: lines))
     } else if let label = snapshot?.display.dataAsOfLabel {
       if let seconds = snapshot?.dataAsOf, seconds > 0 {
         HStack(spacing: 0) {
@@ -553,12 +539,12 @@ struct SnapshotAgeLine: View {
             .measuredText("age separator")
           when(seconds)
         }
-        .modifier(AgeLineStyle(palette: palette))
+        .modifier(AgeLineStyle(palette: palette, lines: lines))
       } else {
-        Text(label).measuredText("age label").modifier(AgeLineStyle(palette: palette))
+        Text(label).measuredText("age label").modifier(AgeLineStyle(palette: palette, lines: lines))
       }
     } else if let seconds = snapshot?.generatedAt, seconds > 0 {
-      when(seconds).modifier(AgeLineStyle(palette: palette))
+      when(seconds).modifier(AgeLineStyle(palette: palette, lines: lines))
     }
   }
 }
@@ -567,12 +553,13 @@ struct SnapshotAgeLine: View {
 /// clock is wider than a small widget at the largest text sizes.
 private struct AgeLineStyle: ViewModifier {
   let palette: WidgetPalette
+  var lines = 1
 
   func body(content: Content) -> some View {
     content
       .widgetFont(.caption, shrinks: true)
       .foregroundColor(palette.textSecondary)
-      .lineLimit(1)
+      .lineLimit(lines)
   }
 }
 
@@ -596,107 +583,416 @@ struct KeyDot: View {
   }
 }
 
-/// The in-app summary card at one size: the hero with its line and chart, the supporting row,
-/// and at Large six weeks of form over its zones. The latest activity and its impact belong to
-/// the Last activity widget and are not drawn here.
+/// The in-app summary card at one size. Every height comes from `SummarySizeRule` for the box
+/// the widget is drawn in: the headline with its name on a line of its own and its change beside
+/// the number, the plots each drawn at exactly the height the rule gives them, and at Medium and
+/// Large the list of rows beside them. The latest activity and its impact belong to the Last
+/// activity widget and are not drawn here.
 struct SummaryWidgetView: View {
+  @Environment(\.snapshotNow) private var snapshotNow
+  @Environment(\.locale) private var locale
+  @ScaledMetric(relativeTo: WidgetTheme.TypeStep.caption.style) private var textProbe: CGFloat = 10
   let snapshot: WidgetSnapshot?
   let palette: WidgetPalette
   let size: SummarySize
   let placement: SummaryPlacement
 
+  /// The reader's text size as a multiple of the default, held to the cap the figures follow.
+  private var textScale: Double {
+    min(Double(textProbe) / 10, Double(WidgetTheme.maxTextScale))
+  }
+
   var body: some View {
     if let snapshot, !WidgetSnapshot.isEmpty(snapshot) {
       let content = SummaryWidgetModel.content(snapshot, placement: placement, size: size)
-      let formZone = snapshot.metrics.form.zone
-      switch size {
-      case .small:
-        VStack(alignment: .leading, spacing: 2) {
-          SummaryHero(
-            content: content, palette: palette, formZone: formZone,
-            valueStep: .hero)
-          Spacer(minLength: 2)
-          SummaryChartView(kind: content.chart, snapshot: snapshot, palette: palette)
-            .frame(height: 40)
-          SnapshotAgeLine(snapshot: snapshot, palette: palette)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .widgetPadding(WidgetTheme.Layout.padding)
-      case .medium, .large:
-        card(content, snapshot, formZone)
-          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-          .widgetPadding(WidgetTheme.Layout.padding)
+      GeometryReader { box in
+        card(content, snapshot, box.size)
+          .frame(width: box.size.width, height: box.size.height, alignment: .topLeading)
       }
+      .widgetPadding(WidgetTheme.Layout.padding)
     } else {
       EmptyWidgetView(palette: palette)
     }
   }
 
-  /// The medium and large card: the hero beside its chart, or at Large the hero with the rest of
-  /// training load on its line and the chart across the card under them, then the supporting row,
-  /// at Large the form chart, and the age row. A medium box has no height for a second line under
-  /// the age, so there the refresh link stays beside it.
-  private func card(
-    _ content: SummaryContent, _ snapshot: WidgetSnapshot, _ formZone: String?
-  ) -> some View {
-    VStack(alignment: .leading, spacing: 6) {
-      if size == .large {
-        HStack(alignment: .top, spacing: WidgetTheme.Layout.gap) {
-          SummaryHero(
-            content: content, palette: palette, formZone: formZone,
-            valueStep: .metric)
-          ForEach(content.trainingLoad, id: \.entry.id) { reading in
-            SummaryLoadReading(reading: reading, palette: palette, formZone: formZone)
-          }
-          Spacer(minLength: 0)
+  /// The box the size rule reads is the widget's own: the room inside the margin, and the margin.
+  @ViewBuilder
+  private func card(_ content: SummaryContent, _ snapshot: WidgetSnapshot, _ inner: CGSize)
+    -> some View
+  {
+    let margin = Double(2 * WidgetTheme.Layout.padding)
+    let age = SnapshotAge.words(snapshot, now: snapshotNow ?? Date(), locale: locale)
+    let g = SummaryWidgetModel.geometry(
+      content, width: Double(inner.width) + margin, height: Double(inner.height) + margin,
+      fontScale: textScale, age: age.age, stale: age.stale)
+    let parts = SummaryParts(
+      content: content, snapshot: snapshot, palette: palette, geometry: g, scale: textScale)
+    switch size {
+    case .small: parts.square
+    case .medium: parts.wide
+    case .large: parts.large
+    }
+  }
+}
+
+/// The pieces of the Summary card for one box, drawn at the heights its geometry gives.
+private struct SummaryParts {
+  let content: SummaryContent
+  let snapshot: WidgetSnapshot
+  let palette: WidgetPalette
+  let geometry: SummaryGeometry
+  let scale: Double
+
+  private var g: SummaryGeometry { geometry }
+  private var gap: CGFloat { CGFloat(SummarySizeRule.gap) }
+  private var formZone: String? { snapshot.metrics.form.zone }
+  private func points(_ value: Double) -> CGFloat { CGFloat(value) }
+
+  // MARK: sizes
+
+  /// The square: name, number with its change, the plot, then the age.
+  @ViewBuilder
+  var square: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      HStack(alignment: .top, spacing: 8) {
+        VStack(alignment: .leading, spacing: 0) {
+          nameLine(withAge: g.ageUp, lines: g.ageLines)
+          headline
         }
-        chart(content, snapshot)
-          .frame(height: 56)
-      } else {
-        HStack(alignment: .top, spacing: WidgetTheme.Layout.gap) {
-          SummaryHero(
-            content: content, palette: palette, formZone: formZone,
-            valueStep: .metric)
-            .frame(maxWidth: .infinity, alignment: .leading)
-          chart(content, snapshot)
-            .frame(height: 48)
+        if g.formBeside, let form = content.row("form") {
+          Spacer(minLength: 0)
+          FormBeside(row: form, palette: palette, formZone: formZone)
         }
       }
-      Divider().background(palette.border)
-      // With no form chart under it the row takes the height left, which costs no second gap
-      // as a spacer would.
-      SummarySupportingRow(
-        entries: content.supporting, palette: palette, formZone: formZone)
-        .frame(maxHeight: content.formZones == nil ? .infinity : nil, alignment: .top)
-      if let zones = content.formZones {
-        Divider().background(palette.border)
-        VStack(alignment: .leading, spacing: 2) {
-          if let caption = content.formCaption {
-            FormCaptionRow(caption: caption, palette: palette)
-          }
-          FormZoneChartView(chart: zones, palette: palette)
-            .frame(maxHeight: .infinity)
-        }
-        .spoken("form chart", snapshot.display.chartLabels?.form)
-        .frame(maxHeight: .infinity)
+      if g.plot > 0 {
+        heroPlot(height: g.plot).padding(.top, gap)
       }
-      HStack(spacing: 4) {
-        SnapshotAgeRow(
-          snapshot: snapshot, palette: palette, hasRoom: true, oneLine: size == .medium)
-        if let record = content.record {
-          Spacer(minLength: 0)
-          SummaryRecordButton(url: record, label: snapshot.display.recordLabel)
+      switch g.fatigue {
+      case .plot:
+        fatiguePlot(height: g.fatiguePlot).padding(.top, gap)
+      case .row:
+        fatigueNumber(height: 15 * scale).padding(.top, gap)
+      default:
+        EmptyView()
+      }
+      Spacer(minLength: 0)
+      if !g.ageUp {
+        HStack(alignment: .top, spacing: 8) {
+          SnapshotAgeLine(snapshot: snapshot, palette: palette, lines: g.ageLines)
+          if g.fatigue == .foot {
+            Spacer(minLength: 0)
+            fatigueNumber(height: 15 * scale)
+          }
         }
+        .padding(.top, gap)
       }
     }
   }
 
-  /// The hero's chart with its legend, as wide as the card leaves it.
-  private func chart(_ content: SummaryContent, _ snapshot: WidgetSnapshot) -> some View {
-    SummaryChartView(
-      kind: content.chart, caption: content.chartCaption, snapshot: snapshot, palette: palette
-    )
-    .frame(maxWidth: .infinity)
+  /// The wide row: the headline and its plot on the left, the list on the right.
+  @ViewBuilder
+  var wide: some View {
+    if g.plot == 0 && content.chart == .none {
+      VStack(alignment: .leading, spacing: gap) {
+        HStack(alignment: .top, spacing: 8) {
+          VStack(alignment: .leading, spacing: 0) {
+            nameLine(withAge: false, lines: 1)
+            headline
+          }
+          Spacer(minLength: 0)
+          actions
+        }
+        HStack(alignment: .top, spacing: points(g.gap == 0 ? 14 : g.gap)) {
+          list(g.rows, width: points(g.left))
+          list(g.rowsRight, width: points(g.left))
+        }
+        Spacer(minLength: 0)
+      }
+    } else {
+      HStack(alignment: .top, spacing: points(g.gap)) {
+        VStack(alignment: .leading, spacing: 0) {
+          nameLine(withAge: false, lines: 1)
+          headline
+          if g.plot > 0 {
+            heroPlot(height: g.plot).padding(.top, gap)
+          }
+          Spacer(minLength: 0)
+        }
+        .frame(width: points(g.left), alignment: .topLeading)
+        VStack(alignment: .leading, spacing: 0) {
+          if g.fatigue == .plot {
+            fatiguePlot(height: g.fatiguePlot).padding(.bottom, gap)
+          }
+          list(g.rows, width: points(g.right))
+          Spacer(minLength: 0)
+          actions.frame(height: points(SummarySizeRule.actionsHeight))
+        }
+        .frame(width: points(g.right), alignment: .topLeading)
+      }
+    }
+  }
+
+  /// The large card: fitness's plot over fatigue's, and on the right the figures, form's row and
+  /// six weeks of form over its zones, with the age and the record button along the bottom.
+  @ViewBuilder
+  var large: some View {
+    VStack(alignment: .leading, spacing: gap) {
+      if g.oneColumn {
+        oneColumn
+      } else {
+        HStack(alignment: .top, spacing: points(g.gap)) {
+          VStack(alignment: .leading, spacing: 0) {
+            nameLine(withAge: false, lines: 1)
+            headline
+            if g.plot > 0 {
+              heroPlot(height: g.plot).padding(.top, gap)
+            }
+            if g.fatigue == .plot {
+              fatiguePlot(height: g.fatiguePlot).padding(.top, gap)
+            } else {
+              fatigueNumber(height: 15 * scale)
+            }
+            Spacer(minLength: 0)
+          }
+          .frame(width: points(g.left), alignment: .topLeading)
+          VStack(alignment: .leading, spacing: 0) {
+            list((0..<g.figures).map { "fig\($0)" }, width: points(g.right))
+            formRow
+            if g.formChart > 0, let zones = content.formZones {
+              FormZoneChartView(chart: zones, palette: palette)
+                .frame(height: points(g.formChart))
+                .padding(.top, gap)
+                .spoken("form chart", snapshot.display.chartLabels?.form)
+              if let span = snapshot.display.chartSpans?.form, !span.isEmpty {
+                Text(span)
+                  .measuredText("chart span")
+                  .widgetFont(.caption, shrinks: true)
+                  .foregroundColor(palette.textSecondary)
+                  .lineLimit(1)
+                  .frame(maxWidth: .infinity, alignment: .trailing)
+                  .frame(height: 14 * scale)
+              }
+            }
+            Spacer(minLength: 0)
+          }
+          .frame(width: points(g.right), alignment: .topLeading)
+        }
+      }
+      Spacer(minLength: 0)
+      actions.frame(height: points(SummarySizeRule.actionsHeight))
+    }
+  }
+
+  /// The one-column large layout, for a box under 300 wide. No iPhone or iPad gives the family
+  /// one, so it is drawn plainly.
+  @ViewBuilder
+  private var oneColumn: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      nameLine(withAge: false, lines: 1)
+      headline
+      if g.plot > 0 {
+        heroPlot(height: g.plot).padding(.top, gap)
+      }
+      fatigueNumber(height: 15 * scale)
+      list((0..<g.figures).map { "fig\($0)" }, width: nil)
+      formRow
+      if g.formChart > 0, let zones = content.formZones {
+        FormZoneChartView(chart: zones, palette: palette)
+          .frame(height: points(g.formChart))
+          .spoken("form chart", snapshot.display.chartLabels?.form)
+      }
+    }
+  }
+
+  // MARK: headline
+
+  /// The name on a line of its own, with the age beside it where the size rule moved it up.
+  private func nameLine(withAge: Bool, lines: Int) -> some View {
+    HStack(spacing: 8) {
+      Text(content.heroName.uppercased())
+        .measuredText("hero label")
+        .widgetFont(.label, shrinks: true)
+        .foregroundColor(palette.textSecondary)
+        .lineLimit(1)
+      if withAge {
+        Spacer(minLength: 0)
+        SnapshotAgeLine(snapshot: snapshot, palette: palette, lines: lines)
+      }
+    }
+    .frame(height: 15 * scale, alignment: .leading)
+  }
+
+  /// The number at a fixed 32 points, with its change beside it in the snapshot's words, or under
+  /// it where there is no room beside. No arrow: the change over the plot's days says which way.
+  private var headline: some View {
+    let hero = content.hero
+    let isPrivate = SummaryWidgetModel.isPrivate(hero.id)
+    return VStack(alignment: .leading, spacing: 0) {
+      HStack(alignment: .center, spacing: 8) {
+        Text(hero.value)
+          .measuredText("hero value")
+          .widgetFont(size: 32, weight: .bold)
+          .foregroundColor(palette.textPrimary)
+          .lineLimit(1)
+          .privacySensitive(isPrivate)
+          .widgetAccentable()
+        if g.changeBeside, let change = content.change {
+          VStack(alignment: .leading, spacing: 0) {
+            Text(change.short)
+              .measuredText("hero change")
+              .widgetFont(.label, weight: .bold, shrinks: true)
+              .foregroundColor(palette.textPrimary)
+              .lineLimit(1)
+              .privacySensitive(isPrivate)
+            if g.period, let period = content.period {
+              Text(period)
+                .measuredText("hero period")
+                .widgetFont(.caption, shrinks: true)
+                .foregroundColor(palette.textSecondary)
+                .lineLimit(1)
+            }
+          }
+        }
+      }
+      .frame(height: points(g.numberLine), alignment: .leading)
+      if !g.changeBeside, let change = content.change {
+        Text(change.words)
+          .measuredText("hero change")
+          .widgetFont(.label, weight: .semibold, shrinks: true)
+          .foregroundColor(palette.textPrimary)
+          .lineLimit(1)
+          .frame(height: 15 * scale, alignment: .leading)
+          .privacySensitive(isPrivate)
+      }
+    }
+    .spoken("hero", SummaryWidgetModel.heroSpoken(content), otherwise: .combine)
+  }
+
+  // MARK: plots
+
+  /// The headline's plot at exactly its height. Where the snapshot carries no change, the days it
+  /// spans are printed near it.
+  @ViewBuilder
+  private func heroPlot(height: Double) -> some View {
+    let labels = snapshot.display.metricLabels
+    switch content.chart {
+    case .none:
+      EmptyView()
+    case .fitness:
+      plotFrame(height) {
+        ScaledTrendChart(
+          values: content.chartLine, scale: content.chartScale, color: palette.chartFitness,
+          palette: palette)
+      }
+      .spoken("chart", limits(labels.fitness) ?? snapshot.display.chartLabels?.fitness)
+    case .hrv:
+      plotFrame(height) {
+        ScaledTrendChart(
+          values: content.chartLine, scale: content.chartScale, color: palette.primary,
+          palette: palette, isPrivate: true)
+          .privacySensitive()
+      }
+      .spoken("chart", limits(labels.hrv) ?? snapshot.display.chartLabels?.hrv)
+    case .form:
+      if let zones = content.heroZones {
+        plotFrame(height) { FormZoneChartView(chart: zones, palette: palette) }
+          .spoken("chart", snapshot.display.chartLabels?.form)
+      }
+    }
+  }
+
+  private func limits(_ metric: String) -> String? {
+    content.chartScale.map { SummaryWidgetModel.plotSpoken(metric, $0) }
+  }
+
+  private func plotFrame(_ height: Double, @ViewBuilder _ plot: () -> some View) -> some View {
+    plot()
+      .frame(height: points(height))
+      .overlay(alignment: .topTrailing) {
+        if let span = content.spanNearPlot, !span.isEmpty {
+          Text(span)
+            .measuredText("chart span")
+            .widgetFont(.caption, shrinks: true)
+            .foregroundColor(palette.textSecondary)
+            .lineLimit(1)
+        }
+      }
+  }
+
+  /// Fatigue's plot, labelled with its name and number, on its own scale with both limits printed.
+  @ViewBuilder
+  private func fatiguePlot(height: Double) -> some View {
+    if let fatigue = content.fatigue {
+      VStack(alignment: .leading, spacing: 0) {
+        fatigueNumber(height: 15 * scale)
+        ScaledTrendChart(
+          values: fatigue.line, scale: fatigue.scale, color: palette.chartFatigue, palette: palette
+        )
+        .frame(height: points(height))
+        .spoken("fatigue chart", SummaryWidgetModel.plotSpoken(content.fatigueLabel, fatigue.scale))
+      }
+    }
+  }
+
+  /// Fatigue's name and number on one line.
+  private func fatigueNumber(height: Double) -> some View {
+    HStack(spacing: 4) {
+      KeyDot(color: palette.fatigue)
+      Text(content.fatigueLabel)
+        .measuredText("fatigue label")
+        .widgetFont(.caption, shrinks: true)
+        .foregroundColor(palette.textSecondary)
+        .lineLimit(1)
+      Text(content.fatigueValue)
+        .measuredText("fatigue value")
+        .widgetFont(.label, weight: .semibold, shrinks: true)
+        .foregroundColor(palette.textPrimary)
+        .lineLimit(1)
+    }
+    .frame(height: points(height), alignment: .leading)
+    .spoken("fatigue", "\(content.fatigueLabel) \(content.fatigueValue)", otherwise: .combine)
+  }
+
+  // MARK: list
+
+  /// The rows by id in the order the rule gives them, at the height it gives a plain row.
+  @ViewBuilder
+  private func list(_ ids: [String], width: CGFloat?) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      ForEach(Array(ids.enumerated()), id: \.offset) { _, id in
+        if let row = content.row(id) {
+          SummaryListRow(
+            row: row, palette: palette, formZone: formZone, big: g.bigRows,
+            height: points(g.row), zonedHeight: 29 * scale)
+        }
+      }
+    }
+    .frame(width: width, alignment: .topLeading)
+  }
+
+  /// Form's row at the head of the large card's right column, which a form headline draws from
+  /// its own reading.
+  @ViewBuilder
+  private var formRow: some View {
+    let row =
+      content.row("form")
+      ?? SummaryRow(id: "form", entry: content.hero, caption: content.heroLine)
+    if content.hero.id == "form" || content.row("form") != nil {
+      SummaryListRow(
+        row: row, palette: palette, formZone: formZone, big: g.bigRows,
+        height: points(g.row), zonedHeight: 29 * scale)
+    }
+  }
+
+  /// The age, with refresh, and the record button.
+  private var actions: some View {
+    HStack(spacing: 4) {
+      SnapshotAgeRow(snapshot: snapshot, palette: palette, hasRoom: true, oneLine: true)
+      if let record = content.record {
+        Spacer(minLength: 0)
+        SummaryRecordButton(url: record, label: snapshot.display.recordLabel)
+      }
+    }
   }
 }
 
@@ -729,83 +1025,88 @@ private struct SummaryRecordButton: View {
   }
 }
 
-private struct SummaryHero: View {
-  let content: SummaryContent
+/// One row of the list beside the plot: the measure's label and its value on a line, with its key
+/// dot and its arrow, and form's zone in words under it. A translated label gives way before the
+/// value does.
+private struct SummaryListRow: View {
+  let row: SummaryRow
   let palette: WidgetPalette
   let formZone: String?
-  let valueStep: WidgetTheme.TypeStep
+  /// Rows draw their value at the value step rather than the label step.
+  let big: Bool
+  /// A plain row's height, and the height of a row with its zone under it.
+  let height: CGFloat
+  let zonedHeight: CGFloat
 
   var body: some View {
-    let hero = content.hero
-    let key = palette.keyColor(hero.colorKey, formZone: formZone)
-    VStack(alignment: .leading, spacing: 2) {
-      VStack(alignment: .leading, spacing: 2) {
-        Text(hero.label.uppercased())
-          .measuredText("hero label")
-          .widgetFont(.label, shrinks: true)
+    let entry = row.entry
+    let key = palette.keyColor(entry.colorKey, formZone: formZone)
+    let caption = row.caption.flatMap { $0.isEmpty ? nil : $0 }
+    VStack(alignment: .leading, spacing: 0) {
+      HStack(spacing: 4) {
+        if let key {
+          KeyDot(color: key)
+        }
+        Text(entry.label)
+          .measuredText("metric label")
+          .widgetFont(.caption, shrinks: true)
           .foregroundColor(palette.textSecondary)
           .lineLimit(1)
-        HStack(spacing: 4) {
-          if let key {
-            KeyDot(color: key)
-          }
-          Text(hero.value)
-            .measuredText("hero value")
-            .widgetFont(valueStep, weight: .bold, shrinks: true)
-            .foregroundColor(palette.textPrimary)
-            .lineLimit(1)
-            .privacySensitive(SummaryWidgetModel.isPrivate(hero.id))
-            .widgetAccentable()
-          Image(systemName: trendSymbol(hero.trendDir, hero.verdict))
-            .widgetFont(.label, weight: .bold)
-            .foregroundColor(trendColor(hero.verdict, palette))
-            .unspoken()
-            .privacySensitive(SummaryWidgetModel.isPrivate(hero.id))
-        }
-      }
-      .spoken("hero", hero.spoken, otherwise: .combine)
-      if let line = content.heroLine, !line.isEmpty {
-        Text(line)
-          .measuredText("hero line")
-          .widgetFont(.caption, weight: .semibold)
+        Spacer(minLength: 4)
+        Text(entry.value)
+          .measuredText("metric value")
+          .widgetFont(big ? .value : .label, weight: .semibold, shrinks: true)
           .foregroundColor(palette.textPrimary)
           .lineLimit(1)
+          .privacySensitive(SummaryWidgetModel.isPrivate(entry.id))
+        Image(systemName: trendSymbol(entry.trendDir, entry.verdict))
+          .widgetFont(.caption, weight: .bold)
+          .foregroundColor(trendColor(entry.verdict, palette))
+          .unspoken()
+          .privacySensitive(SummaryWidgetModel.isPrivate(entry.id))
+      }
+      .frame(height: height)
+      // The caption is the form zone in words, which the metric's spoken label leaves out, so it
+      // stays a text of its own.
+      if let caption {
+        Text(caption)
+          .measuredText("metric caption")
+          .widgetFont(.caption, weight: .semibold, shrinks: true)
+          .foregroundColor(palette.textPrimary)
+          .lineLimit(1)
+          .frame(height: max(0, zonedHeight - height), alignment: .topLeading)
       }
     }
+    .spoken("metric", entry.spoken, otherwise: .combine)
   }
 }
 
-/// One reading of training load on the hero's line: its label over its key dot and value, as a
-/// supporting entry draws it, and Form's zone in words under it. A translated label wraps to a
-/// second line rather than be cut short.
-private struct SummaryLoadReading: View {
-  let reading: SummarySupporting
+/// Form and its zone at the right of the square's headline, where the box is wide enough.
+private struct FormBeside: View {
+  let row: SummaryRow
   let palette: WidgetPalette
   let formZone: String?
 
   var body: some View {
-    let entry = reading.entry
-    VStack(alignment: .leading, spacing: 2) {
-      VStack(alignment: .leading, spacing: 2) {
-        Text(entry.label)
-          .measuredText("load label")
-          .widgetFont(.caption, shrinks: true)
-          .foregroundColor(palette.textSecondary)
-          .lineLimit(2)
-        HStack(spacing: 3) {
-          if let key = palette.keyColor(entry.colorKey, formZone: formZone) {
-            KeyDot(color: key)
-          }
-          Text(entry.value)
-            .measuredText("load value")
-            .widgetFont(.value, weight: .semibold, shrinks: true)
-            .foregroundColor(palette.textPrimary)
-            .lineLimit(1)
-            .privacySensitive(SummaryWidgetModel.isPrivate(entry.id))
+    let entry = row.entry
+    VStack(alignment: .leading, spacing: 0) {
+      Text(entry.label)
+        .measuredText("metric label")
+        .widgetFont(.label, shrinks: true)
+        .foregroundColor(palette.textSecondary)
+        .lineLimit(1)
+      HStack(spacing: 3) {
+        if let key = palette.keyColor(entry.colorKey, formZone: formZone) {
+          KeyDot(color: key)
         }
+        Text(entry.value)
+          .measuredText("metric value")
+          .widgetFont(.value, weight: .semibold, shrinks: true)
+          .foregroundColor(palette.textPrimary)
+          .lineLimit(1)
       }
-      .spoken("metric", entry.spoken, otherwise: .combine)
-      if let caption = reading.caption, !caption.isEmpty {
+      .frame(height: 24)
+      if let caption = row.caption, !caption.isEmpty {
         Text(caption)
           .measuredText("metric caption")
           .widgetFont(.caption, weight: .semibold, shrinks: true)
@@ -813,216 +1114,7 @@ private struct SummaryLoadReading: View {
           .lineLimit(1)
       }
     }
-  }
-}
-
-/// The chart under the hero: nothing when the placement or the card hides it, or when the
-/// snapshot holds no series for it. A caption under it names its series and the days it spans,
-/// inside the same height.
-private struct SummaryChartView: View {
-  let kind: SummaryChartKind
-  var caption: ChartCaption? = nil
-  let snapshot: WidgetSnapshot
-  let palette: WidgetPalette
-
-  /// The least height the lines are drawn in. A caption that leaves less, in long words or at a
-  /// large text size, is drawn alone: it still names the series and the span.
-  private let plotMinHeight: CGFloat = 16
-
-  var body: some View {
-    switch kind {
-    case .none:
-      EmptyView()
-    case .fitnessForm:
-      plotted(caption) {
-        FitnessChartView(snapshot: snapshot, palette: palette)
-      }
-      .spoken("chart", snapshot.display.chartLabels?.fitness)
-    case .hrv:
-      plotted(caption) {
-        SingleTrendChart(values: snapshot.sparklines.hrv, color: palette.primary, palette: palette)
-          .privacySensitive()
-      }
-      .spoken("chart", snapshot.display.chartLabels?.hrv)
-    }
-  }
-
-  @ViewBuilder
-  private func plotted(_ caption: ChartCaption?, _ plot: () -> some View) -> some View {
-    if let caption {
-      ViewThatFits(in: .vertical) {
-        VStack(alignment: .leading, spacing: 2) {
-          plot().frame(minHeight: plotMinHeight)
-          ChartCaptionRow(caption: caption, palette: palette)
-        }
-        ChartCaptionRow(caption: caption, palette: palette)
-          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-      }
-    } else {
-      plot()
-    }
-  }
-}
-
-/// A short stroke drawn as a chart line is, dashed alike, so a legend entry reads as its line
-/// without its colour.
-private struct LegendStroke: View {
-  let color: Color
-  var dash: [CGFloat] = []
-
-  var body: some View {
-    Path { p in
-      p.move(to: CGPoint(x: 1, y: 3))
-      p.addLine(to: CGPoint(x: 11, y: 3))
-    }
-    .stroke(color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: dash))
-    .frame(width: 12, height: 6)
-  }
-}
-
-/// The chart's series, fitness solid and fatigue dashed as their lines are, and the days it spans:
-/// on one line where it fits, else the span under the series, else each on a line of its own.
-private struct ChartCaptionRow: View {
-  let caption: ChartCaption
-  let palette: WidgetPalette
-
-  var body: some View {
-    ViewThatFits(in: .horizontal) {
-      HStack(spacing: 6) {
-        HStack(spacing: 6) { series }
-        Spacer(minLength: 0)
-        span
-      }
-      VStack(alignment: .leading, spacing: 1) {
-        HStack(spacing: 6) { series }
-        span
-      }
-      VStack(alignment: .leading, spacing: 1) {
-        series
-        span
-      }
-    }
-  }
-
-  private var series: some View {
-    ForEach(Array(caption.series.enumerated()), id: \.offset) { index, name in
-      HStack(spacing: 3) {
-        if index == 0 {
-          LegendStroke(color: palette.chartFitness)
-            .widgetAccentable()
-        } else {
-          LegendStroke(color: palette.chartFatigue, dash: WidgetTheme.Chart.fatigueDash)
-        }
-        Text(name)
-          .measuredText("chart series")
-          .widgetFont(.caption, shrinks: true)
-          .foregroundColor(palette.textSecondary)
-          .lineLimit(1)
-      }
-    }
-  }
-
-  @ViewBuilder
-  private var span: some View {
-    if let span = caption.span, !span.isEmpty {
-      Text(span)
-        .measuredText("chart span")
-        .widgetFont(.caption, shrinks: true)
-        .foregroundColor(palette.textSecondary)
-        .lineLimit(1)
-    }
-  }
-}
-
-/// The form chart's name, the zone today sits in and the days it spans, over the chart.
-private struct FormCaptionRow: View {
-  let caption: FormChartCaption
-  let palette: WidgetPalette
-
-  var body: some View {
-    HStack(spacing: 6) {
-      Text(caption.title.uppercased())
-        .measuredText("form chart title")
-        .widgetFont(.caption, shrinks: true)
-        .foregroundColor(palette.textSecondary)
-        .lineLimit(1)
-      if let zone = caption.zone {
-        Text(zone)
-          .measuredText("form chart zone")
-          .widgetFont(.caption, weight: .semibold, shrinks: true)
-          .foregroundColor(palette.textPrimary)
-          .lineLimit(1)
-      }
-      Spacer(minLength: 0)
-      if let span = caption.span, !span.isEmpty {
-        Text(span)
-          .measuredText("chart span")
-          .widgetFont(.caption, shrinks: true)
-          .foregroundColor(palette.textSecondary)
-          .lineLimit(1)
-      }
-    }
-  }
-}
-
-/// Up to four metrics side by side, split by dividers. The Form entry names its zone under its
-/// value, which its key dot alone would carry.
-private struct SummarySupportingRow: View {
-  let entries: [SummarySupporting]
-  let palette: WidgetPalette
-  let formZone: String?
-
-  var body: some View {
-    let captioned = entries.contains { $0.caption?.isEmpty == false }
-    HStack(spacing: 0) {
-      ForEach(Array(entries.enumerated()), id: \.offset) { index, supporting in
-        let entry = supporting.entry
-        let key = palette.keyColor(entry.colorKey, formZone: formZone)
-        if index > 0 {
-          Divider().background(palette.border)
-        }
-        VStack(alignment: .leading, spacing: 2) {
-          VStack(alignment: .leading, spacing: 2) {
-            Text(entry.label)
-              .measuredText("metric label")
-              .widgetFont(.caption, shrinks: true)
-              .foregroundColor(palette.textSecondary)
-              .lineLimit(1)
-            HStack(spacing: 3) {
-              if let key {
-                KeyDot(color: key)
-              }
-              Text(entry.value)
-                .measuredText("metric value")
-                .widgetFont(.value, weight: .semibold, shrinks: true)
-                .foregroundColor(palette.textPrimary)
-                .lineLimit(1)
-                .privacySensitive(SummaryWidgetModel.isPrivate(entry.id))
-              Image(systemName: trendSymbol(entry.trendDir, entry.verdict))
-                .widgetFont(.caption, weight: .bold)
-                .foregroundColor(trendColor(entry.verdict, palette))
-                .unspoken()
-                .privacySensitive(SummaryWidgetModel.isPrivate(entry.id))
-            }
-          }
-          // The caption is the form zone in words, which the metric's spoken label leaves out,
-          // so it stays a text of its own.
-          .spoken("metric", entry.spoken, otherwise: .combine)
-          if let caption = supporting.caption, !caption.isEmpty {
-            Text(caption)
-              .measuredText("metric caption")
-              .widgetFont(.caption, weight: .semibold, shrinks: true)
-              .foregroundColor(palette.textPrimary)
-              .lineLimit(1)
-          }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 6)
-      }
-    }
-    .frame(
-      height: captioned
-        ? WidgetTheme.Layout.supportingRowCaptioned : WidgetTheme.Layout.supportingRow)
+    .spoken("metric", entry.spoken, otherwise: .combine)
   }
 }
 

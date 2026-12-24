@@ -23,6 +23,7 @@ import { liveFigures } from '@/features/recording/lib/recordingClock';
 import { FfiFocusPhase, type FfiFocusState } from 'veloqrs';
 import { sessionGuidanceCue } from '@/features/recording/lib/guidanceCue';
 import { endRecordingSession } from '@/features/recording/lib/endRecordingSession';
+import { endStrengthSession } from '@/features/recording/lib/endStrengthSession';
 import { formatRecordingSpeed } from '@/features/recording/lib/formatRecordingSpeed';
 import { movingMsAt, useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import {
@@ -42,14 +43,15 @@ const log = debug.create('RecordingNotification');
  */
 export const TRACE_POINT_CAP = 160;
 
-export type RecordingNotificationAction = 'pause' | 'resume' | 'lap' | 'stop';
+/** `finishLift` ends the live lift, which only a lift's notification carries. */
+export type RecordingNotificationAction = 'pause' | 'resume' | 'lap' | 'stop' | 'finishLift';
 
 export interface RecordingNotificationPayload {
   status: 'recording' | 'paused';
   title: string;
   body: string;
   /**
-   * The ride this notification belongs to, which is the store's `startTime`.
+   * The ride this notification belongs to, which is the store's `sessionId`.
    * It rides on every button's intent so a press queued against a session that
    * has ended is not replayed into the next one.
    */
@@ -73,6 +75,11 @@ export interface RecordingNotificationPayload {
    * replace. Absent on a ride, which waits for its service's.
    */
   ownChannel?: string;
+  /**
+   * True when the notification speaks for a service kept up after the workout stopped or paused.
+   * It posts onto that service's notification only, and leaves nothing behind when there is none.
+   */
+  held?: boolean;
   actions: { id: RecordingNotificationAction; label: string }[];
   /** The followed route's off-route line, or null when the ride has none. */
   guidance: string | null;
@@ -156,11 +163,19 @@ export function batteryOptimisationExempt(): boolean | null {
  * the rider returns. The ride's own notification is posted over the service's,
  * the same as for the location service. False where the module is absent.
  */
-export function startIndoorRecordingService(): boolean {
+export function startIndoorRecordingService(session?: number): boolean {
   if (!VeloqRecordingNotification?.startIndoorService) return false;
   try {
     const title = i18n.t('recording.backgroundNotificationTitle', 'Recording activity');
-    return VeloqRecordingNotification.startIndoorService(JSON.stringify({ title }));
+    // The service's own notification opens the ride and ends it, so a ride whose own post is
+    // missed can still be reached and finished from the shade.
+    const actions =
+      session == null
+        ? []
+        : [{ id: 'stop', label: i18n.t('recording.controls.finish', 'Finish') as string }];
+    return VeloqRecordingNotification.startIndoorService(
+      JSON.stringify({ title, session: session ?? 0, actions })
+    );
   } catch (e) {
     log.warn('startIndoorRecordingService failed:', e);
     return false;
@@ -212,7 +227,7 @@ interface PayloadOptions {
 type PayloadState = Pick<
   ReturnType<typeof useRecordingStore.getState>,
   'status' | 'activityType' | 'startTime' | 'pausedDuration' | 'streams'
-> & { _pauseStart: number | null };
+> & { _pauseStart: number | null; sessionId?: number | null };
 
 function isLive(status: RecordingStatus): status is 'recording' | 'paused' {
   return status === 'recording' || status === 'paused';
@@ -241,7 +256,7 @@ export function buildRecordingNotificationPayload(
   const elapsedText = formatDuration(movingSeconds);
   return {
     status,
-    session: startTime,
+    session: state.sessionId ?? startTime,
     title: translate('recording.backgroundNotificationTitle', 'Recording activity'),
     body: `${formatDistance(distance, isMetric)} · ${formatRecordingSpeed(state.activityType, avgSpeed, isMetric)}`,
     chronometerBase: now - movingMs,
@@ -272,8 +287,8 @@ export type StrengthNotificationNames = FocusNames;
  * The notification for a live strength session, drawn from the engine's focus
  * state and nothing else. A rest counts down to `restEndsAt` and names the next
  * set, a set names itself with no clock, and a finished session has no
- * notification. The notification has no actions: the session is run on the
- * screen. Times in the state are epoch seconds and the payload's are ms.
+ * notification. Finish stops the lift for review, as Finish on the lift screen does. Times in
+ * the state are epoch seconds and the payload's are ms.
  */
 export function buildStrengthNotificationPayload(
   focus: FfiFocusState | null | undefined,
@@ -302,6 +317,40 @@ export function buildStrengthNotificationPayload(
     running: resting,
     countdown: endsAtMs != null,
     ownChannel: translate('activityTypes.WeightTraining', 'Weight Training'),
+    actions: [{ id: 'finishLift', label: translate('recording.controls.finish', 'Finish') }],
+    guidance: null,
+    vibrate: false,
+    accentColor: recording.light,
+    traceColor: colors.textOnFill,
+    trace: [],
+    interrupted: { channel: '', title: '', body: '' },
+  };
+}
+
+export type HeldStrengthKind = 'paused' | 'review';
+
+/**
+ * What a foreground service kept up after the lift stopped says in its own words. The lift is
+ * paused on the watch or waiting in review, so the notification never reads as still recording,
+ * and a press opens the lift screen, which shows the pause or the review.
+ */
+export function buildHeldStrengthPayload(
+  kind: HeldStrengthKind,
+  options: { translate: FocusTranslate; session: number }
+): RecordingNotificationPayload {
+  const { translate, session } = options;
+  return {
+    status: 'paused',
+    title: translate('activityTypes.WeightTraining', 'Weight Training'),
+    body:
+      kind === 'paused'
+        ? translate('strength.recorder.pausedOnWatch', 'Paused on your watch')
+        : translate('recording.reviewActivity', 'Review activity'),
+    session,
+    chronometerBase: 0,
+    elapsedText: '',
+    running: false,
+    held: true,
     actions: [],
     guidance: null,
     vibrate: false,
@@ -318,18 +367,24 @@ export function buildStrengthNotificationPayload(
  * review, so it goes through `endRecordingSession` rather than repeating them.
  *
  * `session` is the recording the press was posted for, which is the store's
- * `startTime`. The notification outlives the process that drew it, so a press
- * can be queued against a ride that is over and drained into whichever ride is
- * live at the next launch. An action that names a different session is dropped.
+ * `sessionId`, since `startTime` moves when the phone clock is set. The
+ * notification outlives the process that drew it, so a press can be queued
+ * against a ride that is over and drained into whichever ride is live at the
+ * next launch. An action that names a different session is dropped.
  * An action that names none is from a build before the stamp and is applied, so
  * an upgrade does not swallow a press already sitting in the queue.
  */
 export async function applyRecordingNotificationAction(
   action: RecordingNotificationAction,
-  session?: number
+  session?: number,
+  pressedAt?: number
 ): Promise<void> {
+  if (action === 'finishLift') {
+    endStrengthSession(session, pressedAt);
+    return;
+  }
   const store = useRecordingStore.getState();
-  if (session !== undefined && store.startTime !== session) return;
+  if (session !== undefined && store.sessionId !== session) return;
   switch (action) {
     case 'pause':
       pauseRecordingManually();
@@ -341,31 +396,41 @@ export async function applyRecordingNotificationAction(
       store.addLap();
       break;
     case 'stop':
-      await endRecordingSession();
+      await endRecordingSession(pressedAt);
       break;
   }
 }
 
 /**
- * A queued line is `<session>\t<action>`. A line with no tab is from a build
- * before the stamp: it carries no session and is applied rather than dropped,
- * so an upgrade does not swallow a press already in the queue.
+ * A queued line is `<session>\t<action>\t<pressed at, epoch ms>`. The press time is there because
+ * a line can be drained minutes after the press. A line with no time or no tab is from an earlier
+ * build: it carries what it has and is applied rather than dropped, so an upgrade does not
+ * swallow a press already in the queue.
  */
 export function parsePendingAction(line: string): {
   action: string;
   session?: number | undefined;
+  pressedAt?: number | undefined;
 } {
-  const tab = line.indexOf('\t');
-  if (tab === -1) return { action: line };
-  const session = Number(line.slice(0, tab));
+  const parts = line.split('\t');
+  if (parts.length === 1) return { action: line };
+  const session = Number(parts[0]);
+  const pressedAt = parts.length > 2 ? Number(parts[2]) : NaN;
   return {
-    action: line.slice(tab + 1),
+    action: parts[1] ?? '',
     session: Number.isFinite(session) ? session : undefined,
+    ...(Number.isFinite(pressedAt) ? { pressedAt } : {}),
   };
 }
 
 function isAction(value: string): value is RecordingNotificationAction {
-  return value === 'pause' || value === 'resume' || value === 'lap' || value === 'stop';
+  return (
+    value === 'pause' ||
+    value === 'resume' ||
+    value === 'lap' ||
+    value === 'stop' ||
+    value === 'finishLift'
+  );
 }
 
 export function updateRecordingNotification(now = Date.now()): void {
@@ -396,6 +461,27 @@ export function updateRecordingNotification(now = Date.now()): void {
 // The strength notification last posted, so a service that starts later can be given it.
 let lastStrengthPayload: string | null = null;
 
+// A live lift's Finish button is answered by a listener held for as long as its notification is up.
+let releaseLiftActions: (() => void) | null = null;
+
+function holdLiftActions(): void {
+  releaseLiftActions ??= installRecordingNotificationActions();
+}
+
+/**
+ * Answer the Finish button of a lift that is live when the app opens. The press can have been
+ * queued while no process ran, and nothing else drains the queue until the lift screen posts its
+ * notification, so the lift would keep timing. Holding the listener drains it once.
+ */
+export function holdLiveLiftActions(): void {
+  holdLiftActions();
+}
+
+function letGoOfLiftActions(): void {
+  releaseLiftActions?.();
+  releaseLiftActions = null;
+}
+
 /** Post the strength session's notification, or take it down when the session has none. */
 export function updateStrengthNotification(
   focus: FfiFocusState | null | undefined,
@@ -413,13 +499,35 @@ export function updateStrengthNotification(
     });
     if (!payload) {
       lastStrengthPayload = null;
+      letGoOfLiftActions();
       VeloqRecordingNotification.clear();
       return;
     }
+    holdLiftActions();
     lastStrengthPayload = JSON.stringify(payload);
     VeloqRecordingNotification.update(lastStrengthPayload);
   } catch (e) {
     log.warn('updateStrengthNotification failed:', e);
+  }
+}
+
+/**
+ * Say what a service kept up after the lift paused or stopped is for, in place of the countdown.
+ * With no such service nothing is left standing.
+ */
+export function holdStrengthNotification(kind: HeldStrengthKind, session: number): void {
+  if (!VeloqRecordingNotification) return;
+  try {
+    const t = i18n.t as unknown as FocusTranslate;
+    const payload = buildHeldStrengthPayload(kind, {
+      translate: (key, fallback, values) => t(key, fallback, values),
+      session,
+    });
+    lastStrengthPayload = JSON.stringify(payload);
+    letGoOfLiftActions();
+    VeloqRecordingNotification.update(lastStrengthPayload);
+  } catch (e) {
+    log.warn('holdStrengthNotification failed:', e);
   }
 }
 
@@ -435,6 +543,7 @@ export function repostStrengthNotification(): void {
 
 export function clearRecordingNotification(): void {
   lastStrengthPayload = null;
+  letGoOfLiftActions();
   if (!VeloqRecordingNotification) return;
   try {
     VeloqRecordingNotification.clear();
@@ -511,15 +620,16 @@ export function installRecordingNotificationActions(): () => void {
   if (!actionSubscription) {
     try {
       for (const pending of module.drainPendingActions()) {
-        const { action, session } = parsePendingAction(pending);
-        if (isAction(action)) applyRecordingNotificationAction(action, session);
+        const { action, session, pressedAt } = parsePendingAction(pending);
+        if (isAction(action)) applyRecordingNotificationAction(action, session, pressedAt);
       }
     } catch (e) {
       log.warn('drainPendingActions failed:', e);
     }
     actionSubscription = module.addListener('onAction', ({ action, session }) => {
       if (isAction(action)) applyRecordingNotificationAction(action, session);
-      updateRecordingNotification();
+      // A lift's press redraws its own surfaces, and a ride redraw would clear them.
+      if (action !== 'finishLift') updateRecordingNotification();
     });
   }
   actionHolders++;

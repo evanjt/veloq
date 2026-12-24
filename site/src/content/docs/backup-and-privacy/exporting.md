@@ -10,8 +10,10 @@ claims:
     proof: src/i18n/locales/en-GB.json#exportEncryptedDetail
   - says: A decrypted export holds activities as open FIT files and the record as readable JSON, untrimmed, with the home location.
     proof: src/i18n/locales/en-GB.json#decryptedWarning
-  - says: Export waits for the recovery key like a backup does.
-    proof: src/features/settings/components/backup/BackupExport.tsx#BackupExport
+  - says: The export sheet opens whether or not the recovery key is saved. Until the key is saved it offers the decrypted export only, and the encrypted one appears once it is.
+    proof: src/features/settings/components/ExportFormSheet.tsx#ExportFormSheet
+  - says: A decrypted export asks the phone's lock before it is written.
+    proof: src/features/settings/lib/backup/backup.ts#exportRecordBackup
 ---
 
 An export is your whole library in one .zip, made now, by you, to keep or to move.
@@ -20,7 +22,7 @@ Open **{{label backup.sectionExport}}** under **{{label backup.title}}**.
 
 {{walk backup-export}}
 
-Tap **{{label backup.exportBackup}}** and pick a form. If you have not saved your recovery key, the button reads **{{label backup.exportSaveKeyFirst}}** and takes you there.
+Tap **{{label backup.exportBackup}}** and pick a form. The sheet opens whether or not you have saved your recovery key. Until you have, only the decrypted form is offered, and your phone's lock is asked before it is written. The encrypted form appears once you save the key.
 
 ## Encrypted
 

@@ -44,6 +44,10 @@ fn grow(bytes: usize) {
     PEAK.fetch_max(live, Ordering::Relaxed);
 }
 
+#[allow(
+    unsafe_code,
+    reason = "the counting allocator is an unsafe impl of GlobalAlloc"
+)]
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         grow(layout.size());

@@ -45,7 +45,7 @@ export function domainContains(domain: Domain, value: number): boolean {
 }
 
 /** Linear map from `domain` onto `range`. A zero-width domain maps to the range start. */
-export function scaleFor(domain: Domain, range: Domain): (value: number) => number {
+function scaleFor(domain: Domain, range: Domain): (value: number) => number {
   const span = domain[1] - domain[0];
   if (span === 0) return () => range[0];
   return (value) => range[0] + ((value - domain[0]) / span) * (range[1] - range[0]);

@@ -57,7 +57,10 @@ export async function isActivityChannelBlocked(type: string): Promise<boolean> {
  */
 export function openActivityChannelSettings(type: string): void {
   const native = channels();
-  if (!native) return openAppSettings();
+  if (!native) {
+    openAppSettings();
+    return;
+  }
   native.openActivityChannelSettings(type).catch((e: unknown) => {
     log.warn('could not open the channel settings', e);
     openAppSettings();

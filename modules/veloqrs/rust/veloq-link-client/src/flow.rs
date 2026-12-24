@@ -21,6 +21,28 @@ use crate::TOOL;
 use crate::relay::Relay;
 use crate::saved::Saved;
 
+/// What a client calls itself on the phone's prompt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Name {
+    /// A name the caller gives in full, such as the Python binding's.
+    Given(String),
+    /// `{product} on {host}` for this computer, named by [`client_name`] from
+    /// the certificate the run presents.
+    OnThisComputer(&'static str),
+}
+
+impl From<&str> for Name {
+    fn from(name: &str) -> Self {
+        Self::Given(name.to_owned())
+    }
+}
+
+impl From<String> for Name {
+    fn from(name: String) -> Self {
+        Self::Given(name)
+    }
+}
+
 /// What a run needs to know about its machine and its patience.
 pub struct Settings {
     /// The addresses of this computer an offer through the relay names, read
@@ -36,8 +58,8 @@ pub struct Settings {
     pub resolve_stun: fn(&str) -> Option<Stun>,
     /// How long to wait for the phone to join and for a read to answer.
     pub wait: Duration,
-    /// What to call this client on the phone's prompt.
-    pub name: String,
+    /// What to call this client on the phone's prompt, as [`Name`] says.
+    pub name: Name,
     /// The version this client reports.
     pub version: String,
     /// An address the athlete gave for the phone's direct listener. It is tried
@@ -161,14 +183,16 @@ pub fn pair_asking(
             }
         }
     };
-    prove(
+    let (mut saved, connection, hello) = prove(
         connection,
         identity,
         invitation.secret,
         None,
         settings,
         wait,
-    )
+    )?;
+    saved.scope = asked(scope);
+    Ok((saved, connection, hello))
 }
 
 /// Link this computer by a typed code: `show` is handed the code, spelled in
@@ -202,14 +226,21 @@ pub fn pair_by_code(
         None,
         wait,
     )?;
-    prove(
+    let (mut saved, connection, hello) = prove(
         connection,
         identity,
         code_secret(&code),
         Some(scope),
         settings,
         wait,
-    )
+    )?;
+    saved.scope = asked(scope);
+    Ok((saved, connection, hello))
+}
+
+/// The rights in `scope`, as the pairing keeps them.
+fn asked(scope: &[&str]) -> Vec<String> {
+    scope.iter().map(|word| (*word).to_owned()).collect()
 }
 
 /// Seal `offer` for a phone this client is linked to, under the key of the
@@ -384,7 +415,13 @@ fn prove(
         .ok_or_else(|| Error::Answer("no fingerprint".into()))?
         .to_owned();
     let mine = proof(&secret, Role::Browser, &identity.fingerprint(), &phone);
-    let mut prove = json!({ "proof": encode_proof(&mine), "name": settings.name });
+    let name = match &settings.name {
+        Name::Given(name) => name.clone(),
+        Name::OnThisComputer(product) => {
+            client_name(product, host_name().as_deref(), &identity.fingerprint())
+        }
+    };
+    let mut prove = json!({ "proof": encode_proof(&mine), "name": name });
     if let Some(scope) = scope {
         prove["scope"] = json!(scope);
     }
@@ -412,6 +449,7 @@ fn prove(
         secret,
         phone,
         phone_addresses: Vec::new(),
+        scope: Vec::new(),
     };
     saved.keep(&hello);
     Ok((saved, connection, hello))
@@ -690,4 +728,104 @@ pub fn read_library(
         fitness,
         activity,
     })
+}
+
+/// This computer's host name: the `HOSTNAME` or `COMPUTERNAME` variable when one
+/// is set, which overrides the system's name, else the name the system gives.
+/// None when neither reads, or both are blank.
+pub fn host_name() -> Option<String> {
+    ["HOSTNAME", "COMPUTERNAME"]
+        .iter()
+        .find_map(|var| {
+            std::env::var(var)
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+        })
+        .or_else(system_host_name)
+}
+
+#[cfg(unix)]
+fn system_host_name() -> Option<String> {
+    rustix::system::uname()
+        .nodename()
+        .to_str()
+        .ok()
+        .map(str::to_owned)
+}
+
+/// Windows sets `COMPUTERNAME`, which [`host_name`] reads before this is asked.
+#[cfg(not(unix))]
+fn system_host_name() -> Option<String> {
+    None
+}
+
+/// The name this computer gives the phone: `{product} on {host}`, with the host
+/// from [`host_name`]. With no host name, `{product} on a computer` and the
+/// first eight hex digits of the certificate's fingerprint, so two computers
+/// that read no host name get different names unless the eight digits collide.
+pub fn client_name(product: &str, host: Option<&str>, fingerprint: &str) -> String {
+    match host.map(str::trim).filter(|host| !host.is_empty()) {
+        Some(host) => format!("{product} on {host}"),
+        None => format!("{product} on a computer {}", fingerprint_tag(fingerprint)),
+    }
+}
+
+/// The first eight hex digits of a `sha-256 AB:CD:…` fingerprint, lowercase.
+fn fingerprint_tag(fingerprint: &str) -> String {
+    let digest = fingerprint.split_whitespace().last().unwrap_or(fingerprint);
+    digest
+        .chars()
+        .filter(char::is_ascii_hexdigit)
+        .take(8)
+        .collect::<String>()
+        .to_ascii_lowercase()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_computer_with_a_host_name_is_named_by_it() {
+        let identity = Identity::generate().unwrap();
+        assert_eq!(
+            client_name("veloq", Some("bench"), &identity.fingerprint()),
+            "veloq on bench"
+        );
+    }
+
+    #[test]
+    fn a_blank_host_name_is_no_host_name() {
+        let identity = Identity::generate().unwrap();
+        let name = client_name("veloq", Some("  "), &identity.fingerprint());
+        assert_ne!(name, "veloq on   ");
+        assert!(name.starts_with("veloq on a computer "));
+    }
+
+    #[test]
+    fn a_computer_with_no_host_name_is_not_named_a_generic_computer() {
+        let identity = Identity::generate().unwrap();
+        let name = client_name("veloq", None, &identity.fingerprint());
+        assert_ne!(name, "veloq on a computer");
+        assert!(name.starts_with("veloq on a computer "));
+    }
+
+    #[test]
+    fn two_identities_with_no_host_name_get_two_names() {
+        let first = Identity::generate().unwrap();
+        let second = Identity::generate().unwrap();
+        assert_ne!(
+            client_name("veloq", None, &first.fingerprint()),
+            client_name("veloq", None, &second.fingerprint())
+        );
+    }
+
+    #[test]
+    fn one_identity_with_no_host_name_keeps_its_name() {
+        let identity = Identity::generate().unwrap();
+        assert_eq!(
+            client_name("veloq", None, &identity.fingerprint()),
+            client_name("veloq", None, &identity.fingerprint())
+        );
+    }
 }

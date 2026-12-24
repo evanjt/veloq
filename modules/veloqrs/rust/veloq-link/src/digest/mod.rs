@@ -11,6 +11,10 @@
 //! digest of their concatenation, so a caller frames its own fields.
 
 #[cfg(target_vendor = "apple")]
+#[allow(
+    unsafe_code,
+    reason = "CommonCrypto's SHA-256 and HMAC are C functions called through their FFI"
+)]
 mod apple;
 #[cfg(not(target_vendor = "apple"))]
 mod rust;

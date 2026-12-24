@@ -560,6 +560,20 @@ pub(crate) mod laps {
             .collect()
     }
 
+    /// `result` with the copies among its activities named, so a record
+    /// judgement over it takes a copy for the outing it copies.
+    pub(crate) fn with_outings(
+        conn: &Connection,
+        mut result: SectionPerformanceResult,
+    ) -> SectionPerformanceResult {
+        let outings = crate::persistence::ride_identity::outings_among(
+            conn,
+            result.records.iter().map(|r| r.activity_id.as_str()),
+        );
+        result.outing_copies = outings.copies();
+        result
+    }
+
     /// The bests and direction stats over a set of records, which are what
     /// the screen reads beside them. A ranged view passes the records inside
     /// its range, so its bests and averages are of the laps it plots.
@@ -726,7 +740,10 @@ pub(crate) mod pooled {
         };
         let mut portions = laps::portions(conn, section_id, sport_type_filter, rows);
         laps::fill_climb_rates(conn, section_id, &mut portions);
-        laps::performances(distance, portions, |id| laps::activity_meta(conn, id))
+        laps::with_outings(
+            conn,
+            laps::performances(distance, portions, |id| laps::activity_meta(conn, id)),
+        )
     }
 }
 
@@ -1373,14 +1390,17 @@ impl PersistentEngine {
         let mut portions = laps::portions(&self.db, section_id, sport_type_filter, rows);
         laps::fill_climb_rates(&self.db, section_id, &mut portions);
 
-        laps::performances(section_distance, portions, |id| {
-            self.activity_metrics
-                .get(id)
-                .map(|m| (m.name.clone(), m.date))
-                // An activity outside the synced window still has section
-                // rows, and its name and date are in SQLite.
-                .or_else(|| laps::activity_meta(&self.db, id))
-        })
+        laps::with_outings(
+            &self.db,
+            laps::performances(section_distance, portions, |id| {
+                self.activity_metrics
+                    .get(id)
+                    .map(|m| (m.name.clone(), m.date))
+                    // An activity outside the synced window still has section
+                    // rows, and its name and date are in SQLite.
+                    .or_else(|| laps::activity_meta(&self.db, id))
+            }),
+        )
     }
 
     /// Get route performances for all activities in a group.
@@ -1449,6 +1469,10 @@ pub(crate) fn route_performances_of(
         |id| metrics.get(id).cloned(),
         current_activity_id,
         sport_type_filter,
+        &crate::persistence::ride_identity::outings_among(
+            conn,
+            group.activity_ids.iter().map(String::as_str),
+        ),
     )
 }
 
@@ -1732,6 +1756,7 @@ pub(crate) fn route_performances<F>(
     metrics_of: F,
     current_activity_id: Option<&str>,
     sport_type_filter: Option<&str>,
+    outings: &crate::persistence::records::Outings,
 ) -> RoutePerformanceResult
 where
     F: Fn(&str) -> Option<ActivityMetrics>,
@@ -1821,9 +1846,10 @@ where
             .filter_map(|(&i, &counts)| counts.then_some(i))
             .collect();
         for &i in &counting {
+            let own = outings.key(&performances[i].activity_id);
             let rival = counting
                 .iter()
-                .filter(|&&other| other != i)
+                .filter(|&&other| outings.key(&performances[other].activity_id) != own)
                 .map(|&other| f64::from(performances[other].moving_time))
                 .reduce(f64::min);
             record[i] = crate::persistence::records::is_personal_record(
@@ -1894,25 +1920,30 @@ where
             best_forward.clone()
         }
     });
-    let comparable: Vec<RoutePerformance> = performances
-        .iter()
-        .filter(|p| is_comparable_attempt(p, current_direction))
-        .cloned()
-        .collect();
+    let comparable: Vec<RoutePerformance> = one_per_outing(
+        &performances
+            .iter()
+            .filter(|p| is_comparable_attempt(p, current_direction))
+            .cloned()
+            .collect::<Vec<_>>(),
+        outings,
+        current_activity_id,
+    );
 
     // Rank counts attempts strictly faster, as the podium does, and one is first only when it strictly beats another attempt, so a tie for first shows second.
     let current_rank = current_activity_id.and_then(|current_id| {
         let current = comparable.iter().find(|p| p.activity_id == current_id)?;
         let rivals: Vec<f64> = comparable
             .iter()
-            .filter(|p| p.activity_id != current_id)
+            .filter(|p| outings.key(&p.activity_id) != outings.key(current_id))
             .map(|p| f64::from(p.moving_time))
             .collect();
         crate::persistence::records::tie_aware_rank(f64::from(current.moving_time), &rivals)
     });
 
-    let forward_stats = best_sport.and_then(|_| route_direction_stats(&performances, "same"));
-    let reverse_stats = best_sport.and_then(|_| route_direction_stats(&performances, "reverse"));
+    let one_each = one_per_outing(&performances, outings, current_activity_id);
+    let forward_stats = best_sport.and_then(|_| route_direction_stats(&one_each, "same"));
+    let reverse_stats = best_sport.and_then(|_| route_direction_stats(&one_each, "reverse"));
 
     let (attempt_count, percentile_rank) = attempt_standing(&comparable, current_activity_id);
 
@@ -1930,6 +1961,38 @@ where
         percentile_rank,
         ..Default::default()
     }
+}
+
+/// One attempt per outing, in the order they came: the current activity stands
+/// for its own outing, and any other outing keeps its fastest timed copy, so a
+/// copy of an outing is never counted as another attempt.
+pub(crate) fn one_per_outing(
+    performances: &[RoutePerformance],
+    outings: &crate::persistence::records::Outings,
+    current_activity_id: Option<&str>,
+) -> Vec<RoutePerformance> {
+    let beats = |a: &RoutePerformance, b: &RoutePerformance| {
+        if Some(a.activity_id.as_str()) == current_activity_id {
+            return true;
+        }
+        if Some(b.activity_id.as_str()) == current_activity_id {
+            return false;
+        }
+        a.moving_time > 0 && (b.moving_time == 0 || a.moving_time < b.moving_time)
+    };
+    let mut chosen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for (i, p) in performances.iter().enumerate() {
+        let key = outings.key(&p.activity_id).to_string();
+        match chosen.get(&key) {
+            Some(&held) if !beats(p, &performances[held]) => {}
+            _ => {
+                chosen.insert(key, i);
+            }
+        }
+    }
+    let mut kept: Vec<usize> = chosen.into_values().collect();
+    kept.sort_unstable();
+    kept.into_iter().map(|i| performances[i].clone()).collect()
 }
 
 fn route_direction_stats(
@@ -2012,6 +2075,7 @@ mod tests {
             |id| rides.iter().find(|m| m.activity_id == id).cloned(),
             Some(current),
             None,
+            &crate::persistence::records::Outings::none(),
         );
         super::current_gap_seconds(&result)
     }

@@ -14,14 +14,14 @@ import { KEYCHAIN_ACCESS_GROUP } from './credentialKeychain';
  * notification extension and the app's own task all read it to open one. It
  * is not a credential: sign-out leaves it, as it leaves the release key.
  */
-export const PUSH_KEY_STORAGE_KEY = 'veloq_push_key';
+const PUSH_KEY_STORAGE_KEY = 'veloq_push_key';
 
 /**
  * Readable after the first unlock and in the shared group, because the
  * iPhone extension reads it from its own process while the phone is locked.
  * The release key's options carry no group and cannot be reused here.
  */
-export const PUSH_KEY_OPTIONS: SecureStore.SecureStoreOptions = {
+const PUSH_KEY_OPTIONS: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
   accessGroup: KEYCHAIN_ACCESS_GROUP,
 };

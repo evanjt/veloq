@@ -132,6 +132,8 @@ struct WidgetSummaryCard: Codable {
   let entries: [WidgetSummaryEntry]
   /// Which snapshot sparkline to draw: "fitnessForm" | "hrv" | "none".
   let sparkline: String
+  /// Whether the card draws the fatigue line. Nil in a snapshot written by an older build, which reads false.
+  var fatigueLine: Bool? = nil
 }
 
 /// Form per day, oldest first, in the unit the athlete reads it in; a day with no value is nil.
@@ -176,6 +178,8 @@ struct WidgetDisplay: Codable {
   /// The days each chart spans, drawn as its caption. Nil on a snapshot written before the
   /// captions.
   let chartSpans: WidgetChartSpans?
+  /// The card's periods by name. Nil on a snapshot written before the period.
+  let periodLabels: [WidgetPeriodLabel]?
 }
 
 /// What each chart shows, as a screen reader says it. Nil for a chart too short to draw.
@@ -194,6 +198,71 @@ struct WidgetChartSpans: Codable {
   let fitness: String?
   let hrv: String?
   let form: String?
+}
+
+/// One period of the summary card, as the card's button names it: the short label and the long
+/// one a screen reader and the change's caption say.
+struct WidgetPeriodLabel: Codable {
+  let id: String
+  let short: String
+  let long: String
+}
+
+/// The limits a plot draws between and the midpoint where the engine found a whole one.
+struct WidgetPlotScale: Codable {
+  let low: Double
+  let high: Double
+  let mid: Double?
+}
+
+/// A measure's change over the days its plot spans, as the engine words it: "+6" alone, "+6 in 30
+/// days" with its period, and the sentence a screen reader says. The words are absent where the
+/// app handed over none.
+struct WidgetPlotChange: Codable, Equatable {
+  let short: String
+  let words: String?
+  let spoken: String?
+}
+
+/// One period of a plot: how many of the line's last days it draws, the limits they draw between
+/// and the change across them.
+struct WidgetPlotWindow: Codable {
+  let days: Int?
+  let scale: WidgetPlotScale?
+  let change: WidgetPlotChange?
+}
+
+/// One measure's plot as the engine wrote it: up to a year of its line, carried once, and each
+/// period's window over the tail of it. A snapshot that carries no periods holds the month alone,
+/// with its scale and change on the plot itself.
+struct WidgetPlot: Codable {
+  let line: [Double]?
+  /// Form's line over its zones, oldest first, nil for a day that cannot be read.
+  let values: [Double?]?
+  let scale: WidgetPlotScale?
+  let change: WidgetPlotChange?
+  let periods: [String: WidgetPlotWindow]?
+}
+
+/// The plots by measure. A plot that will not read costs that plot and never the snapshot, so a
+/// field this build does not understand leaves the rest of the widget drawn.
+struct WidgetPlots: Codable {
+  let fitness: WidgetPlot?
+  let fatigue: WidgetPlot?
+  let form: WidgetPlot?
+  let hrv: WidgetPlot?
+
+  private enum CodingKeys: String, CodingKey {
+    case fitness, fatigue, form, hrv
+  }
+
+  init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    fitness = try? c.decodeIfPresent(WidgetPlot.self, forKey: .fitness)
+    fatigue = try? c.decodeIfPresent(WidgetPlot.self, forKey: .fatigue)
+    form = try? c.decodeIfPresent(WidgetPlot.self, forKey: .form)
+    hrv = try? c.decodeIfPresent(WidgetPlot.self, forKey: .hrv)
+  }
 }
 
 struct WidgetPaletteData: Codable {
@@ -285,6 +354,11 @@ struct WidgetSnapshot: Codable {
   let insights: [WidgetInsight]?
   /// The strength diagram over the last 30 days. Nil on a snapshot written before schema 15.
   let strength: WidgetStrength?
+  /// Each summary measure's plot, with its change and its limits. Nil on a snapshot written
+  /// before the plots.
+  let plots: WidgetPlots?
+  /// The period the card covers, by the app's period id. Nil draws the month.
+  let summaryPeriod: String?
 }
 
 /// One recent sport: the id, the name a surface shows, and the link that starts it.

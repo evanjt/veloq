@@ -668,6 +668,7 @@ const totals = (count: number, hours: number) => ({
   totalDuration: hours * 3600,
   totalDistance: count * 10_000,
   totalTss: count * 50,
+  loadlessCount: 0,
 });
 
 const engine = {
@@ -691,6 +692,7 @@ const engine = {
   }),
   getTrainingScreenData: jest.fn(),
   getFeedCards: jest.fn(() => []),
+  getWellnessSource: jest.fn(() => undefined),
 };
 
 async function mountVisitedPages() {
@@ -736,7 +738,6 @@ const mockParams: { current: Record<string, string | undefined> } = {
 const mockTrendsProps: { sportMode: string }[] = [];
 
 const engineFitness = {
-  acknowledgeFitnessSourceChange: jest.fn(),
   subscribe: jest.fn((event: string, cb: () => void) => {
     const set = listeners.get(event) ?? new Set<() => void>();
     set.add(cb);
@@ -753,6 +754,7 @@ const engineFitness = {
   }),
   getTrainingScreenData: jest.fn(),
   getFeedCards: jest.fn(() => []),
+  getWellnessSource: jest.fn(() => undefined),
 };
 
 async function mountScreenFitnessScreenReads() {

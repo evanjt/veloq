@@ -18,7 +18,11 @@ import {
   MAP_SURFACE_READY_TIMEOUT_MS,
 } from '@/features/maps/lib/mapBudgets';
 import { REGIONAL_INTERACTIVE_LAYERS } from '@/features/maps/lib/regionalMapLayerSpecs';
-import { MAX_MAP_PITCH, visibleInsetScript } from '@/features/maps/lib/htmlBuilders/shared';
+import {
+  isMapPageUrl,
+  MAX_MAP_PITCH,
+  visibleInsetScript,
+} from '@/features/maps/lib/htmlBuilders/shared';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { surfaceRuntimeScript } from '@/features/maps/lib/htmlBuilders/mapSurfaceScripts';
 import {
@@ -312,10 +316,7 @@ function runPageMapSurfaceLoadWatchdog(
         sources: {
           streets: {
             type: 'vector',
-            tiles: [
-              'http://127.0.0.1:41001/tok/streets/{z}/{x}/{y}.pbf',
-              'http://127.0.0.1:41002/tok/streets/{z}/{x}/{y}.pbf',
-            ],
+            tiles: ['https://127.0.0.1:41001/tok/streets/{z}/{x}/{y}.pbf'],
           },
         },
       }),
@@ -710,6 +711,56 @@ const pages: [string, string][] = [
   ],
   ['snapshot worker', buildSnapshotWorkerHtml(0)],
 ];
+
+describe('the map page content policy', () => {
+  const policyOf = (html: string) =>
+    /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(html)?.[1] ?? '';
+  const nonceOf = (policy: string) => /'nonce-([0-9a-f]+)'/.exec(policy)?.[1] ?? '';
+  const directive = (policy: string, name: string) =>
+    policy
+      .split(';')
+      .map((part) => part.trim())
+      .find((part) => part.startsWith(`${name} `)) ?? '';
+
+  it.each([
+    ['the map surface', () => buildMapSurfaceHtml(config())],
+    ['the snapshot worker', () => buildSnapshotWorkerHtml(0)],
+  ])('%s admits only the scripts that carry its own nonce', (_name, build) => {
+    const html = build();
+    const policy = policyOf(html);
+    const nonce = nonceOf(policy);
+
+    expect(policy).toContain("default-src 'none'");
+    expect(nonce).toMatch(/^[0-9a-f]{32}$/);
+    expect(directive(policy, 'script-src')).toContain(`'nonce-${nonce}'`);
+    expect(policy).not.toMatch(/unsafe-(inline|eval)/);
+
+    const scripts = html.match(/<script\b[^>]*>/g) ?? [];
+    expect(scripts.length).toBeGreaterThan(1);
+    for (const tag of scripts) expect(tag).toContain(`nonce="${nonce}"`);
+  });
+
+  it('connects to the page origin and the loopback tile listener', () => {
+    const policy = policyOf(buildMapSurfaceHtml(config()));
+    const origin = mapPageBaseUrl().replace(/\/$/, '');
+
+    expect(directive(policy, 'connect-src')).toContain(origin);
+    expect(directive(policy, 'connect-src')).toContain('https://127.0.0.1:*');
+    expect(policy).not.toContain('http://127.0.0.1');
+    expect(directive(policy, 'worker-src')).toBe('worker-src blob:');
+  });
+
+  it.each([
+    [mapPageBaseUrl(), true],
+    [`${mapPageBaseUrl()}veloq-geo/route/1`, true],
+    ['about:blank', true],
+    ['https://veloq.fit.attacker.example/', false],
+    ['https://attacker.example/', false],
+    ['http://127.0.0.1:8080/x', false],
+  ])('navigation to %s is the page itself: %s', (url, own) => {
+    expect(isMapPageUrl(url)).toBe(own);
+  });
+});
 
 const rendererUrl = `${mapPageBaseUrl()}veloq-asset/${MAPLIBRE_GL_JS_FILE}`;
 
@@ -1717,7 +1768,7 @@ describe('bundled-maplibre-renderer', () => {
 
   describe('mapLibreHead', () => {
     it('is the one place the renderer is named', () => {
-      expect(mapLibreHead()).toContain(rendererUrl);
+      expect(mapLibreHead({ nonce: 'test-nonce' })).toContain(rendererUrl);
       for (const [, html] of pages) {
         expect(html.split(rendererUrl).length - 1).toBe(1);
       }

@@ -23,11 +23,13 @@ pub mod recording;
 pub mod recording_window;
 /// A strength session written as a FIT file.
 pub(crate) mod strength;
+pub use strength::SetSide;
 /// Activity FIT files built to the profile, for tests.
 #[cfg(test)]
 pub(crate) mod synthetic;
 /// A saved strength workout written as a FIT workout file.
 pub(crate) mod workout;
+pub use workout::read_workout_steps;
 /// The binary layer shared by the FIT writers.
 pub(crate) mod write;
 
@@ -63,6 +65,8 @@ pub struct FitExerciseSet {
     /// The exercise the file said, when the athlete chose another for this set.
     /// Set only by a read of the stored sets; a parse and a write leave it `None`.
     pub corrected_from: Option<(u16, Option<u16>)>,
+    /// The side of the body a one-sided set worked, when the file or the athlete named one.
+    pub side: Option<SetSide>,
 }
 
 /// What a watch's strength file says about the Veloq session its data field
@@ -89,6 +93,7 @@ impl From<&crate::FfiExerciseSet> for FitExerciseSet {
             duration_secs: set.duration_secs,
             start_time: set.start_time.map(|time| time as i64),
             corrected_from: None,
+            side: SetSide::from_stored(set.side.as_deref()),
         }
     }
 }
@@ -239,6 +244,21 @@ pub trait ActivityStreams {
     fn streams(&self) -> Vec<crate::net::types::StreamDto>;
 }
 
+/// The `latlng` series of a file's sample positions, `None` when none of them
+/// has a fix. The one place positions become that series, whether the file was
+/// decoded whole or only for its positions.
+pub fn latlng_stream(positions: &[Option<(f64, f64)>]) -> Option<crate::net::types::StreamDto> {
+    positions
+        .iter()
+        .any(Option::is_some)
+        .then(|| crate::net::types::StreamDto {
+            kind: "latlng".to_string(),
+            data: positions.iter().map(|p| p.map(|p| p.0)).collect(),
+            data2: Some(positions.iter().map(|p| p.map(|p| p.1)).collect()),
+            lists: None,
+        })
+}
+
 impl ActivityStreams for FitActivity {
     fn streams(&self) -> Vec<crate::net::types::StreamDto> {
         use crate::net::types::StreamDto;
@@ -266,14 +286,7 @@ impl ActivityStreams for FitActivity {
             lists: None,
         });
         let positions: Vec<Option<(f64, f64)>> = self.samples.iter().map(|s| s.position).collect();
-        if positions.iter().any(Option::is_some) {
-            out.push(StreamDto {
-                kind: "latlng".to_string(),
-                data: positions.iter().map(|p| p.map(|p| p.0)).collect(),
-                data2: Some(positions.iter().map(|p| p.map(|p| p.1)).collect()),
-                lists: None,
-            });
-        }
+        out.extend(latlng_stream(&positions));
         out.extend(series("heartrate", &|s| s.heart_rate));
         out.extend(series("watts", &|s| s.power));
         out.extend(series("cadence", &|s| s.cadence));

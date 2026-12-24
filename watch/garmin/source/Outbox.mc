@@ -40,6 +40,18 @@ class Outbox {
         return null;
     }
 
+    // The highest event number still waiting for the session, 0 when none is.
+    function highest(id as String) as Number {
+        var top = 0;
+        for (var i = 0; i < items.size(); i++) {
+            var event = items[i] as Array;
+            if (id.equals(event[Lift.EV_ID]) && (event[Lift.EV_SEQ] as Number) > top) {
+                top = event[Lift.EV_SEQ] as Number;
+            }
+        }
+        return top;
+    }
+
     // Every event of the session up to `seq` is in hand.
     function ack(id as String, seq as Number) as Void {
         var keptItems = [];
@@ -75,6 +87,7 @@ class Outbox {
             "p" => event[Lift.EV_PLACE], "t" => event[Lift.EV_TIME], "e" => event[Lift.EV_EXERCISE],
             "s" => event[Lift.EV_SET], "m" => event[Lift.EV_MEANING], "hr" => event[Lift.EV_HR] };
         if (event[Lift.EV_COUNT] != null) { out["n"] = event[Lift.EV_COUNT]; }
+        if (event.size() > Lift.EV_WEIGHT && event[Lift.EV_WEIGHT] != null) { out["w"] = event[Lift.EV_WEIGHT]; }
         return out;
     }
 }

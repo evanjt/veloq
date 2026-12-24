@@ -20,9 +20,14 @@
 //! A part stored under an older derivation version is written again by
 //! [`rederive`] from the kept original or the series as served.
 //!
+//! A phone recording saved before the save kept its series holds a track and
+//! nothing else: [`phone_series`] reads its FIT once and adds the series and
+//! clock, on the same thread as the rebuild and after it.
+//!
 //! The pass is resumable: a batch asks for the keys after a cursor, so a key
 //! that fails is passed over within a run and met again by the next one.
 
+pub(crate) mod phone_series;
 pub(crate) mod rederive;
 pub(crate) mod temperature;
 
@@ -175,12 +180,7 @@ pub(crate) fn prepare_kept(
     if format == "health" {
         let session: crate::persistence::health_session::HealthSession =
             serde_json::from_slice(bytes).map_err(|e| IngestError::Storage(e.to_string()))?;
-        return crate::net::garmin::ingest::prepare_activity(
-            key.to_string(),
-            &crate::persistence::health_session::activity_of(&session),
-            None,
-            "health",
-        );
+        return crate::persistence::health_session::prepare_session(key.to_string(), &session);
     }
     super::prepare_any(key, key, bytes, &super::sidecar::Index::default())
 }
@@ -237,7 +237,7 @@ pub fn rebuild_batch(engine: &mut PersistentEngine, after: &str, limit: usize) -
         match settle(engine, &key, kept, &bytes, prepared) {
             Ok(Ingested::Stored { .. }) => out.rebuilt.push(key),
             Ok(_) => {}
-            Err(IngestError::Fit(_) | IngestError::Storage(_)) => {
+            Err(IngestError::Fit(_) | IngestError::Undecodable(_) | IngestError::Storage(_)) => {
                 out.failed.push(key.clone());
                 if let Err(e) = release_sources(&engine.db, &key) {
                     log::warn!("veloqrs: [rebuild] sources of {key} not released: {e}");
@@ -298,29 +298,29 @@ pub(crate) fn owed_keys(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<Str
     }
 }
 
+/// The rides the thread owes: those to rebuild, and the recordings owed the
+/// series their file holds.
 fn owed_count(conn: &rusqlite::Connection) -> rusqlite::Result<i64> {
-    owed_keys(conn).map(|keys| keys.len() as i64)
+    Ok(owed_keys(conn)?.len() as i64 + phone_series::owed_count(conn)?)
 }
 
-/// Rebuild the rides owed on a thread of its own, a batch at a time. It reads
-/// only what is stored, so it needs no credential; an empty queue costs one
-/// query and no thread, so it is safe to ask at every open.
+/// Rebuild the rides owed on a thread of its own, a batch at a time, then
+/// give the recordings saved with no series the ones their files hold. It
+/// reads only what is stored, so it needs no credential; an empty queue costs
+/// one query and no thread, so it is safe to ask at every open.
 pub fn start_backfill() -> crate::persistence::start::FfiStartOutcome {
     use crate::persistence::start::FfiStartOutcome;
-    use std::sync::atomic::Ordering;
     match crate::error::with_reader(owed_count) {
         Ok(Ok(0)) => return FfiStartOutcome::NotOwed,
         Ok(Ok(_)) => {}
         _ => return FfiStartOutcome::NotReady,
     }
-    if RUNNING
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
+    let Some(slot) = crate::threads::JobSlot::claim(&RUNNING) else {
         return FfiStartOutcome::Busy;
-    }
+    };
     let install = crate::persistence::engine_install();
     crate::threads::spawn_named("veloq-rebuild", move || {
+        let _slot = slot;
         let mut after = String::new();
         let mut rebuilt = false;
         while let Some(batch) = crate::persistence::with_persistent_engine_for(install, |engine| {
@@ -331,10 +331,19 @@ pub fn start_backfill() -> crate::persistence::start::FfiStartOutcome {
             after = last;
             std::thread::yield_now();
         }
+        // After the rebuild, which stores a rebuilt recording with its series.
+        let mut after = String::new();
+        while let Some(batch) = crate::persistence::with_persistent_engine_for(install, |engine| {
+            phone_series::phone_series_batch(engine, &after, BATCH)
+        }) {
+            rebuilt |= !batch.added.is_empty();
+            let Some(last) = batch.last else { break };
+            after = last;
+            std::thread::yield_now();
+        }
         if rebuilt {
             crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
         }
-        RUNNING.store(false, Ordering::SeqCst);
     });
     FfiStartOutcome::Started
 }

@@ -1,9 +1,6 @@
 /** The engine's Garmin pull calls, behind the shared engine layer. */
 
-import { type FfiGarminPull, settings, sync } from 'veloqrs';
-
-/** Try the rides the pull gave up on again, from a fresh walk of the history. */
-export const retryGarminGivenUp = (): boolean => sync.retryGarminGivenUp();
+import { type FfiGarminPull, settings } from 'veloqrs';
 
 /**
  * The Garmin pull as its job page holds it. Undefined while no

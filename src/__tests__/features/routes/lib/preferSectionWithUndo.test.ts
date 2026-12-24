@@ -24,7 +24,7 @@ describe('preferSectionWithUndo', () => {
   beforeEach(() => jest.clearAllMocks());
 
   it('keeps the first id, and Undo keeps the second', async () => {
-    mockPreferSection.mockResolvedValue(true);
+    mockPreferSection.mockResolvedValue('changed');
 
     expect(await preferSectionWithUndo('current', 'retired', 'Lake Loop', t)).toBe(true);
     expect(mockPreferSection).toHaveBeenCalledWith('current', 'retired');
@@ -36,8 +36,27 @@ describe('preferSectionWithUndo', () => {
     expect(mockPreferSection).toHaveBeenLastCalledWith('retired', 'current');
   });
 
+  it('offers no Undo when the choice already stood', async () => {
+    mockPreferSection.mockResolvedValue('unchanged');
+
+    expect(await preferSectionWithUndo('current', 'retired', 'Lake Loop', t)).toBe(true);
+
+    expect(mockShowNotice).toHaveBeenCalledTimes(1);
+    expect(mockShowNotice.mock.calls[0][0].action).toBeUndefined();
+    expect(mockPreferSection).toHaveBeenCalledTimes(1);
+  });
+
+  it('says a refused prefer and offers no Undo', async () => {
+    mockPreferSection.mockResolvedValue('failed');
+
+    expect(await preferSectionWithUndo('current', 'retired', 'Lake Loop', t)).toBe(false);
+
+    expect(mockInform).toHaveBeenCalledTimes(1);
+    expect(mockShowNotice).not.toHaveBeenCalled();
+  });
+
   it('says a refused Undo rather than showing it done', async () => {
-    mockPreferSection.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    mockPreferSection.mockResolvedValueOnce('changed').mockResolvedValueOnce('failed');
     await preferSectionWithUndo('current', 'retired', 'Lake Loop', t);
 
     await mockShowNotice.mock.calls[0][0].action.onPress();

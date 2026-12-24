@@ -12,6 +12,8 @@ import {
   carryOwedObjects,
   getRidePackProgress,
   requestRidePackStop,
+  ridePackStopRequested,
+  beginRidePackRun,
   subscribeRidePackProgress,
   carryStagedPacks,
   dropOwedUnderKey,
@@ -29,6 +31,8 @@ import type { BackupBackend } from '@/features/settings/lib/autobackup/backends/
 const PACK = 'veloq-pack-k-2026-11.sealed';
 const MANIFEST = 'veloq-manifest.sealed';
 const DIR = 'file:///docs/veloq-ride-packs/';
+/** The magic a sealed container opens with, so a staged file reads as sealed. */
+const SEALED = 'VQSEALED';
 
 const mockFiles = new Map<string, string>();
 const mockSettings = new Map<string, string>();
@@ -42,6 +46,13 @@ jest.mock('expo-file-system/legacy', () => ({
   deleteAsync: jest.fn(async (uri: string) => {
     mockFiles.delete(uri);
   }),
+  readAsStringAsync: jest.fn(
+    async (uri: string, options: { position?: number; length?: number }) => {
+      const start = options.position ?? 0;
+      const bytes = (mockFiles.get(uri) ?? '').slice(start, start + (options.length ?? Infinity));
+      return Buffer.from(bytes, 'latin1').toString('base64');
+    }
+  ),
 }));
 jest.mock('expo-file-system', () => ({
   File: class {
@@ -100,11 +111,24 @@ beforeEach(() => {
   mockMarkPackCarried.mockClear();
   mockNoticeOwed.mockReset();
   mockNoticeOwed.mockReturnValue([]);
-  mockFiles.set(`${DIR}${PACK}`, 'pack-bytes-0123456789');
-  mockFiles.set(`${DIR}${MANIFEST}`, 'manifest-bytes');
+  mockFiles.set(`${DIR}${PACK}`, `${SEALED}pack-bytes-0123456789`);
+  mockFiles.set(`${DIR}${MANIFEST}`, `${SEALED}manifest-bytes`);
 });
 
 describe('carrying staged packs', () => {
+  it('refuses a staged pack that is not a sealed container, and sends it to no carrier', async () => {
+    mockFiles.set(`${DIR}${PACK}`, 'PK\u0003\u0004plain-zip-bytes');
+    const put = jest.fn();
+    const held = { ...carrier('held', { fraction: 1 }), putObject: put } as BackupBackend;
+    await carryStagedPacks(stage, {} as never, [held], [], () => true);
+
+    expect(put).not.toHaveBeenCalled();
+    expect(mockMarkPackCarried).not.toHaveBeenCalled();
+    expect(mockFiles.has(`${DIR}${PACK}`)).toBe(true);
+    const owed = JSON.parse(mockSettings.get('__backup_owed_objects') ?? '{}');
+    expect(owed.held).toEqual({ packs: [PACK], manifest: MANIFEST });
+  });
+
   it('leaves a short-stored pack owed and its staged file in place', async () => {
     const whole = carrier('whole', { fraction: 1 });
     const short = carrier('short', { fraction: 0.5 });
@@ -263,6 +287,16 @@ describe('retired keys', () => {
     expect(mockSettings.get('__backup_owed_objects')).toBe('');
   });
 
+  it('records a destination whose setup is still unread, since it may hold copies', async () => {
+    const unread = {
+      ...carrier('dav', { fraction: 1 }),
+      isAvailable: async () => false,
+      unread: () => true,
+    } as BackupBackend;
+    await retireBackupKey('0102030405060708', [unread]);
+    expect(readRetiredKeys(null)).toEqual({ '0102030405060708': ['dav'] });
+  });
+
   it('keeps both ids when a second change comes before the first is settled', async () => {
     await retireBackupKey('aa', [available('dav')]);
     await retireBackupKey('bb', [available('dav')]);
@@ -309,6 +343,74 @@ describe('what a retired key still holds', () => {
   });
 });
 
+describe('a key change while months upload', () => {
+  const OLD = (m: string) => `veloq-pack-aebagbafaydqq-${m}.sealed`;
+  const OLD_MANIFEST = 'veloq-packs-aebagbafaydqq.manifest.sealed';
+  const stageOld = async () => ({
+    staged: [OLD('m1'), OLD('m2'), OLD_MANIFEST].map((name) => ({ name })),
+  });
+
+  beforeEach(() => {
+    for (const name of [OLD('m1'), OLD('m2'), OLD_MANIFEST]) {
+      mockFiles.set(`${DIR}${name}`, `${SEALED}bytes-${name}`);
+    }
+  });
+
+  async function retireWhileFirstPutIsHeld(fail: boolean) {
+    let current = true;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const base = carrier('dav', { fraction: 1 });
+    const slow = {
+      ...base,
+      isAvailable: async () => true,
+      putObject: async (name: string, path: string) => {
+        await gate;
+        if (fail) throw new Error('refused');
+        await base.putObject!(name, path);
+      },
+    } as BackupBackend;
+    const run = carryStagedPacks(stageOld, {} as never, [slow], [], () => current);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await retireBackupKey('0102030405060708', [slow]);
+    current = false;
+    release();
+    await run;
+  }
+
+  it.each([false, true])(
+    'writes no retired-key name back to the ledger when the put in hand fails: %s',
+    async (fail) => {
+      await retireWhileFirstPutIsHeld(fail);
+      expect(mockSettings.get('__backup_owed_objects') ?? '').toBe('');
+    }
+  );
+
+  it('drops owed names under a retired key before planning', async () => {
+    mockSettings.set('__backup_retired_keys', JSON.stringify({ '0102030405060708': ['dav'] }));
+    mockSettings.set(
+      '__backup_owed_objects',
+      JSON.stringify({ dav: { packs: [OLD('m1')], manifest: null } })
+    );
+    const base = carrier('dav', { fraction: 1 });
+    const put = jest.fn(base.putObject);
+    const dav = { ...base, putObject: put } as BackupBackend;
+    const failures = await carryStagedPacks(
+      async () => ({ staged: [{ name: PACK }, { name: MANIFEST }] }),
+      {} as never,
+      [dav],
+      [],
+      () => true
+    );
+    expect(failures).toEqual({});
+    expect(put).not.toHaveBeenCalledWith(OLD('m1'), expect.anything());
+    expect(mockSettings.get('__backup_owed_objects') ?? '').toBe('');
+  });
+});
+
 describe('stopping a run that is carrying months', () => {
   const months = ['m1', 'm2', 'm3'].map((m) => `veloq-pack-k-${m}.sealed`);
   const stageMonths = async () => ({
@@ -316,7 +418,7 @@ describe('stopping a run that is carrying months', () => {
   });
 
   beforeEach(() => {
-    for (const name of months) mockFiles.set(`${DIR}${name}`, `bytes-${name}`);
+    for (const name of months) mockFiles.set(`${DIR}${name}`, `${SEALED}bytes-${name}`);
   });
 
   it('sends no month after the stop and leaves the rest owed', async () => {
@@ -346,6 +448,32 @@ describe('stopping a run that is carrying months', () => {
     expect(sent).toHaveLength(2);
     const owed = JSON.parse(mockSettings.get('__backup_owed_objects') ?? '{}');
     expect(owed.slow).toEqual({ packs: [months[2]], manifest: MANIFEST });
+  });
+
+  it('leaves the stop flag set after a stopped pass until the next run begins', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const base = carrier('slow', { fraction: 1 });
+    const slow = {
+      ...base,
+      putObject: async (name: string, path: string) => {
+        await gate;
+        await base.putObject!(name, path);
+      },
+    } as BackupBackend;
+    const run = carryStagedPacks(stageMonths, {} as never, [slow], [], () => true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(requestRidePackStop()).toBe(true);
+    release();
+    await run;
+    expect(ridePackStopRequested()).toBe(true);
+
+    beginRidePackRun();
+
+    expect(ridePackStopRequested()).toBe(false);
   });
 
   it('does not carry a stop over into the next run', async () => {

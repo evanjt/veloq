@@ -53,7 +53,7 @@ jest.mock('@/features/settings/lib/backup/openedBackup', () => ({
 jest.mock('@/shared/native/collectionImport', () => ({
   scanCollectionImport: jest.fn(),
   readImportSummary: jest.fn(),
-  confirmCollectionImport: jest.fn(() => true),
+  confirmCollectionImport: jest.fn(() => ({ started: true })),
   cancelCollectionImport: jest.fn(),
   importReadsName: jest.fn((name: string) => /\.(fit|gpx|tcx|zip|gz)$/i.test(name)),
   readImportProgress: jest.fn(),
@@ -72,7 +72,15 @@ const importArchive = importPickedArchive as jest.Mock;
 const del = FileSystem.deleteAsync as jest.Mock;
 const freeSpace = FileSystem.getFreeDiskStorageAsync as jest.Mock;
 
-const totals = { new: 2, enhances: 0, held: 1, notActivity: 0, unsupported: 0, unreadable: 0 };
+const totals = {
+  new: 2,
+  enhances: 0,
+  held: 1,
+  notActivity: 0,
+  unsupported: 0,
+  unreadable: 0,
+  copies: 0,
+};
 const counts = {
   seen: 0,
   stored: 0,
@@ -115,7 +123,7 @@ it('scans a picked zip, shows the totals and stores nothing until Import is pres
   picker.mockResolvedValue(zip);
   const { result } = await renderHook(() => useImportCollection());
   await act(async () => {
-    await result.current.pickArchive();
+    await result.current.pickFiles();
   });
 
   expect(scan).toHaveBeenCalledTimes(1);
@@ -144,7 +152,7 @@ it('is busy while the scan runs', async () => {
   const { result } = await renderHook(() => useImportCollection());
   let picked: Promise<void> = Promise.resolve();
   await act(async () => {
-    picked = result.current.pickArchive();
+    picked = result.current.pickFiles();
   });
   expect(result.current.scanning).toBe(true);
   await act(async () => {
@@ -158,7 +166,7 @@ it('discards the copies and stores nothing when the preview is dismissed', async
   picker.mockResolvedValue(zip);
   const { result } = await renderHook(() => useImportCollection());
   await act(async () => {
-    await result.current.pickArchive();
+    await result.current.pickFiles();
   });
   await act(async () => {
     await result.current.dismiss();
@@ -167,7 +175,7 @@ it('discards the copies and stores nothing when the preview is dismissed', async
   expect(dropCollectionScan).toHaveBeenCalledTimes(1);
   expect(result.current.preview).toBeUndefined();
   const { dir } = stagedPick();
-  expect(scan.mock.calls[0][0]).toBe(`${dir}/rides.zip`);
+  expect(scan.mock.calls[0][0]).toBe(`${dir}/archive.zip`);
   expect(del).toHaveBeenCalledWith(dir, { idempotent: true });
 });
 
@@ -188,9 +196,9 @@ it('falls back to the archive import when the zip holds no recordings', async ()
   picker.mockResolvedValue(zip);
   const { result } = await renderHook(() => useImportCollection());
   await act(async () => {
-    await result.current.pickArchive();
+    await result.current.pickFiles();
   });
-  expect(importArchive).toHaveBeenCalledWith(`${stagedPick().dir}/rides.zip`);
+  expect(importArchive).toHaveBeenCalledWith(`${stagedPick().dir}/archive.zip`);
   expect(result.current.preview).toBeUndefined();
   expect(result.current.recordPlaced).toBe(4);
 });

@@ -26,11 +26,12 @@
 //! from itself, `ride.fit`. The names are what the import screen shows.
 
 use crate::space::{FREE_SPACE_MARGIN, free_space};
-use sevenz_rust2::Password;
+use sevenz_rust2::{EntryDecision, Password};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Cursor, Read, Seek, SeekFrom, Write};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use veloq_link::digest::Sha256Stream;
 
 /// The most one entry may inflate to. The largest ride file measured is
@@ -54,12 +55,18 @@ const MAX_DEPTH: u32 = 4;
 
 /// The most memory one decoder may take for its window. The xz and Zstandard
 /// decoders are sized to the largest window either tool writes at its highest
-/// preset, 64 MiB for xz and 128 MiB for Zstandard's long mode. The 7z and zip
-/// LZMA decoders take the same limit.
+/// preset, 64 MiB for xz and 128 MiB for Zstandard's long mode. The zip
+/// LZMA decoder takes the same limit, and the 7z decoder has its own.
 const DECODER_WINDOW_BYTES: u64 = 128 * 1024 * 1024;
 
 /// The same window in KiB, the unit the 7z decoder takes its limit in.
 const WINDOW_KB: usize = (DECODER_WINDOW_BYTES / 1024) as usize;
+
+/// The most memory a 7z decoder may take. 7-Zip writes dictionaries of 256 MiB at
+/// its highest presets, and the decoder's charge adds the coder's own buffers and
+/// model to the dictionary, so the limit leaves room above it. The window grows only
+/// with the bytes produced, so a small crafted file cannot claim it up front.
+const SEVEN_WINDOW_KB: usize = (256 + 8) * 1024;
 
 /// The most one 7z entry the import does not read may run past, to reach the next
 /// entry of its solid block. Its bytes are discarded as they are decoded, so only the
@@ -68,7 +75,7 @@ const MAX_DRAIN_BYTES: u64 = 1 << 30;
 
 /// How much of an entry is read to say what it is: past the tar magic at 257,
 /// and as far as a GPX or TCX root is looked for.
-const HEAD_BYTES: usize = 2048;
+pub const HEAD_BYTES: usize = 2048;
 
 /// What one entry is, and the bytes of a FIT.
 #[derive(Debug)]
@@ -76,15 +83,62 @@ pub enum Entry {
     /// A file to decode as a FIT, or the reason it could not be read.
     Fit {
         name: String,
-        bytes: Result<Vec<u8>, String>,
+        bytes: Result<Vec<u8>, Failure>,
     },
     /// A GPX or TCX file, or the reason it could not be read.
     OtherFormat {
         name: String,
-        bytes: Result<Vec<u8>, String>,
+        bytes: Result<Vec<u8>, Failure>,
     },
     /// Not a ride and not a format the import knows.
     Skipped { name: String },
+}
+
+/// What the walk knows of why an entry could not be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cause {
+    /// The entry is under a password the import has no way to take.
+    Encrypted,
+    /// The entry, or the archive holding it, is past what the import reads.
+    TooLarge,
+    /// The archive stores the entry in a way the import does not read.
+    UnsupportedFormat,
+    /// Anything else: damaged, truncated, a failing read.
+    Other,
+}
+
+/// An entry that could not be read: its cause, and the words for a report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failure {
+    pub cause: Cause,
+    pub detail: String,
+}
+
+impl Failure {
+    fn of(cause: Cause, detail: impl Into<String>) -> Self {
+        Self {
+            cause,
+            detail: detail.into(),
+        }
+    }
+}
+
+impl From<String> for Failure {
+    fn from(detail: String) -> Self {
+        Self::of(Cause::Other, detail)
+    }
+}
+
+impl From<&str> for Failure {
+    fn from(detail: &str) -> Self {
+        Self::of(Cause::Other, detail)
+    }
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.detail)
+    }
 }
 
 /// Why the walk could not go on.
@@ -263,7 +317,7 @@ pub const READABLE: &[Readable] = &[
 ];
 
 /// The row of [`READABLE`] a name ends with, the longest when two do.
-fn readable_row(name: &str) -> Option<&'static Readable> {
+pub fn readable_row(name: &str) -> Option<&'static Readable> {
     let lower = name.to_ascii_lowercase();
     READABLE
         .iter()
@@ -382,6 +436,45 @@ fn opened_name(name: &str) -> String {
     }
 }
 
+/// The suffix a file whose first bytes say it is `kind` is named by.
+fn suffix_of(kind: Named, head: &[u8]) -> Option<&'static str> {
+    let format = match kind {
+        Named::Zip => Format::Zip,
+        Named::SevenZip => Format::SevenZip,
+        Named::Tar => Format::Tar,
+        Named::Compressed(Codec::Gzip) => Format::Gzip,
+        Named::Compressed(Codec::Bzip2) => Format::Bzip2,
+        Named::Compressed(Codec::Xz) => Format::Xz,
+        Named::Compressed(Codec::Zstd) => Format::Zstd,
+        Named::Fit => Format::Fit,
+        Named::Other if has_tcx_root(head) => Format::Tcx,
+        Named::Other => Format::Gpx,
+        Named::Unknown => return None,
+    };
+    READABLE
+        .iter()
+        .find(|row| row.format == format)
+        .map(|row| row.suffix)
+}
+
+/// The name a file handed to the app as `name`, whose first bytes are `head`,
+/// is kept under so the walk reads it as what it is: `name` itself when its
+/// suffix says what the bytes are, else `name` with the suffix of what they
+/// are. `None` when neither the bytes nor the name are something the walk
+/// reads. A `.tgz` keeps its name, so the tar inside keeps its own.
+pub fn staged_name(name: &str, head: &[u8]) -> Option<String> {
+    let head = &head[..head.len().min(HEAD_BYTES)];
+    let by_name = named(name);
+    match magic(head) {
+        Some(kind) if kind == by_name => Some(name.to_owned()),
+        Some(kind) => {
+            let stem = if name.is_empty() { "activity" } else { name };
+            suffix_of(kind, head).map(|suffix| format!("{stem}{suffix}"))
+        }
+        None => (by_name != Named::Unknown).then(|| name.to_owned()),
+    }
+}
+
 /// Junk a platform leaves in an archive, which is not part of the collection.
 fn is_litter(name: &str) -> bool {
     let base = name.rsplit('/').next().unwrap_or(name);
@@ -395,6 +488,12 @@ pub fn reads_name(name: &str) -> bool {
 
 fn has_fit_magic(prefix: &[u8]) -> bool {
     prefix.get(8..12) == Some(b".FIT")
+}
+
+/// Whether the head of a file opens a TCX document.
+fn has_tcx_root(head: &[u8]) -> bool {
+    let head = &head[..head.len().min(HEAD_BYTES)];
+    head.windows(23).any(|w| w == b"<TrainingCenterDatabase")
 }
 
 /// Whether the head of a file opens a GPX or a TCX document.
@@ -516,6 +615,8 @@ struct Walk<'a> {
     peak: u64,
     /// The most one archive past the budget may copy to temporary storage.
     spill: u64,
+    /// The directory holding the unnamed files that spills go to.
+    spill_dir: PathBuf,
     /// The collection's root, which entry names are relative to.
     root: PathBuf,
 }
@@ -592,7 +693,8 @@ impl Walk<'_> {
             if crate::sidecar::is_index_name(name)
                 && let Ok(Some(bytes)) = read_capped(&mut reader, MAX_ENTRY_BYTES)
             {
-                indexes(name, &bytes);
+                // An index that panics while it parses is skipped, as one that does not parse is.
+                let _ = guarded(|| indexes(name, &bytes));
             }
             return Ok(ControlFlow::Continue(()));
         }
@@ -603,8 +705,18 @@ impl Walk<'_> {
             Named::Zip | Named::SevenZip => self.nested_archive(name, kind, &mut reader, depth)?,
             Named::Tar => self.tar(name, &mut reader, depth + 1)?,
             Named::Compressed(codec) => self.compressed(shown, name, codec, &mut reader, depth)?,
-            Named::Fit => self.emit(|| fit_entry(shown, &mut reader)),
-            Named::Other => self.emit(|| other_entry(shown, &mut reader)),
+            Named::Fit => self.emit(|| {
+                guarded(|| fit_entry(shown, &mut reader))
+                    .unwrap_or_else(|reason| failed(shown, &reason))
+            }),
+            Named::Other => self.emit(|| {
+                guarded(|| other_entry(shown, &mut reader)).unwrap_or_else(|reason| {
+                    Entry::OtherFormat {
+                        name: shown.to_string(),
+                        bytes: Err(Failure::from(reason)),
+                    }
+                })
+            }),
             Named::Unknown => self.emit(|| Entry::Skipped {
                 name: shown.to_string(),
             }),
@@ -633,9 +745,9 @@ impl Walk<'_> {
             self.held -= charged;
             return flow;
         }
-        match spill(head, reader, self.spill) {
+        match spill(head, reader, self.spill, &self.spill_dir) {
             Ok(file) => self.seekable(kind, name, name, BufReader::new(file), depth + 1),
-            Err(reason) => Ok(self.emit(|| failed(name, &reason))),
+            Err(reason) => Ok(self.emit(|| failed_with(name, reason))),
         }
     }
 
@@ -698,7 +810,12 @@ impl Walk<'_> {
                 return Ok(self.emit(|| failed(prefix, "the tar has an unreadable entry size")));
             };
             let kind = header[156];
-            let padding = size.next_multiple_of(TAR_BLOCK as u64) - size;
+            // Checked, so a length past 64 bits is an unreadable entry in a build with
+            // overflow checks, not a panic that unwinds past the guard.
+            let Some(padded) = size.checked_next_multiple_of(TAR_BLOCK as u64) else {
+                return Ok(self.emit(|| failed(prefix, "the tar has an unreadable entry size")));
+            };
+            let padding = padded - size;
             if matches!(kind, b'L' | b'x') {
                 let mut data = Vec::new();
                 if size > TAR_NAME_BYTES || reader.take(size).read_to_end(&mut data).is_err() {
@@ -718,7 +835,7 @@ impl Walk<'_> {
             let inner = pax_name.take().or(long_name.take()).unwrap_or(own);
             if !matches!(kind, b'0' | 0) {
                 // A directory, a link or a header of extended attributes.
-                if skip(reader, size + padding).is_err() {
+                if skip(reader, padded).is_err() {
                     return Ok(self.emit(|| failed(prefix, "the tar ends inside an entry")));
                 }
                 continue;
@@ -730,7 +847,12 @@ impl Walk<'_> {
                 return Ok(flow);
             }
             let unread = limited.limit();
-            if skip(reader, unread + padding).is_err() {
+            let Some(rest) = unread.checked_add(padding) else {
+                return Ok(
+                    self.emit(|| failed(&entry_name, "the tar has an unreadable entry size"))
+                );
+            };
+            if skip(reader, rest).is_err() {
                 return Ok(self.emit(|| failed(&entry_name, "the tar ends inside this entry")));
             }
         }
@@ -764,32 +886,40 @@ impl Walk<'_> {
                 .by_index_data(i)
                 .map(|data| (data.encrypted(), data.compression()));
             let opened = match stored {
-                Ok((true, _)) => Err(ENCRYPTED_ENTRY.to_string()),
+                Ok((true, _)) => Err(Failure::of(Cause::Encrypted, ENCRYPTED_ENTRY)),
                 Ok((false, method)) if is_zip_zstd(method) => archive
                     .by_index_raw(i)
                     .map(|raw| open_stream(Codec::Zstd, raw))
-                    .map_err(|e| format!("the entry did not open: {e}")),
+                    .map_err(|e| Failure::from(format!("the entry did not open: {e}"))),
                 Ok((false, zip::CompressionMethod::XZ)) => archive
                     .by_index_raw(i)
                     .map(|raw| open_stream(Codec::Xz, raw))
-                    .map_err(|e| format!("the entry did not open: {e}")),
+                    .map_err(|e| Failure::from(format!("the entry did not open: {e}"))),
                 Ok((false, method)) if method == zip::CompressionMethod::LZMA => {
                     lzma_within_window(&mut archive, i).and_then(|()| {
                         archive
                             .by_index(i)
                             .map(|file| Box::new(file) as Box<dyn Read + '_>)
-                            .map_err(|e| format!("the entry did not open: {e}"))
+                            .map_err(|e| Failure::from(format!("the entry did not open: {e}")))
                     })
                 }
                 Ok(_) => archive
                     .by_index(i)
                     .map(|file| Box::new(file) as Box<dyn Read + '_>)
-                    .map_err(|e| format!("the entry did not open: {e}")),
-                Err(e) => Err(format!("the entry did not open: {e}")),
+                    .map_err(|e| {
+                        let cause = match e {
+                            zip::result::ZipError::UnsupportedArchive(_) => {
+                                Cause::UnsupportedFormat
+                            }
+                            _ => Cause::Other,
+                        };
+                        Failure::of(cause, format!("the entry did not open: {e}"))
+                    }),
+                Err(e) => Err(Failure::from(format!("the entry did not open: {e}"))),
             };
             let flow = match opened {
                 Ok(mut file) => self.entry(&entry_name, &mut file, depth)?,
-                Err(reason) => self.emit(|| failed(&entry_name, &reason)),
+                Err(reason) => self.emit(|| failed_with(&entry_name, reason)),
             };
             if flow.is_break() {
                 return Ok(flow);
@@ -811,40 +941,67 @@ impl Walk<'_> {
         let mut archive = match sevenz_rust2::ArchiveReader::new_with_memory_limit(
             source,
             Password::empty(),
-            WINDOW_KB,
+            SEVEN_WINDOW_KB,
         ) {
             Ok(archive) => archive,
             Err(e) => {
                 let reason = seven_reason("the archive did not open", &e);
-                return Ok(self.emit(|| failed(name, &reason)));
+                return Ok(self.emit(|| failed_with(name, reason)));
             }
         };
         let mut outcome = Ok(ControlFlow::Continue(()));
-        let walked = archive.for_each_entries(|entry, data| {
+        let walked = archive.for_each_entries_with_decision(|entry, data| {
             if entry.is_directory() || entry.is_anti_item() {
-                return Ok(true);
+                return Ok(EntryDecision::Continue);
             }
             let entry_name = within(prefix, entry.name());
-            outcome = self.entry(&entry_name, data, depth);
+            let mut watched = Watched {
+                inner: data,
+                failed: false,
+            };
+            outcome = self.entry(&entry_name, &mut watched, depth);
             if !matches!(outcome, Ok(ControlFlow::Continue(()))) {
-                return Ok(false);
+                return Ok(EntryDecision::Stop);
             }
             // The next entry of a solid block starts where this one ends, so
-            // what the entry left unread is read through, up to the cap.
-            if !drained_within(data, MAX_DRAIN_BYTES)? {
-                return Err(sevenz_rust2::Error::Other(
+            // what the entry left unread is read through, up to the cap. An
+            // entry that cannot be read through is one failed entry, and the
+            // blocks after it are still read.
+            match drained_within(&mut watched, MAX_DRAIN_BYTES) {
+                Ok(true) => Ok(EntryDecision::Continue),
+                Ok(false) => Err(sevenz_rust2::Error::Other(
                     format!(
                         "an entry the import does not read runs past {} MiB",
                         MAX_DRAIN_BYTES >> 20
                     )
                     .into(),
-                ));
+                )),
+                Err(e) => {
+                    if !watched.failed {
+                        let reason = e.to_string();
+                        outcome = Ok(self.emit(|| failed(&entry_name, &reason)));
+                        if !matches!(outcome, Ok(ControlFlow::Continue(()))) {
+                            return Ok(EntryDecision::Stop);
+                        }
+                    }
+                    // A checksum failure comes after the entry's declared length is
+                    // read, so the entries after it in the block are still sound.
+                    let checksum = matches!(
+                        e.get_ref()
+                            .and_then(|inner| inner.downcast_ref::<sevenz_rust2::Error>()),
+                        Some(sevenz_rust2::Error::ChecksumVerificationFailed)
+                    );
+                    Ok(if checksum {
+                        EntryDecision::Continue
+                    } else {
+                        EntryDecision::SkipBlock
+                    })
+                }
             }
-            Ok(true)
         });
         if let Err(e) = walked {
             let reason = seven_reason("the archive did not decode", &e);
-            return Ok(self.emit(|| failed(name, &reason)));
+            return Ok(self.emit(|| failed_with(name, reason)));
         }
         outcome
     }
@@ -905,18 +1062,22 @@ impl Walk<'_> {
 /// Copies an archive past the memory budget into an unnamed temporary file, its
 /// `head` first and no more than `limit` bytes in all. Refusing drops the file,
 /// which frees its space at once, so the copy never fills the volume.
-fn spill(head: Vec<u8>, reader: &mut dyn Read, limit: u64) -> Result<File, String> {
+fn spill(head: Vec<u8>, reader: &mut dyn Read, limit: u64, dir: &Path) -> Result<File, Failure> {
     let too_large = || {
-        format!(
-            "the archive is larger than the {} MiB this import copies to storage",
-            limit >> 20
+        Failure::of(
+            Cause::TooLarge,
+            format!(
+                "the archive is larger than the {} MiB this import copies to storage",
+                limit >> 20
+            ),
         )
     };
-    let could_not = |e: std::io::Error| format!("the archive could not be spilled: {e}");
+    let could_not =
+        |e: std::io::Error| Failure::from(format!("the archive could not be spilled: {e}"));
     let Some(remaining) = limit.checked_sub(head.len() as u64) else {
         return Err(too_large());
     };
-    let mut file = tempfile::tempfile().map_err(could_not)?;
+    let mut file = tempfile::tempfile_in(dir).map_err(could_not)?;
     file.write_all(&head).map_err(could_not)?;
     drop(head);
     std::io::copy(&mut (&mut *reader).take(remaining), &mut file).map_err(could_not)?;
@@ -929,10 +1090,23 @@ fn spill(head: Vec<u8>, reader: &mut dyn Read, limit: u64) -> Result<File, Strin
 }
 
 fn failed(name: &str, reason: &str) -> Entry {
+    failed_with(name, Failure::from(reason))
+}
+
+fn failed_with(name: &str, failure: Failure) -> Entry {
     Entry::Fit {
         name: name.to_string(),
-        bytes: Err(reason.to_string()),
+        bytes: Err(failure),
     }
+}
+
+/// Run one read of an entry's bytes, or an index file, so a panic in a decoder
+/// comes back as its reason and the walk goes on with the next entry. The
+/// visitor stays outside: a panic while an entry is stored does not make the
+/// entry unreadable.
+fn guarded<T>(read: impl FnOnce() -> T) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(read))
+        .map_err(|_| "the reader panicked on this entry".to_string())
 }
 
 fn fit_entry(name: &str, reader: &mut dyn Read) -> Entry {
@@ -941,7 +1115,7 @@ fn fit_entry(name: &str, reader: &mut dyn Read) -> Entry {
             name: name.to_string(),
             bytes: Ok(bytes),
         },
-        Ok(None) => failed(name, "the file is larger than the import reads"),
+        Ok(None) => failed_with(name, Failure::of(Cause::TooLarge, FILE_TOO_LARGE)),
         Err(e) => failed(name, &e.to_string()),
     }
 }
@@ -949,14 +1123,17 @@ fn fit_entry(name: &str, reader: &mut dyn Read) -> Entry {
 fn other_entry(name: &str, reader: &mut dyn Read) -> Entry {
     let bytes = match read_capped(reader, MAX_ENTRY_BYTES) {
         Ok(Some(bytes)) => Ok(bytes),
-        Ok(None) => Err("the file is larger than the import reads".to_string()),
-        Err(e) => Err(e.to_string()),
+        Ok(None) => Err(Failure::of(Cause::TooLarge, FILE_TOO_LARGE)),
+        Err(e) => Err(Failure::from(e.to_string())),
     };
     Entry::OtherFormat {
         name: name.to_string(),
         bytes,
     }
 }
+
+/// Why a file past the read cap is not read.
+const FILE_TOO_LARGE: &str = "the file is larger than the import reads";
 
 /// Why an encrypted zip entry is not read.
 const ENCRYPTED_ENTRY: &str = "the entry is encrypted, and the import reads no password";
@@ -968,26 +1145,33 @@ fn is_zip_zstd(method: zip::CompressionMethod) -> bool {
 }
 
 /// What a 7z failure says to the athlete, an encrypted archive named as one.
-fn seven_reason(context: &str, error: &sevenz_rust2::Error) -> String {
+fn seven_reason(context: &str, error: &sevenz_rust2::Error) -> Failure {
     match error {
         sevenz_rust2::Error::PasswordRequired | sevenz_rust2::Error::MaybeBadPassword(_) => {
-            "the archive is encrypted, and the import reads no password".to_string()
+            Failure::of(
+                Cause::Encrypted,
+                "the archive is encrypted, and the import reads no password",
+            )
         }
-        sevenz_rust2::Error::MaxMemLimited { max_kb, actaul_kb } => {
-            window_reason(*actaul_kb as u64, *max_kb as u64)
-        }
-        sevenz_rust2::Error::Other(message) => format!("{context}: {message}"),
-        other => format!("{context}: {other}"),
+        sevenz_rust2::Error::MaxMemLimited { max_kb, actaul_kb } => Failure::of(
+            Cause::TooLarge,
+            window_reason(*actaul_kb as u64, *max_kb as u64),
+        ),
+        sevenz_rust2::Error::Other(message) => Failure::from(format!("{context}: {message}")),
+        other => Failure::from(format!("{context}: {other}")),
     }
 }
 
 /// The refusal for a decoder that would need more memory than the window the
 /// import allows, or Ok when it fits.
-fn window_check(declared_bytes: u64) -> Result<(), String> {
+fn window_check(declared_bytes: u64) -> Result<(), Failure> {
     let needed_kb = declared_bytes.div_ceil(1024);
     let limit_kb = WINDOW_KB as u64;
     if needed_kb > limit_kb {
-        return Err(window_reason(needed_kb, limit_kb));
+        return Err(Failure::of(
+            Cause::TooLarge,
+            window_reason(needed_kb, limit_kb),
+        ));
     }
     Ok(())
 }
@@ -1000,6 +1184,21 @@ fn window_reason(needed_kb: u64, limit_kb: u64) -> String {
 
 /// Reads `reader` to its end, discarding what it yields, and says whether it ended
 /// within `cap` bytes. Memory stays flat whatever the length.
+/// A reader that notes whether any read of it failed, so an entry that already
+/// reported its own failure is not reported again when it is drained.
+struct Watched<'a> {
+    inner: &'a mut dyn Read,
+    failed: bool,
+}
+
+impl Read for Watched<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.inner.read(buf);
+        self.failed |= read.is_err();
+        read
+    }
+}
+
 fn drained_within(reader: &mut dyn Read, cap: u64) -> std::io::Result<bool> {
     let drained = std::io::copy(&mut reader.take(cap + 1), &mut std::io::sink())?;
     Ok(drained <= cap)
@@ -1011,15 +1210,17 @@ fn drained_within(reader: &mut dyn Read, cap: u64) -> std::io::Result<bool> {
 fn lzma_within_window<R: Read + Seek>(
     archive: &mut zip::ZipArchive<R>,
     index: usize,
-) -> Result<(), String> {
+) -> Result<(), Failure> {
     let mut raw = archive
         .by_index_raw(index)
-        .map_err(|e| format!("the entry did not open: {e}"))?;
+        .map_err(|e| Failure::from(format!("the entry did not open: {e}")))?;
     let mut head = [0u8; 9];
     raw.read_exact(&mut head)
-        .map_err(|e| format!("the entry did not open: {e}"))?;
+        .map_err(|e| Failure::from(format!("the entry did not open: {e}")))?;
     if head[2..4] != [5, 0] {
-        return Err("the LZMA header does not carry five bytes of properties".to_string());
+        return Err(Failure::from(
+            "the LZMA header does not carry five bytes of properties",
+        ));
     }
     window_check(u64::from(u32::from_le_bytes([
         head[5], head[6], head[7], head[8],
@@ -1125,6 +1326,7 @@ pub fn walk(
         resume_at,
         MAX_NESTED_ARCHIVE_BYTES,
         spill_allowance(),
+        &spill_dir(),
         visit,
     )
     .0
@@ -1134,7 +1336,25 @@ pub fn walk(
 /// free space on the volume holding temporary files less [`FREE_SPACE_MARGIN`]
 /// when that is less. Where the free space cannot be read, the cap alone holds.
 pub fn spill_allowance() -> u64 {
-    spill_allowance_within(free_space(&std::env::temp_dir()))
+    spill_allowance_within(free_space(&spill_dir()))
+}
+
+static SPILL_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Sets the directory spills go to for every walk that follows. Android before
+/// 13 sets no temporary directory a process may write, so the engine names one
+/// of the app's own. Unset, spills go to the system temporary directory.
+pub fn set_spill_dir(dir: PathBuf) {
+    *SPILL_DIR.lock().unwrap_or_else(|e| e.into_inner()) = Some(dir);
+}
+
+/// The one owner of where spills go and where their free space is read.
+fn spill_dir() -> PathBuf {
+    SPILL_DIR
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .unwrap_or_else(std::env::temp_dir)
 }
 
 fn spill_allowance_within(free: Option<u64>) -> u64 {
@@ -1159,6 +1379,7 @@ pub fn walk_only(
         indexes: None,
         budget: MAX_NESTED_ARCHIVE_BYTES,
         spill: spill_allowance(),
+        spill_dir: spill_dir(),
         held: 0,
         peak: 0,
         root: root.to_path_buf(),
@@ -1173,6 +1394,7 @@ pub fn walk_within(
     resume_at: u64,
     budget: u64,
     spill: u64,
+    spill_dir: &Path,
     visit: &mut dyn FnMut(u64, Entry) -> ControlFlow<()>,
 ) -> (Result<ControlFlow<()>, WalkError>, u64) {
     let mut walk = Walk {
@@ -1183,6 +1405,7 @@ pub fn walk_within(
         indexes: None,
         budget,
         spill,
+        spill_dir: spill_dir.to_path_buf(),
         held: 0,
         peak: 0,
         root: root.to_path_buf(),
@@ -1207,6 +1430,7 @@ pub(crate) fn walk_indexes(
         indexes: Some(index),
         budget: MAX_NESTED_ARCHIVE_BYTES,
         spill: spill_allowance(),
+        spill_dir: spill_dir(),
         held: 0,
         peak: 0,
         root: root.to_path_buf(),
@@ -1316,11 +1540,12 @@ fn list(root: &Path, dir: &Path, out: &mut Vec<(String, u64)>) -> Result<(), Wal
 #[cfg(test)]
 mod tests {
     use super::{
-        Entry, FREE_SPACE_MARGIN, MAX_SPILL_BYTES, drained_within, spill, spill_allowance_within,
-        walk_within,
+        Entry, FREE_SPACE_MARGIN, MAX_SPILL_BYTES, drained_within, fit_entry, guarded, spill,
+        spill_allowance_within, walk_within,
     };
     use std::io::{Read, Write};
     use std::ops::ControlFlow;
+    use std::path::Path;
 
     #[test]
     fn a_drain_is_refused_one_byte_past_its_cap() {
@@ -1344,7 +1569,7 @@ mod tests {
         .unwrap();
 
         let mut entries = Vec::new();
-        let (walked, _) = walk_within(dir.path(), 0, 0, 1 << 20, &mut |_, entry| {
+        let (walked, _) = walk_within(dir.path(), 0, 0, 1 << 20, dir.path(), &mut |_, entry| {
             entries.push(entry);
             ControlFlow::Continue(())
         });
@@ -1358,7 +1583,58 @@ mod tests {
         else {
             panic!("{entries:?}");
         };
-        assert!(reason.contains("1 MiB"), "{reason}");
+        assert!(reason.detail.contains("1 MiB"), "{reason}");
+    }
+
+    /// Scenario: an archive nested past the memory budget is walked with a
+    /// spill directory that exists, and again with one that does not, as the
+    /// system temporary directory does not on Android before 13.
+    ///
+    /// Expected behaviour: the argument decides where the copy goes. The
+    /// existing directory spills and the inner archive is read, the missing
+    /// one fails the entry with the spill error.
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    #[test]
+    fn a_nested_archive_spills_to_the_given_directory_not_the_system_one() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let spill_dir = tempfile::TempDir::new().unwrap();
+        let inner = zip_of(&[("ride.fit", noise(2 << 20))]);
+        std::fs::write(
+            dir.path().join("outer.zip"),
+            zip_of(&[("inner.zip", inner)]),
+        )
+        .unwrap();
+
+        let walk_spilling_to = |spill: &Path| {
+            let mut entries = Vec::new();
+            let (walked, _) = walk_within(dir.path(), 0, 0, 4 << 20, spill, &mut |_, entry| {
+                entries.push(entry);
+                ControlFlow::Continue(())
+            });
+            assert!(walked.is_ok(), "{walked:?}");
+            entries
+        };
+
+        let spilled = walk_spilling_to(spill_dir.path());
+        assert!(
+            matches!(spilled.as_slice(), [Entry::Fit { bytes: Ok(_), .. }]),
+            "{spilled:?}"
+        );
+
+        let refused = walk_spilling_to(&dir.path().join("missing"));
+        let [
+            Entry::Fit {
+                bytes: Err(reason), ..
+            },
+        ] = refused.as_slice()
+        else {
+            panic!("{refused:?}");
+        };
+        assert!(
+            reason.detail.contains("could not be spilled"),
+            "{}",
+            reason.detail
+        );
     }
 
     /// Scenario: an archive of one mebibyte, and one a byte longer, are each
@@ -1371,7 +1647,12 @@ mod tests {
         let limit = 1u64 << 20;
         for (total, fits) in [(limit, true), (limit + 1, false)] {
             let bytes = vec![7u8; total as usize];
-            match spill(bytes[..1024].to_vec(), &mut &bytes[1024..], limit) {
+            match spill(
+                bytes[..1024].to_vec(),
+                &mut &bytes[1024..],
+                limit,
+                &std::env::temp_dir(),
+            ) {
                 Ok(mut file) => {
                     assert!(fits, "{total} bytes spilled past the limit");
                     let mut copied = Vec::new();
@@ -1380,7 +1661,7 @@ mod tests {
                 }
                 Err(reason) => {
                     assert!(!fits, "{total} bytes refused under the limit: {reason}");
-                    assert!(reason.contains("1 MiB"), "{reason}");
+                    assert!(reason.detail.contains("1 MiB"), "{reason}");
                 }
             }
         }
@@ -1402,6 +1683,59 @@ mod tests {
         );
         assert_eq!(spill_allowance_within(Some(FREE_SPACE_MARGIN)), 0);
         assert_eq!(spill_allowance_within(Some(1)), 0);
+    }
+
+    /// Scenario: a tar whose first header gives the largest 64-bit size, in the
+    /// base-256 field a writer uses past eight gibibytes, and nothing after it.
+    ///
+    /// Expected behaviour: the archive is one unreadable entry, the walk returns,
+    /// and nothing panics.
+    #[test]
+    fn a_tar_entry_of_the_largest_size_is_one_unreadable_entry() {
+        let mut header = [0u8; 512];
+        header[..7].copy_from_slice(b"big.gpx");
+        header[124] = 0x80;
+        header[128..136].fill(0xFF);
+        header[156] = b'0';
+        header[257..263].copy_from_slice(b"ustar\0");
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::write(dir.path().join("big.tar"), header).unwrap();
+
+        let mut entries = Vec::new();
+        let (walked, _) = walk_within(dir.path(), 0, 0, 1 << 20, dir.path(), &mut |_, entry| {
+            entries.push(entry);
+            ControlFlow::Continue(())
+        });
+
+        assert!(walked.is_ok(), "{walked:?}");
+        assert!(
+            matches!(entries.as_slice(), [Entry::Fit { bytes: Err(_), .. }]),
+            "{entries:?}"
+        );
+    }
+
+    /// Scenario: the decoder under one entry panics on its first read, and the
+    /// entry after it is read.
+    ///
+    /// Expected behaviour: the panic is the reason its own entry is unreadable,
+    /// and the next read returns its bytes.
+    #[test]
+    fn a_panicking_read_fails_its_own_entry_and_the_next_is_read() {
+        struct Exploding;
+        impl Read for Exploding {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                panic!("decoder fault")
+            }
+        }
+
+        let reason = guarded(|| fit_entry("bad.fit", &mut Exploding)).unwrap_err();
+        assert!(reason.contains("panicked"), "{reason}");
+
+        let next = guarded(|| fit_entry("good.fit", &mut &b"ride"[..])).unwrap();
+        assert!(
+            matches!(&next, Entry::Fit { bytes: Ok(bytes), .. } if bytes == b"ride"),
+            "{next:?}"
+        );
     }
 
     fn zip_of(files: &[(&str, Vec<u8>)]) -> Vec<u8> {

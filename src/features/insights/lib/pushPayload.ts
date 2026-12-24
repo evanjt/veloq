@@ -75,6 +75,7 @@ function parseJsonObject(raw: unknown): Record<string, unknown> | null {
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
   } catch {
+    // empty-on-error: a payload that is not JSON carries no fields, and the caller ignores it.
     return null;
   }
 }
@@ -135,9 +136,9 @@ export function linkWakeOf(data: unknown): LinkWake | null {
 /**
  * The athlete a notification was sent for, or undefined when it names none.
  *
- * The server's push carries `athlete_id` and the app stamps `athleteId` on
- * every entry it presents, so a tray entry left over from another library can
- * be told apart from one of the athlete signed in now.
+ * The server's push carries `athlete_id`, so a tray entry from a server push
+ * can be told apart from one of the athlete signed in now. An entry the app
+ * presents names its library instead, see `pushDataLibraryId`.
  */
 export function pushDataAthleteId(data: unknown): string | undefined {
   const outer = data && typeof data === 'object' ? (data as Record<string, unknown>) : null;
@@ -145,6 +146,21 @@ export function pushDataAthleteId(data: unknown): string | undefined {
     if (!obj) continue;
     const athleteId = text(obj.athleteId) ?? text(obj.athlete_id);
     if (athleteId) return athleteId;
+  }
+  return undefined;
+}
+
+/**
+ * The library an entry the app presented was stamped with, or undefined. A
+ * files library that adds Garmin has no athlete to name, so the entry names
+ * the library it was posted from instead.
+ */
+export function pushDataLibraryId(data: unknown): string | undefined {
+  const outer = data && typeof data === 'object' ? (data as Record<string, unknown>) : null;
+  for (const { obj } of unwrappings(outer)) {
+    if (!obj) continue;
+    const libraryId = text(obj.libraryId);
+    if (libraryId) return libraryId;
   }
   return undefined;
 }

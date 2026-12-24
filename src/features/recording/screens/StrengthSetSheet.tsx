@@ -72,7 +72,7 @@ export function StrengthSetSheet() {
   const palette = isDark ? darkColors : colors;
   const { input, resolve } = useSheetRequest<'sheets/strength-set'>();
   const live = useLiveStrengthSession();
-  const { session, edit } = live;
+  const { session, edit, carriedTo } = live;
   const [field, setField] = useState<Field>(input?.field ?? 'reps');
   const [typed, setTyped] = useState<KeypadState | null>(null);
   const [addedWeight, setAddedWeight] = useState(input?.field === 'weight');
@@ -96,7 +96,7 @@ export function StrengthSetSheet() {
 
   const counting = countdown !== null && countdown > 0;
   useEffect(() => {
-    if (!counting) return;
+    if (!counting) return undefined;
     const timer = setInterval(
       () => setCountdown((left) => (left === null || left === 0 ? left : left - 1)),
       1000
@@ -248,6 +248,8 @@ export function StrengthSetSheet() {
     }
     resolve(true);
   };
+  // The countdown's effect above runs before this closure exists, so it reads the latest through a ref.
+  // eslint-disable-next-line react-hooks/refs
   finish.current = done;
 
   const lastParts: string[] = [];
@@ -258,6 +260,20 @@ export function StrengthSetSheet() {
     lastParts.length > 0
       ? t('strength.recorder.setLastTime', { value: lastParts.join(' × ') })
       : null;
+
+  // The engine numbers sets from zero. A carried run is named by its ends, because the later sets
+  // changed without a tap on them and the list may not show it yet.
+  const carriedSets = carriedTo.map((index) => index + 1);
+  const carriedFirst = carriedSets[0];
+  const carriedLast = carriedSets.at(-1);
+  const carried =
+    carriedFirst === undefined
+      ? null
+      : carriedSets.length === 1
+        ? t('strength.recorder.setCarriedOne', { first: carriedFirst })
+        : carriedSets.length === 2
+          ? t('strength.recorder.setCarriedPair', { first: carriedFirst, last: carriedLast })
+          : t('strength.recorder.setCarriedRange', { first: carriedFirst, last: carriedLast });
 
   const setTitle = t('strength.recorder.setTitle', {
     exercise: exercise.displayName,
@@ -358,6 +374,14 @@ export function StrengthSetSheet() {
             style={[styles.caption, { color: palette.textSecondary }]}
           >
             {lastTime}
+          </Text>
+        ) : null}
+        {carried ? (
+          <Text
+            testID="strength-set-carried"
+            style={[styles.caption, { color: palette.textSecondary }]}
+          >
+            {carried}
           </Text>
         ) : null}
         <View style={styles.keypad}>

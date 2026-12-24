@@ -805,9 +805,12 @@ describe("the athlete's own lines beside a source's events", () => {
         params: { id: 'line-a', draft: expect.objectContaining({ day: '2026-10-06' }) },
       },
     ]);
-    expect(moveLine(before as never, 2, true).undo([])).toEqual([
-      { method: 'calendar.weekMove', params: { id: 'line-a', days: -2, withLater: true } },
+    const other = line('line-c', '2026-10-07');
+    const undone = moveLine(before as never, -1, true).undo([
+      { before: [before, other], after: [] },
     ]);
+    expect(undone.map((w) => w.method)).toEqual(['calendar.weekEdit', 'calendar.weekEdit']);
+    expect(undone.map((w) => (w.params as { id: string }).id)).toEqual(['line-a', 'line-c']);
     expect(
       acceptFill('2026-10-12', []).undo([{ before: [], after: [{ id: 'a' }, { id: 'b' }] }])
     ).toHaveLength(2);

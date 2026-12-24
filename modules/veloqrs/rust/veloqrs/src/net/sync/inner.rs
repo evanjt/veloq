@@ -28,6 +28,9 @@ pub(super) struct SyncInner {
     /// for by another athlete is not mistaken for one the run covers.
     pub(super) running_for: Option<String>,
     pub(super) cancel: bool,
+    /// A deliberate stop: a cancel, a clear or a sign-out. A park raises
+    /// `cancel` too, but it is not a stop, so Garmin still follows it.
+    pub(super) stopped: bool,
     /// The last run token handed out, so no two claims share one.
     pub(super) run_seq: u64,
     /// The token of the run holding the slot, 0 when none does. A run's
@@ -193,6 +196,7 @@ impl Default for SyncInner {
             running: None,
             running_for: None,
             cancel: false,
+            stopped: false,
             run_seq: 0,
             run_token: 0,
             auth_expired: false,

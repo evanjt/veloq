@@ -83,6 +83,13 @@ const EXEMPT = [
   'png::colortype',
   // quick_xml's attribute method, which resolves entities.
   '.normalized_value(',
+  // The png crate's transformation that expands a decoded frame to eight bits, and its
+  // frame field naming the colour type. Both are the crate's API, read off a decoder.
+  'normalize_to_color8',
+  'frame.color_type',
+  // intervals.icu's webhook event type, which the push path reads off the wire and
+  // refuses a plain push by.
+  'activity_analyzed',
 ];
 
 // Not ours to spell, in TypeScript only. `color` is not banned there at all:
@@ -113,6 +120,9 @@ const TS_EXEMPT = [
   'library()?.initialize()',
   // The name uniffi-bindgen generates for the contract check, quoted in a comment.
   'uniffiensureinitialized',
+  // Material's BottomSheetBehavior, the Android library class that the native tree guard's
+  // Java fixture names and extends.
+  'bottomsheetbehavior',
   // expo-notifications' handler result type.
   'notificationbehavior',
   // React Native's KeyboardAvoidingView prop.

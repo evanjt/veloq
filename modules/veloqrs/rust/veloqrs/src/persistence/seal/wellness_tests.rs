@@ -16,7 +16,7 @@ use rusqlite::types::ValueRef;
 use super::super::tests::{Counter, cheap_sealing};
 use super::*;
 use crate::persistence::PersistentEngine;
-use crate::persistence::fitness::sport_settings::{ThresholdField, set_threshold_override};
+use crate::persistence::fitness::sport_settings::place_threshold_row;
 use crate::persistence::seal::pack::wellness_name;
 use crate::persistence::wellness::WellnessRow;
 use crate::persistence::wellness_resolve::Source;
@@ -108,11 +108,8 @@ fn filled() -> PersistentEngine {
     engine
         .set_athlete_profile(r#"{"id":"i-athlete","name":"Test Rider","weight":61.5}"#)
         .unwrap();
-    for (field, value) in [
-        (ThresholdField::WeightKg, 62.5),
-        (ThresholdField::RestingHr, 46.5),
-    ] {
-        set_threshold_override(&engine.db, "Ride", field, Some(value), None).unwrap();
+    for (field, value) in [("weight_kg", 62.5), ("resting_hr", 46.5)] {
+        place_threshold_row(&engine.db, "athlete", "__athlete", field, value, None, 1).unwrap();
     }
     engine
 }
@@ -388,4 +385,97 @@ fn a_wellness_object_is_staged_again_for_a_destination_pointed_elsewhere() {
 
     mark_wellness_carried(&engine.db, &name, &["folder".to_string()], &[]).unwrap();
     assert!(stage().staged.is_empty());
+}
+
+/// Scenario: an athlete imports an account archive with years of sleep and
+/// weight and connects no source. The library holds days only from files.
+///
+/// Expected behaviour: the wellness object would hold rows, so the backup
+/// screen lists the wellness switch. An empty library holds none.
+#[test]
+fn a_library_with_only_file_days_has_wellness_for_the_object_to_hold() {
+    let engine = PersistentEngine::in_memory().expect("in-memory engine");
+    assert!(!wellness_held(&engine.db).unwrap());
+
+    write_upstream_days(
+        &engine.db,
+        Source::FILES,
+        &[UpstreamDay {
+            date: day(3),
+            sleep_secs: Some(26_000),
+            weight: Some(61.0),
+            ..UpstreamDay::default()
+        }],
+    )
+    .unwrap();
+    assert!(wellness_held(&engine.db).unwrap());
+}
+
+/// Scenario: a backup of the wellness object was taken at 08:00, and the phone
+/// it is restored on has since stored a later reading of the same day and a
+/// later profile value from a connected source, besides an older reading of
+/// another day.
+///
+/// Expected behaviour: the later rows stay as the phone holds them, the older
+/// one takes the object's row.
+#[test]
+fn a_restored_wellness_object_never_puts_an_earlier_row_over_a_later_one() {
+    let source = filled();
+    source
+        .db
+        .execute(
+            "INSERT INTO profile_values (source, field, value, seen_at)
+             VALUES ('garmin', 'birth_date', '1980-01-01', 5)",
+            [],
+        )
+        .unwrap();
+    let tables = rows_of(&source.db, &scope_rows_of(BackupScope::Wellness)).unwrap();
+
+    let target = PersistentEngine::in_memory().expect("a fresh engine");
+    target
+        .db
+        .execute_batch(&format!(
+            "INSERT INTO wellness_upstream (date, source, steps, updated_at)
+               VALUES ('{later}', 'garmin', 99999,
+                       CAST(strftime('%s', 'now') AS INTEGER) + 100000);
+             INSERT INTO wellness_upstream (date, source, steps, updated_at)
+               VALUES ('{earlier}', 'files', 1, 1);
+             INSERT INTO profile_values (source, field, value, seen_at)
+               VALUES ('garmin', 'birth_date', '1990-05-05', 9);",
+            later = day(20),
+            earlier = day(22),
+        ))
+        .unwrap();
+
+    place_wellness(&target.db, &tables).unwrap();
+
+    let steps = |date: String, source: &str| -> Option<f64> {
+        target
+            .db
+            .query_row(
+                "SELECT steps FROM wellness_upstream WHERE date = ?1 AND source = ?2",
+                [date.as_str(), source],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(
+        steps(day(20), "garmin"),
+        Some(99999.0),
+        "the later reading was replaced"
+    );
+    assert_eq!(
+        steps(day(22), "files"),
+        Some(11_234.0),
+        "the earlier reading stayed"
+    );
+    let birth: String = target
+        .db
+        .query_row(
+            "SELECT value FROM profile_values WHERE source = 'garmin' AND field = 'birth_date'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(birth, "1990-05-05", "the later profile value was replaced");
 }

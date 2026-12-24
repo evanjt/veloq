@@ -191,7 +191,33 @@ fn serve_started<'a>(
     moving_time: u32,
     start: &str,
 ) -> Vec<httpmock::Mock<'a>> {
-    let detail = detail_body_started(shape, sync_date, moving_time, start);
+    serve_detail(
+        server,
+        shape,
+        detail_body_started(shape, sync_date, moving_time, start),
+    )
+}
+
+/// The detail a push fetches with the UTC instant intervals.icu names beside
+/// the local wall clock.
+fn detail_with_utc_start(
+    shape: &Shape,
+    sync_date: &str,
+    start_local: &str,
+    start_utc: &str,
+) -> String {
+    let mut body: Value =
+        serde_json::from_str(&detail_body_started(shape, sync_date, 3600, start_local))
+            .expect("the body");
+    body["start_date"] = json!(start_utc);
+    body.to_string()
+}
+
+fn serve_detail<'a>(
+    server: &'a MockServer,
+    shape: &Shape,
+    detail: String,
+) -> Vec<httpmock::Mock<'a>> {
     let mut mocks = vec![server.mock(|when, then| {
         when.method(GET).path(format!("/activity/{}", shape.id));
         then.status(200).body(detail.clone());
@@ -255,6 +281,7 @@ fn push(id: &str) {
         ATHLETE,
         &test_gate(false, false),
         test_now(),
+        &mut runs::RunTimes::default(),
     )
     .expect("the push ran");
     assert!(run.is_some(), "the push wrote to the library it started in");
@@ -608,6 +635,133 @@ fn a_ride_47_hours_old_is_still_announced() {
 
     assert!(answer.is_some(), "a ride 47 hours old posted nothing");
     assert_ne!(last_run_outcome(shape.id).as_deref(), Some("not-news"));
+    crate::net::sync::clear_test_credentials();
+}
+
+/// Scenario: a ride that started an hour before the push runs, for an athlete
+/// at UTC+10. intervals.icu names the local start, which reads nine hours ahead
+/// of the push, beside the UTC start, which is an hour old.
+///
+/// Expected behaviour: the push answers with an entry.
+#[test]
+fn a_ride_an_hour_old_at_utc_plus_ten_is_announced() {
+    let _guard = serial_global_state();
+    let _tmp = signed_in_library("pushed-utc-plus-ten.db");
+    notifications_on();
+    let server = MockServer::start();
+    let _base = crate::net::sync::test_base_url(server.base_url());
+    let shape = &shapes()[0];
+    let detail = detail_with_utc_start(
+        shape,
+        "2026-09-18T11:05:00Z",
+        "2026-09-18T21:00:00",
+        "2026-09-18T11:00:00Z",
+    );
+    let _served = serve_detail(&server, shape, detail);
+
+    let answer = activity_push_json_at(shape.id, ATHLETE, test_now()).expect("the push ran");
+
+    assert!(
+        answer.is_some(),
+        "a ride an hour old at UTC+10 posted nothing"
+    );
+    assert_ne!(last_run_outcome(shape.id).as_deref(), Some("not-news"));
+    crate::net::sync::clear_test_credentials();
+}
+
+/// When a run started, in milliseconds, when it ended, in seconds, and each
+/// phase's duration in the order the push runs them: fetch, index, regroup
+/// wait, sections, ladder.
+type RunTimesRow = (Option<i64>, i64, [Option<f64>; 5]);
+
+/// The times the newest run recorded for `id`.
+fn last_run_times(id: &str) -> RunTimesRow {
+    crate::persistence::with_persistent_engine(|engine| {
+        engine
+            .db
+            .query_row(
+                "SELECT started_ms, ts, fetch_ms, index_ms, regroup_ms, sections_ms, ladder_ms
+                 FROM push_runs WHERE activity_id = ?1 ORDER BY id DESC LIMIT 1",
+                [id],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        [
+                            row.get(2)?,
+                            row.get(3)?,
+                            row.get(4)?,
+                            row.get(5)?,
+                            row.get(6)?,
+                        ],
+                    ))
+                },
+            )
+            .expect("the run row")
+    })
+    .expect("the engine")
+}
+
+/// Scenario: a new ride with a GPS track is pushed, so storing it schedules
+/// the regroup that puts it in a route, and the push waits for that regroup
+/// before the ladder reads.
+///
+/// Expected behaviour: the run row carries when the run started, no later than
+/// when it ended and within the minute before, and how long each phase took,
+/// the regroup wait among them.
+#[test]
+fn a_push_that_waits_on_a_regroup_records_its_start_and_each_phase() {
+    let _guard = serial_global_state();
+    let _tmp = signed_in_library("pushed-run-times.db");
+    notifications_on();
+    let server = MockServer::start();
+    let _base = crate::net::sync::test_base_url(server.base_url());
+    let shape = &shapes()[5];
+    let _served = serve(&server, shape, "2026-09-17T09:05:00Z");
+
+    activity_push_json_at(shape.id, ATHLETE, test_now()).expect("the push ran");
+
+    let (started_ms, ended, [fetch, index, regroup, sections, ladder]) = last_run_times(shape.id);
+    let started_ms = started_ms.expect("the run recorded its start");
+    assert!(
+        started_ms.div_euclid(1000) <= ended,
+        "the run started at {started_ms} ms, after it ended at {ended} s"
+    );
+    assert!(
+        started_ms >= (ended - 60) * 1000,
+        "the run started at {started_ms} ms, over a minute before it ended at {ended} s"
+    );
+    assert!(
+        regroup.is_some_and(|ms| ms > 0.0),
+        "the regroup wait is {regroup:?}"
+    );
+    for (phase, ms) in [
+        ("fetch", fetch),
+        ("index", index),
+        ("sections", sections),
+        ("ladder", ladder),
+    ] {
+        assert!(ms.is_some_and(|ms| ms >= 0.0), "{phase} is {ms:?}");
+    }
+    crate::net::sync::clear_test_credentials();
+}
+
+/// Scenario: a push for an athlete whose library this is not.
+///
+/// Expected behaviour: the run is recorded with its start, and with no phase,
+/// since it stopped before the fetch.
+#[test]
+fn a_push_stopped_before_the_fetch_records_its_start_and_no_phase() {
+    let _guard = serial_global_state();
+    let _tmp = signed_in_library("pushed-run-times-mismatch.db");
+    notifications_on();
+
+    activity_push_json_at("i799", "i2", test_now()).expect("the push ran");
+
+    let (started_ms, ended, phases) = last_run_times("i799");
+    let started_ms = started_ms.expect("the run recorded its start");
+    assert!(started_ms.div_euclid(1000) <= ended);
+    assert_eq!(phases, [None; 5], "a run that fetched nothing has no phase");
     crate::net::sync::clear_test_credentials();
 }
 

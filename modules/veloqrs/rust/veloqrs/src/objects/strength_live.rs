@@ -9,6 +9,7 @@
 use super::strength::StrengthManager;
 use crate::error::{VeloqError, with_engine, with_engine_try, with_reader, with_reader_try};
 use crate::persistence::PersistentEngine;
+use crate::persistence::strength::watch_link::watch_pause;
 use crate::persistence::strength_equipment;
 use crate::persistence::strength_live::{
     LiveEdit, LiveError, LiveOutcome, StartFrom, last_times, read_live,
@@ -16,18 +17,20 @@ use crate::persistence::strength_live::{
 use crate::persistence::strength_saved::{
     SavedError, SavedWorkout, removed_workouts, saved_workouts,
 };
-use crate::persistence::strength_sessions::StrengthSession;
 use crate::persistence::strength_sessions::athlete_weight_unit_on;
+use crate::persistence::strength_sessions::{LIVE_HEART_RATE_WINDOW_SECS, StrengthSession};
 use crate::persistence::strength_signature::exercises_of;
 use crate::persistence::strength_signature::{RECENT_GROUP_LIMIT, recent};
 use crate::strength::catalogue;
 use crate::strength::focus::{FocusState, last_done_exercise};
 use crate::strength::volume::set_volume_kg;
+use crate::strength::watch_link::{LinkFacts, WatchStatus};
 use crate::strength::weight::{WeightUnit, display_weight, stored_weight_kg};
 use crate::{
-    FfiFocusState, FfiLiveEdit, FfiLiveEditKind, FfiLiveStrengthExercise, FfiLiveStrengthGroup,
-    FfiLiveStrengthOutcome, FfiLiveStrengthSession, FfiLiveStrengthSet, FfiStrengthSavedWorkout,
-    FfiStrengthStartData, FfiStrengthStartGroup, FfiStrengthStartKind, FfiWatchAnswer,
+    FfiFocusState, FfiLiveEdit, FfiLiveEditKind, FfiLiveHeartRate, FfiLiveStrengthExercise,
+    FfiLiveStrengthGroup, FfiLiveStrengthOutcome, FfiLiveStrengthSession, FfiLiveStrengthSet,
+    FfiStrengthSavedWorkout, FfiStrengthStartData, FfiStrengthStartGroup, FfiStrengthStartKind,
+    FfiWatchAnswer,
 };
 use rusqlite::Connection;
 
@@ -76,6 +79,7 @@ pub(crate) fn focus_to_ffi(state: FocusState) -> FfiFocusState {
         rest_ends_at: state.rest_ends_at.map(|at| at as f64),
         ended_at: state.ended_at.map(|at| at as f64),
         can_next_set: state.can_next_set,
+        can_previous_set: state.can_previous_set,
         can_next_exercise: state.can_next_exercise,
         session_volumes: state.session_volumes,
     }
@@ -106,11 +110,22 @@ fn count<'a>(
     sets.count() as u32
 }
 
-/// The live session as a screen reads it, with what each set did last time by `last_times`.
+/// The live session as a screen reads it, with what each set did last time by `last_times`,
+/// the heart rate reading judged against the clock.
 pub(crate) fn session_to_ffi(
     session: &StrengthSession,
     unit: WeightUnit,
     conn: &Connection,
+) -> rusqlite::Result<FfiLiveStrengthSession> {
+    session_to_ffi_at(session, unit, conn, chrono::Utc::now().timestamp())
+}
+
+/// [`session_to_ffi`] with the time the heart rate reading is judged at.
+pub(crate) fn session_to_ffi_at(
+    session: &StrengthSession,
+    unit: WeightUnit,
+    conn: &Connection,
+    now: i64,
 ) -> rusqlite::Result<FfiLiveStrengthSession> {
     let lasts = last_times(conn, session)?;
     let exercises = session
@@ -181,12 +196,15 @@ pub(crate) fn session_to_ffi(
             }
         })
         .collect();
+    let pause = watch_pause(conn, session, now)?;
     Ok(FfiLiveStrengthSession {
         id: session.id.clone(),
         weight_unit: unit,
         begun: session.started_at.is_some(),
         started_at: session.started_at.map(|at| at as f64),
         ended_at: session.ended_at.map(|at| at as f64),
+        watch_paused_at: pause.map(|pause| pause.at as f64),
+        watch_finish_offered: pause.is_some_and(|pause| pause.offer),
         stale_after: session.stale_after().map(|at| at as f64),
         last_tick_at: session.last_tick().map(|at| at as f64),
         exercises,
@@ -209,6 +227,8 @@ pub(crate) fn session_to_ffi(
         current_set: session.current_set,
         rest_started_at: session.rest_started_at.map(|at| at as f64),
         notes: session.notes.clone(),
+        paired_event_id: session.paired_event_id.map(|event| event as f64),
+        line_id: session.line_id.clone(),
         sets_done: count(
             session
                 .exercises
@@ -230,6 +250,13 @@ pub(crate) fn session_to_ffi(
             .map(|e| done_working_volume(&e.sets, unit))
             .sum(),
         heart_rate_avg: session.average_heart_rate().map(u32::from),
+        latest_heart_rate: session
+            .fresh_heart_rate(now)
+            .map(|reading| FfiLiveHeartRate {
+                bpm: u32::from(reading.bpm),
+                at: reading.at as f64,
+                fresh_until: (reading.at + LIVE_HEART_RATE_WINDOW_SECS) as f64,
+            }),
         last_done_exercise: last_done_exercise(session),
     })
 }
@@ -385,6 +412,7 @@ fn live_edit(edit: &FfiLiveEdit, unit: WeightUnit) -> Result<LiveEdit, VeloqErro
             set: set()?,
         },
         Kind::NextSet => LiveEdit::NextSet,
+        Kind::PreviousSet => LiveEdit::PreviousSet,
         Kind::NextExercise => LiveEdit::NextExercise,
         Kind::CompleteSet => LiveEdit::CompleteSet {
             exercise: exercise()?,
@@ -572,15 +600,22 @@ impl StrengthManager {
     /// Start the live session from the lines of a planned workout: each line
     /// that reads as an exercise becomes one with its planned sets, a rest line
     /// sets the rest after the exercise before it, and any other line is kept
-    /// as a session note. Refused while one is live.
+    /// as a session note. `paired_event_id` is the planned workout's event, which
+    /// the recording of the session is paired to. Refused while one is live.
     fn start_live_strength_session_from_plan(
         &self,
         lines: Vec<String>,
+        paired_event_id: Option<f64>,
+        line_id: Option<String>,
         now: f64,
     ) -> Result<FfiLiveStrengthSession, VeloqError> {
         with_engine(|engine| {
             let started = engine.start_live_strength_session(
-                &StartFrom::Plan(lines),
+                &StartFrom::Plan {
+                    lines,
+                    paired_event_id: paired_event_id.map(crate::ffi_types::int_from_wire),
+                    line_id,
+                },
                 crate::ffi_types::int_from_wire(now),
             )?;
             session_to_ffi(
@@ -636,6 +671,17 @@ impl StrengthManager {
         })?
     }
 
+    /// The JSON message that tells a watch the lift it followed was finished
+    /// or discarded on the phone: one, handed over once, or none. `now` is
+    /// epoch seconds.
+    fn watch_over(&self, now: f64) -> Result<Vec<String>, VeloqError> {
+        with_engine(|engine| {
+            Ok(texts(
+                engine.watch_over(crate::ffi_types::int_from_wire(now))?,
+            ))
+        })?
+    }
+
     /// Apply one JSON message from the watch, as it came, and answer the
     /// message to send back with the session after it.
     fn watch_message(&self, message: String) -> Result<FfiWatchAnswer, VeloqError> {
@@ -657,8 +703,17 @@ impl StrengthManager {
                 reply: answer.reply.map(|reply| reply.to_string()),
                 outcome,
                 changed: answer.changed,
+                owed: answer.owed,
             })
         })?
+    }
+
+    /// The watch link's status: its stage, the one action that fits it, when
+    /// the watch was last heard, whether the lift screen is open and whether
+    /// the plan on the watch is the live one. `facts` are what only the
+    /// phone's link knows.
+    fn watch_status(&self, facts: LinkFacts) -> Result<WatchStatus, VeloqError> {
+        with_engine(|engine| Ok(engine.watch_status(&facts)?))?
     }
 
     /// Whether the last watch press changed the lift and nothing has changed it since.
@@ -730,6 +785,7 @@ mod tests {
             duration_secs: None,
             start_time: None,
             corrected_from: None,
+            side: None,
         }
     }
 
@@ -817,6 +873,26 @@ mod tests {
                 direction: -1
             }
         );
+    }
+
+    #[test]
+    fn the_live_read_carries_the_newest_reading_only_while_it_is_recent() {
+        let (_dir, engine) = engine();
+        engine
+            .start_live_strength_session(&StartFrom::Blank, NOW)
+            .unwrap();
+        engine.record_live_heart_rate(130, NOW + 100).unwrap();
+        engine.record_live_heart_rate(142, NOW + 158).unwrap();
+        let session = engine.live_strength_session().unwrap().unwrap();
+        let read = |now: i64| {
+            session_to_ffi_at(&session, WeightUnit::Kilogram, &engine.db, now)
+                .unwrap()
+                .latest_heart_rate
+        };
+        let fresh = read(NOW + 160).expect("a reading kept 2 s ago is returned");
+        assert_eq!(fresh.bpm, 142);
+        assert_eq!(fresh.at, (NOW + 158) as f64);
+        assert_eq!(read(NOW + 218), None, "a reading kept 60 s ago is absent");
     }
 
     #[test]

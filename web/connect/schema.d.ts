@@ -269,6 +269,16 @@ export type FfiActivityDetailDataItem = {
    */
   hasSamples: boolean;
   /**
+   * Where the FIT file comes from: the kept original or a rebuilt file. `None` when the
+   * export hands out no file.
+   */
+  fitSource: FitSource | null;
+  /**
+   * The source the kept original came from, set exactly when `fit_source` is `Kept`, so the
+   * export sheet names where the file the athlete will get was recorded.
+   */
+  fitKeptFrom: FfiSourceKind | null;
+  /**
    * The route group this activity belongs to, if it meets the caller's
    * minimum. At most one: the screen asks which group holds this activity,
    * so the catalogue was what it searched rather than what it needed.
@@ -389,13 +399,6 @@ export type FfiActivityDetailDataItem = {
    */
   hrvBeatIntervals: (number | null)[];
   /**
-   * The FTP Veloq estimated, when that estimate is what judged this ride's
-   * load. None when a figure the athlete or a source gave judged it, and
-   * when the ride has none.
-   * Unit: watt.
-   */
-  estimatedFtp: number | null;
-  /**
    * The fault the last sync met readying this activity, which the screen
    * marks with a retry. None when its last readying was clean.
    */
@@ -431,10 +434,21 @@ export type FfiActivityDetailDataItem = {
    */
   provenance: FfiSourceKind;
   /**
+   * The app that wrote the health session the ride was made from, as the
+   * store named it: a package on Android, a bundle id on iOS. None for any
+   * other source, and when the store named no app.
+   */
+  provenanceWriter: string | null;
+  /**
    * Whether the athlete hid this activity from the heatmap. It stays in
    * every list, statistic and section and on its own map.
    */
   heatmapHidden: boolean;
+  /**
+   * Set when the climb shown is the one the device recorded in place of the
+   * map-corrected figure intervals.icu sent. None for any other activity.
+   */
+  replacedClimb: ReplacedClimb | null;
   /**
    * The name, sport, description and effort the athlete set, and what the
    * source says for each, which the edit sheet shows for a cleared field.
@@ -467,22 +481,15 @@ export type FfiActivityDetailDataItem = {
    */
   blocks: FfiLayoutBlock[];
   /**
-   * The source that gave the load and other scored figures. None when Veloq
-   * worked them out and when the ride holds none.
+   * The source that gave the load and other scored figures. None when the
+   * ride holds none.
    */
   figuresOrigin: FfiSourceKind | null;
   /**
-   * Whether Veloq worked out the scored figures.
-   */
-  figuresComputedHere: boolean;
-  /**
-   * The source that gave the time in each zone, as `figures_origin` reads.
+   * The source that gave the time in each zone. None when Veloq binned them
+   * from the streams and when the ride holds none.
    */
   zonesOrigin: FfiSourceKind | null;
-  /**
-   * Whether Veloq worked out the time in each zone.
-   */
-  zonesComputedHere: boolean;
   /**
    * The source that gave the sample series, as `figures_origin` reads.
    */
@@ -496,6 +503,12 @@ export type FfiActivityDetailDataItem = {
    * carries strain, heart rate recovery and weather.
    */
   serverFigures: boolean;
+  /**
+   * Each part of the ride a source gave, with that source, so the page can
+   * name where each came from when more than one gave something. A part
+   * Veloq worked out is not listed.
+   */
+  suppliedParts: FfiSuppliedPart[];
 };
 
 /**
@@ -517,6 +530,11 @@ export type FfiActivityEdit = {
    */
   rpe: number | null;
 };
+
+/**
+ * One of the four things the athlete can set on an activity.
+ */
+export type FfiActivityEditField = 'name' | 'sport' | 'description' | 'rpe';
 
 /**
  * An activity's edits as the edit sheet reads them: what the athlete set, and
@@ -914,7 +932,16 @@ export type FfiActivityRange = {
    */
   averageSpeed: number | null;
   pace: FfiRangePace | null;
+  /**
+   * Average cadence in `cadence_unit`: steps a minute on foot, where
+   * intervals.icu stores strides
+   * Unit: FfiCadenceUnit.
+   */
   averageCadence: number | null;
+  /**
+   * The unit `average_cadence` is written in.
+   */
+  cadenceUnit: FfiCadenceUnit;
 };
 
 /**
@@ -1176,6 +1203,11 @@ export type FfiActivityStreams = {
    * grade or adjusted pace series and the screen says why.
    */
   noElevation: boolean;
+  /**
+   * The activity's elevation is held back until its recorded series is
+   * fetched, so the screen says it is coming and not that none exists.
+   */
+  elevationOwed: boolean;
 };
 
 /**
@@ -1429,12 +1461,18 @@ export type FfiBackupScreenData = {
    */
   wellnessWrittenAt: number | null;
   /**
-   * Rides intervals.icu does not hold: imported from a file, read from a
-   * Garmin original, or recorded here and never uploaded. A backup that
-   * carries no ride does not give them back.
+   * Whether the wellness object would hold a row: a source's days, file days
+   * or a profile value from a file. The wellness switch is listed while it
+   * does, whichever source is connected.
+   */
+  wellnessHeld: boolean;
+  /**
+   * Rides no connected intervals.icu or Garmin source holds: imported from
+   * a file, recorded here and never uploaded, or held by a source since
+   * disconnected. A backup that carries no ride does not give them back.
    * Unit: count.
    */
-  ridesNotOnIntervals: number;
+  ridesNoSourceReturns: number;
   /**
    * Wellness days no source could give back, by source, while the backup
    * does not hold wellness: the scope is off, or no wellness object has
@@ -2431,6 +2469,51 @@ export type FfiDirectionStats = {
 };
 
 /**
+ * The insight's comparison of one section's most recent activities against
+ * the ones before them: one effort per activity, the newest fifteen at most
+ * within 760 days, the newest five (fewer under fifteen activities) against
+ * up to ten before them, with heart rate regressed on the block and the load
+ * together.
+ */
+export type FfiEfficiencyComparison = {
+  /**
+   * Activities in the recent block.
+   * Unit: count.
+   */
+  recentCount: number;
+  /**
+   * Activities in the earlier block the recent one is compared against.
+   * Unit: count.
+   */
+  baselineCount: number;
+  /**
+   * The oldest effort of the recent block.
+   * Unit: epoch_second.
+   */
+  recentFrom: number;
+  /**
+   * The oldest effort of the earlier block.
+   * Unit: epoch_second.
+   */
+  baselineFrom: number;
+  /**
+   * The recent block's mean heart rate at the reference load.
+   * Unit: beat_per_minute.
+   */
+  recentHrBpm: number;
+  /**
+   * The earlier block's mean heart rate at the reference load.
+   * Unit: beat_per_minute.
+   */
+  baselineHrBpm: number;
+  /**
+   * Whether the claim is new: an effort landed in the 28 days before the
+   * read, and the rule did not call the same direction 28 days earlier.
+   */
+  isNew: boolean;
+};
+
+/**
  * A single data point for efficiency tracking: one section traversal or
  * route attempt, its heart rate and the load it was taken at.
  */
@@ -2532,6 +2615,12 @@ export type FfiEfficiencyTrend = {
    * Unit: standard_deviation.
    */
   signalDelta: number | null;
+  /**
+   * The two blocks of activities the insight compared, present only on
+   * the insight's comparison. A section or route page reads the range the
+   * athlete chose and carries none.
+   */
+  comparison: FfiEfficiencyComparison | null;
 };
 
 /**
@@ -2547,8 +2636,9 @@ export type FfiEffortProgress = {
   /**
    * Signed fraction of the earlier time the athlete got faster by: +0.14 is
    * 14% faster. Absent with fewer than three efforts or a nonpositive
-   * earlier time, never an invented zero. The same figure the section
-   * ranking reads for the same efforts.
+   * earlier time, never an invented zero. Read over every effort in the
+   * range, where the section ranking reads only those within its reach of
+   * the newest.
    * Unit: ratio.
    */
   improvementChange: number | null;
@@ -2556,6 +2646,13 @@ export type FfiEffortProgress = {
    * What `improvement_change` compares, absent when it is.
    */
   improvementBasis: FfiImprovementBasis | null;
+  /**
+   * The date of the oldest effort `improvement_change` compares, so the
+   * sentence can say how far back the range reached. Absent when the
+   * change is.
+   * Unit: epoch_second.
+   */
+  improvementSince: number | null;
   /**
    * Times the direction's record fell inside the range: each lap that beat
    * every eligible lap before it, the first lap ever left out, since it beat
@@ -2761,6 +2858,21 @@ export type FfiExerciseSession = {
    * on the watch file is refused.
    */
   phoneRecorded: boolean;
+  /**
+   * Whether the phone-recorded session's file is held at intervals.icu, so
+   * a correction replaces that file there.
+   */
+  uploaded: boolean;
+  /**
+   * Whether a correction's replacement file is still being sent to
+   * intervals.icu. False once it is parked.
+   */
+  replacementOwed: boolean;
+  /**
+   * Why intervals.icu refused the replacement file for good, so it is no
+   * longer sent. `None` while it is sent or owes nothing.
+   */
+  replacementParked: string | null;
 };
 
 /**
@@ -2810,8 +2922,8 @@ export type FfiExerciseSet = {
    */
   recordedDisplayName: string | null;
   /**
-   * Which side of a one-sided exercise, `left` or `right`. Kept only by a
-   * lift recorded on the phone: the file has no field for it.
+   * Which side of a one-sided exercise, `left` or `right`, as the phone
+   * recorded it or the file's developer field `side` named it.
    */
   side: string | null;
 };
@@ -3341,13 +3453,14 @@ export type FfiFitnessScreenData = {
    */
   fatigueDays: number;
   /**
-   * The cycling FTP the athlete set, in watts, else the one the newest
-   * cycling activity was analysed against.
+   * The cycling FTP the athlete or a source gave, in watts, as the
+   * Thresholds page shows it. Unset when only an estimate would answer.
    * Unit: watt.
    */
   cyclingFtpSetting: number | null;
   /**
-   * The running LTHR the athlete set, in bpm.
+   * The running LTHR the athlete or a source gave, in bpm, as the
+   * Thresholds page shows it. Unset when only an estimate would answer.
    * Unit: beat_per_minute.
    */
   runningLthr: number | null;
@@ -3409,42 +3522,10 @@ export type FfiFitnessScreenData = {
    */
   comparisons: FfiSummaryComparisons;
   /**
-   * The imported rides the server does not serve whose load Veloq worked
-   * out on the phone and adds to every fitness, fatigue and form day. Zero
-   * for a Garmin-only library, whose own fold counts every ride.
-   * Unit: count.
-   */
-  countedImports: number;
-  /**
-   * The imported rides no figures cover, with no streams or no threshold
-   * to score them: shown as rides, and in no curve, best effort or fitness
-   * day. Zero for a Garmin-only library.
-   * Unit: count.
-   */
-  uncountedImports: number;
-  /**
-   * Whether the figures switch is off in a library with no intervals.icu
-   * figures, so Veloq's own fold, the only fitness, fatigue and form it
-   * holds, is withheld and the plot is empty for that reason.
-   */
-  figuresWithheld: boolean;
-  /**
-   * The window of recent days whose fitness moved from Veloq's own figures
-   * to intervals.icu's when the library first held its figures, carried on
-   * every read until the athlete acknowledges it. `None` when there is no
-   * such change to show.
-   */
-  fitnessSourceChange: FfiFitnessSourceChange | null;
-  /**
    * The tab's cards in the order the athlete's layout draws them, hidden
    * ones included. Each page draws the cards that belong to it, in this order.
    */
   blocks: FfiLayoutBlock[];
-  /**
-   * The rides of the longest span whose load Veloq scored.
-   * Unit: count.
-   */
-  veloqScoredRides: number;
   /**
    * The rides of the longest span whose load intervals.icu served.
    * Unit: count.
@@ -3475,21 +3556,6 @@ export type FfiFitnessScreenWindows = {
    * Unit: epoch_second.
    */
   nowWallSeconds: number;
-};
-
-/**
- * The first and last day of a window of fitness that moved from Veloq's own
- * figures to intervals.icu's. Both are `YYYY-MM-DD`.
- */
-export type FfiFitnessSourceChange = {
-  /**
-   * The earliest day that moved.
-   */
-  first: string;
-  /**
-   * The latest day that moved.
-   */
-  last: string;
 };
 
 export type FfiFixedKind = 'dumbbell' | 'kettlebell';
@@ -3744,6 +3810,10 @@ export type FfiFocusState = {
    */
   canNextSet: boolean;
   /**
+   * Whether a set lies before the one in hand.
+   */
+  canPreviousSet: boolean;
+  /**
    * Whether another exercise has a set still to do.
    */
   canNextExercise: boolean;
@@ -3828,6 +3898,24 @@ export type FfiFtpTrend = {
    * window: the fitness plot marks them over its own range.
    */
   changes: FfiEftpChange[];
+  /**
+   * The connector that served the newest day's eFTP. `None` when Veloq
+   * computed it (see `latest_computed`) or the day names none.
+   */
+  latestSource: FfiSourceKind | null;
+  /**
+   * The newest day's eFTP is Veloq's own estimate from the power curve.
+   */
+  latestComputed: boolean;
+  /**
+   * The connector that served the compared-against day's eFTP, as
+   * `latest_source`.
+   */
+  previousSource: FfiSourceKind | null;
+  /**
+   * The compared-against day's eFTP is Veloq's own estimate.
+   */
+  previousComputed: boolean;
 };
 
 /**
@@ -4185,6 +4273,16 @@ export type FfiHrvTrend = {
    * Unit: standard_deviation.
    */
   signalDelta: number | null;
+  /**
+   * The sources that gave the readings the trend used, by name. More than
+   * one means the window is mixed.
+   */
+  sources: FfiSourceKind[];
+  /**
+   * The HRV method of those readings, `rmssd` or `sdnn`. Absent when the
+   * days carry none.
+   */
+  method: string | null;
 };
 
 /**
@@ -4248,9 +4346,9 @@ export type FfiImportEntriesPage = {
  */
 export type FfiImportFailureGroup = {
   /**
-   * The reason the import recorded, empty when it recorded none.
+   * The reason the import recorded, absent when it recorded none.
    */
-  reason: string;
+  reason: FfiImportReason | null;
   /**
    * Unit: count.
    */
@@ -4267,10 +4365,10 @@ export type FfiImportFailureGroup = {
 export type FfiImportFilter = {
   kind: FfiImportFilterKind;
   /**
-   * Narrows the entries to those the scan gave this reason, an empty one
-   * for those it gave none. Absent for every reason.
+   * Narrows the entries to those the scan gave this reason. Absent for
+   * every reason.
    */
-  reason: string | null;
+  reason: FfiImportReason | null;
 };
 
 /**
@@ -4286,10 +4384,31 @@ export type FfiImportHalt =
   | 'cancelled'
   | {
       unreadable: {
-        reason: string;
+        detail: string;
       };
     }
-  | 'unstorable';
+  | {
+      changed: {
+        detail: string;
+      };
+    }
+  | {
+      endedTwice: {
+        detail: string;
+      };
+    }
+  | {
+      endedUnexpectedly: {
+        detail: string;
+      };
+    }
+  | {
+      noScan: {
+        detail: string;
+      };
+    }
+  | 'unstorable'
+  | 'storage';
 
 /**
  * One scanned entry of a list, with what a row of it shows.
@@ -4330,7 +4449,11 @@ export type FfiImportListedEntry = {
   /**
    * Why the file is not an activity or could not be read.
    */
-  reason: string | null;
+  reason: FfiImportReason | null;
+  /**
+   * What the failure itself said, for a report; never shown as the reason.
+   */
+  detail: string | null;
   /**
    * The held ride the file is, or the one it enhances. Absent when that
    * ride has since been removed.
@@ -4357,7 +4480,8 @@ export type FfiImportMonth = {
 /**
  * Which entries of a run's result a page lists.
  */
-export type FfiImportOutcomeFilter = 'stored' | 'linked' | 'held' | 'possibleDuplicate' | 'failed';
+export type FfiImportOutcomeFilter =
+  'stored' | 'linked' | 'held' | 'possibleDuplicate' | 'notActivity' | 'failed';
 
 /**
  * How many entries of the three classes a scan can store or skip fall in one
@@ -4379,6 +4503,22 @@ export type FfiImportPeriod = {
 };
 
 /**
+ * Why a file did not become a ride. The import records the token, and every
+ * screen words it in the athlete's language.
+ */
+export type FfiImportReason =
+  | 'notActivity'
+  | 'route'
+  | 'changedSinceScan'
+  | 'leftOut'
+  | 'unreadable'
+  | 'didNotDecode'
+  | 'notStored'
+  | 'encrypted'
+  | 'tooLarge'
+  | 'unsupportedFormat';
+
+/**
  * The files refused for one reason.
  */
 export type FfiImportRefusal = {
@@ -4387,9 +4527,10 @@ export type FfiImportRefusal = {
    */
   kind: FfiImportClass;
   /**
-   * The reason the scan recorded, empty when it recorded none.
+   * The reason the scan recorded, absent when it recorded none, as for a
+   * file the import does not read.
    */
-  reason: string;
+  reason: FfiImportReason | null;
   /**
    * Unit: count.
    */
@@ -4460,7 +4601,7 @@ export type FfiImportResult = {
    */
   possibleDuplicates: number;
   /**
-   * Files that were not an activity or could not be read.
+   * Files that could not be read or did not store.
    * Unit: count.
    */
   failed: number;
@@ -4468,6 +4609,18 @@ export type FfiImportResult = {
    * The failed files by reason, the commonest first.
    */
   failures: FfiImportFailureGroup[];
+  /**
+   * Files of a format the import reads that hold no activity, never among
+   * `failed`.
+   * Unit: count.
+   */
+  notActivity: number;
+  /**
+   * Entries whose bytes an earlier entry of the same collection held,
+   * counted in no other count.
+   * Unit: count.
+   */
+  copies: number;
   /**
    * Files of a format the import does not read.
    * Unit: count.
@@ -4478,6 +4631,17 @@ export type FfiImportResult = {
    * Unit: count.
    */
   wellnessDays: number;
+  /**
+   * The days of wellness the collection's export files held. More than
+   * the days stored when the day write was refused.
+   * Unit: count.
+   */
+  wellnessFound: number;
+  /**
+   * Whether the read of the export files stopped before their end, so
+   * days may be missing from both counts.
+   */
+  wellnessUnread: boolean;
 };
 
 /**
@@ -4505,7 +4669,11 @@ export type FfiImportResultEntry = {
   /**
    * Why the file failed.
    */
-  reason: string | null;
+  reason: FfiImportReason | null;
+  /**
+   * What the failure itself said, for a report; never shown as the reason.
+   */
+  detail: string | null;
   /**
    * The held rides a possible duplicate could be, as their ids.
    */
@@ -4640,6 +4808,12 @@ export type FfiImportTotals = {
    * Unit: count.
    */
   unreadable: number;
+  /**
+   * Entries whose bytes an earlier entry of the same collection held. Each
+   * is counted here and in no class.
+   * Unit: count.
+   */
+  copies: number;
 };
 
 /**
@@ -4662,48 +4836,6 @@ export type FfiImportYear = {
  * What an improvement change was measured between.
  */
 export type FfiImprovementBasis = 'medianOfThree' | 'firstToLast';
-
-/**
- * Fitness and fatigue, as the newest day in the window has them.
- *
- * The two were derived per recompute by sorting the window's rows, over rows
- * that had crossed the boundary only to be reduced to these. The day is carried so a stale reading can be named rather than
- * passed off as today's.
- */
-export type FfiInsightForm = {
-  /**
-   * The day the reading is from, `YYYY-MM-DD`
-   */
-  date: string;
-  /**
-   * Chronic training load, zero when the day carries none
-   * Unit: tss.
-   */
-  ctl: number;
-  /**
-   * Acute training load, zero when the day carries none
-   * Unit: tss.
-   */
-  atl: number;
-  /**
-   * Form in the unit the athlete reads it in, as `FfiWellnessDays::form`
-   * gives it for the same day.
-   * Unit: tss_or_percent.
-   */
-  form: number | null;
-  /**
-   * The zone `form` falls in, absent where `form` is.
-   */
-  formZone: string | null;
-  /**
-   * `form` as printed in the athlete's unit, absent where `form` is.
-   */
-  formText: string | null;
-  /**
-   * Whether `form` is a percentage of fitness rather than absolute TSB.
-   */
-  formAsPercent: boolean;
-};
 
 /**
  * Batch insights data: combines period stats, trends, patterns, and recent PRs.
@@ -4816,11 +4948,6 @@ export type FfiInsightsData = {
    */
   strengthSeries: FfiStrengthInsightSeries | null;
   /**
-   * Form as the newest day in the requested wellness window has it, or
-   * `None` when the window holds no day at all
-   */
-  form: FfiInsightForm | null;
-  /**
    * This week against last, absent when neither total gives the earlier
    * week something to divide by.
    */
@@ -4848,11 +4975,6 @@ export type FfiInsightsData = {
    * ones `recent_prs` covers
    */
   stalePrOpportunities: FfiStalePrOpportunity[];
-  /**
-   * How many rides of the active window Veloq scored.
-   * Unit: count.
-   */
-  veloqScoredRides: number;
   /**
    * How many rides of the active window intervals.icu served the figures of.
    * Unit: count.
@@ -5291,9 +5413,14 @@ export type FfiLapSeries = {
    */
   power: FfiFloat32Array | null;
   /**
-   * Unit: varies.
+   * Unit: FfiCadenceUnit.
    */
   cadence: FfiFloat32Array | null;
+  /**
+   * The unit `cadence` is written in, which is the lap's own sport's: laps
+   * of different sports share one read.
+   */
+  cadenceUnit: FfiCadenceUnit;
   /**
    * Seconds behind the leading chosen lap at each grid point, NaN where the
    * lap's clock does not reach.
@@ -5401,6 +5528,52 @@ export type FfiLibraryLabel = {
    * Unit: count.
    */
   activityCount: number;
+};
+
+/**
+ * One rebuild of the library file, newest first on the status screen.
+ */
+export type FfiLibraryRebuild = {
+  /**
+   * When the rebuild happened, in epoch milliseconds.
+   */
+  at: WholeNumber;
+  cause: FfiRebuildCause;
+  /**
+   * The extended SQLite result code, when SQLite reported one.
+   * Unit: identifier.
+   */
+  sqliteCode: number | null;
+  /**
+   * What SQLite said, cut to a fixed length. Empty when it said nothing.
+   */
+  message: string;
+  /**
+   * The migration that failed, by position and first line, when one did.
+   */
+  migration: string | null;
+  /**
+   * The old file's `schema_info` version, where it could be read.
+   * Unit: identifier.
+   */
+  oldSchemaVersion: number | null;
+  /**
+   * The old file's `user_version`, where it could be read.
+   * Unit: identifier.
+   */
+  oldUserVersion: number | null;
+  /**
+   * The app version that did the rebuild.
+   */
+  build: string;
+  /**
+   * The name of the file the old library was moved to.
+   */
+  quarantinedFile: string;
+  /**
+   * What the salvage carried across, and what it could not read.
+   */
+  salvaged: FfiQuarantineReport;
 };
 
 /**
@@ -5573,6 +5746,11 @@ export type FfiLibraryStatus = {
    */
   check: FfiLibraryCheck | null;
   /**
+   * Why the library file was rebuilt, the last five, newest first. Empty
+   * when it never was.
+   */
+  rebuilds: FfiLibraryRebuild[];
+  /**
    * Every source the library has had, each with its own last failure and
    * run state.
    */
@@ -5601,6 +5779,16 @@ export type FfiLiftPairing = {
    * is paired.
    */
   partners: FfiLiftPartner[];
+  /**
+   * The i18next key of the name of the source the recording that joined
+   * came from, set while paired.
+   */
+  source: string | null;
+  /**
+   * How many intervals.icu activities the pair is held under, so the page
+   * can say intervals.icu lists it more than once. Zero when not paired.
+   */
+  intervalsCopies: number;
 };
 
 /**
@@ -5620,6 +5808,11 @@ export type FfiLiftPartner = {
    * Unit: second.
    */
   elapsedSecs: number | null;
+  /**
+   * The i18next key of the name of the source that holds the recording,
+   * none when no source is recorded for it.
+   */
+  source: string | null;
 };
 
 /**
@@ -5709,11 +5902,14 @@ export type FfiLinkActivityColumns = {
 /**
  * What `activity.setEdit` is asked: the activity and the edit the athlete
  * sets on it. A field left out is the source's value; every field out clears
- * the edit.
+ * the edit. With `changed` given, only those fields of `edit` are written,
+ * over the edit the activity holds when the write runs, and every other field
+ * keeps what it holds; without it the whole edit is replaced.
  */
 export type FfiLinkActivityEditAsk = {
   activityId: string;
   edit: FfiActivityEdit;
+  changed: FfiActivityEditField[] | null;
 };
 
 /**
@@ -5817,6 +6013,14 @@ export type FfiLinkActivityPreview = {
    * Whether the FIT export has timed samples or strength sets to write.
    */
   hasSamples: boolean;
+  /**
+   * Where the FIT file comes from, `None` when the export hands out no file.
+   */
+  fitSource: FitSource | null;
+  /**
+   * The source the kept original came from, set exactly when `fit_source` is `kept`.
+   */
+  fitKeptFrom: FfiSourceKind | null;
   track: Base64;
   /**
    * Elevation along the track, at most `PREVIEW_PROFILE_POINTS` values.
@@ -6567,13 +6771,18 @@ export type FfiLinkExcludeAsk = {
 };
 
 /**
- * What `strength.exercise` is asked: the exercise category.
+ * What `strength.exercise` is asked: the exercise, a category and a name.
  */
 export type FfiLinkExerciseAsk = {
   /**
    * Unit: identifier.
    */
   exerciseCategory: number;
+  /**
+   * The exercise's name within its category; absent asks for the sets recorded with none.
+   * Unit: identifier.
+   */
+  exerciseNameId: number | null;
 };
 
 /**
@@ -6589,6 +6798,10 @@ export type FfiLinkExerciseDetail = {
    * Unit: identifier.
    */
   exerciseCategory: number;
+  /**
+   * Unit: identifier.
+   */
+  exerciseNameId: number | null;
   exerciseName: string;
   sessions: FfiLinkExerciseSession[];
   records: FfiLinkExerciseRecords;
@@ -6607,7 +6820,7 @@ export type FfiLinkExerciseIndex = {
 };
 
 /**
- * One exercise of the index, every weight in the athlete's unit. The row is the category the
+ * One exercise of the index, every weight in the athlete's unit. The row is the exercise the
  * detail opens, and its records are the detail's.
  */
 export type FfiLinkExerciseIndexRow = {
@@ -6615,6 +6828,10 @@ export type FfiLinkExerciseIndexRow = {
    * Unit: identifier.
    */
   exerciseCategory: number;
+  /**
+   * Unit: identifier.
+   */
+  exerciseNameId: number | null;
   exerciseName: string;
   /**
    * Muscle slugs the exercise works hardest.
@@ -6726,6 +6943,10 @@ export type FfiLinkExerciseSummary = {
    * Unit: identifier.
    */
   exerciseCategory: number;
+  /**
+   * Unit: identifier.
+   */
+  exerciseNameId: number | null;
   /**
    * Unit: count.
    */
@@ -7138,6 +7359,17 @@ export type FfiLinkGarminAnswer = {
    * while no Garmin key is held.
    */
   pull: FfiGarminPull | null;
+  /**
+   * What removing the Garmin source keeps and deletes, for the browser's
+   * confirm. `None` while no Garmin source is held. Only the app writes it.
+   */
+  removal: FfiProviderRemoval | null;
+  /**
+   * How many of another account's activities stayed when this key's account
+   * took the Garmin source, for the browser's notice. `None` when no other
+   * account's activities were kept. Only the app writes it.
+   */
+  replaced: number | null;
 };
 
 /**
@@ -7590,7 +7822,11 @@ export type FfiLinkImportEntriesAsk = {
 export type FfiLinkImportFailure = {
   name: string;
   key: string | null;
-  reason: string;
+  reason: FfiImportReason;
+  /**
+   * What the failure itself said, for a report; never shown as the reason.
+   */
+  detail: string | null;
 };
 
 /**
@@ -7667,7 +7903,7 @@ export type FfiLinkImportResultPageAsk = {
    */
   runId: number | null;
   filter: FfiImportOutcomeFilter;
-  reason: string | null;
+  reason: FfiImportReason | null;
   /**
    * Unit: count.
    */
@@ -7684,7 +7920,7 @@ export type FfiLinkImportResultPageAsk = {
  * walked. `state` is `idle` for an id the phone does not hold, `receiving`
  * while its bytes arrive, `scanning`, `scanned` once its preview can be read,
  * then `running`, `done` or `stopped` once the athlete confirmed it. A stopped
- * import says why in `stopped`: `cancelled`, `unreadable` or `unstorable`.
+ * import says why in `stopped`: `cancelled`, `unreadable`, `unstorable` or `storage`.
  */
 export type FfiLinkImportStatus = {
   state: string;
@@ -7703,9 +7939,21 @@ export type FfiLinkImportStatus = {
    */
   alreadyStored: number;
   /**
+   * Files that could not be read or did not store.
    * Unit: count.
    */
   failed: number;
+  /**
+   * Files of a format the import reads that hold no activity, never among
+   * `failed`.
+   * Unit: count.
+   */
+  notActivity: number;
+  /**
+   * Entries whose bytes an earlier entry of the same collection held.
+   * Unit: count.
+   */
+  copies: number;
   /**
    * Unit: count.
    */
@@ -8254,9 +8502,15 @@ export type FfiLinkPeriodTotals = {
    */
   climb: number;
   /**
+   * The recorded loads summed, an activity with none adding nothing.
    * Unit: tss.
    */
   load: number;
+  /**
+   * How many of `count` carry no recorded load.
+   * Unit: count.
+   */
+  loadlessCount: number;
 };
 
 /**
@@ -9251,25 +9505,12 @@ export type FfiLinkSummaryCardPreferences = {
    */
   heroMetric: string;
   showSparkline: boolean;
+  showFatigueLine: boolean;
   supportingMetrics: string[];
-};
-
-/**
- * What `settings.setThreshold` is asked: the sport the figure belongs to,
- * the figure, and its value, or `null` to clear the athlete's own figure so
- * the one before it answers again. `value` has to be present. `effectiveFrom`
- * is the day, `YYYY-MM-DD`, the figure holds from, so rides before it keep
- * the figure in force on their own date; absent, the figure holds from the
- * start of history.
- */
-export type FfiLinkThresholdAsk = {
-  sport: string;
-  field: FfiThresholdField;
   /**
-   * Unit: varies.
+   * The period the card's plot covers: `7d`, `1m`, `3m`, `6m` or `1y`.
    */
-  value: number | null;
-  effectiveFrom: string | null;
+  period: string;
 };
 
 /**
@@ -9570,22 +9811,6 @@ export type FfiLinkWriteDone = {
 };
 
 /**
- * What `settings.setZones` is asked: the sport the zones belong to, their
- * kind, and the upper edge of each zone in ascending order, or `null` to
- * clear the athlete's own so the sport settings or the defaults answer again.
- * `upper` has to be present. Power edges are percents of FTP and pace edges
- * percents of threshold pace, 999 for an open top zone; heart rate edges are bpm.
- */
-export type FfiLinkZoneBoundsAsk = {
-  sport: string;
-  kind: FfiZoneKind;
-  /**
-   * Unit: varies.
-   */
-  upper: number[] | null;
-};
-
-/**
  * What `fitness.zoneSeries` is asked: `fitness.zones`' ask and a bucket, `week`
  * (Monday to Sunday) or `month`.
  */
@@ -9811,7 +10036,28 @@ export type FfiLiveEditKind =
   | 'startRest'
   | 'endRest'
   | 'adjustRest'
-  | 'undo';
+  | 'undo'
+  | 'previousSet';
+
+/**
+ * A heart rate reading kept on the live session.
+ */
+export type FfiLiveHeartRate = {
+  /**
+   * Unit: beat_per_minute.
+   */
+  bpm: number;
+  /**
+   * When it was taken.
+   * Unit: epoch_second.
+   */
+  at: number;
+  /**
+   * After this time the reading is no longer the live one.
+   * Unit: epoch_second.
+   */
+  freshUntil: number;
+};
 
 /**
  * One exercise of the live strength session, named and classed by the catalogue.
@@ -9935,6 +10181,17 @@ export type FfiLiveStrengthSession = {
    */
   endedAt: number | null;
   /**
+   * The watch's timer paused the lift at this time and has not resumed or
+   * stopped it; none otherwise. The lift is `ended_at` then, and not finished.
+   * Unit: epoch_second.
+   */
+  watchPausedAt: number | null;
+  /**
+   * The watch has been silent long enough after its pause that the phone
+   * offers to finish the lift at `watch_paused_at`.
+   */
+  watchFinishOffered: boolean;
+  /**
    * After this time a running workout counts as forgotten; none before it
    * has begun.
    * Unit: epoch_second.
@@ -9967,6 +10224,17 @@ export type FfiLiveStrengthSession = {
    */
   notes: string[];
   /**
+   * The planned workout's event the session was started from; none when it
+   * was not started from a plan.
+   * Unit: identifier.
+   */
+  pairedEventId: number | null;
+  /**
+   * The week plan line the session was started from; none when it was not
+   * started from a line.
+   */
+  lineId: string | null;
+  /**
    * Sets done, warm-ups included.
    * Unit: count.
    */
@@ -9991,6 +10259,11 @@ export type FfiLiveStrengthSession = {
    * Unit: beat_per_minute.
    */
   heartRateAvg: number | null;
+  /**
+   * The newest heart rate reading, from a strap or a watch, while it is recent enough to be
+   * the live one; none once it is older or when none was kept.
+   */
+  latestHeartRate: FfiLiveHeartRate | null;
   /**
    * The exercise whose set was done last, by index; none before any set is done.
    * Unit: index.
@@ -10318,8 +10591,7 @@ export type FfiMapUnmapped = {
 /**
  * Where an activity's max HR came from.
  */
-export type FfiMaxHrSource =
-  'activityZones' | 'athleteSet' | 'sportSettings' | 'file' | 'default' | 'connector' | 'estimate';
+export type FfiMaxHrSource = 'activityZones' | 'sportSettings' | 'file' | 'default' | 'connector';
 
 /**
  * Candidate for merging with another section.
@@ -10613,6 +10885,15 @@ export type FfiNotificationClaim = {
  * Where a scatter point lies against its direction's focus range.
  */
 export type FfiOffScale = 'none' | 'slow' | 'fast';
+
+/**
+ * An activity that is a second copy of one outing, and the activity that
+ * names the outing.
+ */
+export type FfiOutingCopy = {
+  activityId: string;
+  outingId: string;
+};
 
 /**
  * A pace curve for one sport and window, and when its body was fetched.
@@ -10919,6 +11200,12 @@ export type FfiPeriodStats = {
    * Unit: tss.
    */
   totalTss: number;
+  /**
+   * Activities in the range with no recorded load. `total_tss` counts each
+   * as zero, so it is a floor when this is above zero.
+   * Unit: count.
+   */
+  loadlessCount: number;
 };
 
 /**
@@ -11041,6 +11328,26 @@ export type FfiPlannedEvent = {
    * Unit: tss.
    */
   fatigue: number | null;
+};
+
+/**
+ * The limits one measure's plot draws between, in that measure's unit. A
+ * plot that does not start at zero prints both, so it says how tall it is.
+ */
+export type FfiPlotScale = {
+  /**
+   * Unit: varies.
+   */
+  low: number;
+  /**
+   * Unit: varies.
+   */
+  high: number;
+  /**
+   * Halfway between, present only where it is a whole number.
+   * Unit: varies.
+   */
+  mid: number | null;
 };
 
 /**
@@ -11369,6 +11676,155 @@ export type FfiPreviewTrack = {
 };
 
 /**
+ * What removing a connected provider would do. Every ride it brought stays in
+ * the library, whichever count it falls under.
+ */
+export type FfiProviderRemoval = {
+  /**
+   * The provider's rides another connected provider holds too, by that
+   * provider. A ride two others hold counts under both.
+   */
+  shared: FfiSharedRides[];
+  /**
+   * The provider's rides no other connected provider holds. They stay in the
+   * library with no connected provider left to send them again.
+   * Unit: count.
+   */
+  onlyHere: number;
+  /**
+   * Whether the removal deletes profile details or thresholds the provider
+   * supplied.
+   */
+  forgetsProfile: boolean;
+  /**
+   * What the library stops supplying once the provider is gone, which no
+   * other connected provider supplies. Rides and wellness already stored
+   * stay and are not listed.
+   */
+  stops: FfiDataKind[];
+  /**
+   * Stored planned workouts from today on that stay hidden until a
+   * provider that supplies the calendar is connected again. Zero unless
+   * the calendar stops.
+   * Unit: count.
+   */
+  hiddenPlanned: number;
+  /**
+   * Recordings not yet confirmed by the provider, which are refused once it
+   * is removed. Zero unless writing back stops.
+   * Unit: count.
+   */
+  waitingUploads: number;
+};
+
+/**
+ * One quarantine, and what came out of the file it replaced.
+ *
+ * Every count is a row a rebuild cannot re-derive. The catalogue is not here
+ * because it is a cache the next sync refills, which is the whole reason a
+ * quarantine is safe.
+ */
+export type FfiQuarantineReport = {
+  /**
+   * Section lifecycle events carried over.
+   * Unit: count.
+   */
+  history: number;
+  /**
+   * Section geometry versions carried over.
+   * Unit: count.
+   */
+  geometry: number;
+  /**
+   * Pinned geometry versions carried over.
+   * Unit: count.
+   */
+  pins: number;
+  /**
+   * User-owned sections: drawn, accepted, renamed, trimmed.
+   * Unit: count.
+   */
+  sections: number;
+  /**
+   * Suppressions, whose contract is that a removed corridor stays removed.
+   * Unit: count.
+   */
+  intents: number;
+  /**
+   * Handset recordings whose FIT files stay on disk.
+   * Unit: count.
+   */
+  recordings: number;
+  /**
+   * Route names the athlete typed.
+   * Unit: count.
+   */
+  routeNames: number;
+  /**
+   * Rides read from a file or recorded on the phone, carried whole: no
+   * source serves them again, so the resync would not bring them back.
+   * Unit: count.
+   */
+  ridesCarried: number;
+  /**
+   * Rides read from a file that kept neither their rows nor their original.
+   * Their files are no longer marked as read, so importing them again
+   * brings them back.
+   * Unit: count.
+   */
+  ridesLost: number;
+  /**
+   * Export and backup choices carried over: the export home and its radius,
+   * automatic backup, the backup folder and scopes.
+   * Unit: count.
+   */
+  settings: number;
+  /**
+   * The old file's settings could not be read, so the export home radius
+   * and the backup switches may need setting again.
+   */
+  settingsUnread: boolean;
+  /**
+   * Section lifecycle events the old file held and the rebuild could not
+   * read. The same goes for each count below: keys of that kind the
+   * damaged-table reader could not read.
+   * Unit: count.
+   */
+  historyUnread: number;
+  /**
+   * Unit: count.
+   */
+  geometryUnread: number;
+  /**
+   * Unit: count.
+   */
+  pinsUnread: number;
+  /**
+   * Unit: count.
+   */
+  sectionsUnread: number;
+  /**
+   * Unit: count.
+   */
+  intentsUnread: number;
+  /**
+   * Unit: count.
+   */
+  recordingsUnread: number;
+  /**
+   * Unit: count.
+   */
+  routeNamesUnread: number;
+  /**
+   * Whether anything the athlete owns was lost: a recording, a file
+   * activity with no original, a named route, an own section, a section
+   * event, a pin, a removed corridor or a setting. The catalogue and the
+   * geometry versions are never counted, since a sync refills them.
+   */
+  anythingLost: boolean;
+};
+
+/**
  * A speed read as a pace, in both unit systems, for a sport read that way.
  */
 export type FfiRangePace = {
@@ -11413,6 +11869,14 @@ export type FfiRankedSection = {
    */
   improvementBasis: FfiImprovementBasis | null;
   /**
+   * The date of the oldest effort `improvement_change` compares, no more
+   * than the reach before the newest, so the sheet can name the month the
+   * comparison goes back to. Absent when the change is. The trend compares
+   * the same six efforts whenever it is not stable.
+   * Unit: epoch_second.
+   */
+  improvementSince: number | null;
+  /**
    * Unit: point.
    */
   anomalyScore: number;
@@ -11437,7 +11901,9 @@ export type FfiRankedSection = {
    */
   daysSinceLast: number;
   /**
-   * -1 = declining, 0 = stable, 1 = improving
+   * -1 = declining, 0 = stable, 1 = improving: the median of the last
+   * three efforts against the three before, among those within the reach
+   * of the newest.
    * Unit: code.
    */
   trend: number;
@@ -11462,6 +11928,12 @@ export type FfiRankedSectionsBySport = {
   sportType: string;
   sections: FfiRankedSection[];
 };
+
+/**
+ * What made the engine replace the library file.
+ */
+export type FfiRebuildCause =
+  'noHeader' | 'openFailed' | 'migrationFailed' | 'damageFound' | 'loadFailed';
 
 /**
  * A recent section PR detected in the last 7 days.
@@ -11802,18 +12274,41 @@ export type FfiRetiredSection = {
 };
 
 /**
- * What a wipe of the library does to its rides: how many a connected source
- * sends again, how many are deleted for good, and how many came from an
- * imported file.
+ * What a wipe of the library does to each ride, each ride in one fate:
+ * recorded here and kept, back from intervals.icu, back from Garmin, back
+ * from the phone's health store, or deleted for good. A ride held by an
+ * imported file is also counted apart.
  */
 export type FfiRideFates = {
   /**
-   * Rides a connected source that sends whole rides again holds.
+   * Rides a connected intervals.icu source holds that were not recorded
+   * here.
    * Unit: count.
    */
   returning: number;
   /**
-   * Rides no such source holds: a wipe deletes them for good.
+   * Rides a connected Garmin key holds that intervals.icu does not and
+   * that were not recorded here: the Garmin pull brings them back.
+   * Unit: count.
+   */
+  fromGarmin: number;
+  /**
+   * Rides a connected Health Connect or Apple Health source holds that no
+   * intervals.icu or Garmin source does and that were not recorded here.
+   * The health store sends them again only as far back as the phone lets
+   * the app read it, which the engine cannot see, so a surface that counts
+   * them says so.
+   * Unit: count.
+   */
+  fromHealthStore: number;
+  /**
+   * Rides recorded on this phone. A wipe keeps the recording and clears the
+   * edits and labels made on it.
+   * Unit: count.
+   */
+  recorded: number;
+  /**
+   * Rides none of those holds: a wipe deletes them for good.
    * Unit: count.
    */
   forGood: number;
@@ -12017,6 +12512,12 @@ export type FfiRouteGroup = {
    */
   bestPace: number | null;
   bestActivityId: string | null;
+  /**
+   * Whether the athlete picked the representative, rather than the grouping.
+   * A conversion from the group alone holds no choice, so the screen reads
+   * set it from the route's row.
+   */
+  representativeChosen: boolean;
 };
 
 /**
@@ -12053,7 +12554,8 @@ export type FfiRouteInsight = {
   isRecentRecord: boolean;
   /**
    * -1 slower, 0 stable or too few attempts, 1 faster, on the median
-   * window rule sections use.
+   * window rule sections use, counting only attempts within its reach of
+   * the newest.
    * Unit: code.
    */
   trend: number;
@@ -12063,6 +12565,12 @@ export type FfiRouteInsight = {
    * Unit: second.
    */
   trendSeconds: number | null;
+  /**
+   * The date of the oldest of the six attempts the trend compares, so the
+   * sheet can name the month it goes back to. `None` where `trend` is 0.
+   * Unit: epoch_second.
+   */
+  trendSince: number | null;
   /**
    * The fastest counted attempt's moving time, in seconds.
    * Unit: second.
@@ -12967,6 +13475,12 @@ export type FfiSectionCorrelation = {
    * excludes zero but Holm's step-down did not keep it.
    */
   demoted: boolean;
+  /**
+   * On the `hrv` row, the sources that gave the HRV of this direction's
+   * attempts, so the card names them rather than the library's source.
+   * Empty on every other row, and where no attempt read an HRV.
+   */
+  hrvSources: FfiSourceKind[];
 };
 
 /**
@@ -13843,6 +14357,12 @@ export type FfiSectionPerformanceResult = {
    * Summary stats for reverse direction
    */
   reverseStats: FfiDirectionStats | null;
+  /**
+   * The records that are copies of another record's outing, each with the
+   * activity naming that outing. A record judgement takes a copy for the
+   * outing it copies, never for a rival.
+   */
+  outingCopies: FfiOutingCopy[];
 };
 
 /**
@@ -14204,6 +14724,24 @@ export type FfiSeriesPoint = {
 };
 
 /**
+ * Rides of one provider that another connected provider holds too.
+ */
+export type FfiSharedRides = {
+  /**
+   * The other provider.
+   */
+  kind: FfiSourceKind;
+  /**
+   * The i18next key of the other provider's name.
+   */
+  labelKey: string;
+  /**
+   * Unit: count.
+   */
+  rides: number;
+};
+
+/**
  * An activity's skyline, decoded from the stored bytes.
  */
 export type FfiSkyline = {
@@ -14241,11 +14779,18 @@ export type FfiSkylineZone = {
 };
 
 /**
- * A connected source that failed, and why.
+ * A connected source that failed, why, and when it last answered in full.
  */
 export type FfiSourceFailure = {
   kind: FfiSourceKind;
   reason: FfiSyncErrorReason;
+  /**
+   * When this source last answered in full, none if it never has. The
+   * library's newest answer is on `FfiLibraryState`, and may be another
+   * source's.
+   * Unit: epoch_second.
+   */
+  lastSuccessAt: number | null;
 };
 
 /**
@@ -14413,7 +14958,7 @@ export type FfiSportThresholdHistory = {
  */
 export type FfiSportThresholds = {
   /**
-   * The family's first sport type, the key a write names.
+   * The family's first sport type.
    */
   sport: string;
   figures: FfiThresholdFigure[];
@@ -14422,8 +14967,8 @@ export type FfiSportThresholds = {
    */
   hrZones: FfiZoneBounds;
   /**
-   * The upper edge of each power zone as a percent of FTP: the athlete's
-   * own, else the sport settings', else the defaults a ride is scored by.
+   * The upper edge of each power zone as a percent of FTP: the sport
+   * settings', else the defaults a ride is scored by.
    * Unit: percent.
    */
   powerZones: number[];
@@ -14973,6 +15518,17 @@ export type FfiSummaryComparisons = {
 };
 
 /**
+ * One part of a ride and the source that gave it.
+ */
+export type FfiSuppliedPart = {
+  /**
+   * `track`, `series`, `laps`, `figures`, `zones`, `strength` or `body`.
+   */
+  part: string;
+  source: FfiSourceKind;
+};
+
+/**
  * Why the last sync failed, as the kind the banner branches on.
  *
  * The message beside it stays, because it carries the detail a bug report
@@ -15136,7 +15692,7 @@ export type FfiThresholdChange = {
 };
 
 /**
- * One of the figures the thresholds screen lets the athlete set.
+ * One of the figures the thresholds screen shows.
  */
 export type FfiThresholdField =
   | 'ftp'
@@ -15159,10 +15715,11 @@ export type FfiThresholdFigure = {
   value: number | null;
   source: FfiThresholdSource | null;
   /**
-   * The day, `YYYY-MM-DD`, a figure the athlete set holds from. Unset for
-   * one that holds from the start of history and for every other source.
+   * The other sources' values for this figure, in the library's order. The
+   * source the figure is read from is not repeated, and a value equal to the
+   * figure's is still listed. Empty when no other source gives one.
    */
-  effectiveFrom: string | null;
+  others: FfiThresholdOther[];
 };
 
 /**
@@ -15197,6 +15754,17 @@ export type FfiThresholdLane = {
    * Oldest first.
    */
   changes: FfiThresholdChange[];
+};
+
+/**
+ * One source's value for a figure.
+ */
+export type FfiThresholdOther = {
+  /**
+   * Unit: varies.
+   */
+  value: number;
+  source: FfiThresholdSource;
 };
 
 /**
@@ -15239,7 +15807,6 @@ export type FfiThresholdPaceSource = 'set' | 'curve' | 'stored';
  * Where a threshold figure shown on the thresholds screen came from.
  */
 export type FfiThresholdSource =
-  | 'athlete'
   | 'sportSettings'
   | 'profile'
   | 'file'
@@ -15249,16 +15816,15 @@ export type FfiThresholdSource =
   | 'phone'
   | 'healthConnect'
   | 'appleHealth'
-  | 'wellness'
-  | 'estimate';
+  | 'wellness';
 
 /**
  * What the thresholds settings screen shows.
  */
 export type FfiThresholdsScreenData = {
   /**
-   * The athlete's own figures, resting heart rate and weight, which hold
-   * for every sport.
+   * The athlete's profile figures, resting heart rate and weight, which hold
+   * for every sport, then the fitness and fatigue days.
    */
   profile: FfiThresholdFigure[];
   sports: FfiSportThresholds[];
@@ -15981,6 +16547,31 @@ export type FfiWellnessSparklines = {
    * Unit: index.
    */
   fitnessRiseDays: number[];
+  /**
+   * Beside `fitness`, to one decimal, for drawing. Whole numbers step on a
+   * plot ten points tall, while the printed value and the change come from
+   * `fitness`. Empty with `fitness`.
+   * Unit: tss.
+   */
+  fitnessLine: number[];
+  /**
+   * The same for `fatigue`.
+   * Unit: tss.
+   */
+  fatigueLine: number[];
+  /**
+   * The limits fitness's own plot draws between, from `fitness_line`.
+   * Absent with no fitness.
+   */
+  fitnessScale: FfiPlotScale | null;
+  /**
+   * The limits fatigue's own plot draws between, from `fatigue_line`.
+   */
+  fatigueScale: FfiPlotScale | null;
+  /**
+   * The limits HRV's plot draws between, from `hrv`.
+   */
+  hrvScale: FfiPlotScale | null;
 };
 
 /**
@@ -16024,6 +16615,11 @@ export type FfiWellnessSummary = {
    */
   hrv: number | null;
   hrvTrend: string | null;
+  /**
+   * The source of the newest HRV reading, absent with none or with a
+   * source this build does not name.
+   */
+  hrvSource: FfiSourceKind | null;
   /**
    * Unit: beat_per_minute.
    */
@@ -16155,8 +16751,8 @@ export type FfiYearCount = {
 
 /**
  * A sport's bounds of one kind, each the upper edge of a zone, in ascending
- * order. From the athlete or the sport settings, heart rate edges are bpm; by
- * default they are percents of maximum heart rate.
+ * order. From the sport settings, heart rate edges are bpm; by default they
+ * are percents of maximum heart rate.
  */
 export type FfiZoneBounds = {
   /**
@@ -16211,11 +16807,6 @@ export type FfiZoneDistribution = {
 };
 
 /**
- * The kind of zone bounds the athlete sets.
- */
-export type FfiZoneKind = 'power' | 'heartRate' | 'pace';
-
-/**
  * A sport's time in each zone for each week or month, oldest first.
  */
 export type FfiZoneSeries = {
@@ -16229,7 +16820,7 @@ export type FfiZoneSeries = {
 /**
  * Where a list of zone edges came from.
  */
-export type FfiZoneSource = 'sportSettings' | 'default' | 'athlete';
+export type FfiZoneSource = 'sportSettings' | 'default';
 
 /**
  * A FIT course file ready to share.
@@ -16238,6 +16829,12 @@ export type FitCourseFile = {
   filename: string;
   content: Base64;
 };
+
+/**
+ * Where a FIT export takes its bytes. The export and the screen that offers the file read the
+ * same choice, so the sheet says what the athlete will get.
+ */
+export type FitSource = 'kept' | 'rebuilt';
 
 /**
  * A GPX file ready to share: the name to save it under and its XML.
@@ -16350,6 +16947,23 @@ export type MapDistanceBand = 'all' | 'xShort' | 'short' | 'medium' | 'long';
  * append, never reorder. The discriminants start at one so no member is falsy.
  */
 export type RangeCoverage = 'empty' | 'notFetched' | 'loaded';
+
+/**
+ * A corrected activity whose shown climb is the one its device recorded, with
+ * the figure intervals.icu sent beside it.
+ */
+export type ReplacedClimb = {
+  /**
+   * The climb shown, `None` when the device recorded no elevation.
+   * Unit: metre.
+   */
+  shown: number | null;
+  /**
+   * The climb intervals.icu sent, `None` when it sent none.
+   * Unit: metre.
+   */
+  sent: number | null;
+};
 
 export type RunOutcome = string;
 
@@ -17704,22 +18318,6 @@ export type Methods = {
   'calendar.weekFillAccept': {
     params: FfiLinkWeekFillAcceptAsk;
     result: FfiWeekPlanChange;
-    reads: never;
-    item: null;
-    clock: never;
-    hold: null;
-  };
-  'settings.setThreshold': {
-    params: FfiLinkThresholdAsk;
-    result: FfiLinkWriteDone;
-    reads: never;
-    item: null;
-    clock: never;
-    hold: null;
-  };
-  'settings.setZones': {
-    params: FfiLinkZoneBoundsAsk;
-    result: FfiLinkWriteDone;
     reads: never;
     item: null;
     clock: never;

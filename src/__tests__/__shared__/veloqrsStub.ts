@@ -53,6 +53,12 @@ export enum PrSource {
   Routes = 3,
 }
 
+/** `FitSource` as generated: where an activity's FIT file comes from. */
+export enum FitSource {
+  Kept,
+  Rebuilt,
+}
+
 /** `Preset` as generated: the engine's named sets of notification switches. */
 export enum Preset {
   Everything,
@@ -90,6 +96,14 @@ export enum FfiHealthSessionOutcome_Tags {
   Linked = 'Linked',
 }
 
+/** `FfiActivityEditField` as generated. */
+export enum FfiActivityEditField {
+  Name,
+  Sport,
+  Description,
+  Rpe,
+}
+
 /** `FfiSourceKind` as generated. */
 export enum FfiSourceKind {
   Intervals = 1,
@@ -98,6 +112,13 @@ export enum FfiSourceKind {
   Phone = 4,
   HealthConnect = 5,
   AppleHealth = 6,
+}
+
+/** `FfiRecordAccount` as generated. */
+export enum FfiRecordAccount {
+  Unnamed = 1,
+  Matched = 2,
+  Unmatched = 3,
 }
 
 /** `FfiSourceRun_Tags` as generated. */
@@ -113,6 +134,13 @@ export const FfiSourceRun = {
   Running: { new: () => ({ tag: 'Running' }) },
   Paused: { new: (inner: { resumesAtMs: number }) => ({ tag: 'Paused', inner }) },
 };
+
+/** `FfiDisconnectApp_Tags` as generated. */
+export enum FfiDisconnectApp_Tags {
+  Ended = 'Ended',
+  NoOAuthToken = 'NoOAuthToken',
+  Failed = 'Failed',
+}
 
 /** `FfiProviderState_Tags` as generated. */
 export enum FfiProviderState_Tags {
@@ -203,6 +231,14 @@ export enum FfiNotifyTiming {
   Push = 0,
   OnOpen = 1,
   None = 2,
+}
+
+/** `FfiUpdateTiming` as generated. */
+export enum FfiUpdateTiming {
+  Push = 0,
+  Open = 1,
+  Pull = 2,
+  None = 3,
 }
 
 /** `FfiAvailability` as generated. */
@@ -636,9 +672,9 @@ export enum ThresholdField {
 
 /** `FfiThresholdSource` as generated, where a threshold figure came from. */
 export enum ThresholdSource {
-  Athlete = 0,
   SportSettings = 1,
   File = 2,
+  Profile = 3,
   IntervalsIcu = 4,
   Default = 5,
   Garmin = 6,
@@ -649,18 +685,10 @@ export enum ThresholdSource {
   Estimate = 11,
 }
 
-/** `FfiZoneKind` as generated, the kind of zone edges the athlete sets. */
-export enum ZoneKind {
-  Power = 0,
-  HeartRate = 1,
-  Pace = 2,
-}
-
 /** `FfiZoneSource` as generated, where a sport's zone edges came from. */
 export enum ZoneSource {
   SportSettings = 0,
   Default = 1,
-  Athlete = 2,
 }
 
 /** `FfiPoolSwimState` as generated, where a pool swim's lengths stand. */
@@ -715,6 +743,38 @@ export enum FfiFocusLoadingKind {
 export enum FfiWeightUnit {
   Kilogram = 0,
   Pound = 1,
+}
+
+/** `FfiWatchLinkPhase` as generated, the watch link's own state. */
+export enum FfiWatchLinkPhase {
+  Unavailable = 0,
+  Stopped = 1,
+  Starting = 2,
+  NoWatch = 3,
+  Connected = 4,
+}
+
+/** `FfiWatchStage` as generated, where the watch link stands. */
+export enum FfiWatchStage {
+  GarminConnectMissing = 0,
+  GarminConnectNotAnswering = 1,
+  Starting = 2,
+  NoWatch = 3,
+  FieldNotInstalled = 4,
+  FieldNotOpen = 5,
+  OpenNoLift = 6,
+  PlanOnItsWay = 7,
+  PlanOnWatch = 8,
+  WatchGone = 9,
+}
+
+/** `FfiWatchAction` as generated, the one thing the athlete can do about the link. */
+export enum FfiWatchAction {
+  Nothing = 0,
+  SendPlanAgain = 1,
+  TryAgain = 2,
+  AllowNearby = 3,
+  HowToAddScreens = 4,
 }
 
 /** `FfiSectionSort` as generated, held to the source by the same test. */
@@ -856,6 +916,20 @@ export enum FfiImportClass {
   Unreadable,
 }
 
+/** `FfiImportReason` as generated, held to the source by the same test. */
+export enum FfiImportReason {
+  NotActivity,
+  Route,
+  ChangedSinceScan,
+  LeftOut,
+  Unreadable,
+  DidNotDecode,
+  NotStored,
+  Encrypted,
+  TooLarge,
+  UnsupportedFormat,
+}
+
 /** `FfiImportAddition` as generated, held to the source by the same test. */
 export enum FfiImportAddition {
   Original,
@@ -894,10 +968,21 @@ export enum FfiImportRunState {
   Failed,
 }
 
+/** `FfiWriterHolder` as generated, held to the source by the same test. */
+export enum FfiWriterHolder {
+  Import = 1,
+  GarminPull,
+  RecordRestore,
+}
+
 /** `FfiImportHalt_Tags` as generated, held to the source by the same test. */
 export enum FfiImportHalt_Tags {
   Cancelled = 'Cancelled',
   Unreadable = 'Unreadable',
+  Changed = 'Changed',
+  EndedTwice = 'EndedTwice',
+  EndedUnexpectedly = 'EndedUnexpectedly',
+  NoScan = 'NoScan',
   Unstorable = 'Unstorable',
 }
 
@@ -1136,6 +1221,7 @@ export const engine = {
   // A boot clock that keeps pace with the phone clock: no step is ever seen unless a test moves it.
   bootElapsedMs: (): number => Date.now(),
   ...pushCalls,
+  importStagedName: (_path: string, _name: string): string | null => null,
   // The sync status reader subscribes on the first mount that wants it, so a
   // closed engine still has to hand back an unsubscribe rather than throw.
   ...fetchCalls,
@@ -1170,8 +1256,6 @@ export const settings = {
   profileFields: jest.fn(() => []),
   healthBackupNoticeOwed: jest.fn(() => []),
   acceptHealthBackupNotice: jest.fn(),
-  acknowledgeFitnessSourceChange: jest.fn(),
-  setProfileField: jest.fn(),
   setSportSettings: jest.fn(),
   hrZoneFor: jest.fn(),
   getBackupScreenData: jest.fn(),
@@ -1240,8 +1324,6 @@ export const settings = {
   deleteSetting: jest.fn(),
   getRecordScreenData: jest.fn(() => undefined),
   getThresholdsScreenData: jest.fn(() => undefined),
-  setThresholdOverride: jest.fn(),
-  setZones: jest.fn(),
   getAccountScreenData: jest.fn(() => undefined),
   getLibrarySources: jest.fn(() => undefined),
   getLibraryState: jest.fn(() => undefined),
@@ -1251,7 +1333,12 @@ export const settings = {
   setWellnessConnectors: jest.fn(async () => undefined),
   addLibrarySource: jest.fn(() => FfiSourceAdd.Unchanged.new()),
   stampSource: jest.fn(),
-  removeLibrarySource: jest.fn(() => ({ removed: false, ridesLeftUnheld: 0, stillConnected: [] })),
+  disconnectIntervalsApp: jest.fn(async () => ({ tag: FfiDisconnectApp_Tags.Ended })),
+  removeLibrarySource: jest.fn(async () => ({
+    removed: false,
+    ridesLeftUnheld: 0,
+    stillConnected: [],
+  })),
   getExperimentalExamples: jest.fn(() => undefined),
   buildActivityGpxFile: jest.fn(),
   buildActivityFitFile: jest.fn(),
@@ -1347,7 +1434,9 @@ export const strength = {
   recordLiveHeartRate: jest.fn(),
   watchJoin: jest.fn(),
   watchOwed: jest.fn(),
+  watchOver: jest.fn(() => []),
   watchMessage: jest.fn(),
+  watchStatus: jest.fn(() => null),
   watchCanUndo: jest.fn(() => false),
   watchUndo: jest.fn(),
   setExerciseLabels: jest.fn(),
@@ -1364,9 +1453,15 @@ export const strength = {
 };
 
 export const sync = {
+  /** The development seed, answering the key of the ride it stored. */
+  debugSeedSources: jest.fn((_kinds: FfiSourceKind[], _athleteId: string) => 'i90000001'),
+  debugRejectSession: jest.fn(),
   setCatchUpFaster: jest.fn(),
+  scanImport: jest.fn(),
   setSyncCredentials: jest.fn(),
   clearSyncCredentials: jest.fn(),
+  /** Forgets the Garmin key the engine holds. */
+  clearGarminKey: jest.fn(),
   syncNow: jest.fn(),
   /** The closed engine pulls nothing. */
   pullAll: jest.fn(() => null),
@@ -1494,6 +1589,7 @@ export const remote = {
     stun: undefined,
     helperServer: true,
     removed: [],
+    needsRelink: false,
   })),
   clearRemovedLinks: jest.fn(),
   linkedRooms: jest.fn(() => []),
@@ -1512,17 +1608,20 @@ export const remote = {
   setDeviceSecret: jest.fn(() => true),
   replaceDeviceSecret: jest.fn(() => true),
   connectedClients: jest.fn(() => []),
+  roomsConnectedDirectly: jest.fn(() => []),
   transferUnderWay: jest.fn(() => false),
   directListen: jest.fn(async () => undefined),
-  directAddress: jest.fn(() => undefined),
+  directAddresses: jest.fn(() => []),
   directAnnouncement: jest.fn(() => undefined),
   beginPairing: jest.fn(),
   pairingAsk: jest.fn(() => null),
   phoneRequest: jest.fn(() => null),
   phoneSecret: jest.fn(() => null),
   phoneAnswer: jest.fn(() => true),
+  phoneOpen: jest.fn(() => true),
   confirmPairingGranting: jest.fn(() => false),
   confirmPairingOnce: jest.fn(() => false),
+  confirmPairingAsNew: jest.fn(() => false),
   cancelPairing: jest.fn(),
 };
 
@@ -1589,6 +1688,7 @@ export const sections = {
   enableSection: jest.fn(() => false),
   runSectionBoundsEdit: jest.fn(),
   getSectionExtensionTrack: jest.fn(),
+  getLineVersion: jest.fn(),
   indexNewActivity: jest.fn(),
   runSectionMerge: jest.fn(),
   mergePreview: jest.fn(),
@@ -1692,9 +1792,12 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiUploadOutcome,
     FfiSwapState,
     PrSource,
+    FitSource,
     Preset,
     FfiSourceAdd,
     FfiSourceKind,
+    FfiActivityEditField,
+    FfiRecordAccount,
     FfiHealthSessionOutcome_Tags,
     FfiProfileField,
     FfiSourceScheme,
@@ -1702,8 +1805,10 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiDataKind,
     FfiAvailability,
     FfiNotifyTiming,
+    FfiUpdateTiming,
     FfiStart,
     FfiSourceRun,
+    FfiDisconnectApp_Tags,
     FfiProviderState,
     FfiProviderState_Tags,
     FfiProviderAction,
@@ -1750,7 +1855,6 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiMaxHrSource,
     FfiThresholdField: ThresholdField,
     FfiThresholdSource: ThresholdSource,
-    FfiZoneKind: ZoneKind,
     FfiZoneSource: ZoneSource,
     FfiPoolSwimState,
     FfiPoolUnit,
@@ -1760,6 +1864,9 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiFixedKind,
     FfiFocusPhase,
     FfiFocusLoadingKind,
+    FfiWatchLinkPhase,
+    FfiWatchStage,
+    FfiWatchAction,
     FfiBestEffortKind,
     FfiStartOutcome,
     FfiInitOutcome,
@@ -1770,11 +1877,13 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiGarminHalt,
     FfiImportPhase,
     FfiImportClass,
+    FfiImportReason,
     FfiImportAddition,
     FfiImportFilterKind,
     FfiImportOrigin,
     FfiImportRunState,
     FfiImportHalt_Tags,
+    FfiWriterHolder,
     FfiPullTrigger,
     FfiRetiredPairLink,
     DisconnectReason,

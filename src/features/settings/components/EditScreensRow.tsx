@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { settings } from 'veloqrs';
 
 import { activityLaneLabels, CHART_CONFIGS } from '@/features/activity';
-import { editableFitnessBlocks } from '@/features/fitness';
+import { editableFitnessBlocks, useHasFitnessSource } from '@/features/fitness';
 import { useHasWellnessSource } from '@/features/wellness';
 import {
   layoutBlockLabels,
@@ -23,6 +23,7 @@ export function EditScreensRow() {
   const { t } = useTranslation();
   const [screens, setScreens] = useState<string[] | null>(null);
   const hasWellnessSource = useHasWellnessSource();
+  const hasFitnessSource = useHasFitnessSource();
 
   const edit = (screen: string) => {
     void openLayoutSheet({
@@ -30,7 +31,10 @@ export function EditScreensRow() {
       title: t('layout.editTitle'),
       blocks:
         screen === 'fitness'
-          ? editableFitnessBlocks(settings.screenLayout(screen), { wellness: hasWellnessSource })
+          ? editableFitnessBlocks(settings.screenLayout(screen), {
+              wellness: hasWellnessSource,
+              fitness: hasFitnessSource,
+            })
           : settings.screenLayout(screen),
       labels: layoutBlockLabels(screen, t, activityLaneLabels(CHART_CONFIGS)),
       reorder: layoutReorders(screen),

@@ -195,7 +195,7 @@ export function bootWorkerPage(
   const run = (script: string) => new Function('sandbox', `with (sandbox) { ${script} }`)(sandbox);
 
   const html = buildSnapshotWorkerHtml(0);
-  const scripts = Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g), (m) => m[1]);
+  const scripts = Array.from(html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g), (m) => m[1]);
   run(scripts[scripts.length - 1]);
 
   const held: SnapshotStylesHeld = new Map();

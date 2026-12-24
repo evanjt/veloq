@@ -336,7 +336,22 @@ const FORMATS: Record<TimeTickUnit, Intl.DateTimeFormatOptions> = {
 export function timeTicks(domain: [number, number], max: number, locale: string): Tick[] {
   const chosen = timeTickValues(domain, max);
   const format = new Intl.DateTimeFormat(locale, { ...FORMATS[chosen.unit], timeZone: 'UTC' });
-  return chosen.ticks.map((value) => ({ value, label: format.format(value) }));
+  if (chosen.unit !== 'day' && chosen.unit !== 'week') {
+    return chosen.ticks.map((value) => ({ value, label: format.format(value) }));
+  }
+  // A day or week tick names its year on the first tick and wherever the year changes.
+  const withYear = new Intl.DateTimeFormat(locale, {
+    ...FORMATS[chosen.unit],
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+  let previousYear: number | null = null;
+  return chosen.ticks.map((value) => {
+    const year = new Date(value).getUTCFullYear();
+    const label = year !== previousYear ? withYear.format(value) : format.format(value);
+    previousYear = year;
+    return { value, label };
+  });
 }
 
 /** At most about `intervals` round values inside `domain`. */

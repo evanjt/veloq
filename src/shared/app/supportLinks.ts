@@ -28,6 +28,9 @@ export const VELOQ_OPEN_EXPORT_URL = 'https://veloq.fit/open-export';
 /** The lost-phone page, under the docs base the site is built at, `/docs`. */
 export const VELOQ_LOST_PHONE_URL =
   'https://veloq.fit/docs/backup-and-privacy/if-your-phone-is-lost/';
+/** How to trust a home server's certificate on the phone, under the docs base `/docs`. */
+export const VELOQ_HOME_SERVER_CERTIFICATE_URL =
+  'https://veloq.fit/docs/backup-and-privacy/home-server-certificate/';
 export const REPOSITORY_URL = 'https://github.com/evanjt/veloq';
 export const LICENCE_URL = 'https://github.com/evanjt/veloq/blob/main/LICENSE';
 export const TRACEMATCH_URL = 'https://github.com/evanjt/tracematch';

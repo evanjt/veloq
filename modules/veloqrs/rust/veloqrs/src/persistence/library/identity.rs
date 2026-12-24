@@ -123,15 +123,56 @@ pub(crate) fn add_account(accounts: &mut Accounts, kind: FfiSourceKind, account:
     }
 }
 
-/// Whether two sets of accounts can be one athlete's. A shared account says
-/// they are. With none shared they are another athlete's only where both name
-/// an account of one kind, so a side naming none, or only the other kind,
-/// conflicts with nothing.
+/// What a record's accounts say about the library they would restore into.
+///
+/// `Matched` means the record names an account the library holds, so the
+/// record is this library's. `Unmatched` means it names accounts, none of them
+/// held here, and the library does not know them: a backup of another source's
+/// account, or of an intervals.icu account that is not connected on this
+/// phone. `Unnamed` means the record names no account at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[uniffi(name = "FfiRecordAccount")]
+#[repr(u8)]
+pub enum RecordAccount {
+    /// The record names no account. The discriminants start at one so no member is falsy.
+    Unnamed = 1,
+    /// The record names an account this library holds.
+    Matched = 2,
+    /// The record names accounts, none of which this library holds.
+    Unmatched = 3,
+}
+
+/// How the accounts `record` names meet the `held` ones, or `None` when they
+/// are another athlete's and the restore must refuse them.
+///
+/// A shared account says they are one athlete's. With none shared they are
+/// another athlete's only where both name an account of one kind, so a side
+/// naming none, or only the other kind, conflicts with nothing.
+pub(crate) fn account_match(held: &Accounts, record: &Accounts) -> Option<RecordAccount> {
+    if record.is_empty() {
+        return Some(RecordAccount::Unnamed);
+    }
+    if !held.is_disjoint(record) {
+        return Some(RecordAccount::Matched);
+    }
+    let kind_shared = held
+        .iter()
+        .any(|(kind, _)| record.iter().any(|(theirs, _)| theirs == kind));
+    (!kind_shared).then_some(RecordAccount::Unmatched)
+}
+
+/// Whether two sets of accounts can be one athlete's. See `account_match`.
 pub(crate) fn same_athlete(one: &Accounts, other: &Accounts) -> bool {
-    !one.is_disjoint(other)
-        || !one
-            .iter()
-            .any(|(kind, _)| other.iter().any(|(theirs, _)| theirs == kind))
+    account_match(one, other).is_some()
+}
+
+/// The kinds of the accounts a set names, intervals.icu first and then Garmin,
+/// each once. The order is fixed so the answer does not change between reads.
+pub(crate) fn account_kinds(accounts: &Accounts) -> Vec<FfiSourceKind> {
+    let mut kinds: Vec<FfiSourceKind> = accounts.iter().map(|(kind, _)| *kind).collect();
+    kinds.sort_by_key(|kind| *kind as u8);
+    kinds.dedup();
+    kinds
 }
 
 /// The identity the census and the held-window keys carry: the connected

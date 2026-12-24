@@ -64,6 +64,7 @@ describe.each(['veloq-2026-10-01.zip', 'veloq-2026-08-01.veloqdb'])('restoring %
     expect(holdImportWhileSignedOut).toHaveBeenCalledWith(dest, id, {
       carrierId: 'webdav',
       entryId: id,
+      newest: false,
     });
     expect(outcome).toBe('held');
     expect(confirmRestore).toHaveBeenCalledWith(null, t, true);
@@ -118,6 +119,19 @@ describe('whether the record is the newest at its destination', () => {
     expect(await restoredWith(carrier, picked)).toEqual({
       newest: true,
       writtenAt: expect.any(String),
+    });
+  });
+
+  it('is read before the download is held, so a later restore carries it', async () => {
+    const picked = entry('e1.zip');
+    const carrier = listing('2026-09-01T08:00:00.000Z', picked.timestamp);
+
+    await restoreBackendEntry(carrier, picked, t, jest.fn());
+
+    expect(holdImportWhileSignedOut).toHaveBeenCalledWith(expect.any(String), 'e1.zip', {
+      carrierId: 'webdav',
+      entryId: 'e1.zip',
+      newest: true,
     });
   });
 

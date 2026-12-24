@@ -11,6 +11,9 @@ export const connectGarmin = (key: string) => sync.connectGarmin(key);
 /** The account behind the key just connected: its name and how its rides line up with intervals.icu. */
 export const garminAccount = () => sync.garminAccount();
 
+/** What the last accepted key replaced on the Garmin source, read once, or nothing when it joined the same account. */
+export const takeGarminReplacement = () => sync.takeGarminReplacement();
+
 /** Give the engine the key the keychain kept, without asking Garmin. */
 export const holdGarminKey = (key: string): void => sync.holdGarminKey(key);
 

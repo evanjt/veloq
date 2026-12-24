@@ -7,7 +7,6 @@ import { useRecordingLiveStore } from '@/features/recording/stores/RecordingLive
 import { endRecordingSession } from '@/features/recording/lib/endRecordingSession';
 import { shareFile } from '@/shared/native/shareFile';
 import { i18n, initialiseI18n } from '@/i18n';
-import { makeDocumentsDirectory } from '@/__tests__/__shared__/documentsDirectory';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('@/shared/debug/boundaryCrash', () =>
@@ -203,7 +202,6 @@ describe('globalErrorFallbackTranslation', () => {
 
   beforeEach(() => {
     consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
-    makeDocumentsDirectory();
   });
 
   afterEach(() => {

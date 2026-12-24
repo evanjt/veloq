@@ -43,6 +43,7 @@ import {
   factsOfDetail,
   portionHolds,
   rowsInRange,
+  sourceTextOf,
   statGroups,
   rangeGroups,
   keyFigures,
@@ -55,7 +56,7 @@ import { activityExportItems } from '../activityExportItems';
 import { useSingleExport } from '../useSingleExport';
 import { SportGlyph } from '../SportGlyph';
 import { sportMark } from '../preview';
-import { elapsed, unitSystemNow } from '../format';
+import { elapsed, unitSystemNow, weight } from '../format';
 import { PACKED_STREAMS_FROM } from '../link';
 import type { Detail } from '../feedReads';
 import type { QueryClient, ReadError } from '../query';
@@ -66,6 +67,7 @@ import {
   activityEditForm,
   activityEditOf,
   activityFormDiffers,
+  changedFields,
   presentFields,
   refusedField,
   type ActivityEditField,
@@ -93,7 +95,7 @@ import {
 } from '../compare';
 import { registerNeighbours } from '../listHandle';
 import { registerShortcuts } from '../shortcuts';
-import { go, leavesPage, queryValue, withQuery, write, type Route } from '../router';
+import { go, leavesPage, queryValue, replaceRoute, withQuery, write, type Route } from '../router';
 import {
   LAP_COLUMNS,
   lapSpans,
@@ -515,7 +517,9 @@ export function ActivityPage(props: {
                 focus={chosenLaps.length === 0 ? null : range}
                 {...(apart ? { bands: apart } : {})}
               />
-              {props.queries && range ? <RangeFigures id={props.id} range={range} /> : null}
+              {props.queries && props.record && range ? (
+                <RangeFigures id={props.id} range={range} />
+              ) : null}
             </div>
           }
         />
@@ -539,15 +543,6 @@ export function ActivityPage(props: {
     </section>
   );
 }
-
-const PROVENANCE_KEYS = {
-  intervals: 'connectPage.activity.provenance.intervals',
-  garmin: 'connectPage.activity.provenance.garminOnPhone',
-  files: 'connectPage.activity.provenance.fileOnPhone',
-  phone: 'connectPage.activity.provenance.phone',
-  healthConnect: 'connectPage.activity.provenance.healthConnect',
-  appleHealth: 'connectPage.activity.provenance.appleHealth',
-} as const;
 
 /** The date and time of a stored local start, as `2026-05-02 08:15`. */
 const whenOf = (start: string | null | undefined) =>
@@ -623,7 +618,7 @@ function HeaderBody(props: HeaderProps) {
   const { t } = useTranslation();
   const { run } = useSingleExport();
   const mark = sportMark(record?.sportType);
-  const provenance = detailData?.provenance;
+  const source = sourceTextOf(detailData?.provenance, detailData?.suppliedParts, t);
   const intervalsId = detailData?.intervalsId;
   const exportItems = activityExportItems({
     t,
@@ -662,10 +657,10 @@ function HeaderBody(props: HeaderProps) {
       glyph={<SportGlyph family={mark.family} label={record?.sportType} />}
       meta={[whenOf(record?.startDateLocal), record?.sportType].filter(Boolean).join(' · ')}
       note={
-        provenance || intervalsId ? (
+        source || intervalsId ? (
           <>
-            {provenance ? t(PROVENANCE_KEYS[provenance]) : null}
-            {provenance && intervalsId ? ' · ' : null}
+            {source}
+            {source && intervalsId ? ' · ' : null}
             {intervalsId ? (
               <ExternalLink
                 href={`https://intervals.icu/activities/${encodeURIComponent(intervalsId)}`}
@@ -984,12 +979,10 @@ function Zones({
 
 const MAX_HR_SOURCES = {
   activityZones: 'connectPage.activity.maxHrSource.activityZones',
-  athleteSet: 'connectPage.activity.maxHrSource.athleteSet',
   sportSettings: 'connectPage.activity.maxHrSource.sportSettings',
   file: 'connectPage.activity.maxHrSource.file',
   default: 'connectPage.activity.maxHrSource.default',
   connector: 'connectPage.activity.maxHrSource.connector',
-  estimate: 'connectPage.activity.maxHrSource.estimate',
 } as const satisfies Record<DetailData['maxHrSource'], ParseKeys>;
 
 const LAP_VALUES = {
@@ -1321,9 +1314,11 @@ function Exercises({ activityId, session }: { activityId: string; session: FfiEx
   const best = (group: Row) =>
     group.bestSet?.weightKg == null
       ? ''
-      : `${group.bestSet.weightKg} kg × ${group.bestSet.repetitions ?? 1}`;
+      : `${weight(group.bestSet.weightKg)} × ${group.bestSet.repetitions ?? 1}`;
   const orders = (group: Row) => group.sets.map((set) => set.setOrder);
   const corrected = (group: Row) => group.sets.some((set) => set.recordedDisplayName != null);
+  // A phone session is edited through the phone, and the watch-file correction is refused for it.
+  const phone = session.phoneRecorded;
   const columns: Column<Row>[] = [
     {
       key: 'name',
@@ -1354,14 +1349,16 @@ function Exercises({ activityId, session }: { activityId: string; session: FfiEx
       header: '',
       cell: (group) => (
         <span className="activity-exercise-actions">
-          <Button
-            variant="ghost"
-            size="sm"
-            disabledReason={editor.blocked ? t(editor.blocked) : undefined}
-            onClick={() => setChanging(groupKey(group))}
-          >
-            {t('connectPage.strength.changeExercise')}
-          </Button>
+          {phone ? null : (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabledReason={editor.blocked ? t(editor.blocked) : undefined}
+              onClick={() => setChanging(groupKey(group))}
+            >
+              {t('connectPage.strength.changeExercise')}
+            </Button>
+          )}
           {corrected(group) ? (
             <Button
               variant="ghost"
@@ -1379,6 +1376,11 @@ function Exercises({ activityId, session }: { activityId: string; session: FfiEx
   const picking = session.groups.find((group) => groupKey(group) === changing) ?? null;
   return (
     <>
+      {phone ? (
+        <Alert tone="info" id="activity-exercises-phone">
+          {t('connectPage.strength.recordedOnPhone')}
+        </Alert>
+      ) : null}
       <DataTable
         label={t('connectPage.activity.tab.exercises')}
         columns={columns}
@@ -1624,21 +1626,29 @@ function EditActivity(props: { id: string; route: Route; onClose: () => void }) 
   const detail = useRead('activity.detail', { id: props.id });
   const edits = detail.data?.edits;
   const [form, setForm] = useState<ActivityEditForm | null>(null);
+  // The form as it stood at the first keystroke: a read answered afterwards (the phone's own edit)
+  // must not make an untouched field look changed.
+  const [opened, setOpened] = useState<ActivityEditForm | null>(null);
   const [sent, setSent] = useState<ActivityEditField | null>(null);
   // Typed text is not sent until Save, so a step to another activity asks first.
   useLeaveGuard(
     props.route,
-    form !== null && edits !== undefined && activityFormDiffers(form, activityEditForm(edits)),
+    form !== null &&
+      edits !== undefined &&
+      activityFormDiffers(form, opened ?? activityEditForm(edits)),
     t('connectPage.activity.editLeave'),
     leavesPage
   );
   if (!edits) return null;
   const held = form ?? activityEditForm(edits);
   const source = edits.source;
-  const change = (field: ActivityEditField, value: string | null) =>
+  const change = (field: ActivityEditField, value: string | null) => {
+    if (opened === null) setOpened(held);
     setForm({ ...held, [field]: value });
+  };
   const save = async () => {
     const edit = activityEditOf(held, source);
+    const changed = changedFields(held, opened ?? activityEditForm(edits));
     setSent(refusedField(edit));
     if (
       await editor.run({
@@ -1646,6 +1656,7 @@ function EditActivity(props: { id: string; route: Route; onClose: () => void }) 
         activityId: props.id,
         edit,
         was: presentFields(edits.edited),
+        changed,
       })
     ) {
       props.onClose();
@@ -1760,6 +1771,14 @@ export function ActivityRoute({ snapshot, route }: PageProps) {
   const sets = useRead('activity.exerciseSets', pageAsks.exerciseSets);
   const neighbours = useRead('activity.neighbours', pageAsks.neighbours);
   const recorded = (record?.data as Methods['activity.record']['result'] | undefined)?.record;
+  const detail = data?.data as Methods['activity.detail']['result'] | undefined;
+  // An activity merged into another, opened from an old link, is answered under the key it is now
+  // stored by. The address takes that key once, so every later read and write uses it and none is
+  // made against a key no row holds.
+  const storedId = recorded && recorded.id !== id ? recorded.id : null;
+  useEffect(() => {
+    if (storedId) replaceRoute({ ...route, id: storedId });
+  }, [storedId, route]);
   usePageName(recorded?.name);
   const missing = [streams, laps, data, record, summary].map((read) => read?.error);
   const absent = missing.find((error) => error?.kind === 'unsupported');
@@ -1772,6 +1791,7 @@ export function ActivityRoute({ snapshot, route }: PageProps) {
       />
     );
   }
+  if (storedId) return null;
   // Keyed by the activity, so the older and newer links and `j` and `k` open a page with none of the
   // last one's edit, range, laps or compare held.
   return (
@@ -1788,10 +1808,11 @@ export function ActivityRoute({ snapshot, route }: PageProps) {
       )}
       facts={factsOfDetail(
         laps?.data as Methods['activity.intervals']['result'] | undefined,
-        data?.data as Methods['activity.detail']['result'] | undefined,
+        detail,
         id,
         summary.data?.movingTime,
-        unitSystemNow() === 'imperial'
+        unitSystemNow() === 'imperial',
+        sourceTextOf(detail?.provenance, detail?.suppliedParts, t)
       )}
       exercises={sets.data}
       neighbours={neighbours.data}

@@ -218,7 +218,7 @@ export function uploadRecording(
   filesRoot: string
 ): Promise<FfiUploadResult> {
   if (!host.ready) {
-    return Promise.resolve({ outcome: FfiUploadOutcome.NotStarted });
+    return Promise.resolve({ outcome: FfiUploadOutcome.NotStarted, heldUpstream: false });
   }
   return host.engine.recordings().uploadRecording(id, manual, filesRoot);
 }

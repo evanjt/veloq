@@ -5,7 +5,11 @@
  */
 
 import { settings } from 'veloqrs';
-import { backupFolderTarget } from '@/shared/native/backupFolder';
+import {
+  backupFolderTarget,
+  heldBackupFolder,
+  isFolderReferenceOnPhone,
+} from '@/shared/native/backupFolder';
 import { backupCarriers } from './backends/carriers';
 import {
   isBackupTransferError,
@@ -13,11 +17,16 @@ import {
   OWED_NOTICE_AFTER_MS,
   type BackupFailureKind,
 } from './backends/errors';
-import { ICLOUD_CONTAINER, SETTING_ICLOUD_ENABLED } from './backends/icloudBackend';
-import { getGoogleDriveAccount } from './googleDriveAccount';
+import {
+  ICLOUD_CONTAINER,
+  isIcloudSwitchOn,
+  SETTING_ICLOUD_ENABLED,
+} from './backends/icloudBackend';
+import { getGoogleDriveAccount, isGoogleDriveAccountUnread } from './googleDriveAccount';
 import { carriersOwedObjects } from './ridePacks';
 import { getWebdavConfig, isWebdavConfigUnread, webdavCandidates } from './webdavConfig';
 import { writeSettingNow } from '@/shared/storage/settingsStorage';
+import type { SavedPlace } from '@/shared/storage/wipeInventory';
 
 export const SETTING_LAST_BACKUP = '__last_auto_backup';
 /** Written with the stamp: whether that record was sealed. Absent on an older stamp. */
@@ -41,6 +50,13 @@ export { SETTING_ICLOUD_ENABLED };
  */
 export const SETTING_ICLOUD_NOTICE_ANSWERED = '__backup_icloud_notice_answered';
 
+/**
+ * The carrier ids a run sends ride packs and the wellness object to, as a JSON array. The engine
+ * counts a stamped destination as lacking every month only when it is named here, since a carrier
+ * that takes only the record is stamped too.
+ */
+export const SETTING_OBJECT_CARRIERS = '__backup_object_carriers';
+
 /** The carrier ids still owed the last zip, as a JSON array. */
 export const SETTING_OWED_CARRIERS = '__backup_owed_carriers';
 /**
@@ -55,6 +71,13 @@ export const SETTING_WAITING_ON_KEY = '__backup_waiting_on_key';
  * at the same place is never this install's to remove.
  */
 export const SETTING_UPLOADED_PLAIN = '__backup_uploaded_plain';
+/**
+ * The name a run is writing to each carrier and has not yet read back, by
+ * carrier, as JSON. A name still here at the start of a later run was cut short
+ * by a kill, and the run deletes it: only a name this install wrote and never
+ * verified is ever removed.
+ */
+export const SETTING_COPY_IN_HAND = '__backup_copy_in_hand';
 /** Told whenever the pause for the recovery key may have started or lifted. */
 const pausedForKeyListeners = new Set<() => void>();
 
@@ -79,11 +102,15 @@ interface DestinationStamp {
 
 /**
  * Whether a destination's target is not known yet, because its stored config has
- * not been read. Only the WebDAV server can be unread. Its stamp is kept and shown
- * as pending, so an unread server is never judged as one no longer set up.
+ * not been read. The WebDAV server and the Drive account can be unread. Their stamp
+ * is kept and shown as pending, so an unread server or account is never judged as one
+ * no longer set up.
  */
 function targetUnsettled(id: string): boolean {
-  return id === 'webdav' && isWebdavConfigUnread();
+  return (
+    (id === 'webdav' && isWebdavConfigUnread()) ||
+    (id === 'googleDrive' && isGoogleDriveAccountUnread())
+  );
 }
 
 /**
@@ -102,7 +129,6 @@ function destinationTarget(id: string): string | null {
     case 'googleDrive':
       return getGoogleDriveAccount();
     case 'icloud':
-      // No run writes there now. The stamp stays as the record of the earlier copies.
       return ICLOUD_CONTAINER;
     default:
       return null;
@@ -190,32 +216,82 @@ export function getDestinationLastBackup(id: BackupDestination): number | null {
   return stampMatchesTarget(id, stamp) ? stamp.at : null;
 }
 
-/** The places a run writes to that the athlete sets up, off the phone. */
+/**
+ * What a place's copy survives. Losing the phone takes everything on it, so a
+ * copy survives that only off the phone. Deleting the library takes the device's
+ * own zip and not a copy in the shared Documents/Veloq, which an uninstall leaves.
+ */
+interface Survival {
+  phoneLoss: boolean;
+  libraryDelete: boolean;
+}
+
+/** The places a run writes to that the athlete sets up: a server, a folder or an account. */
 const OFF_PHONE_PLACES = ['webdav', 'folder', 'googleDrive'] as const;
 
 /**
- * The off-phone places set up now, each with when it last took a copy, or null
- * when it has none for the server, folder or account it is set up to.
+ * A place a run writes to: its id, when it last took a copy (null when it has
+ * none for the server, folder or account it is set up to) and what that copy survives.
  */
-function setUpOffPhonePlaces(): { id: BackupDestination; at: number | null }[] {
+interface PlaceCopy {
+  id: (typeof OFF_PHONE_PLACES)[number] | 'icloud';
+  at: number | null;
+  survives: Survival;
+}
+
+/** The places set up now, each with its last copy. */
+function setUpPlaces(): PlaceCopy[] {
   return OFF_PHONE_PLACES.filter((id) => destinationTarget(id) !== null).map((id) => ({
     id,
     at: getDestinationLastBackup(id),
+    survives: survivalOf(id),
   }));
 }
 
 /**
- * Whether a backup a run wrote is held somewhere off the phone that is still
- * set up: a folder, a WebDAV server, Google Drive, or the iCloud copies of an
- * earlier build. The device's own zip is left out, since the wipe deletes it.
+ * The shared Documents/Veloq sits on this phone, so it goes with the phone, and so
+ * does a picked folder on the phone's own storage. A folder on a card or another
+ * provider is treated as off the phone.
  */
+function survivalOf(id: (typeof OFF_PHONE_PLACES)[number]): Survival {
+  if (id === 'folder' && isFolderReferenceOnPhone(heldBackupFolder())) {
+    return { phoneLoss: false, libraryDelete: true };
+  }
+  return { phoneLoss: true, libraryDelete: true };
+}
+
+/**
+ * iCloud Drive as a place: set up only while its switch is on and it holds a
+ * copy. It has no server or folder for the athlete to set up, and an iPhone with
+ * no iCloud account takes no copy, so an unset place would read as never backed up.
+ */
+function icloudPlace(): PlaceCopy[] {
+  const stamp = readDestinationStamps().icloud;
+  if (!stampMatchesTarget('icloud', stamp) || !isIcloudSwitchOn()) return [];
+  return [{ id: 'icloud', at: stamp.at, survives: { phoneLoss: true, libraryDelete: true } }];
+}
+
+/**
+ * The off-phone places that hold a backup a run wrote, read before a wipe
+ * forgets their stamps: each place set up now whose stamp matches its target,
+ * and iCloud Drive wherever an earlier build wrote a copy. The device's own zip
+ * is left out, since the wipe deletes it.
+ */
+export function offPhonePlacesHoldingBackups(): SavedPlace[] {
+  const held = setUpPlaces().flatMap((place) =>
+    place.at !== null && place.survives.libraryDelete ? [place.id] : []
+  );
+  return hasEarlierIcloudBackups() ? [...held, 'icloud'] : held;
+}
+
+/** Whether an off-phone place holds a backup a run wrote. */
 export function hasOffPhoneBackup(): boolean {
-  return hasEarlierIcloudBackups() || setUpOffPhonePlaces().some((place) => place.at !== null);
+  return offPhonePlacesHoldingBackups().length > 0;
 }
 
 /**
  * The date the settings row shows for a backup:
- * - `unknown`: the WebDAV config is still unread, so no place can be judged yet.
+ * - `unknown`: the WebDAV config or the Drive account is still unread, so no place can be judged yet.
  * - `phoneOnly`: no off-phone place is set up, so the backup is on this phone alone.
  * - `never`: a place set up has not yet taken a copy.
  * - `date`: the oldest stamp among the places set up, so the row is no newer than
@@ -225,8 +301,8 @@ export type BackupRowDate =
   { kind: 'unknown' } | { kind: 'phoneOnly' } | { kind: 'never' } | { kind: 'date'; at: number };
 
 export function backupRowDate(): BackupRowDate {
-  if (targetUnsettled('webdav')) return { kind: 'unknown' };
-  const places = setUpOffPhonePlaces();
+  if (targetUnsettled('webdav') || targetUnsettled('googleDrive')) return { kind: 'unknown' };
+  const places = [...setUpPlaces(), ...icloudPlace()].filter((place) => place.survives.phoneLoss);
   if (places.length === 0) return { kind: 'phoneOnly' };
   let oldest = Infinity;
   for (const place of places) {
@@ -423,6 +499,12 @@ export function writeOwedCarriers(ids: string[]): void {
   writeSettingNow(SETTING_OWED_CARRIERS, value);
 }
 
+export function writeObjectCarriers(ids: string[]): void {
+  const value = JSON.stringify([...ids].sort());
+  if (settings.getSetting(SETTING_OBJECT_CARRIERS) === value) return;
+  writeSettingNow(SETTING_OBJECT_CARRIERS, value);
+}
+
 function readUploadedPlain(): Record<string, string[]> {
   const raw = settings.getSetting(SETTING_UPLOADED_PLAIN);
   if (!raw) return {};
@@ -461,4 +543,31 @@ export function forgetUploadedNames(carrierId: string, gone: readonly string[]):
   const names = uploadedPlainNames(carrierId);
   const kept = names.filter((name) => !gone.includes(name));
   if (kept.length !== names.length) writeUploadedPlain(carrierId, kept);
+}
+
+function readCopiesInHand(): Record<string, string> {
+  const raw = settings.getSetting(SETTING_COPY_IN_HAND);
+  if (!raw) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, string>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The name a run began writing to a carrier and has not read back, or null. */
+export function copyInHand(carrierId: string): string | null {
+  const name = readCopiesInHand()[carrierId];
+  return typeof name === 'string' && name !== '' ? name : null;
+}
+
+/** Note the name about to be written to a carrier, or clear it with null. */
+export function setCopyInHand(carrierId: string, name: string | null): void {
+  const all = { ...readCopiesInHand() };
+  if (name === null) delete all[carrierId];
+  else all[carrierId] = name;
+  writeSettingNow(SETTING_COPY_IN_HAND, Object.keys(all).length === 0 ? '' : JSON.stringify(all));
 }

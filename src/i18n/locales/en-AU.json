@@ -21,14 +21,13 @@
     "Soccer": "Soccer"
   },
   "alerts": {
-    "clearCacheMessage": "Clears out cached activity data, tracks, route matching and map cache, then reloads. Might take a few minutes. Local data then covers the last 90 days.",
+    "clearCacheMessage": "Clears out cached activity data, tracks, route matching and map cache, then reloads. Might take a few minutes. Local data then covers activities back to {{date}}.",
     "disconnectOffline": "You're offline. Signing in again needs a connection, however you sign in, so wait till it's back.",
     "failedToClear": "Couldn't clear the cache. Give it another go.",
     "failedToDisconnect": "Couldn't disconnect. Give it another go.",
     "unnamedLibraryMessage_one": "This device holds a library of {{count}} activity that's not linked to an account. If it's yours, keep it and it'll sync to this account. Otherwise delete it.",
     "unnamedLibraryMessage_other": "This device holds a library of {{count}} activities that's not linked to an account. If it's yours, keep it and it'll sync to this account. Otherwise delete it.",
     "unnamedLibraryMine": "Yep, that's mine",
-    "accountChangeUnknownDemoMessage": "This device holds a library from another account. Carrying on to demo mode will permanently delete it. To hang on to it, go back and sign in to that account first.",
     "disconnectAndClearMessage": "This signs you out and clears your library off this phone. This cannot be undone."
   },
   "backup": {
@@ -37,8 +36,6 @@
     "heldUntilSignIn": "This backup gets restored once you sign in or start without an account.",
     "importError": "Couldn't import the backup.",
     "lastBackupNever": "No backup made yet",
-    "onPhoneOnly": "Only on this phone",
-    "wellnessUnprotected": "Wellness days from {{sources}} before {{date}} can't be read again from there and aren't backed up.",
     "carrierFolderNone": "No folder picked yet",
     "backupDifferentAccount": "This backup belongs to a different account. Sign in to that one to restore it.",
     "backupMissing": "The backup file's empty or missing.",
@@ -67,7 +64,6 @@
     "backupFailedTransport": "Veloq couldn't reach the server. It'll try again later.",
     "backupFailedFolder": "Veloq can't get to the backup folder any more. Pick the folder again.",
     "backupFailedUnverified": "Veloq wrote the backup but couldn't read it back to check it. It'll try again later.",
-    "backupFailedPacksHeld": "Veloq is holding back the ride backup: the backup holds activities this library does not. Restore them from the backup, or let them go.",
     "backupFailedAddress": "The WebDAV server address has to be a valid https:// or http:// address. Check it in Backup settings.",
     "lastAttemptFailed": "Last go failed on {{date}}",
     "invalidQrCode": "That's not a Nextcloud QR code",
@@ -143,9 +139,7 @@
       "wipeFailed": "The previous athlete's activities couldn't be cleared from this device, so they're still showing. Try again.",
       "failed": "Your activity library couldn't be opened, for a reason the app can't put a name to. It's still on your device, untouched."
     },
-    "quarantine": {
-      "resyncing": "Your activities are coming down again."
-    }
+    "quarantine": {}
   },
   "errorState": {
     "defaultTitle": "Strewth, something went wrong",
@@ -227,8 +221,7 @@
     "savedLocallyNoScope": "Saved on this device. It uploads once you give it upload access.",
     "library": {
       "empty": "Nothing recorded yet",
-      "notFound": "Can't find that recording",
-      "deleteConfirmMessage": "{{sport}} · {{startTime}}: This takes the recording off this device permanently."
+      "notFound": "Can't find that recording"
     },
     "keepAwakeDescription": "Stops the screen nodding off while you record.",
     "routeOverlay": {
@@ -262,6 +255,7 @@
     "noActivitiesFound": "No activities here yet",
     "sectionNotFound": "Can't find that section",
     "setReferenceError": "Couldn't set the reference. The section or activity may have changed. Have another go.",
+    "trimLineChanged": "The section's line changed while you were editing. Open it again to trim.",
     "trimFailed": "Couldn't trim the section bounds",
     "trimTooShort": "A section needs at least 5 points",
     "expandUnavailable": "No activity track to expand with",
@@ -291,13 +285,7 @@
       "sportSettings": "Grabbing your sport settings",
       "wellness": "Grabbing your wellness data"
     },
-    "streamBackfillRefusedOffline": "No connection. Have another go once you're online.",
-    "streamBackfillRefusedNotReady": "The engine's still opening. Try again in a tick.",
-    "streamBackfillRefusedBusy": "A download's already running.",
-    "streamBackfillRefusedFailed": "The download couldn't get going.",
     "tileCacheLimitHint": "Bump it up to keep more map tiles for offline and local browsing.",
-    "tileCacheKeepAreas": "Keep maps for my areas",
-    "tileCacheKeepAreasHint": "After a sync, also keep map and elevation tiles around the areas your activities cover, so maps work offline.",
     "cutoverFailed": "The section rebuild didn't finish. Your sections are unchanged and it has another go next launch.",
     "previewFailed": "The preview couldn't finish.",
     "runSlow": "This is taking a bit longer than usual. It's still going.",

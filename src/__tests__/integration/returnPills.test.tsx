@@ -9,7 +9,8 @@
  * itself.
  */
 
-import { fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
+import { FfiFocusPhase } from 'veloqrs';
 
 import { RecordingReturnPill } from '@/features/recording/components/RecordingReturnPill';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
@@ -34,6 +35,16 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysOnly());
 jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn() }));
+
+// A change the watch made to the lift, delivered as the watch link delivers it.
+const mockWatchOutcomes = new Set<(outcome: unknown) => void>();
+jest.mock('@/features/recording/lib/strengthWatch', () => ({
+  ...jest.requireActual('@/features/recording/lib/strengthWatch'),
+  onStrengthWatchOutcome: (listener: (outcome: unknown) => void) => {
+    mockWatchOutcomes.add(listener);
+    return () => mockWatchOutcomes.delete(listener);
+  },
+}));
 
 afterEach(() => {
   mockIsDark = false;
@@ -68,6 +79,42 @@ describe('the recording return pill', () => {
     mockPathname = '/sheets/section-chooser';
     await view.rerender(<RecordingReturnPill />);
     expect(view.getByTestId('recording-return-pill')).toBeTruthy();
+  });
+});
+
+describe('the strength return pill', () => {
+  const { strength } = jest.requireMock('veloqrs') as { strength: Record<string, jest.Mock> };
+  const nextTick = () => act(() => new Promise<void>((done) => setTimeout(done, 0)));
+
+  beforeEach(() => {
+    useRecordingStore.getState().reset();
+    useAuthStore.setState({ athleteId: 'i1', isAuthenticated: true });
+  });
+  afterEach(() => strength.getLiveFocusState.mockReset());
+
+  /**
+   * Scenario: a lift runs with the feed on screen, and the watch ends a set, which starts a rest.
+   *
+   * Expected behaviour: the pill reads the lift again and shows the rest, with no move to another
+   * screen to prompt it.
+   */
+  it('reads the lift again when the watch changes it', async () => {
+    strength.getLiveFocusState.mockReturnValue({
+      phase: FfiFocusPhase.Set,
+      startedAt: 1_700_000_000,
+    });
+    const view = await render(<RecordingReturnPill />);
+    await nextTick();
+    expect(view.getByText('activityTypes.WeightTraining')).toBeTruthy();
+
+    strength.getLiveFocusState.mockReturnValue({
+      phase: FfiFocusPhase.Rest,
+      startedAt: 1_700_000_000,
+      restStartedAt: 1_700_000_100,
+    });
+    await act(async () => mockWatchOutcomes.forEach((listener) => listener({})));
+
+    expect(view.getByText('strength.recorder.resting')).toBeTruthy();
   });
 });
 

@@ -50,6 +50,15 @@ describe('naming a restore refusal', () => {
     );
   });
 
+  it('names a restore refused while another writer holds the library as busy, not as a failed database', () => {
+    expect(restoreRefusal(engineError('Busy', 'not restored: the Garmin pull is running'))).toBe(
+      'writerBusy'
+    );
+    expect(restoreRefusal(engineError('Database', 'not restored: an import is running'))).toBe(
+      'failed'
+    );
+  });
+
   it('names anything else a failed import rather than passing its message on', () => {
     expect(restoreRefusal(engineError('Database', 'disk I/O error'))).toBe('failed');
     expect(restoreRefusal(new Error('Corrupt backup: invalid decisions'))).toBe('failed');

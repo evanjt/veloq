@@ -24,6 +24,7 @@ const at = (query: [string, string][]): Route => ({ screen: 'exercises', id: nul
 
 const index = (category: number, name: string, over: Partial<IndexRow> = {}): IndexRow => ({
   exerciseCategory: category,
+  exerciseNameId: null,
   exerciseName: name,
   primaryMuscles: ['chest'],
   secondaryMuscles: ['triceps'],
@@ -120,10 +121,10 @@ describe('Compare on the selection', () => {
   it('takes two to four rows', () => {
     expect(action.min).toBe(2);
     expect(action.max).toBe(4);
-    expect(action.href?.([{ category: 1 }, { category: 2 }] as never)).toBe(
+    expect(action.href?.([{ id: '1' }, { id: '2' }] as never)).toBe(
       exerciseCompareHref(['1', '2'])
     );
-    expect(action.href?.([{ category: 1 }] as never)).toBeNull();
+    expect(action.href?.([{ id: '1' }] as never)).toBeNull();
   });
 
   it('names the limit when five are selected', () => {

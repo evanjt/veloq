@@ -98,12 +98,27 @@ pub struct FfiPullAll {
 pub(crate) fn pull_all(install: u64, trigger: FfiPullTrigger) -> Result<FfiPullAll, VeloqError> {
     let connected = with_reader(sources::list)?.map_err(|e| VeloqError::database(e.to_string()))?;
     let mut answer = FfiPullAll::default();
-    for source in connected.into_iter().filter(|source| source.enabled) {
+    let mut enabled: Vec<_> = connected
+        .into_iter()
+        .filter(|source| source.enabled)
+        .collect();
+    // intervals.icu runs first: what it serves, it serves in full, so Garmin's
+    // original is fetched only for what it leaves.
+    enabled.sort_by_key(|source| source.kind != FfiSourceKind::Intervals);
+    for source in enabled {
         match declared(source.kind).pull {
-            Pull::Engine => match start_engine_pull(install, source.kind, trigger) {
-                Ok(()) => answer.started.push(source.kind),
-                Err(refused) => answer.refused.push(refused),
-            },
+            Pull::Engine => {
+                let intervals_started = answer.started.contains(&FfiSourceKind::Intervals);
+                if follows_intervals_run(source.kind, intervals_started) {
+                    // The end of that run starts it, once the list is stored.
+                    answer.started.push(source.kind);
+                    continue;
+                }
+                match start_engine_pull(install, source.kind, trigger) {
+                    Ok(()) => answer.started.push(source.kind),
+                    Err(refused) => answer.refused.push(refused),
+                }
+            }
             Pull::Platform => answer.owed.push(source.kind),
             Pull::None => {}
         }
@@ -113,6 +128,13 @@ pub(crate) fn pull_all(install: u64, trigger: FfiPullTrigger) -> Result<FfiPullA
         .lock()
         .unwrap_or_else(PoisonError::into_inner) = unprompted;
     Ok(answer)
+}
+
+/// Whether `kind` is left to the end of the intervals.icu run that has
+/// started: Garmin's pull then follows that run, and starts by itself when the
+/// run is refused.
+const fn follows_intervals_run(kind: FfiSourceKind, intervals_started: bool) -> bool {
+    intervals_started && matches!(kind, FfiSourceKind::Garmin)
 }
 
 /// Whether the read of `kind` into the library at `install` is one a launch or

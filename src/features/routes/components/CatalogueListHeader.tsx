@@ -9,6 +9,7 @@
  * children.
  */
 
+import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
 import React, { useCallback, useState, type ReactNode } from 'react';
 import {
   StyleSheet,
@@ -242,7 +243,11 @@ export function CatalogueListHeader<S extends string>({
           <PressTarget
             testID={ids.spanTestID}
             accessibilityRole="button"
-            accessibilityLabel={t('routesScreen.expandDateRange')}
+            accessibilityLabel={composeAccessibilityLabel(
+              t('routesScreen.expandDateRange'),
+              countLabel,
+              spanText
+            )}
             onPress={openHistoryRange}
             hitSlop={COUNT_CELL_SLOP}
             style={styles.countCell}

@@ -18,6 +18,7 @@ const SCRIPTS = [
   'scripts/lib/release-surface.js',
   'scripts/lib/build-record.js',
   'scripts/lib/build-record-ios.js',
+  'scripts/lib/ios-surface.js',
   'scripts/lib/build-stamp.js',
   'scripts/compute-source-hash.js',
   'scripts/lint-android-bundle.mjs',

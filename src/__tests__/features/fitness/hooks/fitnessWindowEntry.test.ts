@@ -12,7 +12,7 @@
 
 import { act, renderHook } from '@testing-library/react-native';
 
-import { useFitnessWindow } from '@/features/fitness/hooks/useFitnessWindow';
+import { DAY_HOLD_MS, useFitnessWindow } from '@/features/fitness/hooks/useFitnessWindow';
 import type { FitnessEntry } from '@/shared/app/fitnessEntry';
 import { formatLocalDate } from '@/shared/time/localDay';
 import { TIME } from '@/shared/app/time';
@@ -93,6 +93,62 @@ describe('the fitness window an insight opens', () => {
 
     expect(hook.result.current.timeRange).toBe('3m');
     expect(hook.result.current.selectedDate).toBeNull();
+  });
+
+  describe('a day a chart scrub picks', () => {
+    beforeEach(() => jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] }));
+    afterEach(() => jest.useRealTimers());
+
+    it('stays after the finger lifts, then clears with the crosshair once the hold ends', async () => {
+      const { hook } = await mountWith(NONE);
+      await act(async () => {
+        hook.result.current.handleInteractionChange(true);
+        hook.result.current.handleDateSelect('2026-07-03');
+      });
+      hook.result.current.sharedSelectedIdx.set(4);
+
+      await act(async () => {
+        hook.result.current.handleInteractionChange(false);
+        hook.result.current.handleDateSelect(null);
+      });
+      expect(hook.result.current.selectedDate).toBe('2026-07-03');
+
+      await act(() => jest.advanceTimersByTime(DAY_HOLD_MS - 1));
+      expect(hook.result.current.selectedDate).toBe('2026-07-03');
+
+      await act(() => jest.advanceTimersByTime(1));
+      expect(hook.result.current.selectedDate).toBeNull();
+      expect(hook.result.current.sharedSelectedIdx.get()).toBe(-1);
+    });
+
+    it('restarts the hold when a new scrub begins', async () => {
+      const { hook } = await mountWith(NONE);
+      await act(async () => {
+        hook.result.current.handleDateSelect('2026-07-03');
+        hook.result.current.handleDateSelect(null);
+      });
+      await act(() => jest.advanceTimersByTime(DAY_HOLD_MS - 1000));
+      await act(async () => {
+        hook.result.current.handleInteractionChange(true);
+        hook.result.current.handleDateSelect('2026-07-04');
+      });
+      await act(() => jest.advanceTimersByTime(DAY_HOLD_MS * 2));
+
+      expect(hook.result.current.selectedDate).toBe('2026-07-04');
+    });
+
+    it('never clears a day a link or the day bar pinned', async () => {
+      const { hook } = await mountWith(HRV);
+      await act(async () => {
+        hook.result.current.handleDateSelect(null);
+      });
+      await act(() => jest.advanceTimersByTime(DAY_HOLD_MS * 2));
+      expect(hook.result.current.selectedDate).toBe('2026-09-10');
+
+      await act(() => hook.result.current.selectDay('2026-07-03'));
+      await act(() => jest.advanceTimersByTime(DAY_HOLD_MS * 2));
+      expect(hook.result.current.selectedDate).toBe('2026-07-03');
+    });
   });
 
   describe('a range the athlete picks', () => {

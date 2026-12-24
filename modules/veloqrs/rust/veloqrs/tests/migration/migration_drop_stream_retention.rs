@@ -150,3 +150,132 @@ fn a_ride_with_no_track_keeps_its_lap_means() {
         assert_eq!(kept_means(&conn, id), vec![], "{id}");
     }
 }
+
+fn upgrade_with_settings(user_version: u32, settings: &[(&str, &str)]) -> (TempDir, Connection) {
+    let release = RELEASES
+        .iter()
+        .find(|release| release.user_version == user_version)
+        .expect("a release");
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("library.db");
+    let conn = Connection::open(&path).unwrap();
+    replay_library(&conn, release.library.expect("a library fixture"));
+    for (key, value) in settings {
+        conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?1, ?2, 0)",
+            params![key, value],
+        )
+        .unwrap();
+    }
+    drop(conn);
+    let mut engine = PersistentEngine::new(path.to_str().unwrap()).expect("open");
+    engine.load().expect("load");
+    drop(engine);
+    let conn = Connection::open(&path).unwrap();
+    (dir, conn)
+}
+
+fn setting(conn: &Connection, key: &str) -> Option<String> {
+    conn.query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| {
+        row.get(0)
+    })
+    .ok()
+}
+
+/// Scenario: an athlete stopped, or declined, the activity data download on a
+/// build that stored the hold beside its window.
+///
+/// Expected behaviour: the hold is still set after the upgrade that deletes
+/// the window, and no carry row is left behind.
+#[test]
+fn an_upgrade_keeps_a_hold_still_in_force() {
+    let _serial = super::serial_state();
+    for version in [79, 81] {
+        let (_dir, conn) = upgrade_with_settings(
+            version,
+            &[
+                ("__stream_retention_days", "30"),
+                ("__stream_backfill_held", "30"),
+            ],
+        );
+        assert_eq!(setting(&conn, "__stream_retention_days"), None, "{version}");
+        assert!(
+            setting(&conn, "__stream_backfill_held").is_some(),
+            "the hold survives from {version}"
+        );
+        assert_eq!(
+            setting(&conn, "__stream_backfill_held_carry"),
+            None,
+            "{version}"
+        );
+    }
+}
+
+/// Scenario: an athlete on the default window stopped the download, so the
+/// build stored a hold of 0 and no window row, or a window it reads as 0.
+///
+/// Expected behaviour: the hold is still set after the upgrade.
+#[test]
+fn an_upgrade_keeps_a_hold_made_without_a_window_row() {
+    let _serial = super::serial_state();
+    for version in [79, 81] {
+        for window in [None, Some("abc"), Some("-5")] {
+            let mut settings = vec![("__stream_backfill_held", "0")];
+            if let Some(window) = window {
+                settings.push(("__stream_retention_days", window));
+            }
+            let (_dir, conn) = upgrade_with_settings(version, &settings);
+            assert_eq!(
+                setting(&conn, "__stream_backfill_held").as_deref(),
+                Some("0"),
+                "{version} {window:?}"
+            );
+            assert_eq!(
+                setting(&conn, "__stream_backfill_held_carry"),
+                None,
+                "{version} {window:?}"
+            );
+        }
+    }
+}
+
+/// Scenario: a hold of 30 with no window row, which the default window of 0
+/// had already lifted.
+///
+/// Expected behaviour: the hold is dropped.
+#[test]
+fn an_upgrade_drops_a_hold_when_the_missing_window_reads_as_zero() {
+    let _serial = super::serial_state();
+    let (_dir, conn) = upgrade_with_settings(81, &[("__stream_backfill_held", "30")]);
+    assert_eq!(setting(&conn, "__stream_backfill_held"), None);
+}
+
+/// Scenario: the hold was made under a window that has since changed, so the
+/// athlete's yes after it already lifted it.
+///
+/// Expected behaviour: a hold that does not match the stored window is dropped.
+#[test]
+fn an_upgrade_drops_a_hold_made_under_another_window() {
+    let _serial = super::serial_state();
+    let (_dir, conn) = upgrade_with_settings(
+        81,
+        &[
+            ("__stream_retention_days", "30"),
+            ("__stream_backfill_held", "14"),
+        ],
+    );
+    assert_eq!(setting(&conn, "__stream_backfill_held"), None);
+    assert_eq!(setting(&conn, "__stream_backfill_held_carry"), None);
+}
+
+/// Scenario: the process died after the migration deleted the hold and before
+/// it was written back.
+///
+/// Expected behaviour: the next open writes the carried hold back.
+#[test]
+fn a_carried_hold_is_written_back_on_the_next_open() {
+    let _serial = super::serial_state();
+    let (_dir, conn) = upgrade_with_settings(81, &[("__stream_backfill_held_carry", "30")]);
+    assert!(setting(&conn, "__stream_backfill_held").is_some());
+    assert_eq!(setting(&conn, "__stream_backfill_held_carry"), None);
+}

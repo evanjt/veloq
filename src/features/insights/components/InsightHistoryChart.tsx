@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { Card, ComponentErrorBoundary } from '@/shared/ui';
 import { colorWithOpacity, ink, opacity, chartHeight } from '@/theme';
+import { historyIsEfforts } from '../types';
 import type { HistoryMark, InsightCategory, InsightHistory, SeriesPoint, TFunc } from '../types';
 import { insightGraphicColour } from '../lib/insightCategory';
 import { dataLinkLabel } from '../lib/dataLink';
@@ -28,8 +29,12 @@ export function formatSeriesValue(
 }
 
 /** The sample a dated mark points at, -1 for a span or no mark. */
-function markedIndex(points: SeriesPoint[], mark: HistoryMark | undefined): number {
+export function markedIndex(points: SeriesPoint[], mark: HistoryMark | undefined): number {
   if (!mark || !('date' in mark)) return -1;
+  if (mark.activityId !== undefined) {
+    const own = points.findIndex((point) => point.activityId === mark.activityId);
+    if (own >= 0) return own;
+  }
   return points.findIndex((point) => point.date === mark.date);
 }
 
@@ -76,6 +81,7 @@ export const InsightHistoryChart = React.memo(function InsightHistoryChart({
   const series = allSeries?.[0];
   const kind = history && 'series' in history ? history.kind : undefined;
   const mark = history && 'series' in history ? history.mark : undefined;
+  const inverted = history && 'series' in history ? history.inverted === true : false;
   const points = series?.points;
   const format = series?.format;
   const unit = series?.unit;
@@ -91,6 +97,7 @@ export const InsightHistoryChart = React.memo(function InsightHistoryChart({
   }, [points, mark]);
   const band = useMemo(() => markedSpan(mark), [mark]);
   const target = history && 'series' in history ? history.target : undefined;
+  const levels = history && 'series' in history ? history.levels : undefined;
   const actions = useMemo(
     () =>
       sheet && target
@@ -119,6 +126,7 @@ export const InsightHistoryChart = React.memo(function InsightHistoryChart({
   if (!series || !points || points.length < 2) return null;
 
   const timeline = kind === 'timeline';
+  const efforts = history !== undefined && 'series' in history && historyIsEfforts(history);
   const dotColor = isDark
     ? colorWithOpacity(ink.white, opacity.dim)
     : colorWithOpacity(ink.black, opacity.tint3);
@@ -133,13 +141,17 @@ export const InsightHistoryChart = React.memo(function InsightHistoryChart({
           color={color}
           others={others}
           formatValue={formatValue}
-          invert={timeline}
+          invert={timeline || inverted}
+          {...(inverted && !timeline
+            ? { invertNote: t('sections.aerobicEfficiencyInverted') }
+            : {})}
           {...(series.marksOnSamples ? { marksOnSamples: true } : {})}
           bars={kind === 'bars'}
           marker={marker}
           band={band}
+          {...(levels ? { levels } : {})}
           accessory={accessory}
-          {...(timeline ? { pointColor: dotColor } : {})}
+          {...(efforts ? { pointColor: dotColor, joined: false } : {})}
           {...(actions ? { actions } : {})}
         />
       </Card>

@@ -51,6 +51,7 @@ describe('useSectionTrim departed rides', () => {
   async function trimWith(departed: Promise<unknown[] | null>) {
     const engine = {
       getSectionExtensionTrack: jest.fn(() => ({
+        activityId: 'rep',
         encodedTrack: encodeTrack(track),
         sectionStartIdx: 0,
         sectionEndIdx: track.length - 1,
@@ -200,6 +201,7 @@ describe('useSectionTrim shrink in expand mode', () => {
   async function expandedHook(target: FrequentSection = section) {
     const engine = {
       getSectionExtensionTrack: jest.fn(() => ({
+        activityId: 'rep',
         encodedTrack: encodeTrack(track),
         sectionStartIdx: TRACK_START,
         sectionEndIdx: TRACK_END,
@@ -258,6 +260,7 @@ describe('useSectionTrim shrink in expand mode', () => {
   it('falls back to trimming the stored line, with a notice, when no track is available', async () => {
     const engine = {
       getSectionExtensionTrack: jest.fn(() => null),
+      getLineVersion: jest.fn(() => 4),
       runSectionBoundsEdit: jest.fn(() => Promise.resolve([])),
     };
     (getEngine as jest.Mock).mockReturnValue(engine);
@@ -275,7 +278,34 @@ describe('useSectionTrim shrink in expand mode', () => {
       sectionId: 'hill',
       startIndex: 5,
       endIndex: polyline.length - 1,
+      lineVersion: 4,
     });
+  });
+
+  it('sends nothing when a detection replaces the stored line during a fallback trim', async () => {
+    let lineVersion = 4;
+    const engine = {
+      getSectionExtensionTrack: jest.fn(() => null),
+      getLineVersion: jest.fn(() => lineVersion),
+      runSectionBoundsEdit: jest.fn(() => Promise.resolve([])),
+    };
+    (getEngine as jest.Mock).mockReturnValue(engine);
+    const hook = await renderHook(() => useSectionTrim(section, jest.fn(), true));
+    await act(() => hook.result.current.startTrim());
+    jest.mocked(Alert.alert).mockClear();
+    await act(() => hook.result.current.setTrimStart(5));
+
+    lineVersion = 5;
+    await act(() => hook.result.current.confirmTrim());
+
+    expect(engine.runSectionBoundsEdit).not.toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledWith(
+      'sections.trimFailedTitle',
+      'sections.trimLineChanged',
+      undefined,
+      expect.anything()
+    );
+    expect(hook.result.current.isTrimming).toBe(false);
   });
 
   it('sends track indices when only the end handle moves in', async () => {
@@ -294,15 +324,32 @@ describe('useSectionTrim shrink in expand mode', () => {
     });
   });
 
-  it('refuses the shrink and sends nothing when the section has no representative', async () => {
-    const unowned = { ...section, representativeActivityId: undefined } as FrequentSection;
-    const { hook, engine } = await expandedHook(unowned);
-    const storedStart = hook.result.current.storedStartIndex!;
+  it('saves against the activity the track was read from, when the representative changes mid-edit', async () => {
+    const engine = {
+      getSectionExtensionTrack: jest.fn(() => ({
+        activityId: 'a',
+        encodedTrack: encodeTrack(track),
+        sectionStartIdx: TRACK_START,
+        sectionEndIdx: TRACK_END,
+      })),
+      runSectionBoundsEdit: jest.fn(() => Promise.resolve([])),
+    };
+    (getEngine as jest.Mock).mockReturnValue(engine);
+    const hook = await renderHook(
+      (target: FrequentSection) => useSectionTrim(target, jest.fn(), true),
+      { initialProps: section }
+    );
+    await act(() => hook.result.current.startTrim());
 
-    await act(() => hook.result.current.setTrimStart(storedStart + 10));
+    hook.rerender({ ...section, representativeActivityId: 'b' } as FrequentSection);
     await act(() => hook.result.current.confirmTrim());
 
-    expect(engine.runSectionBoundsEdit).not.toHaveBeenCalled();
-    expect((Alert.alert as jest.Mock).mock.calls[0][1]).toBe('sections.trimFailed');
+    expect(engine.runSectionBoundsEdit).toHaveBeenCalledWith({
+      kind: 'expand',
+      sectionId: 'hill',
+      activityId: 'a',
+      startIndex: TRACK_START,
+      endIndex: TRACK_END,
+    });
   });
 });

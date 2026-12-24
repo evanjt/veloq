@@ -118,7 +118,8 @@ function claims(dir, metafile) {
   }
   if (manifest[DEFAULT_LOCALE]) claimed.set(manifest[DEFAULT_LOCALE], 'locale');
   for (const name of deferred) claimed.set(name, 'deferred');
-  for (const path of Object.values(manifest)) {
+  const later = JSON.parse(/id="deferred-locale-chunks">([^<]*)</.exec(page)?.[1] ?? '{}');
+  for (const path of [...Object.values(manifest), ...Object.values(later)]) {
     if (!claimed.has(path)) claimed.set(path, 'deferred');
   }
   return claimed;

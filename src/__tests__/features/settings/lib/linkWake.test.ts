@@ -249,6 +249,7 @@ describe('linkWake', () => {
         sync: jest.fn(async () => false),
         notify: jest.fn(async () => undefined),
         dismiss: jest.fn(async () => undefined),
+        keepNotices: jest.fn(async () => undefined),
         ...overrides,
       };
     }
@@ -260,6 +261,22 @@ describe('linkWake', () => {
       expect(d.notify).toHaveBeenCalledWith(ROOM);
       expect(d.rejoin).not.toHaveBeenCalled();
       expect(d.sync).not.toHaveBeenCalled();
+    });
+
+    it('reconciles the link notices on every wake, including one no link derives', async () => {
+      const known = deps();
+      await handleLinkWake({ id: 'live-id', kind: 'visible' }, known);
+      expect(known.keepNotices).toHaveBeenCalledTimes(1);
+
+      const stranger = deps();
+      await handleLinkWake({ id: 'stranger', kind: 'quiet' }, stranger);
+      expect(stranger.keepNotices).toHaveBeenCalledTimes(1);
+
+      const broken = deps({ keepNotices: jest.fn(async () => Promise.reject(new Error('x'))) });
+      await expect(
+        handleLinkWake({ id: 'live-id', kind: 'visible' }, broken)
+      ).resolves.toBeUndefined();
+      expect(broken.notify).toHaveBeenCalledTimes(1);
     });
 
     it('syncs a quiet wake out of front and posts nothing', async () => {
@@ -543,10 +560,7 @@ describe('linkWake', () => {
     });
 
     it('serves the room read-only and never rejoins it while locked', async () => {
-      useAppLock.setState(
-        { ...initialLockState({ on: true, askAfterMs: 0 }), locked: true },
-        true
-      );
+      useAppLock.setState({ ...initialLockState({ on: true, askAfterMs: 0 }), locked: true }, true);
       const handedAt = Date.now() - 1_000;
 
       await run({ id: 'live-id', kind: 'quiet' }, handedAt);

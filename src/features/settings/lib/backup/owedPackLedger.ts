@@ -16,7 +16,7 @@ export interface OwedParts {
 }
 
 /** An offer waiting on a carrier, by the record entry whose key opens it. */
-export interface OwedPackOffer {
+interface OwedPackOffer {
   carrierId: string;
   entryId: string;
   /** The athlete has agreed, so a resume runs it without asking again. */
@@ -49,6 +49,16 @@ function readParts(raw: unknown): OwedParts | undefined {
   };
 }
 
+const changeListeners = new Set<() => void>();
+
+/** Hear every write to the owed ledger, so a card that shows it never outlives a discard. */
+export function onOwedLedgerChanged(listener: () => void): () => void {
+  changeListeners.add(listener);
+  return () => {
+    changeListeners.delete(listener);
+  };
+}
+
 export const deviceOwedLedger: OwedPackLedger = {
   read() {
     const raw = settings.getSetting(SETTING_OWED_PACKS);
@@ -72,10 +82,18 @@ export const deviceOwedLedger: OwedPackLedger = {
   },
   write(value) {
     writeSettingNow(SETTING_OWED_PACKS, value ? JSON.stringify(value) : '');
+    changeListeners.forEach((listener) => listener());
   },
 };
 
-/** Forget an owed offer, as a wipe does, so the next athlete is not offered this one's packs. */
+/** The engine setting that counts a key's carrier rides deleted, which a pack run reads. */
+export const SETTING_RIDES_RELEASED = '__pack_rides_released';
+
+/**
+ * Forget an owed offer and the rides let go, as a wipe does, so the next athlete is not offered
+ * this one's packs and no run counts a ride deleted on this one's word.
+ */
 export function forgetOwedPackOffer(): void {
   settings.deleteSetting(SETTING_OWED_PACKS);
+  settings.deleteSetting(SETTING_RIDES_RELEASED);
 }

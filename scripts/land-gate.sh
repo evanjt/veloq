@@ -34,7 +34,10 @@
 #                  core Jest suites in the first zone when the app changed
 #   --canary       the whole-suite lanes: `tsc -b`, the core Jest suites once in each CI zone, the
 #                  engine tests of every binary including the synthetic ones and the doctests, `cargo audit`, the bitwise
-#                  goldens when the tracematch pin moved since the last pin the canary judged, and
+#                  goldens when the tracematch pin moved since the last pin the canary judged, the
+#                  tests of the link, link-client, cli, import and unseal crates when a path under
+#                  modules/veloqrs/rust, Cargo.lock or web/connect/methods.json changed, the
+#                  tracematch tests when its pin changed, and
 #                  every guard with `cargo fmt --check`. The zones are ZONES in
 #                  scripts/ci-required.mjs, run one after another at full width. The first zone also runs the tooling project. Each
 #                  failing lane prints `--- gate: <lane> failed`. Each lane's wall and CPU seconds
@@ -135,11 +138,21 @@ else
 fi
 touches() { printf '%s\n' "$changed" | grep -Eq "$1"; }
 
+WATCH_PATHS='^watch/garmin/'
 RUST_PATHS='^(modules/veloqrs/|Cargo\.lock|\.cargo/)'
 LOCALE_PATHS='^(src/i18n/locales/|src/__tests__/i18n/)'
 # The app, its tests and the config Jest reads. A path under the locale bundles alone is left to the
 # locale suites.
 APP_PATHS='^(src/|config/|package(-lock)?\.json$|babel\.config\.|tsconfig[^/]*\.json$|jest\.)'
+# Native, web, plugin and config paths that no Jest import reaches, which the contract suites read as
+# text. The pattern is owned by scripts/lib/contract-paths.regex, which job-check.sh reads too.
+CONTRACT_PATHS=$(cat scripts/lib/contract-paths.regex) ||
+  { echo "gate: cannot read scripts/lib/contract-paths.regex, so no lane ran" >&2; exit 1; }
+# The first-party crates beside veloqrs, which no veloqrs lane builds. A path here, or a link method
+# change, plans their tests in the canary.
+CRATES_PATHS='^(modules/veloqrs/rust/|Cargo\.lock|web/connect/methods\.json)'
+TRACEMATCH_PIN='^modules/veloqrs/rust/tracematch$'
+APPLE_CRYPTO_PATHS='(^|/)Cargo\.(toml|lock)$'
 touches_app() { printf '%s\n' "$changed" | grep -E "$APP_PATHS" | grep -Evq "$LOCALE_PATHS"; }
 
 # The canary's Jest lanes take the zones from the list CI runs, so the two cannot drift. The first
@@ -161,14 +174,17 @@ elif [ -z "$fast" ] && touches_app; then
     { echo "gate: cannot read ZONES from scripts/ci-required.mjs, so no Jest lane ran" >&2; exit 1; }
 fi
 
-# What the link-file generators read: the engine crates' Rust source and manifests (a doc comment
-# alone moves a UniFFI checksum, so any Rust source counts, and a migration file moves the fresh-install
-# schema golden), the lockfile, the connect sources, the
-# bindings generator and the generator scripts. A TypeScript edit under the engine module is none of these.
-GENERATOR_INPUTS='^(modules/veloqrs/rust/.*(\.rs|\.sql|Cargo\.toml|\.udl|\.json)|modules/veloqrs/(scripts/|package\.json)|Cargo\.lock|web/connect/|scripts/(regenerate-link-files\.mjs|generate-link-schema\.mjs|build-api-reference\.mjs|docs-facts\.ts|lib/generated-files\.txt))'
+# What the link-file generators read is owned by scripts/lib/generator-inputs.mjs, which job-check.sh
+# reads too. It judges the npm lockfile by the entries the generators run, not by its path. Read once
+# here, so an unreadable owner stops the gate before any lane rather than planning no regeneration.
+regenerate_planned=
+if [ -z "$canary" ]; then
+  regenerate_planned=$(printf '%s\n' "$changed" | node scripts/lib/generator-inputs.mjs ${base:+"$base"}) ||
+    { echo "gate: cannot read scripts/lib/generator-inputs.mjs, so no lane ran" >&2; exit 1; }
+fi
 
 planned_steps() {
-  if [ -z "$canary" ] && touches "$GENERATOR_INPUTS"; then
+  if [ "$regenerate_planned" = yes ]; then
     echo regenerate-link-files
   fi
 }
@@ -179,6 +195,8 @@ planned_lanes() {
   if [ -n "$canary" ]; then
     for zone in $JEST_ZONES; do echo "jest-$zone"; done
     echo rust-tests
+    if touches "$CRATES_PATHS"; then echo rust-crates; fi
+    if touches "$TRACEMATCH_PIN"; then echo tracematch-tests; fi
     echo cargo-audit
     echo goldens
   elif touches "$RUST_PATHS"; then
@@ -189,6 +207,19 @@ planned_lanes() {
       echo rust-device-check
       echo rust-core-tests
     fi
+  fi
+  # The contract suites read native, web and config files as text, so no import graph selects them.
+  if [ -z "$canary" ] && [ -z "$fast" ] && touches "$CONTRACT_PATHS"; then
+    echo contract-suites
+  fi
+  # The Apple dependency tree changes only with a manifest or the lockfile.
+  if [ -z "$canary" ] && touches "$APPLE_CRYPTO_PATHS"; then
+    echo apple-crypto
+  fi
+  # The watch code is built with the Connect IQ SDK, which only some machines have. The lane passes
+  # and says so where it is absent.
+  if touches "$WATCH_PATHS"; then
+    echo watch-fields
   fi
   # The Jest lane covers the locale suites, so a landing that plans it plans no locale lane.
   if [ -z "$canary" ]; then
@@ -329,7 +360,8 @@ start_load=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null || echo 0)
 
 # The highest one-minute load seen while the lanes run, sampled every 5 seconds into a file. The
 # lane table prints it beside the lane times, since other work starting mid-run stretches the wall
-# time as much as a loaded start does.
+# time as much as a loaded start does. The loop writes only to its own file, so its output goes to
+# /dev/null: an inherited descriptor holds the gate's output open for the loop's last sleep.
 echo "$start_load" >"$logs/.peak_load"
 (
   peak=$start_load
@@ -340,7 +372,7 @@ echo "$start_load" >"$logs/.peak_load"
       echo "$peak" >"$logs/.peak_load"
     fi
   done
-) &
+) >/dev/null 2>&1 &
 load_sampler=$!
 
 # The test lanes run through the lane wrapper: no global git config, as in CI, and workers capped
@@ -420,6 +452,24 @@ rust_step() {
     rt_failed="$rt_failed $rs_name"
   fi
 }
+# The crates that are not part of veloqrs, as CI runs them. A test that stops one compiling fails
+# here rather than on a release tag.
+rust_crates() {
+  cd modules/veloqrs/rust || return 1
+  rt_status=0
+  rust_step link "$LANE_ENV" cargo nextest run -p veloq-link --features client,discover --no-fail-fast --failure-output immediate-final
+  rust_step link-client "$LANE_ENV" cargo nextest run -p veloq-link-client --no-fail-fast --failure-output immediate-final
+  rust_step cli "$LANE_ENV" cargo nextest run -p veloq-cli --features vault --no-fail-fast --failure-output immediate-final
+  rust_step import "$LANE_ENV" cargo nextest run -p veloq-import --no-fail-fast --failure-output immediate-final
+  rust_step unseal "$LANE_ENV" cargo nextest run -p veloq-unseal --no-fail-fast --failure-output immediate-final
+  return "$rt_status"
+}
+# The tracematch tests, when the pin the head carries has moved.
+tracematch_tests() {
+  cd modules/veloqrs/rust || return 1
+  "$LANE_ENV" cargo nextest run -p tracematch --features synthetic --no-fail-fast \
+    --failure-output immediate-final
+}
 empty_targets() { (cd ../../.. && node scripts/lint-empty-test-binaries.js -p veloqrs --features synthetic); }
 rust_tests() {
   cd modules/veloqrs/rust || return 1
@@ -436,6 +486,12 @@ rust_tests() {
   return "$rt_status"
 }
 goldens() { "$LANE_ENV" scripts/canary-goldens.sh; }
+contract_suites() {
+  await_regeneration || return 1
+  step 'the contract suites' "$jest_bound" "$LANE_ENV" scripts/land-jest.sh --contracts
+}
+apple_crypto() { step 'the Apple crypto check' 600 node scripts/check-apple-crypto.mjs; }
+watch_fields() { step 'the watch field tests' 900 scripts/watch-fields-check.sh; }
 # The commit guards are what the pre-commit hook runs, and a landing commits with no hook, so the
 # gate runs them on every landing and a batch that breaks one is refused. The gate formats the batch's
 # files itself, and rustfmt runs in the sweep.
@@ -494,10 +550,15 @@ for name in $(planned_lanes); do
       fi
       ;;
     rust-tests) lane "$name" rust_tests ;;
+    rust-crates) lane "$name" rust_crates ;;
+    tracematch-tests) lane "$name" tracematch_tests ;;
     cargo-audit) lane "$name" cargo_audit ;;
     goldens) lane "$name" goldens ;;
+    watch-fields) lane "$name" watch_fields ;;
     guards) lane "$name" guards ;;
     locale-suites) lane "$name" locale_suites ;;
+    contract-suites) lane "$name" contract_suites ;;
+    apple-crypto) lane "$name" apple_crypto ;;
   esac
 done
 
@@ -509,7 +570,15 @@ for name in $queued_zones; do
   if [ "$zone" = "$tooling_zone" ]; then scope='--tooling --all'; else scope='--no-tooling --local-time'; fi
   file=$logs/$(printf %s "$name" | tr / _)
   zone_status=0
+  # Only the canary reruns a failed Jest file, once and alone. A gate run never reaches this loop.
+  export VELOQ_RERUN_FLAKY=1 VELOQ_FLAKE_RECORD="$logs/flakes"
+  if [ "$zone" = "$tooling_zone" ]; then export VELOQ_JEST_TIMINGS="$logs/jest-timings.json"; else unset VELOQ_JEST_TIMINGS; fi
   (lane_time "$file.time" jest_zone "$zone" $scope) >"$file" 2>&1 || zone_status=$?
+  if [ "$zone" = "$tooling_zone" ] && [ "$zone_status" = 0 ]; then
+    # The lane's time is recorded for the budget, which judges and never refuses.
+    node scripts/jest-budget.mjs --history "$(git rev-parse --git-common-dir)/veloq-state/jest-budget.json" \
+      --time "$file.time" --results "$logs/jest-timings.json" --file-item >>"$file" 2>&1 || true
+  fi
   echo "$name $zone_status" >>"$logs/.exits"
 done
 
@@ -612,7 +681,7 @@ else
 fi
 
 # The gate and the canary print each lane's time and the loads. A summary that cannot be printed
-# fails the run; no wall time is judged.
+# fails the run. The first zone also records its CPU seconds for the Jest time budget, which refuses nothing.
 summary_failed=
 summary_lanes=$(cut -d' ' -f1 "$logs/.pids" "$logs/.exits")
 if [ -n "$summary_lanes" ]; then

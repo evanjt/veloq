@@ -5,6 +5,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { DetailCardStack, DetailMapHost } from '@/features/routes';
 import { useTheme } from '@/shared/app';
 import { MapSheetHostMap, useMapSheetHost, useMapSheetHostHeader } from '@/shared/app/MapSheetHost';
+import { replaceTo } from '@/shared/app/navigation';
 import { overMapHeaderOptions } from '@/shared/app/screenHeaders';
 import { logScreenRender } from '@/shared/debug/renderTimer';
 import { useActivity, useActivityDetailStreams } from '../hooks';
@@ -21,6 +22,11 @@ export interface ActivityDetailScreenContentProps {
  * the window, under the sheet that holds the activity's card or beside its side panel, the map
  * following whichever card is on top. One with no track, an indoor ride or strength without GPS,
  * has no map to show, so the card is drawn as a plain screen and no sheet is presented.
+ *
+ * An alert or a bookmark can name an activity under a key that was since merged into another, and
+ * the record read answers it under the key it is stored by now. The route takes that key once, so
+ * the map, the sheet and every read and write after it use the stored key. Until the record read
+ * has answered, nothing is read under a key no row may hold.
  */
 export function ActivityDetailScreenContent({
   transitionSettled,
@@ -33,8 +39,17 @@ export function ActivityDetailScreenContent({
   const { id = '', tab } = useLocalSearchParams<{ id: string; tab?: string }>();
   const { isDark } = useTheme();
   const { data: activity, isLoading } = useActivity(id);
-  const { isLoading: streamsLoading, coordinates } = useActivityDetailStreams(id);
-  const loading = isLoading || streamsLoading;
+  const storedId = activity && activity.id !== id ? activity.id : null;
+  const readId = storedId ?? (isLoading ? '' : id);
+  useEffect(() => {
+    if (!storedId) return;
+    replaceTo({
+      pathname: '/activity/[id]',
+      params: tab ? { id: storedId, tab } : { id: storedId },
+    });
+  }, [storedId, tab]);
+  const { isLoading: streamsLoading, coordinates } = useActivityDetailStreams(readId);
+  const loading = isLoading || streamsLoading || storedId !== null;
   const onMap = !loading && !!activity && coordinates.length > 0;
 
   // Over the map the status bar draws light; a plain screen takes the theme's.

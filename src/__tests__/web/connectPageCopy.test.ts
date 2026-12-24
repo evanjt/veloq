@@ -263,6 +263,51 @@ describe('a page with a kept link shows what it holds before the phone answers',
   });
 });
 
+describe('a page with a kept copy is drawn while the phone is away', () => {
+  it('holds the page once the start opens a copy with a kept place', async () => {
+    const { store } = memoryStore();
+    const copy = await openCopy(store, SECRET, () => 1_000);
+    await copy.write('feed.page', FEED_ASK, FEED_ANSWER);
+    await copy.setPlace({ epoch: 'e1', revision: 4, owed: [], asOf: 1_000 });
+
+    const { session, peers } = standInSession(store);
+    await session.start();
+    await settle(() => session.get().held);
+
+    expect(session.get().held).toBe(true);
+    expect(session.get().state.name).toBe('waiting');
+    expect(session.sync.get().asOf).toBe(1_000);
+    expect(peers).toHaveLength(0);
+  });
+
+  it('holds nothing while the copy has no kept place, so the link banner is drawn', async () => {
+    const { store } = memoryStore();
+    await (await openCopy(store, SECRET, () => 1_000)).write('feed.page', FEED_ASK, FEED_ANSWER);
+
+    const { session } = standInSession(store);
+    await session.start();
+    await session.recents.read();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+
+    expect(session.sync.get().asOf).toBeNull();
+    expect(session.get().held).toBe(false);
+  });
+
+  it('lets the hold go when the athlete pairs afresh', async () => {
+    const { store } = memoryStore();
+    const copy = await openCopy(store, SECRET, () => 1_000);
+    await copy.setPlace({ epoch: 'e1', revision: 4, owed: [], asOf: 1_000 });
+
+    const { session } = standInSession(store);
+    await session.start();
+    await settle(() => session.get().held);
+    session.dispatch({ type: 'forget' });
+    await settle(() => !session.get().held);
+
+    expect(session.get().held).toBe(false);
+  });
+});
+
 describe('the store holds nothing of an answer in the clear', () => {
   it('seals the answer, its method and its key, and names the record by neither', async () => {
     const { store, records } = memoryStore();
@@ -735,7 +780,8 @@ describe('the palette recent items go with the copy', () => {
       []
     );
     expect(storage.text()).not.toContain('Home to school');
-    for (const record of records.values()) expect(recordText(record)).not.toContain('Home to school');
+    for (const record of records.values())
+      expect(recordText(record)).not.toContain('Home to school');
   });
 
   it.each([

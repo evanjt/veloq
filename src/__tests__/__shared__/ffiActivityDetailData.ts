@@ -60,9 +60,8 @@ export function ffiActivityDetailData(overrides: Overrides = {}): FfiActivityDet
     edits: { edited: {}, source: {} },
     labels: [],
     blocks: [],
-    figuresComputedHere: false,
-    zonesComputedHere: false,
     seriesComputedHere: false,
+    suppliedParts: [],
     serverFigures: false,
   };
   const merged: Record<string, unknown> = { ...complete };

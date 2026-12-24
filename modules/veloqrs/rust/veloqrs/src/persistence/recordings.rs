@@ -466,6 +466,25 @@ fn upload_of_entry(entry: &FfiRecordingEntry) -> RideUpload {
     }
 }
 
+/// Whether the ride a recording's upload is written under has a stored row.
+/// The save inserts the recording first and places it on a row afterwards, by
+/// storing its own or joining one another source holds, so until then an
+/// automatic upload would send a ride the join is about to settle as already
+/// held, and intervals.icu would keep both.
+fn placed(conn: &Connection, entry: &FfiRecordingEntry) -> SqlResult<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM activities WHERE id = ?1)
+             OR EXISTS(SELECT 1 FROM activity_bodies WHERE activity_id = ?1)",
+        params![
+            entry
+                .engine_activity_id
+                .clone()
+                .unwrap_or_else(|| provisional_activity_id(&entry.id))
+        ],
+        |row| row.get(0),
+    )
+}
+
 /// When a pending entry becomes eligible for an automatic upload attempt, in
 /// epoch milliseconds, and `None` for an entry that is not pending.
 fn eligible_at(entry: &FfiRecordingEntry) -> Option<i64> {
@@ -626,7 +645,10 @@ impl PersistentEngine {
         let rows = stmt
             .query_map([], row_to_entry)?
             .collect::<SqlResult<Vec<_>>>()?;
-        attach_all(&self.db, rows, false)
+        attach_all(&self.db, rows, false)?
+            .into_iter()
+            .map(|ride| Ok(super::activity::edits::laid_over(&self.db, ride)))
+            .collect()
     }
 
     /// One recording as its upload sends it: `athlete_id` names the account
@@ -641,6 +663,7 @@ impl PersistentEngine {
             .optional()?
             .map(|entry| attach_uploads(&self.db, entry, false))
             .transpose()
+            .map(|ride| ride.map(|ride| super::activity::edits::laid_over(&self.db, ride)))
     }
 
     /// The ride's row has taken the id intervals.icu gave the upload, so the
@@ -711,6 +734,7 @@ impl PersistentEngine {
             }
         }
         self.reconcile_recording_upload(id)?;
+        crate::net::connectivity::nudge();
         Ok(())
     }
 
@@ -829,6 +853,38 @@ impl PersistentEngine {
         Ok(!ride_uploads::unsettled(&self.db, &key.activity_id)?)
     }
 
+    /// A ride with no account, sent by hand while `athlete_id` is signed in,
+    /// takes that account: the row names it and so does its upload row, so the
+    /// ride is held and settled like any other of that athlete's from now on.
+    /// Answers false when the ride is missing or already names an account.
+    pub fn adopt_unowned_recording(&self, id: &str, athlete_id: &str) -> SqlResult<bool> {
+        super::begin_write_txn(&self.db)?;
+        let adopted = (|| {
+            let Some(key) = upload_key_of(&self.db, id)? else {
+                return Ok(false);
+            };
+            let changed = self.db.execute(
+                "UPDATE recordings SET athlete_id = ?2 WHERE id = ?1 AND athlete_id IS NULL",
+                params![id, athlete_id],
+            )?;
+            if changed == 0 {
+                return Ok(false);
+            }
+            ride_uploads::adopt_account(&self.db, &key, athlete_id)?;
+            Ok(true)
+        })();
+        match adopted {
+            Ok(answer) => {
+                super::commit_write_txn(&self.db)?;
+                Ok(answer)
+            }
+            Err(e) => {
+                super::rollback_write_txn(&self.db);
+                Err(e)
+            }
+        }
+    }
+
     /// After an OAuth write upgrade, the upgrading athlete's permission-blocked
     /// rides become uploadable again. Nobody else's: the grant is theirs, and
     /// an upload under no account has no owner it could be checked against.
@@ -919,7 +975,7 @@ pub(crate) mod pooled {
     use rusqlite::{Connection, Result as SqlResult, params};
 
     use super::{
-        FfiRecordingEntry, attach_uploads, eligible_at, list_recordings_on, retry_eligible,
+        FfiRecordingEntry, attach_uploads, eligible_at, list_recordings_on, placed, retry_eligible,
         row_to_entry, select_as_sent, select_entries,
     };
 
@@ -975,7 +1031,7 @@ pub(crate) mod pooled {
         let rows = stmt.query_map([], row_to_entry)?;
         for row in rows {
             let entry = row?;
-            if retry_eligible(&entry, now) {
+            if retry_eligible(&entry, now) && placed(conn, &entry)? {
                 return attach_uploads(conn, entry, false).map(Some);
             }
         }
@@ -990,7 +1046,11 @@ pub(crate) mod pooled {
         let rows = stmt.query_map([], row_to_entry)?;
         let mut earliest: Option<i64> = None;
         for row in rows {
-            if let Some(at) = eligible_at(&row?) {
+            let entry = row?;
+            if !placed(conn, &entry)? {
+                continue;
+            }
+            if let Some(at) = eligible_at(&entry) {
                 earliest = Some(earliest.map_or(at, |best| best.min(at)));
             }
         }
@@ -1003,6 +1063,20 @@ mod tests {
     use super::*;
     use crate::persistence::ride_uploads::BACKOFF_BASE_MS;
     use tempfile::TempDir;
+
+    /// Insert the recording as the save leaves it once placed: a ride stored
+    /// under its key, which the schedule waits for.
+    fn place_and_insert(e: &PersistentEngine, entry: &FfiRecordingEntry) -> SqlResult<bool> {
+        let key = entry
+            .engine_activity_id
+            .clone()
+            .unwrap_or_else(|| provisional_activity_id(&entry.id));
+        e.db.execute(
+            "INSERT OR IGNORE INTO activity_bodies (activity_id, date, raw) VALUES (?1, 0, '{}')",
+            params![key],
+        )?;
+        e.insert_recording(entry)
+    }
 
     fn entry(id: &str, created_at: i64, status: &str) -> FfiRecordingEntry {
         FfiRecordingEntry {
@@ -1040,7 +1114,7 @@ mod tests {
     #[test]
     fn a_reconciled_upload_is_remembered_across_a_read() {
         let (_dir, e) = engine();
-        e.insert_recording(&entry("r1", 1_000, "uploaded")).unwrap();
+        place_and_insert(&e, &entry("r1", 1_000, "uploaded")).unwrap();
         assert!(
             !e.get_recording("r1").unwrap().unwrap().linked(),
             "a fresh row owes its reconcile"
@@ -1067,7 +1141,7 @@ mod tests {
         )
         .unwrap();
         let landed = entry("r1", 1_000, "uploaded").landed("i42", false);
-        e.insert_recording(&landed).unwrap();
+        place_and_insert(&e, &landed).unwrap();
 
         e.set_recording_engine_activity("r1", "local-r1").unwrap();
 
@@ -1095,7 +1169,7 @@ mod tests {
             [],
         )
         .unwrap();
-        e.insert_recording(&entry("r1", 1_000, "pending")).unwrap();
+        place_and_insert(&e, &entry("r1", 1_000, "pending")).unwrap();
 
         e.set_recording_engine_activity("r1", "local-r1").unwrap();
 
@@ -1284,7 +1358,7 @@ mod tests {
         super::ride_sources::link_intervals(&e.db, "local-r1", "i-old", 0).unwrap();
         let mut row = entry("r1", 1_000, "uploaded").landed("i-old", true);
         row.engine_activity_id = Some("local-r1".into());
-        e.insert_recording(&row).unwrap();
+        place_and_insert(&e, &row).unwrap();
     }
 
     #[test]
@@ -1346,8 +1420,7 @@ mod tests {
             refuse(&e, "absent", rejected("missing"), 2_000).refusal,
             Some(UploadRefusal::NoRecording)
         );
-        e.insert_recording(&entry("manual", 1_000, "pending"))
-            .unwrap();
+        place_and_insert(&e, &entry("manual", 1_000, "pending")).unwrap();
         apply(&e, "manual", rejected("invalid"), 2_000);
         assert_eq!(
             e.get_recording("manual").unwrap().unwrap().upload_status,
@@ -1362,7 +1435,7 @@ mod tests {
         row.streams_path = Some("/recordings/r1.streams.json".to_string());
         row.paired_event_id = Some(42.0);
         row.engine_activity_id = Some("local-r1".to_string());
-        assert!(e.insert_recording(&row).unwrap());
+        assert!(place_and_insert(&e, &row).unwrap());
 
         let read = e.get_recording("r1").unwrap().unwrap();
         assert_eq!(
@@ -1390,8 +1463,8 @@ mod tests {
             let mut row = entry("r1", 1_000, "pending");
             row.notes = Some("legs heavy".to_string());
             row.rpe = Some(8);
-            e.insert_recording(&row).unwrap();
-            e.insert_recording(&entry("r2", 2_000, "pending")).unwrap();
+            place_and_insert(&e, &row).unwrap();
+            place_and_insert(&e, &entry("r2", 2_000, "pending")).unwrap();
         }
 
         let e = PersistentEngine::new(path.to_str().unwrap()).unwrap();
@@ -1414,10 +1487,10 @@ mod tests {
     #[test]
     fn a_second_insert_of_the_same_id_leaves_the_first_alone() {
         let (_dir, e) = engine();
-        assert!(e.insert_recording(&entry("r1", 1_000, "pending")).unwrap());
+        assert!(place_and_insert(&e, &entry("r1", 1_000, "pending")).unwrap());
         let mut later = entry("r1", 2_000, "uploaded");
         later.name = "clobbered".to_string();
-        assert!(!e.insert_recording(&later).unwrap());
+        assert!(!place_and_insert(&e, &later).unwrap());
 
         let read = e.get_recording("r1").unwrap().unwrap();
         assert_eq!(read.upload_status, "pending");
@@ -1427,9 +1500,9 @@ mod tests {
     #[test]
     fn the_library_lists_newest_first() {
         let (_dir, e) = engine();
-        e.insert_recording(&entry("old", 1_000, "pending")).unwrap();
-        e.insert_recording(&entry("new", 3_000, "pending")).unwrap();
-        e.insert_recording(&entry("mid", 2_000, "pending")).unwrap();
+        place_and_insert(&e, &entry("old", 1_000, "pending")).unwrap();
+        place_and_insert(&e, &entry("new", 3_000, "pending")).unwrap();
+        place_and_insert(&e, &entry("mid", 2_000, "pending")).unwrap();
 
         let ids: Vec<String> = e
             .list_recordings()
@@ -1445,11 +1518,10 @@ mod tests {
         let (_dir, e) = engine();
         assert_eq!(pooled::next_due_at(&e.db).unwrap(), None, "empty queue");
 
-        e.insert_recording(&entry("held", 1_000, "uploaded"))
-            .unwrap();
+        place_and_insert(&e, &entry("held", 1_000, "uploaded")).unwrap();
         assert_eq!(pooled::next_due_at(&e.db).unwrap(), None, "nothing pending");
 
-        e.insert_recording(&entry("a", 1_000, "pending")).unwrap();
+        place_and_insert(&e, &entry("a", 1_000, "pending")).unwrap();
         apply(&e, "a", UploadTransition::Begin, 0);
         apply(&e, "a", failed("network"), 100_000);
         assert_eq!(
@@ -1457,8 +1529,7 @@ mod tests {
             Some(100_000 + BACKOFF_BASE_MS * 2)
         );
 
-        e.insert_recording(&entry("fresh", 2_000, "pending"))
-            .unwrap();
+        place_and_insert(&e, &entry("fresh", 2_000, "pending")).unwrap();
         assert!(
             pooled::next_due_at(&e.db).unwrap().unwrap() <= 0,
             "a ride never tried is due now"
@@ -1468,7 +1539,7 @@ mod tests {
     #[test]
     fn retries_park_the_entry_as_failed_on_the_last_one() {
         let (_dir, e) = engine();
-        e.insert_recording(&entry("r1", 1_000, "pending")).unwrap();
+        place_and_insert(&e, &entry("r1", 1_000, "pending")).unwrap();
 
         for attempt in 1..MAX_AUTO_RETRIES {
             apply(&e, "r1", UploadTransition::Begin, 0);
@@ -1491,7 +1562,7 @@ mod tests {
     #[test]
     fn the_backoff_holds_a_failed_entry_back_and_then_releases_it() {
         let (_dir, e) = engine();
-        e.insert_recording(&entry("r1", 1_000, "pending")).unwrap();
+        place_and_insert(&e, &entry("r1", 1_000, "pending")).unwrap();
         assert!(e.next_pending_recording(0).unwrap().is_some());
 
         apply(&e, "r1", UploadTransition::Begin, 0);
@@ -1513,12 +1584,9 @@ mod tests {
     #[test]
     fn only_pending_entries_are_ever_picked_up() {
         let (_dir, e) = engine();
-        e.insert_recording(&entry("local", 1_000, "localOnly"))
-            .unwrap();
-        e.insert_recording(&entry("blocked", 2_000, "permissionBlocked"))
-            .unwrap();
-        e.insert_recording(&entry("done", 3_000, "uploaded"))
-            .unwrap();
+        place_and_insert(&e, &entry("local", 1_000, "localOnly")).unwrap();
+        place_and_insert(&e, &entry("blocked", 2_000, "permissionBlocked")).unwrap();
+        place_and_insert(&e, &entry("done", 3_000, "uploaded")).unwrap();
 
         assert!(e.next_pending_recording(9_999_999).unwrap().is_none());
     }
@@ -1526,8 +1594,8 @@ mod tests {
     #[test]
     fn the_queue_drains_oldest_first() {
         let (_dir, e) = engine();
-        e.insert_recording(&entry("new", 3_000, "pending")).unwrap();
-        e.insert_recording(&entry("old", 1_000, "pending")).unwrap();
+        place_and_insert(&e, &entry("new", 3_000, "pending")).unwrap();
+        place_and_insert(&e, &entry("old", 1_000, "pending")).unwrap();
 
         assert_eq!(e.next_pending_recording(9_999).unwrap().unwrap().id, "old");
     }
@@ -1535,12 +1603,9 @@ mod tests {
     #[test]
     fn an_upgrade_releases_the_blocked_and_leaves_the_rest_alone() {
         let (_dir, e) = engine();
-        e.insert_recording(&entry("blocked", 1_000, "permissionBlocked"))
-            .unwrap();
-        e.insert_recording(&entry("pending", 2_000, "pending"))
-            .unwrap();
-        e.insert_recording(&entry("done", 3_000, "uploaded"))
-            .unwrap();
+        place_and_insert(&e, &entry("blocked", 1_000, "permissionBlocked")).unwrap();
+        place_and_insert(&e, &entry("pending", 2_000, "pending")).unwrap();
+        place_and_insert(&e, &entry("done", 3_000, "uploaded")).unwrap();
 
         assert_eq!(e.clear_recording_permission_blocked("i296629").unwrap(), 1);
         assert_eq!(
@@ -1562,7 +1627,7 @@ mod tests {
         let mut held = entry("held", 1_000, "uploading");
         held.retry_count = 3;
         held.last_attempt_at = Some(900.0);
-        e.insert_recording(&held).unwrap();
+        place_and_insert(&e, &held).unwrap();
 
         apply(&e, "held", held_for_auth("unauthorized"), 0);
 
@@ -1584,8 +1649,7 @@ mod tests {
     #[test]
     fn an_unreachable_network_never_parks_the_ride() {
         let (_dir, e) = engine();
-        e.insert_recording(&entry("ride", 1_000, "pending"))
-            .unwrap();
+        place_and_insert(&e, &entry("ride", 1_000, "pending")).unwrap();
 
         for i in 0..(MAX_AUTO_RETRIES + 3) {
             let now = 100_000 + i as i64 * BACKOFF_BASE_MS * 64;
@@ -1623,8 +1687,7 @@ mod tests {
     #[test]
     fn a_network_held_ride_waits_out_its_backoff_before_the_next_attempt() {
         let (_dir, e) = engine();
-        e.insert_recording(&entry("ride", 1_000, "uploading"))
-            .unwrap();
+        place_and_insert(&e, &entry("ride", 1_000, "uploading")).unwrap();
 
         apply(&e, "ride", held_for_network("offline"), 100_000);
 
@@ -1659,7 +1722,7 @@ mod tests {
         let mut uploaded = entry("uploaded", 4_000, "uploaded");
         uploaded.athlete_id = Some("i111111".to_string());
         for row in [&mine, &theirs, &unstamped, &uploaded] {
-            e.insert_recording(row).unwrap();
+            place_and_insert(&e, row).unwrap();
         }
 
         assert_eq!(e.hold_recordings_of_other_athletes("i296629").unwrap(), 2);
@@ -1699,7 +1762,7 @@ mod tests {
         let mut mine = entry("mine", 3_000, "permissionBlocked");
         mine.athlete_id = Some("iB".to_string());
         for row in [&theirs, &unstamped, &mine] {
-            e.insert_recording(row).unwrap();
+            place_and_insert(&e, row).unwrap();
         }
 
         assert_eq!(e.hold_recordings_of_other_athletes("iB").unwrap(), 2);
@@ -1726,8 +1789,8 @@ mod tests {
         theirs.athlete_id = Some("iA".to_string());
         let mut unstamped = entry("unstamped", 2_000, "permissionBlocked");
         unstamped.athlete_id = None;
-        e.insert_recording(&theirs).unwrap();
-        e.insert_recording(&unstamped).unwrap();
+        place_and_insert(&e, &theirs).unwrap();
+        place_and_insert(&e, &unstamped).unwrap();
 
         assert_eq!(e.clear_recording_permission_blocked("iB").unwrap(), 0);
         assert!(e.next_pending_recording(9_999_999).unwrap().is_none());
@@ -1753,7 +1816,7 @@ mod tests {
             let (_dir, e) = engine();
             let mut ride = entry("ride", 1_000, "pending");
             ride.athlete_id = Some("iA".to_string());
-            e.insert_recording(&ride).unwrap();
+            place_and_insert(&e, &ride).unwrap();
             apply(&e, "ride", UploadTransition::Begin, 0);
             e.hold_recordings_of_other_athletes("iB").unwrap();
 
@@ -1776,7 +1839,7 @@ mod tests {
         let (_dir, e) = engine();
         let mut ride = entry("ride", 1_000, "pending");
         ride.athlete_id = Some("iA".to_string());
-        e.insert_recording(&ride).unwrap();
+        place_and_insert(&e, &ride).unwrap();
         apply(&e, "ride", UploadTransition::Begin, 0);
         e.hold_recordings_of_other_athletes("iB").unwrap();
 
@@ -1789,8 +1852,7 @@ mod tests {
     #[test]
     fn signing_in_again_as_the_same_athlete_changes_nothing() {
         let (_dir, e) = engine();
-        e.insert_recording(&entry("mine", 1_000, "pending"))
-            .unwrap();
+        place_and_insert(&e, &entry("mine", 1_000, "pending")).unwrap();
 
         assert_eq!(e.hold_recordings_of_other_athletes("i296629").unwrap(), 0);
         assert_eq!(
@@ -1804,7 +1866,7 @@ mod tests {
         let (_dir, e) = engine();
         let mut row = entry("r1", 1_000, "pending");
         row.streams_path = Some("/recordings/r1.streams.json".to_string());
-        e.insert_recording(&row).unwrap();
+        place_and_insert(&e, &row).unwrap();
 
         let deleted = e.delete_recording("r1").unwrap().unwrap();
         assert_eq!(deleted.fit_path, "/recordings/r1.fit");
@@ -1819,10 +1881,9 @@ mod tests {
     #[test]
     fn the_counts_answer_what_the_badges_ask() {
         let (_dir, e) = engine();
-        e.insert_recording(&entry("a", 1_000, "pending")).unwrap();
-        e.insert_recording(&entry("b", 2_000, "permissionBlocked"))
-            .unwrap();
-        e.insert_recording(&entry("c", 3_000, "uploaded")).unwrap();
+        place_and_insert(&e, &entry("a", 1_000, "pending")).unwrap();
+        place_and_insert(&e, &entry("b", 2_000, "permissionBlocked")).unwrap();
+        place_and_insert(&e, &entry("c", 3_000, "uploaded")).unwrap();
 
         assert_eq!(e.unuploaded_recording_count().unwrap(), 2);
     }
@@ -1830,7 +1891,7 @@ mod tests {
     #[test]
     fn a_requeue_clears_the_retry_state_the_failure_left() {
         let (_dir, e) = engine();
-        e.insert_recording(&entry("r1", 1_000, "pending")).unwrap();
+        place_and_insert(&e, &entry("r1", 1_000, "pending")).unwrap();
         apply(&e, "r1", UploadTransition::Begin, 0);
         apply(&e, "r1", failed("network"), 100_000);
 
@@ -1846,7 +1907,7 @@ mod tests {
     #[test]
     fn a_successful_upload_clears_the_error_the_last_attempt_left() {
         let (_dir, e) = engine();
-        e.insert_recording(&entry("r1", 1_000, "pending")).unwrap();
+        place_and_insert(&e, &entry("r1", 1_000, "pending")).unwrap();
         apply(&e, "r1", UploadTransition::Begin, 0);
         apply(&e, "r1", failed("network"), 100_000);
 
@@ -1863,7 +1924,7 @@ mod tests {
     #[test]
     fn a_launch_releases_a_ride_the_last_one_was_still_uploading() {
         let (_dir, e) = engine();
-        e.insert_recording(&entry("r1", 1_000, "pending")).unwrap();
+        place_and_insert(&e, &entry("r1", 1_000, "pending")).unwrap();
         apply(&e, "r1", UploadTransition::Begin, 0);
 
         assert_eq!(e.release_stranded_uploads(200_000).unwrap(), 1);
@@ -1878,7 +1939,7 @@ mod tests {
     #[test]
     fn a_ride_killed_on_every_launch_parks_for_a_manual_retry() {
         let (_dir, e) = engine();
-        e.insert_recording(&entry("r1", 1_000, "pending")).unwrap();
+        place_and_insert(&e, &entry("r1", 1_000, "pending")).unwrap();
 
         for launch in 0..MAX_AUTO_RETRIES {
             apply(&e, "r1", UploadTransition::Begin, 0);
@@ -1893,11 +1954,10 @@ mod tests {
     #[test]
     fn a_launch_leaves_every_other_status_alone() {
         let (_dir, e) = engine();
-        e.insert_recording(&entry("a", 1_000, "pending")).unwrap();
-        e.insert_recording(&entry("b", 2_000, "uploaded")).unwrap();
-        e.insert_recording(&entry("c", 3_000, "localOnly")).unwrap();
-        e.insert_recording(&entry("d", 4_000, "permissionBlocked"))
-            .unwrap();
+        place_and_insert(&e, &entry("a", 1_000, "pending")).unwrap();
+        place_and_insert(&e, &entry("b", 2_000, "uploaded")).unwrap();
+        place_and_insert(&e, &entry("c", 3_000, "localOnly")).unwrap();
+        place_and_insert(&e, &entry("d", 4_000, "permissionBlocked")).unwrap();
 
         assert_eq!(e.release_stranded_uploads(200_000).unwrap(), 0);
         for (id, status) in [
@@ -1918,7 +1978,7 @@ mod tests {
         let path = dir.path().join("routes.db");
         {
             let e = PersistentEngine::new(path.to_str().unwrap()).unwrap();
-            e.insert_recording(&entry("r1", 1_000, "pending")).unwrap();
+            place_and_insert(&e, &entry("r1", 1_000, "pending")).unwrap();
             apply(&e, "r1", UploadTransition::Begin, 0);
         }
 
@@ -2003,7 +2063,7 @@ mod tests {
     #[test]
     fn a_begun_upload_that_lands_keeps_the_server_id() {
         let (_dir, e) = engine();
-        e.insert_recording(&entry("r1", 1_000, "pending")).unwrap();
+        place_and_insert(&e, &entry("r1", 1_000, "pending")).unwrap();
 
         let begun = e
             .transition_recording("r1", &UploadTransition::Begin, 2_000)
@@ -2037,7 +2097,7 @@ mod tests {
     fn a_requeue_of_an_uploaded_ride_is_refused() {
         let (_dir, e) = engine();
         let row = entry("r1", 1_000, "uploaded").landed("i77", false);
-        e.insert_recording(&row).unwrap();
+        place_and_insert(&e, &row).unwrap();
 
         let answer = e
             .transition_recording("r1", &UploadTransition::Requeue, 2_000)
@@ -2058,7 +2118,7 @@ mod tests {
     #[test]
     fn a_requeue_of_a_ride_mid_upload_is_refused() {
         let (_dir, e) = engine();
-        e.insert_recording(&entry("r1", 1_000, "pending")).unwrap();
+        place_and_insert(&e, &entry("r1", 1_000, "pending")).unwrap();
         e.transition_recording("r1", &UploadTransition::Begin, 2_000)
             .unwrap();
 
@@ -2075,8 +2135,7 @@ mod tests {
     #[test]
     fn a_begin_on_a_held_ride_is_refused() {
         let (_dir, e) = engine();
-        e.insert_recording(&entry("r1", 1_000, "localOnly"))
-            .unwrap();
+        place_and_insert(&e, &entry("r1", 1_000, "localOnly")).unwrap();
 
         let answer = e
             .transition_recording("r1", &UploadTransition::Begin, 2_000)
@@ -2092,7 +2151,7 @@ mod tests {
     #[test]
     fn a_second_begin_is_refused() {
         let (_dir, e) = engine();
-        e.insert_recording(&entry("r1", 1_000, "pending")).unwrap();
+        place_and_insert(&e, &entry("r1", 1_000, "pending")).unwrap();
 
         assert!(
             e.transition_recording("r1", &UploadTransition::Begin, 2_000)
@@ -2109,7 +2168,7 @@ mod tests {
     #[test]
     fn a_second_failure_does_not_count_a_second_attempt() {
         let (_dir, e) = engine();
-        e.insert_recording(&entry("r1", 1_000, "pending")).unwrap();
+        place_and_insert(&e, &entry("r1", 1_000, "pending")).unwrap();
         e.transition_recording("r1", &UploadTransition::Begin, 2_000)
             .unwrap();
         let failed = UploadTransition::Failed {
@@ -2136,7 +2195,7 @@ mod tests {
     #[test]
     fn a_second_success_is_applied_once() {
         let (_dir, e) = engine();
-        e.insert_recording(&entry("r1", 1_000, "pending")).unwrap();
+        place_and_insert(&e, &entry("r1", 1_000, "pending")).unwrap();
         e.transition_recording("r1", &UploadTransition::Begin, 2_000)
             .unwrap();
         let landed = |id: &str| UploadTransition::Uploaded {
@@ -2185,7 +2244,7 @@ mod tests {
         ];
         for outcome in outcomes {
             let (_dir, e) = engine();
-            e.insert_recording(&entry("r1", 1_000, "pending")).unwrap();
+            place_and_insert(&e, &entry("r1", 1_000, "pending")).unwrap();
             let before = e.get_recording("r1").unwrap().unwrap();
 
             let answer = e.transition_recording("r1", &outcome, 2_000).unwrap();
@@ -2215,7 +2274,7 @@ mod tests {
     fn a_rejection_parks_a_pending_or_uploaded_ride_and_nothing_else() {
         let (_dir, mut e) = engine();
         uploaded_recording(&mut e);
-        e.insert_recording(&entry("p1", 2_000, "pending")).unwrap();
+        place_and_insert(&e, &entry("p1", 2_000, "pending")).unwrap();
         let rejected = UploadTransition::Rejected {
             install: ATTEMPT,
             error: "gone".to_string(),

@@ -6,7 +6,7 @@ sidebar:
 claims:
   - says: Every one-tap way into recording opens the record screen idle, so a tap in a pocket does not start a recording.
     proof: src/features/recording/lib/armCountdown.ts
-  - says: On Android a Quick Settings tile opens a ride, and on iPhone a Control, Siri, Spotlight and Shortcuts can open one.
+  - says: On Android a Quick Settings tile opens an activity, and on iPhone a Control, Siri, Spotlight and Shortcuts can open one.
     proof: widget/android/java/RecordTileService.kt
   - says: A Control needs iOS 18, and Siri and Shortcuts offer a start phrase for the sports the athlete has recorded.
     proof: widget/ios/shared/VeloqAppShortcuts.swift
@@ -42,7 +42,7 @@ Every one of these opens Veloq on the record screen with the sport chosen. You s
 | Hold the app icon | Three recent sports | Three recent sports |
 | Quick Settings tile | Yes | No |
 | Control Centre, Lock Screen, Action Button | No | iOS 18 and later |
-| Siri, Spotlight, Shortcuts | No | "Start a ride on Veloq", or a recent sport |
+| Siri, Spotlight, Shortcuts | No | "Start an activity on Veloq", or a recent sport |
 | Widget button | Summary, medium and up | Summary, medium and large |
 
 ## Outside the app while you record

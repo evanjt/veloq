@@ -1,7 +1,12 @@
 {
+  "src/composition/AppLockGate.tsx": "the lock screen stands over the whole app from state, with no route to open, and holds the back button until the athlete unlocks",
+  "src/features/auth/components/GarminKeySheet.tsx": "key entry that checks the key and connects through the engine itself and returns nothing, opened over the sign-in screen and the Garmin connector",
   "src/features/recording/screens/RecordingDetailScreen.tsx": "full-screen takeover: the map fills the screen",
+  "src/features/settings/components/ApiKeySheet.tsx": "key entry that checks the key and saves it through the engine itself and returns nothing, opened by a hook over whichever screen holds the switch",
+  "src/features/settings/components/BackgroundJobsBar.tsx": "a transparent bar anchored to the jobs mark that a tap outside closes, drawn over the screen so the tap reaches it, not a sheet",
   "src/features/settings/components/LinkedDevices.tsx": "full-screen takeover: the QR camera",
   "src/features/settings/components/WebdavConfigForm.tsx": "full-screen takeover: the QR camera",
   "src/features/settings/components/whatsNew/WhatsNewModal.tsx": "centred tour card over every screen, opened by the store on launch rather than by a route, not a sheet",
+  "src/shared/ui/DialogHost.tsx": "the dialog `dialog.ts` raises, a window of its own over every screen and sheet, opened from state rather than a route, not a sheet",
   "src/shared/ui/FullscreenSurface.tsx": "full-screen takeover owner: the landscape chart and the full-screen maps open through it"
 }

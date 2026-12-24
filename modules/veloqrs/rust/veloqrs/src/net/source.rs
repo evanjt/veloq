@@ -251,6 +251,8 @@ pub struct WriteSet {
     /// A window of activities listed, which is how an upload that may have
     /// landed is looked for.
     pub listing: bool,
+    /// An activity's description read and rewritten.
+    pub description: bool,
 }
 
 impl WriteSet {
@@ -262,6 +264,7 @@ impl WriteSet {
         replace_file: true,
         read_back: true,
         listing: true,
+        description: true,
     };
 }
 
@@ -394,6 +397,14 @@ pub trait SourceWrites: Source {
         keep_intervals: bool,
         dispatch: Dispatch,
     ) -> impl Future<Output = Result<Replaced, NetError>> + Send;
+
+    /// Set an activity's description.
+    fn update_activity_description(
+        &self,
+        upstream: &str,
+        description: &str,
+        dispatch: Dispatch,
+    ) -> impl Future<Output = Result<(), NetError>> + Send;
 
     /// Set the effort the athlete gave an activity.
     fn update_activity_rpe(

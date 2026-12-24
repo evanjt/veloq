@@ -36,6 +36,7 @@ jest.mock('expo-router', () => ({
     back: () => mockBack(),
   },
   useLocalSearchParams: () => mockParams,
+  useNavigation: () => ({ setOptions: jest.fn(), addListener: () => () => undefined }),
 }));
 jest.mock('@/shared/app', () => ({
   useTheme: () => ({ isDark: false }),

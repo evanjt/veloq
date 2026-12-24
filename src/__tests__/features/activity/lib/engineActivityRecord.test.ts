@@ -58,6 +58,14 @@ describe('readActivityRecord', () => {
     expect(engine.idReads).toEqual(['b']);
   });
 
+  it('shows the activity the engine answers when the id joined another', () => {
+    withEngine({
+      getActivityRecord: () => ({ id: 'src-garmin-7001', name: 'Lake loop' }),
+    });
+
+    expect(readActivityRecord('i900')).toEqual({ id: 'src-garmin-7001', name: 'Lake loop' });
+  });
+
   it('reads null when the engine is not up and answers nothing', () => {
     withEngine({ getActivityRecord: () => undefined });
 

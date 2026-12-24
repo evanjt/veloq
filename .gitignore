@@ -136,7 +136,6 @@ widget-captures/
 !/site/static/icon.png
 # The watch field's launcher icon, which its build needs.
 !watch/garmin/resources/*.png
-!watch/garmin/list/resources/*.png
 
 # Worktrees
 .worktrees/
@@ -150,6 +149,7 @@ widget-captures/
 !/README.md
 !/CHANGELOG.md
 !/SECURITY.md
+!/SECRETS.md
 !/THIRD_PARTY_LICENSES.md
 !/oauth-proxy/README.md
 !/.maestro/README.md
@@ -165,6 +165,9 @@ modules/veloqrs/rust/veloqrs/tests/fixtures/private/
 # Jest transform caches and haste maps. Not in the system temp directory,
 # which is a tmpfs here, so the caches would be resident memory.
 .jest-cache/
+
+# Scratch output of scripts/check-bindings-fresh.mjs
+.bindings-fresh-*/
 
 # Copied from widget/ios by src/plugins/with-ios-widget.js so the app process and the
 # widget extension compile one Live Activity contract. Tracked in widget/ios only.

@@ -264,7 +264,7 @@ fn library(path: &Path) -> PersistentEngine {
     handset(&mut engine, path);
     derive(&mut engine);
     keep_lap_means(&engine);
-    mark_temperature_checked(&engine);
+    mark_files_read(&engine);
     // The library curves of keys no server body is stored for, as the day
     // settle leaves them against the weight the athlete set.
     super::fitness::curves_local::refresh(
@@ -272,9 +272,6 @@ fn library(path: &Path) -> PersistentEngine {
         crate::persistence::streams::wall_now_seconds(),
     )
     .unwrap();
-    // The days its metrics pass and its day settle fold around the days
-    // intervals.icu served.
-    super::fitness::fitness_series::refresh(&engine.db, &super::wellness::today_iso()).unwrap();
     engine
 }
 
@@ -297,27 +294,28 @@ fn library_without_account(path: &Path) -> PersistentEngine {
         )
         .unwrap();
     super::saved_views::save(&engine.db, "Imports", "#/routes", FIRST_START).unwrap();
-    super::fitness::sport_settings::set_threshold_override(
+    super::fitness::sport_settings::place_threshold_row(
         &engine.db,
-        "Ride",
-        super::fitness::sport_settings::ThresholdField::WeightKg,
-        Some(62.5),
+        "athlete",
+        "__athlete",
+        "weight_kg",
+        62.5,
         None,
+        FIRST_START,
     )
     .unwrap();
     handset(&mut engine, path);
     derive(&mut engine);
-    // The figures a library with no account works out for itself from its
-    // rides, as its metrics pass and its day settle leave them.
+    // The curves a library with no account works out for itself from its
+    // rides, as its day settle leaves them.
     let now = chrono::Utc::now().timestamp();
     super::fitness::curves_local::refresh(&engine.db, now).unwrap();
-    super::fitness::fitness_series::refresh(&engine.db, &super::wellness::today_iso()).unwrap();
     engine
 }
 
-/// What the athlete took out of the analysis and the figures they set by
-/// hand: a lap of a section and an attempt of a route left out, a saved
-/// workout, and a weight and resting heart rate of their own.
+/// What the athlete took out of the analysis and the figures an earlier build
+/// let them set by hand: a lap of a section and an attempt of a route left
+/// out, a saved workout, and a weight and resting heart rate of their own.
 fn athlete_exclusions_and_figures(engine: &mut PersistentEngine) {
     let (section, ride, start): (String, String, u32) = engine
         .db
@@ -354,22 +352,15 @@ fn athlete_exclusions_and_figures(engine: &mut PersistentEngine) {
     engine
         .save_strength_workout(&finished, "Leg day", now)
         .unwrap();
-    for (field, value) in [
-        (
-            super::fitness::sport_settings::ThresholdField::WeightKg,
-            62.5,
-        ),
-        (
-            super::fitness::sport_settings::ThresholdField::RestingHr,
-            47.0,
-        ),
-    ] {
-        super::fitness::sport_settings::set_threshold_override(
+    for (field, value) in [("weight_kg", 62.5), ("resting_hr", 47.0)] {
+        super::fitness::sport_settings::place_threshold_row(
             &engine.db,
-            "Ride",
+            "athlete",
+            "__athlete",
             field,
-            Some(value),
+            value,
             None,
+            now,
         )
         .unwrap();
     }
@@ -392,16 +383,19 @@ pub(super) fn keep_lap_means(engine: &PersistentEngine) {
 }
 
 /// The first road ride, as a pass over its kept original has marked it read
-/// for the temperature it carries.
-fn mark_temperature_checked(engine: &PersistentEngine) {
-    let marked = engine
-        .db
-        .execute(
-            "INSERT INTO temperature_checked (activity_id) VALUES (?1)",
-            [ROAD_RIDES[0]],
-        )
-        .unwrap();
-    assert_eq!(marked, 1);
+/// for the temperature it carries, and as the pass over recordings saved
+/// with no series has marked it read for those.
+fn mark_files_read(engine: &PersistentEngine) {
+    for table in ["temperature_checked", "phone_series_checked"] {
+        let marked = engine
+            .db
+            .execute(
+                &format!("INSERT INTO {table} (activity_id) VALUES (?1)"),
+                [ROAD_RIDES[0]],
+            )
+            .unwrap();
+        assert_eq!(marked, 1, "{table}");
+    }
 }
 
 /// What reading the files of the swim and the strength activity stores: the
@@ -442,6 +436,7 @@ pub(super) fn files_read(engine: &PersistentEngine, swim_start: i64) {
                     duration_secs: None,
                     start_time: None,
                     corrected_from: None,
+                    side: None,
                 })
                 .collect::<Vec<_>>(),
         )
@@ -491,6 +486,7 @@ fn imported_files(engine: &mut PersistentEngine) {
                 start_utc: Some(start),
                 sport: "Ride".to_string(),
                 elapsed_secs: None,
+                multisport: false,
             },
         )
         .unwrap();
@@ -641,7 +637,7 @@ fn sync_profile(engine: &mut PersistentEngine) {
         .set_athlete_profile(r#"{"id":"i-athlete","name":"Test Rider","sex":"F","weight":61.5}"#)
         .unwrap();
     engine
-        .set_sport_settings(r#"[{"types":["Ride"],"ftp":250,"lthr":165,"max_hr":188}]"#)
+        .set_sport_settings(r#"[{"types":["Ride"],"ftp":250,"lthr":165,"max_hr":188,"hr_zones":[130,145,160,170,188],"power_zones":[55,75,90,105,120,150,999]}]"#)
         .unwrap();
     engine
         .set_setting(
@@ -742,6 +738,16 @@ fn sync_profile(engine: &mut PersistentEngine) {
         )
         .unwrap();
     engine.save_pace_snapshot("Run", 4.1, Some(210.0), Some(0.99), FIRST_START, 42);
+    // The step intervals.icu served: its body names the eFTP the ride moved.
+    engine
+        .db
+        .execute(
+            "UPDATE activity_bodies
+                SET raw = json_set(raw, '$.icu_rolling_ftp', 262.0, '$.icu_rolling_ftp_delta', 3.5)
+              WHERE activity_id = ?1",
+            [ROAD_RIDES[0]],
+        )
+        .unwrap();
     engine
         .set_eftp_change(ROAD_RIDES[0], FIRST_START, 262.0, 3.5, "Lake road 0")
         .unwrap();
@@ -837,19 +843,16 @@ pub(super) fn athlete_work(engine: &mut PersistentEngine) {
         now,
     )
     .unwrap();
-    super::fitness::sport_settings::set_threshold_override(
-        &engine.db,
-        "Ride",
-        super::fitness::sport_settings::ThresholdField::Ftp,
-        Some(265.0),
-        None,
+    super::fitness::sport_settings::place_threshold_row(
+        &engine.db, "athlete", "Ride", "ftp", 265.0, None, now,
     )
     .unwrap();
-    super::fitness::zone_settings::set_zones(
+    super::fitness::zone_settings::place_zone_row(
         &engine.db,
         "Ride",
-        super::fitness::zone_settings::ZoneKind::Power,
-        Some(&[55.0, 75.0, 90.0, 105.0, 120.0, 150.0, 999.0]),
+        "power",
+        "[55,75,90,105,120,150,999]",
+        now,
     )
     .unwrap();
     super::saved_views::save(&engine.db, "Lake rides", "#/routes?sport=Ride", now).unwrap();
@@ -882,12 +885,13 @@ pub(super) fn athlete_work(engine: &mut PersistentEngine) {
         ),
     )
     .unwrap();
-    super::profile::set_profile_field(
+    super::profile::place(
         &engine.db,
-        super::profile::FfiProfileField::Name,
-        Some("Lake Rider"),
-        chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+        "athlete",
+        "name",
+        "Lake Rider",
         now,
+        chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
     )
     .unwrap();
 
@@ -965,6 +969,15 @@ fn handset(engine: &mut PersistentEngine, path: &Path) {
             rpe: Some(4),
             uploads: Vec::new(),
         })
+        .unwrap();
+    // A join closed the upload as held: the watch's copy is on intervals.icu, nothing was sent.
+    engine
+        .db
+        .execute(
+            "UPDATE ride_uploads SET state = 'uploaded', upstream_ref = 'i-watch', linked = 1,
+                 in_doubt = 0, held = 1, effort_sent = 1 WHERE activity_id = ?1",
+            [&super::recordings::provisional_activity_id(PHONE_RECORDING)],
+        )
         .unwrap();
     engine
         .insert_manual_recording(
@@ -1152,7 +1165,20 @@ fn dump(db: &Connection, table: &str) -> Rows {
         let values: BTreeMap<String, String> = columns
             .iter()
             .enumerate()
-            .map(|(i, (name, _))| (name.clone(), canonical(row.get_ref(i).unwrap())))
+            .map(|(i, (name, _))| {
+                let value = row.get_ref(i).unwrap();
+                // Every read takes an unmarked ride as not multisport, and a row is
+                // marked only once a file or a record writes it.
+                let unmarked = table == "ride_identity"
+                    && name == "multisport"
+                    && matches!(value, ValueRef::Null);
+                let value = if unmarked {
+                    "int 0".to_string()
+                } else {
+                    canonical(value)
+                };
+                (name.clone(), value)
+            })
             .collect();
         let key = if keys.is_empty() {
             values.values().cloned().collect::<Vec<_>>().join(" | ")
@@ -1489,65 +1515,10 @@ fn setting_left_out(key: &str) -> bool {
 
 const ALLOWED: &[Allowed] = &[
     (
-        "wellness",
-        "ctl",
-        "the series is not rewritten for a day within 1e-9 of its fold, so a source's tail of \
-         long-decayed days keeps the figures an earlier pass left and the restore folds from \
-         nothing",
-    ),
-    (
-        "wellness",
-        "atl",
-        "the series is not rewritten for a day within 1e-9 of its fold, so a source's tail of \
-         long-decayed days keeps the figures an earlier pass left and the restore folds from \
-         nothing",
-    ),
-    (
-        "wellness",
-        "ramp_rate",
-        "the series is not rewritten for a day within 1e-9 of its fold, so a source's tail of \
-         long-decayed days keeps the figures an earlier pass left and the restore folds from \
-         nothing",
-    ),
-    (
-        "wellness_computed",
-        "ctl",
-        "the series is not rewritten for a day within 1e-9 of its fold, so a source's tail of \
-         long-decayed days keeps the figures an earlier pass left and the restore folds from \
-         nothing",
-    ),
-    (
-        "wellness_computed",
-        "atl",
-        "the series is not rewritten for a day within 1e-9 of its fold, so a source's tail of \
-         long-decayed days keeps the figures an earlier pass left and the restore folds from \
-         nothing",
-    ),
-    (
-        "wellness_computed",
-        "ramp_rate",
-        "the series is not rewritten for a day within 1e-9 of its fold, so a source's tail of \
-         long-decayed days keeps the figures an earlier pass left and the restore folds from \
-         nothing",
-    ),
-    (
-        "wellness",
-        "updated_at",
-        "a restore works the fitness series out again from the rides it has placed, so each \
-         day is stamped when the restore ran",
-    ),
-    (
-        "wellness_computed",
-        "updated_at",
-        "a restore works the fitness series out again from the rides it has placed, so each \
-         day is stamped when the restore ran",
-    ),
-    (
         "ride_identity",
         "start_utc",
         "no backup carries the UTC start a file ride was stored with",
     ),
-    ("ride_original_extras", "source", EXTRA_KEPT),
     ("ride_original_extras", "kept_at", EXTRA_KEPT),
     (
         "stream_bodies",
@@ -1560,6 +1531,12 @@ const ALLOWED: &[Allowed] = &[
         ROWS,
         "the pack carries a ride's original but not that it was read for its temperature, so the \
          read is owed again",
+    ),
+    (
+        "phone_series_checked",
+        ROWS,
+        "the pack carries a recording's file but not that it was read for the series an earlier \
+         save left out, so the read is owed again",
     ),
     (
         "fit_file_status",
@@ -1594,7 +1571,6 @@ const ALLOWED: &[Allowed] = &[
     ("remote_identity", ROWS, HANDSET),
     ("remote_spent", ROWS, HANDSET),
     ("strength_watch_link", ROWS, HANDSET),
-    ("lift_pairs", ROWS, HANDSET),
     ("link_wakes", ROWS, HANDSET),
     (
         "recordings",
@@ -1626,6 +1602,12 @@ const OPEN_FORM: &str = "the open export carries each ride's file and rows, and 
 const ALLOWED_OPEN_FORM: &[Allowed] = &[
     ("ride_identity", "device_serial", OPEN_FORM),
     ("ride_identity", "created_unix", OPEN_FORM),
+    (
+        "ride_original_extras",
+        "source",
+        "the open form names no source beside a file held next to the original, so a \
+         restore reads it from the file",
+    ),
 ];
 
 pub(super) fn every_kept_table_holds_a_row(db: &Connection) {
@@ -2214,6 +2196,12 @@ fn released_round_trip() {
         &|table| table.class == TableClass::Record,
         &mut report,
     );
+    // A source row the open of a library seeds is stamped with the time of that open,
+    // and the restore stamps its own.
+    let found: BTreeSet<Difference> = found
+        .into_iter()
+        .filter(|d| !(d.table == "library_sources" && d.column == "added_at"))
+        .collect();
     let allowed: BTreeSet<Difference> = ALLOWED_FROM_RELEASED
         .iter()
         .map(|(table, column, _)| Difference {
@@ -2405,6 +2393,7 @@ fn ingest_garmin_original(engine: &mut PersistentEngine) -> String {
             start_utc,
             sport,
             elapsed_secs: None,
+            multisport: false,
         },
     )
     .unwrap();
@@ -2568,6 +2557,7 @@ fn import_recording_as_file(engine: &mut PersistentEngine) {
             start_utc: None,
             sport: "Ride".to_string(),
             elapsed_secs: None,
+            multisport: false,
         },
     )
     .unwrap();
@@ -2911,6 +2901,7 @@ fn watch_files_near(engine: &mut PersistentEngine, source: &PersistentEngine, ga
                 start_utc: None,
                 sport: sport.clone(),
                 elapsed_secs: None,
+                multisport: false,
             },
         )
         .unwrap();
@@ -2982,6 +2973,7 @@ fn a_ride_two_rows_could_be_moves_nothing_and_a_quiet_retry_asks_nothing() {
                 start_utc: None,
                 sport: "Ride".to_string(),
                 elapsed_secs: None,
+                multisport: false,
             },
         )
         .unwrap();
@@ -3010,4 +3002,152 @@ fn a_ride_two_rows_could_be_moves_nothing_and_a_quiet_retry_asks_nothing() {
     target.settle_record_restore().unwrap();
     assert_eq!(super::record_restore::door_asks(), asked);
     assert_eq!(decided_keys(&target.db), placed);
+}
+
+/// Scenario: the athlete parted a phone lift from a watch file that began 30 s
+/// before it, then backs up and restores on a new install.
+///
+/// Expected behaviour: the two come back as two activities, each with its own
+/// sets, and the watch's file arriving again does not pair them.
+#[test]
+fn a_parted_lift_pair_restored_on_a_fresh_engine_stays_two_activities() {
+    use crate::net::garmin::ingest::{Kept, prepare_file, store};
+    use crate::objects::activities::tests::strength_join::{
+        START, finish_on_phone, sets_under, store_watch_at,
+    };
+
+    let _serial = crate::test_globals::serial_global_state();
+    let source_dir = tempfile::tempdir().unwrap();
+    let target_dir = tempfile::tempdir().unwrap();
+    let held = |engine: &PersistentEngine| -> Vec<String> {
+        engine
+            .db
+            .prepare("SELECT activity_id FROM activity_bodies ORDER BY activity_id")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    let mut source =
+        PersistentEngine::new(source_dir.path().join("library.db").to_str().unwrap()).unwrap();
+    let fit = finish_on_phone(&source, source_dir.path(), START + 30);
+    let prepared = prepare_file("local-recording-r1", &fit).unwrap();
+    store(
+        &mut source,
+        &prepared,
+        &fit,
+        Kept::Table {
+            source: super::SourceKind::Phone,
+        },
+    )
+    .unwrap();
+    store_watch_at(&mut source, 9001, START, 600);
+    assert_eq!(
+        held(&source),
+        ["local-recording-r1"],
+        "the door paired them"
+    );
+    assert_eq!(
+        source.part_lift("local-recording-r1").unwrap(),
+        "src-garmin-9001"
+    );
+    assert_eq!(held(&source), ["local-recording-r1", "src-garmin-9001"]);
+
+    let form = LibraryExportForm::Encrypted;
+    let archive = back_up(&source, source_dir.path(), form);
+    let mut restored = restore(&archive, target_dir.path(), form);
+
+    assert_eq!(held(&restored), ["local-recording-r1", "src-garmin-9001"]);
+    assert_eq!(sets_under(&restored, "local-recording-r1"), 4);
+    assert_eq!(sets_under(&restored, "src-garmin-9001"), 3);
+    store_watch_at(&mut restored, 9001, START, 600);
+    assert_eq!(held(&restored), ["local-recording-r1", "src-garmin-9001"]);
+}
+
+/// Scenario: the athlete pairs a phone lift with a watch's by hand, keeps the
+/// pair, and restores it on a new install.
+///
+/// Expected behaviour: the pair comes back as one activity that can be parted,
+/// and parting gives back the phone's file and the watch's, each with its own
+/// sets and under the source it came from.
+#[test]
+fn a_kept_lift_pair_restored_on_a_fresh_engine_parts_into_both_lifts() {
+    use crate::net::garmin::ingest::{Kept, prepare_file, store};
+    use crate::objects::activities::tests::strength_join::{
+        START, finish_on_phone, sets_under, store_watch_at,
+    };
+
+    let _serial = crate::test_globals::serial_global_state();
+    let source_dir = tempfile::tempdir().unwrap();
+    let target_dir = tempfile::tempdir().unwrap();
+    let mut source =
+        PersistentEngine::new(source_dir.path().join("library.db").to_str().unwrap()).unwrap();
+    store_watch_at(&mut source, 9001, START, 600);
+    let fit = finish_on_phone(&source, source_dir.path(), START + 3_600);
+    let prepared = prepare_file("local-recording-r1", &fit).unwrap();
+    store(
+        &mut source,
+        &prepared,
+        &fit,
+        Kept::Table {
+            source: super::SourceKind::Phone,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        source
+            .pair_lift("local-recording-r1", "src-garmin-9001")
+            .unwrap(),
+        "src-garmin-9001"
+    );
+    let aside: Option<Vec<u8>> = source
+        .db
+        .query_row(
+            "SELECT partner_sets FROM lift_pairs WHERE recording_id = 'r1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(aside.is_some(), "the watch's sets were set aside");
+
+    let form = LibraryExportForm::Encrypted;
+    let archive = back_up(&source, source_dir.path(), form);
+    let mut restored = restore(&archive, target_dir.path(), form);
+
+    let kept: Option<Vec<u8>> = restored
+        .db
+        .query_row(
+            "SELECT partner_sets FROM lift_pairs WHERE recording_id = 'r1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(kept, aside, "the sets set aside travel");
+    let files_of = |engine: &PersistentEngine| -> Vec<(String, i64)> {
+        engine
+            .db
+            .prepare(
+                "SELECT source, raw_len FROM ride_originals WHERE activity_id = 'src-garmin-9001'
+                 UNION ALL
+                 SELECT source, raw_len FROM ride_original_extras
+                 WHERE activity_id = 'src-garmin-9001'
+                 ORDER BY 1",
+            )
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    let before = files_of(&source);
+    assert_eq!(before.len(), 1, "the phone's file replaced the watch's");
+    assert_eq!(files_of(&restored), before, "each file keeps its source");
+
+    assert_eq!(
+        restored.part_lift("src-garmin-9001").unwrap(),
+        "local-recording-r1"
+    );
+    assert_eq!(sets_under(&restored, "local-recording-r1"), 4);
+    assert_eq!(sets_under(&restored, "src-garmin-9001"), 3);
 }

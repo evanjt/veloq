@@ -2,12 +2,14 @@
 
 import {
   FfiImportOrigin,
+  engine,
   sync,
   type FfiImportHistoryRun,
   type FfiImportEntriesPage,
   type FfiImportFilter,
   type FfiImportProgress,
   type FfiImportOutcomeFilter,
+  type FfiImportReason,
   type FfiImportResult,
   type FfiImportResultEntry,
   type FfiImportSummary,
@@ -15,6 +17,9 @@ import {
 } from 'veloqrs';
 
 import { keepImportRunning } from './importService';
+
+/** Whether a confirmed run started, and the writer that refused it when it did not. */
+export type ImportStart = ReturnType<typeof sync.confirmImport>;
 
 /** The engine reads a filesystem path, so a `file://` uri is turned into one. */
 function enginePath(uri: string): string {
@@ -31,11 +36,16 @@ export function resumeCollectionImport(): string | null {
   return path;
 }
 
-/** Scan the file, directory or zip at `uri` and store nothing: each entry is classed for the preview. */
+/**
+ * Scan the file, directory or zip at `uri` and store nothing: each entry is classed for the preview.
+ * `displayName` is the name the athlete picked it under, which labels the run in place of the staged
+ * path's file name.
+ */
 export const scanCollectionImport = (
   uri: string,
-  origin: FfiImportOrigin
-): Promise<FfiImportScan> => sync.scanImport(enginePath(uri), origin);
+  origin: FfiImportOrigin,
+  displayName?: string
+): Promise<FfiImportScan> => sync.scanImport(enginePath(uri), origin, displayName);
 
 /**
  * One page of the entries a scanned run holds under a filter, newest start first, with the
@@ -73,17 +83,18 @@ export const readImportResultPage = (
   filter: FfiImportOutcomeFilter,
   offset: number,
   limit: number,
-  reason?: string
+  reason?: FfiImportReason
 ): FfiImportResultEntry[] => sync.importResultPage(runId, filter, reason, offset, limit);
 
 /**
  * Store what the scanned run classed new or enhances, held running out of the foreground like a
- * direct start. False when another import is running.
+ * direct start. Not started when another import or a record restore holds the library, and
+ * `heldBy` names which.
  */
-export function confirmCollectionImport(runId: number): boolean {
-  const started = sync.confirmImport(runId);
-  if (started) keepImportRunning();
-  return started;
+export function confirmCollectionImport(runId: number): ImportStart {
+  const start = sync.confirmImport(runId);
+  if (start.started) keepImportRunning();
+  return start;
 }
 
 /**
@@ -93,7 +104,8 @@ export function confirmCollectionImport(runId: number): boolean {
 export const scanCollection = (uri: string, origin: 'opened' | 'share'): Promise<FfiImportScan> =>
   sync.scanImport(
     enginePath(uri),
-    origin === 'share' ? FfiImportOrigin.Share : FfiImportOrigin.Opened
+    origin === 'share' ? FfiImportOrigin.Share : FfiImportOrigin.Opened,
+    undefined
   );
 
 /** Stop the running import at its next file. */
@@ -101,6 +113,14 @@ export const cancelCollectionImport = (): void => sync.cancelImport();
 
 /** The import's state, counts and first failures. */
 export const readImportProgress = (): FfiImportProgress => sync.importProgress();
+
+/**
+ * The name the file at `uri`, handed to the app as `name`, is kept under for the import: its own
+ * when that says what its bytes are, else with the suffix of what they are. Null when the import
+ * does not read it, a backup or a library export among them.
+ */
+export const stagedImportName = (uri: string, name: string): string | null =>
+  engine.importStagedName(enginePath(uri), name);
 
 /** Whether the import reads a file of this name, so a folder stages only those. */
 export const importReadsName = (name: string): boolean => sync.importReadsName(name);

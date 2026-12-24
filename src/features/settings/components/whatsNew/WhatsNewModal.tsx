@@ -53,11 +53,15 @@ import {
   getAllSlides,
   getSlidesSince,
   getTutorialSlidesFor,
+  slideBodyKey,
   slideHolds,
   type WhatsNewSlideDefinition,
 } from './slides';
+import { useEngineRead } from '@/shared/native/useEngineSubscription';
+import { readBackupScopes } from '../../lib/autobackup/backupScopes';
 import { WhatsNewSlide } from './WhatsNewSlide';
 import { useUsesGarmin } from '../../hooks/useGarminOffer';
+import { useGarminSignInUseful } from '../../hooks/useGarminSignInUseful';
 import { useSurfaceShown } from '../../lib/experimental';
 import { TourSyncLine } from './TourSyncLine';
 import { Button, Stack, SwipeableTabs, type SwipeableTab } from '@/shared/ui';
@@ -115,9 +119,13 @@ export function WhatsNewModal() {
   }).summaries[0]?.groupId;
   const hasActivities = useActivityCount() > 0;
   const usesGarmin = useUsesGarmin();
+  const garminSignInUseful = useGarminSignInUseful();
   const shown = useSurfaceShown();
   // Null while the key is read, so the slide that depends on it waits and the seen mark waits too.
   const backupKeyUnsaved = useBackupKeyUnsaved();
+  // Keyed on the settings announcement, so a scope switched in Backup shows on the next open.
+  const readEngine = useEngineRead(['settings']);
+  const backupScopes = useMemo(() => readEngine(readBackupScopes), [readEngine]);
   const library = useMemo<TourLibrary>(
     () => ({
       hasActivities,
@@ -135,7 +143,7 @@ export function WhatsNewModal() {
   const forAthlete = (slide: WhatsNewSlideDefinition) =>
     shown(slide) &&
     (slide.setup !== 'garmin' || usesGarmin) &&
-    slideHolds(slide, { backupKeyUnsaved });
+    slideHolds(slide, { backupKeyUnsaved, garminSignInUseful });
   const missedSlides = lastSeenVersion ? getSlidesSince(lastSeenVersion).filter(forAthlete) : [];
 
   // The tour never opens on its own: a first load opens onto the feed, where a card offers it.
@@ -355,7 +363,7 @@ export function WhatsNewModal() {
                   key={index}
                   icon={slide.icon}
                   title={t(slide.titleKey as never)}
-                  body={t(slide.bodyKey as never)}
+                  body={t(slideBodyKey(slide, { backupScopes }) as never)}
                   availableHeight={slideAreaHeight}
                 >
                   <slide.Component />

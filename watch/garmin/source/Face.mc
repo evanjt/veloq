@@ -40,14 +40,33 @@ class Face {
         }
     }
 
+    // What the screen says with no lift: the choice is on its way, nobody answered it, or no choice yet.
+    function waitingText(starts as Starts, over as Boolean, now as Number) as ResourceId {
+        if (starts.starting(now)) { return Rez.Strings.Starting; }
+        if (starts.unanswered(now)) { return Rez.Strings.NoAnswer; }
+        return over ? Rez.Strings.Over : Rez.Strings.Waiting;
+    }
+
+    // The hint under waitingText, or null while the choice is on its way and there is nothing to add.
+    function waitingHint(starts as Starts, over as Boolean, now as Number) as ResourceId or Null {
+        if (starts.starting(now)) { return null; }
+        return starts.unanswered(now) ? Rez.Strings.NoAnswerHint : Rez.Strings.WaitingHint;
+    }
+
     function drawWhole(dc as Dc, field as LiftField, now as Number) as Void {
         var lift = field.mLift;
         mSize = dc.getWidth() < dc.getHeight() ? dc.getWidth() : dc.getHeight();
         mPen = mSize / 40 < 4 ? 4 : mSize / 40;
-        if (!lift.hasPlan()) {
-            status(dc, field, 0.21, true);
-            line(dc, 0.44, text(Rez.Strings.Waiting), "", [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], mFront);
-            line(dc, 0.58, text(Rez.Strings.WaitingHint), "", [Graphics.FONT_XTINY], mFront);
+        if (!lift.live()) {
+            status(dc, field, 0.21, clock(field.mElapsedMs / 1000));
+            line(dc, 0.44, text(waitingText(field.mStarts, field.mOver, now)), "", [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], mFront);
+            var hint = waitingHint(field.mStarts, field.mOver, now);
+            if (hint != null) {
+                line(dc, 0.58, text(hint), "", [Graphics.FONT_XTINY], mFront);
+            }
+        } else if (lift.finished() && lift.doneCount() == 0) {
+            status(dc, field, 0.21, clock(field.mElapsedMs / 1000));
+            line(dc, 0.50, text(Rez.Strings.NoSets), "", [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], mFront);
         } else if (lift.finished()) {
             ring(dc, 1.0, Graphics.COLOR_GREEN);
             line(dc, 0.27, text(Rez.Strings.AllDone), "", [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], mFront);
@@ -68,29 +87,69 @@ class Face {
         var lift = field.mLift;
         var set = lift.current() as Array;
         ring(dc, progress(lift), Graphics.COLOR_GREEN);
-        status(dc, field, 0.21, true);
+        status(dc, field, 0.21, clock(field.mElapsedMs / 1000));
         line(dc, 0.33, set[Lift.SET_NAME] as String, side(set), [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], mFront);
         line(dc, 0.47, set[Lift.SET_TARGET] as String, "", [Graphics.FONT_LARGE, Graphics.FONT_MEDIUM, Graphics.FONT_SMALL], mFront);
-        line(dc, 0.61, Lang.format(text(Rez.Strings.SetOf), [set[Lift.SET_PLACE], set[Lift.SET_OF]]), "", [Graphics.FONT_TINY, Graphics.FONT_XTINY], mFront);
-        var y = 0.70;
-        if (set[Lift.SET_LAST] != null) {
-            line(dc, y, Lang.format(text(Rez.Strings.LastTime), [set[Lift.SET_LAST]]), "", [Graphics.FONT_XTINY], mDim);
-            y = 0.79;
+        line(dc, 0.61, setLine(lift), "", [Graphics.FONT_TINY, Graphics.FONT_XTINY], mFront);
+        var rows = setRows(lift);
+        var tiny = dc.getFontHeight(Graphics.FONT_TINY);
+        drawStack(dc, rows, setStack(mSize, tiny, rowHeights(dc, rows)));
+    }
+
+    // The heights of the rows' first fonts, in order.
+    function rowHeights(dc as Dc, rows as Array) as Array {
+        var heights = [];
+        for (var i = 0; i < rows.size(); i++) {
+            heights.add(dc.getFontHeight(((rows[i] as Array)[3] as Array)[0]));
         }
-        if (lift.index + 1 < lift.sets.size()) {
-            var next = lift.sets[lift.index + 1] as Array;
-            var format = text(Rez.Strings.NextSet);
-            var at = format.find("$1$");
-            var head = at == null ? "" : format.substring(0, at);
-            var tail = at == null ? "" : format.substring(at + 3, format.length());
-            var same = next[Lift.SET_EXERCISE] == set[Lift.SET_EXERCISE];
-            line(dc, y, head + (same ? "" : next[Lift.SET_NAME] as String), later(next, same) + tail, [Graphics.FONT_XTINY], mFront);
+        return heights;
+    }
+
+    // Draws the rows that fit, each at the centre its band was given. Rows with no band are dropped.
+    function drawStack(dc as Dc, rows as Array, centres as Array) as Void {
+        for (var i = 0; i < centres.size(); i++) {
+            var row = rows[i] as Array;
+            var fonts = row[3] as Array;
+            var at = centres[i] as Number;
+            boxed(dc, mSize / 2, at, row[0] as String, row[1] as String, fonts, roomAt(dc, at, fonts[0]), row[4] as Number);
         }
+    }
+
+    // The count of sets done over the lift's total, "3/12". It has no row of its own: it rides on the
+    // set line while working and beside the rest word while resting, so the rows that stack keep room.
+    function countText(lift as Lift) as String { return lift.doneCount() + "/" + lift.total(); }
+
+    // The set-of line while working: the set's place in its exercise and the count of the lift,
+    // "Set 2 of 3 · 2/8".
+    function setLine(lift as Lift) as String {
+        var set = lift.current() as Array;
+        return Lang.format(text(Rez.Strings.SetOf), [set[Lift.SET_PLACE], set[Lift.SET_OF]]) + " · " + countText(lift);
+    }
+
+    // The lines under the set in hand, top to bottom: up to three sets ahead, then the last time.
+    // The last time is the row that gives way first when the face is short of room. Each row is
+    // [text, keep, at, fonts, colour] as in restRows, and `at` is unused because the rows stack.
+    function setRows(lift as Lift) as Array {
+        var set = lift.current() as Array;
+        var rows = [];
+        for (var i = lift.index + 1; i < lift.sets.size() && i <= lift.index + 3; i++) {
+            var after = lift.sets[i] as Array;
+            var same = after[Lift.SET_EXERCISE] == (lift.sets[i - 1] as Array)[Lift.SET_EXERCISE];
+            rows.add(restRow(same ? "" : after[Lift.SET_NAME] as String, later(after, same), 0.0, [Graphics.FONT_XTINY], mDim));
+        }
+        if (Lift.hasLast(set)) {
+            rows.add(restRow(Lang.format(text(Rez.Strings.LastTime), [set[Lift.SET_LAST]]), "", 0.0, [Graphics.FONT_XTINY], mDim));
+        }
+        return rows;
+    }
+
+    // The bands under the set-of line, whose own centre is at 61 % of the face.
+    static function setStack(size as Number, lineHeight as Number, heights as Array) as Array {
+        return stack(size, (size * 0.61).toNumber() + lineHeight / 2, heights);
     }
 
     function drawRest(dc as Dc, field as LiftField, now as Number) as Void {
         var lift = field.mLift;
-        var set = lift.current() as Array;
         var open = lift.restEnd == 0;
         if (open) {
             ring(dc, progress(lift), Graphics.COLOR_GREEN);
@@ -98,24 +157,77 @@ class Face {
             var span = lift.restEnd - lift.restStart;
             ring(dc, span <= 0 ? 1.0 : (now - lift.restStart).toFloat() / span, Graphics.COLOR_ORANGE);
         }
-        status(dc, field, 0.21, false);
+        var rows = restRows(lift, now);
+        var label = rows[0] as Array;
+        status(dc, field, label[2] as Float, label[0] as String);
+        var time = rows[1] as Array;
+        var timeFonts = time[3] as Array;
+        line(dc, time[2] as Float, time[0] as String, time[1] as String, timeFonts, time[4] as Number);
+        var under = rows.slice(2, null) as Array;
+        drawStack(dc, under, restStack(mSize, dc.getFontHeight(timeFonts[0]), rowHeights(dc, under)));
+    }
+
+    // The lines the rest screen draws, top to bottom. Each row is [text, keep, at, fonts, colour]:
+    // `at` is the fraction of the face's height, and `keep` is never cut to fit. The first row is
+    // the rest word with the count, which the status row draws beside the heart rate, above the
+    // clock. The clock sits at its fraction, and the rows after it stack under it, so their `at` is
+    // unused.
+    function restRows(lift as Lift, now as Number) as Array {
+        var set = lift.current() as Array;
+        var open = lift.restEnd == 0;
         var secs = open ? lift.restSoFar(now) : lift.restLeft(now);
-        line(dc, 0.38, clock(secs), "", [Graphics.FONT_NUMBER_MEDIUM, Graphics.FONT_NUMBER_MILD], open ? Graphics.COLOR_ORANGE : mFront);
-        line(dc, 0.54, set[Lift.SET_NAME] as String, side(set), [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], mFront);
-        line(dc, 0.64, set[Lift.SET_TARGET] as String, "", [Graphics.FONT_MEDIUM, Graphics.FONT_SMALL, Graphics.FONT_TINY], mFront);
-        var y = 0.73;
-        if (set[Lift.SET_LAST] != null) {
-            line(dc, y, Lang.format(text(Rez.Strings.LastTime), [set[Lift.SET_LAST]]), "", [Graphics.FONT_XTINY], mDim);
-            y = 0.81;
+        var rows = [];
+        rows.add(restRow(text(Rez.Strings.Rest) + " · " + countText(lift), "", 0.21, [Graphics.FONT_TINY], mFront));
+        rows.add(restRow(clock(secs), "", 0.38, [Graphics.FONT_NUMBER_MEDIUM, Graphics.FONT_NUMBER_MILD], open ? Graphics.COLOR_ORANGE : mFront));
+        var around = nextAround();
+        rows.add(restRow((around[0] as String) + (set[Lift.SET_NAME] as String), side(set) + (around[1] as String), 0.0, [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], mFront));
+        rows.add(restRow(set[Lift.SET_TARGET] as String, "", 0.0, [Graphics.FONT_MEDIUM, Graphics.FONT_SMALL, Graphics.FONT_TINY], mFront));
+        if (Lift.hasLast(set)) {
+            rows.add(restRow(Lang.format(text(Rez.Strings.LastTime), [set[Lift.SET_LAST]]), "", 0.0, [Graphics.FONT_XTINY], mDim));
         }
-        var step = dc.getFontHeight(Graphics.FONT_XTINY).toFloat() / mSize;
         for (var i = lift.index + 1; i < lift.sets.size() && i <= lift.index + 3; i++) {
-            if (y + step / 2 > 0.92) { break; }
             var after = lift.sets[i] as Array;
             var same = after[Lift.SET_EXERCISE] == (lift.sets[i - 1] as Array)[Lift.SET_EXERCISE];
-            line(dc, y, same ? "" : after[Lift.SET_NAME] as String, later(after, same), [Graphics.FONT_XTINY], mDim);
-            y += step;
+            rows.add(restRow(same ? "" : after[Lift.SET_NAME] as String, later(after, same), 0.0, [Graphics.FONT_XTINY], mDim));
         }
+        return rows;
+    }
+
+    function restRow(value as String, keep as String, at as Float, fonts as Array, colour as Number) as Array {
+        return [value, keep, at, fonts, colour];
+    }
+
+    // The text the NextSet format puts before and after the set's name, in the field's language.
+    // Both are empty when the format has no name in it.
+    function nextAround() as Array {
+        var format = text(Rez.Strings.NextSet);
+        var at = format.find("$1$");
+        if (at == null) { return ["", ""]; }
+        return [format.substring(0, at), format.substring(at + 3, format.length())];
+    }
+
+    // The rest lines under the clock, each band as tall as its first font, so a line drawn in a
+    // smaller font still clears its neighbours. A band that would pass 92 % of the face is dropped
+    // with the bands after it, which keeps the foot of the face clear of the ring. Returns the
+    // centre of each band that is kept.
+    static function restStack(size as Number, clockHeight as Number, heights as Array) as Array {
+        return stack(size, (size * 0.38).toNumber() + clockHeight / 2, heights);
+    }
+
+    // The same, from the foot of the line above, at `edge`.
+    static function stack(size as Number, start as Number, heights as Array) as Array {
+        var gap = size / 50;
+        var edge = start;
+        var bottom = size * 92 / 100;
+        var centres = [];
+        for (var i = 0; i < heights.size(); i++) {
+            var height = heights[i] as Number;
+            var top = edge + gap;
+            if (top + height > bottom) { break; }
+            centres.add(top + height / 2);
+            edge = top + height;
+        }
+        return centres;
     }
 
     function drawShared(dc as Dc, field as LiftField, now as Number) as Void {
@@ -129,8 +241,10 @@ class Face {
         var text2 = null;
         var keep = "";
         var colour = mFront;
-        if (!lift.hasPlan()) {
-            text1 = text(Rez.Strings.Waiting);
+        if (!lift.live()) {
+            text1 = text(waitingText(field.mStarts, field.mOver, now));
+        } else if (lift.finished() && lift.doneCount() == 0) {
+            text1 = text(Rez.Strings.NoSets);
         } else if (lift.finished()) {
             text1 = text(Rez.Strings.AllDone);
         } else if (lift.resting) {
@@ -155,20 +269,20 @@ class Face {
         }
     }
 
-    // Elapsed time and heart rate, or heart rate alone, centred in one row.
-    function status(dc as Dc, field as LiftField, at as Float, withTime as Boolean) as Void {
+    // A head before the heart rate, the elapsed time or the rest's word, and the heart rate, centred
+    // in one row. A head of "" leaves the heart rate alone.
+    function status(dc as Dc, field as LiftField, at as Float, head as String) as Void {
         var font = Graphics.FONT_TINY;
         var y = (mSize * at).toNumber();
-        var timeText = withTime ? clock(field.mElapsedMs / 1000) : "";
         var bpm = field.mHeartRate > 0 ? field.mHeartRate.toString() : "--";
         var heart = dc.getFontHeight(font) * 6 / 10;
-        var gap = withTime ? heart : 0;
-        var width = dc.getTextWidthInPixels(timeText, font) + gap + heart + 4 + dc.getTextWidthInPixels(bpm, font);
+        var gap = head.length() > 0 ? heart : 0;
+        var width = dc.getTextWidthInPixels(head, font) + gap + heart + 4 + dc.getTextWidthInPixels(bpm, font);
         var x = (mSize - width) / 2;
         dc.setColor(mFront, Graphics.COLOR_TRANSPARENT);
-        if (withTime) {
-            dc.drawText(x, y, font, timeText, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
-            x += dc.getTextWidthInPixels(timeText, font) + gap;
+        if (head.length() > 0) {
+            dc.drawText(x, y, font, head, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
+            x += dc.getTextWidthInPixels(head, font) + gap;
         }
         heartMark(dc, x + heart / 2, y, heart);
         dc.setColor(mFront, Graphics.COLOR_TRANSPARENT);
@@ -256,11 +370,14 @@ class Face {
     // One centred line at a height of the round face, within the width the face has there.
     function line(dc as Dc, at as Float, value as String, keep as String, fonts as Array, colour as Number) as Void {
         var y = (mSize * at).toNumber();
+        boxed(dc, mSize / 2, y, value, keep, fonts, roomAt(dc, y, fonts[0]), colour);
+    }
+
+    // The width a line centred at y may fill: the chord of the face there, less the ring and a margin.
+    function roomAt(dc as Dc, y as Number, font as Graphics.FontType) as Number {
         var c = mSize / 2;
-        var half = dc.getFontHeight(fonts[0]) / 2;
-        var far = (y - c).abs() + half;
-        var room = far >= c ? 0 : (2 * Math.sqrt(c * c - far * far)).toNumber() - 2 * mPen - mSize / 25;
-        boxed(dc, c, y, value, keep, fonts, room, colour);
+        var far = (y - c).abs() + dc.getFontHeight(font) / 2;
+        return far >= c ? 0 : (2 * Math.sqrt(c * c - far * far)).toNumber() - 2 * mPen - mSize / 25;
     }
 
     // A long text shortens before it shrinks: each font is tried whole, then with `value` cut to

@@ -410,6 +410,28 @@ describe('the map tab over its library read', () => {
       expect(view.queryByTestId('map-filter-date-button')).toBeNull();
     });
 
+    it.each(['map-sheet-credit-drag', 'map-sheet-detail-drag'])(
+      'raises the sheet on a drag from the %s',
+      async (dragId) => {
+        const view = await renderMeasured();
+        const lowered = sheetHeight(view);
+        const drag = createGestureController(dragId);
+        act(() => {
+          drag.begin();
+          drag.activate({ translationY: -500 });
+          drag.update({ translationY: -500 });
+        });
+        await act(async () => {
+          drag.end({ translationY: -500, velocityY: 0 });
+        });
+        act(() => advanceAnimationByTime(400));
+        expect(sheetHeight(view)).toBe(lowered + 200);
+        expect(view.getByTestId('map-filter-handle').props.accessibilityState).toEqual({
+          expanded: true,
+        });
+      }
+    );
+
     it('returns to the lowered stop after a short slow drag', async () => {
       const view = await renderMeasured();
       const lowered = sheetHeight(view);
@@ -1074,6 +1096,37 @@ describe('the map tab over its library read', () => {
       );
       expect(view.queryByText('mapScreen.emptyShowAllTime')).toBeNull();
       expect(view.getByText('mapScreen.emptyNoActivitiesAllTimeHint')).toBeTruthy();
+    });
+
+    it('offers the whole library over a custom range from the default period, and no history download', async () => {
+      mockUseMap.mockReturnValue(read(emptyBecause(FfiMapEmptyReason_Tags.NoActivities)));
+      const view = await renderStaged(mapScreen());
+      await fireEvent.press(view.getByTestId('map-filter-handle'));
+      await release('onRange', { oldest: '2026-03-12', newest: '2026-06-04' });
+
+      const pill = within(view.getByTestId('map-empty-state'));
+      expect(pill.getByText('mapScreen.emptyShowAllTime')).toBeTruthy();
+      expect(pill.queryByText('mapScreen.expandRange')).toBeNull();
+    });
+
+    it('drops a custom range when the empty map offers the whole library', async () => {
+      mockUseMap.mockReturnValue(read(emptyBecause(FfiMapEmptyReason_Tags.NoActivities)));
+      const view = await renderStaged(mapScreen());
+      await choosePeriod(view, 'period.long.1m');
+      await fireEvent.press(view.getByTestId('map-filter-handle'));
+      await release('onRange', { oldest: '2026-03-12', newest: '2026-06-04' });
+      expect(mockUseMap).toHaveBeenLastCalledWith(
+        expect.objectContaining({ startDate: new Date(Date.UTC(2026, 2, 12)) })
+      );
+
+      await fireEvent.press(view.getByText('mapScreen.emptyShowAllTime'));
+      expect(mockUseMap).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          startDate: getPeriodStart('all', mockPinnedNow),
+          endDate: new Date('2099-12-31'),
+        })
+      );
+      expect(mockSliders.props.range).toBeNull();
     });
 
     it('clears the filters that hide every track', async () => {

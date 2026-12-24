@@ -120,7 +120,8 @@ function session(
   state: State,
   held: boolean,
   view: SyncView,
-  queries: Session['queries']
+  queries: Session['queries'],
+  over: Partial<Session> = {}
 ): Session {
   const snapshot: Snapshot = {
     state,
@@ -147,18 +148,21 @@ function session(
     retry: () => {},
     keepsCopy: async () => true,
     linkSettings: async () => ({ direct: true, directOnly: false, address: null }),
+    keptAddresses: async () => [],
+    setLinkSettings: async () => 'saved',
     queries,
     connectionFacts: async () => null,
+    ...over,
   } as unknown as Session;
 }
 
-async function mount(state: State, held: boolean, view: SyncView) {
+async function mount(state: State, held: boolean, view: SyncView, over: Partial<Session> = {}) {
   location.hash = '#/no-such-page';
   const phone = fakePhone(() => ({}));
   await act(async () =>
     renderConnect(
       <QueryProvider client={phone.queries}>
-        <App session={session(state, held, view, phone.queries)} onLanguage={() => {}} />
+        <App session={session(state, held, view, phone.queries, over)} onLanguage={() => {}} />
       </QueryProvider>
     )
   );
@@ -319,10 +323,15 @@ function mountComposition(phone: ReturnType<typeof phoneRefusing>) {
 afterAll(settleVariants);
 
 describe('connectHeldCopy', () => {
+  const realFetch = globalThis.fetch;
   beforeAll(() => {
+    globalThis.fetch = jest.fn(async () => ({ ok: false })) as unknown as typeof fetch;
     useVariant('../../../web/connect/pages/index', 0);
     useVariant('../../../web/connect/syncLabelChunk', 0);
     useVariant('react-i18next', 0);
+  });
+  afterAll(() => {
+    globalThis.fetch = realFetch;
   });
 
   /**
@@ -343,6 +352,143 @@ describe('connectHeldCopy', () => {
       expect(document.getElementById('needs-phone')?.textContent).toBe(
         'connectPage.sync.needsPhoneWrite'
       );
+    });
+  });
+
+  describe('a phone that does not answer', () => {
+    const unreachable = {
+      name: 'waiting',
+      attempt: 3,
+      long: false,
+      unreachable: true,
+    } as unknown as State;
+
+    /**
+     * Scenario: the link has tried the phone and it did not answer, with nothing held.
+     * Expected behaviour: the banner is followed by the address field the settings hold, so
+     * the athlete can type where the phone answers; saving it goes through the pane's one save
+     * path and then dials at once instead of waiting out the retry.
+     */
+    it('offers the phone address field and dials at once when one is saved', async () => {
+      const retry = jest.fn();
+      const setLinkSettings = jest.fn(async () => 'saved' as const);
+      await mount(unreachable, false, NO_COPY, { retry, setLinkSettings } as never);
+
+      const field = await waitFor(() => {
+        const found = document.querySelector<HTMLInputElement>('#link-address');
+        expect(found).not.toBeNull();
+        return found as HTMLInputElement;
+      });
+      expect(field.closest('details')?.open).toBe(true);
+
+      await act(async () => {
+        fireEvent.change(field, { target: { value: '203.0.113.5:29170' } });
+      });
+      await act(async () => {
+        fireEvent.submit(field.closest('form') as HTMLFormElement);
+      });
+
+      expect(setLinkSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ address: '203.0.113.5:29170' })
+      );
+      await waitFor(() => expect(retry).toHaveBeenCalledTimes(1));
+    });
+
+    it('does not dial when the address is refused', async () => {
+      const retry = jest.fn();
+      const setLinkSettings = jest.fn(async () => 'badAddress' as const);
+      await mount(unreachable, false, NO_COPY, { retry, setLinkSettings } as never);
+      const field = await waitFor(() => {
+        const found = document.querySelector<HTMLInputElement>('#link-address');
+        expect(found).not.toBeNull();
+        return found as HTMLInputElement;
+      });
+      await act(async () => {
+        fireEvent.change(field, { target: { value: 'nonsense' } });
+        fireEvent.submit(field.closest('form') as HTMLFormElement);
+      });
+      expect(retry).not.toHaveBeenCalled();
+    });
+
+    /**
+     * Scenario: the athlete is typing an address while the retry timer fires and the link dials the
+     * kept address, then falls back to waiting.
+     * Expected behaviour: the field stays mounted through the dial and keeps the typed text.
+     */
+    it('keeps the address field and its text through a direct retry', async () => {
+      const phone = fakePhone(() => ({}));
+      const base = session(waiting, false, NO_COPY, phone.queries);
+      let current = base.get();
+      const listeners = new Set<() => void>();
+      const move = (state: State) => {
+        current = { ...current, state };
+        act(() => listeners.forEach((listen) => listen()));
+      };
+      const stepped = {
+        ...base,
+        subscribe: (listen: () => void) => {
+          listeners.add(listen);
+          return () => listeners.delete(listen);
+        },
+        get: () => current,
+      } as Session;
+      await act(async () =>
+        renderConnect(
+          <QueryProvider client={phone.queries}>
+            <App session={stepped} onLanguage={() => {}} />
+          </QueryProvider>
+        )
+      );
+      const field = await waitFor(() => {
+        const found = document.querySelector<HTMLInputElement>('#link-address');
+        expect(found).not.toBeNull();
+        return found as HTMLInputElement;
+      });
+      await act(async () => {
+        fireEvent.change(field, { target: { value: '203.0.113.5:29170' } });
+      });
+
+      move({
+        name: 'connecting',
+        phone: 'p',
+        attempt: 1,
+        direct: 'first',
+      } as unknown as State);
+      expect(document.querySelector('#link-address')).toBe(field);
+
+      move({ ...waiting, attempt: 2, route: 'direct' } as unknown as State);
+      expect(document.querySelector<HTMLInputElement>('#link-address')?.value).toBe(
+        '203.0.113.5:29170'
+      );
+    });
+
+    it('draws no address field over a held copy, where there is no banner', async () => {
+      await mount(unreachable, true, sync({ asOf: Date.now() - 60_000 }));
+      await waitFor(() => expect(document.getElementById('not-found')).not.toBeNull());
+      expect(document.getElementById('link-address')).toBeNull();
+    });
+  });
+
+  describe('a held page while the phone is away', () => {
+    it('keeps the sidebar and the page live, so the athlete can move through the copy', async () => {
+      await mount(waiting, true, sync({ asOf: Date.now() - 60_000 }));
+      await waitFor(() => expect(document.getElementById('not-found')).not.toBeNull());
+
+      const sidebar = document.querySelector('.sidebar-slot');
+      const body = document.querySelector('.page-body');
+      expect(sidebar?.hasAttribute('inert')).toBe(false);
+      expect(body?.hasAttribute('inert')).toBe(false);
+
+      const link = sidebar?.querySelector<HTMLAnchorElement>('a[href="#/routes"]');
+      expect(link).not.toBeNull();
+      fireEvent.click(link as HTMLAnchorElement);
+      await waitFor(() => expect(location.hash).toBe('#/routes'));
+    });
+
+    it('keeps the sidebar inert while a link is made with nothing held', async () => {
+      await mount(waiting, false, NO_COPY);
+      expect(document.querySelector('.sidebar-slot')?.hasAttribute('inert')).toBe(true);
+      expect(document.getElementById('link-banner')).not.toBeNull();
     });
   });
 
@@ -414,15 +560,13 @@ describe('the pairing code on its canvas', () => {
 
   beforeEach(() => {
     filled = [];
-    getContext = jest
-      .spyOn(HTMLCanvasElement.prototype, 'getContext')
-      .mockImplementation(
-        () =>
-          ({
-            fillStyle: '',
-            fillRect: (x: number, y: number, w: number, h: number) => filled.push({ x, y, w, h }),
-          }) as never
-      );
+    getContext = jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      () =>
+        ({
+          fillStyle: '',
+          fillRect: (x: number, y: number, w: number, h: number) => filled.push({ x, y, w, h }),
+        }) as never
+    );
   });
   afterEach(() => getContext.mockRestore());
 

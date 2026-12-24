@@ -177,3 +177,69 @@ fn test_replay_snapshot_runs_while_engine_lock_is_held() {
     worker.join().expect("worker");
     assert!(finished.is_ok(), "replay waited for the engine lock");
 }
+
+const ARRIVING: usize = 3 * crate::persistence::sections::track_pool::CHUNK_SIZE;
+const ARRIVAL_POINTS: usize = 3_000;
+
+fn long_line() -> Vec<GpsPoint> {
+    (0..ARRIVAL_POINTS)
+        .map(|index| GpsPoint::new(47.0 + index as f64 * 0.000_001_3, 7.0))
+        .collect()
+}
+
+#[test]
+fn test_replay_step_holds_a_chunk_of_arrival_tracks_not_the_library() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    engine
+        .add_activity("seed".into(), long_line(), "Ride".into())
+        .expect("seed");
+    let rides: Vec<String> = (0..ARRIVING).map(|ride| format!("r{ride:04}")).collect();
+    for id in &rides {
+        engine
+            .add_activity(id.clone(), long_line(), "Ride".into())
+            .expect("ride");
+    }
+    // The cut names only the seed as a member and counts a pass for every
+    // other ride, so the step has to read each arrival's track to fold it in.
+    let mut counted = cut(47.0, &["seed"]);
+    counted.activity_portions = rides
+        .iter()
+        .map(|id| tracematch::SectionPortion {
+            activity_id: id.clone(),
+            start_index: 0,
+            end_index: 39,
+            distance_meters: 440.0,
+            direction: tracematch::Direction::Same,
+        })
+        .collect();
+    let replay = SectionReplay::new(vec![
+        ReplayStep {
+            arrival: Arrival::Activity("seed".into()),
+            changed: vec![("line", Some(vec![cut(47.0, &["seed"])]))],
+        },
+        ReplayStep {
+            arrival: Arrival::Unseen,
+            changed: vec![("line", Some(vec![counted]))],
+        },
+    ]);
+    let mut identity = engine.identity.clone();
+
+    let (applied, peak) = crate::test_alloc::peak_live_during(|| {
+        engine
+            .section_identity_apply_into(&mut identity, replay)
+            .expect("replay")
+    });
+
+    let one_chunk = crate::persistence::sections::track_pool::CHUNK_SIZE
+        * ARRIVAL_POINTS
+        * std::mem::size_of::<GpsPoint>();
+    assert!(
+        2 * peak < 3 * one_chunk,
+        "the step held {peak} bytes live, against {one_chunk} for one chunk of tracks"
+    );
+
+    let mut expected = vec!["seed".to_string()];
+    expected.extend(rides);
+    let members: Vec<&Vec<String>> = applied.visible.iter().map(|s| &s.activity_ids).collect();
+    assert_eq!(members, vec![&expected], "members arrive in id order");
+}

@@ -31,6 +31,7 @@ import { join, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadAll } from 'js-yaml';
 
+import { landingMode } from './lib/baselineRatchet.mjs';
 import { treeView } from './lib/indexedSources.mjs';
 import { guardRoot } from './lib/guardArgs.mjs';
 
@@ -104,6 +105,10 @@ export function collectTestIds(files) {
       literals.add(m[1] ?? m[2]);
     }
 
+    // A local the component hands to its `testID`: `const id = \`row-${entry.id}\``.
+    const localId = /\bconst\s+(?:id|testId|testID|\w+TestI[dD])\s*=\s*`([^`]+)`/g;
+    for (const m of source.matchAll(localId)) readTemplate(m[1], file);
+
     // A templated `testID: \`row-${option.id}\`` in an options object, which a
     // row component hands to each control it draws.
     for (const m of source.matchAll(/\b\w*[Tt]estID:\s*`([^`]+)`/g)) readTemplate(m[1], file);
@@ -135,7 +140,85 @@ export function collectTestIds(files) {
     }
   }
 
+  composedIds(files, tree, literals, (template, file) => readTemplate(template, file));
+
   return { literals, patterns, unreadable };
+}
+
+/**
+ * The `{ name, given, passed }` of each JSX element in a file that carries a `testID`: the
+ * component it draws, the literal id it is given, and whether it hands on its own `testID` prop.
+ * Only attributes of the element itself are read, not those of an element inside a prop.
+ */
+export function testIdElements(source) {
+  const found = [];
+  for (const open of source.matchAll(/<([A-Z]\w*)\b/g)) {
+    let depth = 0;
+    let given;
+    let passed = false;
+    for (let i = open.index + open[0].length; i < source.length; i += 1) {
+      const c = source[i];
+      if (depth === 0 && c === '>') break;
+      if (depth === 0 && source.startsWith('testID=', i) && /\s/.test(source[i - 1] ?? '')) {
+        const value = source.slice(i + 7);
+        const literal = /^"([^"]+)"/.exec(value);
+        if (literal) given = literal[1];
+        else if (/^\{\s*testID\s*\}/.test(value)) passed = true;
+      }
+      if (c === '"' || c === "'" || c === '`') {
+        const end = source.indexOf(c, i + 1);
+        if (end === -1) break;
+        i = end;
+      } else if (c === '{') depth += 1;
+      else if (c === '}') depth -= 1;
+    }
+    if (given !== undefined || passed) found.push({ name: open[1], given, passed });
+  }
+  return found;
+}
+
+/**
+ * A component that builds its ids from the `testID` it is given, `${testID}-allow`, produces the
+ * ids of every id passed to it, directly or through a component that hands its own `testID` on.
+ * Each such id is resolved against the templates the component holds.
+ */
+function composedIds(files, tree, literals, readTemplate) {
+  const nameOf = (file) => file.slice(file.lastIndexOf('/') + 1).replace(/\.\w+$/, '');
+  const templates = new Map();
+  const given = new Map();
+  const handsOn = new Map();
+  for (const file of files) {
+    const own = nameOf(file);
+    const source = tree.text(file);
+    const found = [...source.matchAll(/`(\$\{testID\}[^`]*)`/g)].map((m) => m[1]);
+    if (found.length > 0) templates.set(own, { file, found: [...new Set(found)] });
+    for (const element of testIdElements(source)) {
+      if (element.given !== undefined) {
+        given.set(element.name, (given.get(element.name) ?? new Set()).add(element.given));
+      }
+      if (element.passed) {
+        handsOn.set(element.name, (handsOn.get(element.name) ?? new Set()).add(own));
+      }
+    }
+  }
+  const idsOf = (name, seen = new Set()) => {
+    if (seen.has(name)) return new Set();
+    seen.add(name);
+    const ids = new Set(given.get(name));
+    for (const from of handsOn.get(name) ?? []) {
+      for (const id of idsOf(from, seen)) ids.add(id);
+    }
+    return ids;
+  };
+  for (const [name, { file, found }] of templates) {
+    for (const id of idsOf(name)) {
+      for (const template of found) {
+        const expanded = id + template.slice('${testID}'.length);
+        if (expanded.includes('${')) readTemplate(expanded, file);
+        else literals.add(expanded);
+      }
+    }
+  }
 }
 
 /** A template that opens with a `testIDPrefix` interpolation and a `-` suffix. */
@@ -268,6 +351,11 @@ export function collectFlowIds(files) {
  */
 export const PLATFORM_IDS = new Set(['BackButton', 'Toolbar']);
 
+/** An id inside the operating system's own dialogs, which no component of ours renders. */
+export function isPlatformDialogId(id) {
+  return id.startsWith('android:id/') || id.startsWith('com.android.');
+}
+
 export function resolvesInTree(id, rendered) {
   const { literals, patterns } = rendered;
   if (PLATFORM_IDS.has(id) || literals.has(id) || patterns.some((p) => p.pattern.test(id)))
@@ -378,7 +466,7 @@ function main() {
 
   // The OS draws its own dialogs, so an id in the platform's namespace is not ours to render.
   const unresolved = [...asserted.keys()]
-    .filter((id) => !id.startsWith('android:id/') && !resolvesInTree(id, rendered))
+    .filter((id) => !isPlatformDialogId(id) && !resolvesInTree(id, rendered))
     .sort();
 
   const baseline = existsSync(BASELINE_FILE)
@@ -395,6 +483,15 @@ function main() {
   const added = unresolved.filter((id) => !allowed.has(id));
   const beaten = [...allowed].filter((id) => !unresolved.includes(id)).sort();
 
+  if (process.argv.includes('--lower')) {
+    if (beaten.length > 0) {
+      const kept = (baseline.unresolved ?? []).filter((id) => unresolved.includes(id));
+      writeFileSync(BASELINE_FILE, `${JSON.stringify({ unresolved: kept }, null, 2)}\n`);
+      console.log(`${BASELINE_FILE}\tmaestro-ids`);
+    }
+    return;
+  }
+
   if (added.length > 0) {
     console.error('A Maestro flow asserts an id the tree does not render:');
     for (const id of added) {
@@ -406,7 +503,9 @@ function main() {
     process.exit(1);
   }
 
-  if (beaten.length > 0) {
+  if (beaten.length > 0 && landingMode()) {
+    console.log(`${beaten.length} baseline ids now render, to be dropped at landing.`);
+  } else if (beaten.length > 0) {
     console.error('Ids the baseline still lists that the tree now renders. Delete them:');
     for (const id of beaten) console.error(`  ${id}`);
     console.error(`\nFrom ${relative(ROOT, BASELINE_FILE)}, or the ground is given back.`);

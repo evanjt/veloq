@@ -1,12 +1,16 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { WhatsNewModal } from '@/features/settings/components/whatsNew/WhatsNewModal';
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
+import { FfiBackupScope, settings } from 'veloqrs';
 import { MapPreferencesProvider } from '@/features/settings/stores/MapPreferencesContext';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { StyleSheet, Modal } from 'react-native';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { advanceAnimationByTime } from '@/__tests__/__shared__/reanimatedJest';
 
+jest.mock('@/features/settings/hooks/useGarminSignInUseful', () => ({
+  useGarminSignInUseful: () => true,
+}));
 jest.mock('@/features/settings/hooks/useGarminOffer', () =>
   require('@/__tests__/__shared__/moduleVariants').variants(
     '@/features/settings/hooks/useGarminOffer',
@@ -45,7 +49,12 @@ jest.mock('@/features/settings/components/whatsNew/WhatsNewSlide', () =>
       () => {
         const { Text: PaperText } = jest.requireActual('react-native-paper');
         return {
-          WhatsNewSlide: ({ title }: { title: string }) => <PaperText>{title}</PaperText>,
+          WhatsNewSlide: ({ title, body }: { title: string; body: string }) => (
+            <>
+              <PaperText>{title}</PaperText>
+              <PaperText>{body}</PaperText>
+            </>
+          ),
         };
       },
     ]
@@ -143,6 +152,7 @@ jest.mock('@/features/settings/components/whatsNew/slides', () =>
           getTutorialSlidesFor: () => slides,
           getSlidesSince: () => [],
           slideHolds: () => true,
+          slideBodyKey: (slide: { bodyKey: string }) => slide.bodyKey,
         };
       },
     ]
@@ -289,8 +299,8 @@ describe('WhatsNewModal', () => {
           fireEvent.press(screen.getByTestId('whats-new-next'));
         }
         expect(screen.getByTestId('whats-new-done')).toBeTruthy();
-        expect(screen.getAllByText('whatsNew.v050.courseTitle').length).toBeGreaterThan(0);
-        expect(screen.getByTestId('tour-release-picture')).toBeTruthy();
+        expect(screen.getAllByText('whatsNew.v050.changesTitle').length).toBeGreaterThan(0);
+        expect(screen.getByTestId('tour-changes-050-picture')).toBeTruthy();
       });
 
       it('sizes the pager to its pages, since the slide area has no height of its own', () => {
@@ -346,7 +356,54 @@ describe('WhatsNewModal', () => {
         useWhatsNewStore.getState().startTour('whatsNew');
         render(tourTree());
         expect(screen.queryByText('whatsNew.v050.backupKeyTitle')).toBeNull();
-        expect(screen.getAllByText('whatsNew.v050.garminSignInTitle').length).toBeGreaterThan(0);
+        expect(
+          screen.getAllByText('whatsNew.v050.garminSignInTitle', { includeHiddenElements: true })
+            .length
+        ).toBeGreaterThan(0);
+      });
+    });
+
+    describe('the backup slide line', () => {
+      const BACKUP_LINES = [
+        'whatsNew.v030.backupBodyOn',
+        'whatsNew.v030.backupBodyOff',
+        'whatsNew.v030.backupBodyActivities',
+        'whatsNew.v030.backupBodyWellness',
+      ];
+
+      beforeEach(() => {
+        useVariant('@/features/settings/components/whatsNew/WhatsNewSlide', 2);
+        useAuthStore.setState({ isAuthenticated: true, isDemoMode: false });
+        useWhatsNewStore.setState({ isLoaded: true, lastSeenVersion: null, tourState: null });
+        jest.mocked(settings.getBackupScopes).mockReturnValue([]);
+      });
+
+      /**
+       * Scenario: an iPhone athlete with nothing turned on in Backup opens the tour. Automatic
+       * backup carries the section names, edits and settings only.
+       *
+       * Expected behaviour: the backup slide draws the line for what this install carries, and
+       * no other. With nothing on, the line says activities and wellness are left out, so it never
+       * promises a library the athlete has not turned on.
+       */
+      it.each([
+        ['nothing turned on', [], 'whatsNew.v030.backupBodyOff'],
+        ['activities only', [FfiBackupScope.Activity], 'whatsNew.v030.backupBodyActivities'],
+        ['wellness only', [FfiBackupScope.Wellness], 'whatsNew.v030.backupBodyWellness'],
+        [
+          'both turned on',
+          [FfiBackupScope.Activity, FfiBackupScope.Wellness],
+          'whatsNew.v030.backupBodyOn',
+        ],
+      ])('draws the line for %s, and only that line', (_, scopes, expected) => {
+        jest.mocked(settings.getBackupScopes).mockReturnValue(scopes);
+        useWhatsNewStore.getState().startTour('tutorial', ['backup']);
+        render(tourTree());
+
+        expect(screen.getByText(expected)).toBeTruthy();
+        for (const line of BACKUP_LINES.filter((key) => key !== expected)) {
+          expect(screen.queryByText(line)).toBeNull();
+        }
       });
     });
   });

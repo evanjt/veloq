@@ -2,7 +2,6 @@ import { useCallback, useMemo, useState } from 'react';
 import {
   fitness,
   RangeCoverage,
-  type FfiFitnessSourceChange,
   type FfiLayoutBlock,
   type FitnessScreenData,
   type SpanThresholdPaces,
@@ -49,20 +48,10 @@ interface FitnessParts {
   decouplingBySpan: ReadonlyMap<number, DecouplingSource>;
   /** Every activity of the longest span, oldest first, for the day a press on the grid picks. */
   loadDots: DayActivity[];
-  /** The imported rides the server does not serve whose load fitness holds, zero without a read. */
-  countedImports: number;
-  /** The rides of the longest span Veloq scored, zero without a read. */
-  veloqScoredRides: number;
   /** Rides of the longest span intervals.icu served the figures of */
   servedRides: number;
-  /** The imported rides no figures cover, zero without a read. */
-  uncountedImports: number;
-  /** Whether the figures switch is off in a library with no intervals.icu figures, so the empty plot is the switch's doing. */
-  figuresWithheld: boolean;
   /** Whether a best effort is new since the athlete last opened the best-efforts page. */
   hasNewBestEfforts: boolean;
-  /** The recent days whose fitness moved to intervals.icu's figures, until acknowledged. */
-  fitnessSourceChange: FfiFitnessSourceChange | undefined;
 }
 
 /** What the fitness tab paints with that stays fixed while it is mounted. */
@@ -90,13 +79,8 @@ const NO_FITNESS_PARTS: FitnessParts = {
   runningLthr: null,
   decouplingBySpan: new Map(),
   loadDots: [],
-  countedImports: 0,
-  veloqScoredRides: 0,
   servedRides: 0,
-  uncountedImports: 0,
-  figuresWithheld: false,
   hasNewBestEfforts: false,
-  fitnessSourceChange: undefined,
 };
 
 function fitnessPartsView(read: FitnessScreenData): FitnessParts {
@@ -135,13 +119,8 @@ function fitnessPartsView(read: FitnessScreenData): FitnessParts {
           : []
       )
     ),
-    countedImports: read.countedImports,
-    veloqScoredRides: read.veloqScoredRides,
     servedRides: read.servedRides,
-    uncountedImports: read.uncountedImports,
-    figuresWithheld: read.figuresWithheld,
     hasNewBestEfforts: read.hasNewBestEfforts,
-    fitnessSourceChange: read.fitnessSourceChange,
     loadDots: read.loadDots.map((dot) => ({
       id: dot.activityId,
       name: dot.name,

@@ -48,6 +48,12 @@ pub fn civil_from_days(days: i64) -> (i64, i64, i64) {
     (year, month, day)
 }
 
+/// Whether a day sits in another calendar year than the day `on`, both day
+/// counts since 1970-01-01. The one rule every reader of a date shares.
+pub fn year_differs(day: i64, on: i64) -> bool {
+    civil_from_days(day).0 != civil_from_days(on).0
+}
+
 /// The `YYYY-MM-DD` day a wall-clock second falls on.
 pub fn day_of(wall: i64) -> String {
     let (year, month, day) = civil_from_days(wall.div_euclid(DAY));

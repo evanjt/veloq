@@ -358,7 +358,10 @@ export function getAvailableCharts(
       }
     } else if (config.streamKey) {
       // Fallback to streamKey check
-      const data = streams[config.streamKey as Exclude<keyof ActivityStreams, 'noElevation'>];
+      const data =
+        streams[
+          config.streamKey as Exclude<keyof ActivityStreams, 'noElevation' | 'elevationOwed'>
+        ];
       if (data && data.length > 0) {
         available.push(config);
       }

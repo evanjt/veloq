@@ -159,7 +159,28 @@ export type WebdavTestOutcome =
   | { kind: 'unauthorised' }
   | { kind: 'methodNotAllowed' }
   | { kind: 'status'; code: number }
+  | { kind: 'certificate' }
   | { kind: 'transport' };
+
+/**
+ * The platform's wording of a TLS handshake it refused over the server's
+ * certificate: an issuer the phone does not trust, a name that does not match,
+ * or a certificate out of date. Android names the Java exception, and iOS gives
+ * the system's description, which reads this way in English only, so on iOS in
+ * another language a certificate failure stays a connection failure.
+ */
+const CERTIFICATE_FAILURE =
+  /certificate|CertPathValidator|SSLPeerUnverified|trust anchor for certification path/i;
+
+/** Whether a rejected request failed on the server's certificate rather than on reaching it. */
+function isCertificateFailure(error: unknown): boolean {
+  return error instanceof Error && CERTIFICATE_FAILURE.test(error.message);
+}
+
+/** A request that never reached the server, as the kind the test reports. */
+function unreachedOutcome(error: unknown): WebdavTestOutcome {
+  return { kind: isCertificateFailure(error) ? 'certificate' : 'transport' };
+}
 
 /** A PROPFIND on the directory at `url`, with the headers given, at the interactive ceiling. */
 async function propfindAt(url: string, headers: Record<string, string>): Promise<Response> {
@@ -176,25 +197,21 @@ async function propfindAt(url: string, headers: Record<string, string>): Promise
 
 /**
  * Whether an https address answers as WebDAV to a PROPFIND that carries no
- * credential. A WebDAV server asks for one with 401, or accepts the request with
- * 207. Any other answer, or none, means the password is not sent to it.
+ * credential, as null when it does, else the outcome to report. A WebDAV server
+ * asks for one with 401, or accepts the request with 207. Any other answer, or
+ * none, means the password is not sent to it.
  */
-async function answersAsWebdav(url: string): Promise<boolean> {
+async function probeWebdav(url: string): Promise<WebdavTestOutcome | null> {
   try {
     const res = await propfindAt(url, {});
-    return res.status === 401 || res.status === 207;
-  } catch {
-    return false;
+    return res.status === 401 || res.status === 207 ? null : { kind: 'transport' };
+  } catch (error) {
+    return unreachedOutcome(error);
   }
 }
 
 /** One candidate address tried with the credentials given. */
-async function testAddress(
-  url: string,
-  config: WebdavConfig,
-  gated: boolean
-): Promise<WebdavTestOutcome> {
-  if (gated && !(await answersAsWebdav(url))) return { kind: 'transport' };
+async function testAddress(url: string, config: WebdavConfig): Promise<WebdavTestOutcome> {
   try {
     const res = await propfindAt(url, authHeaders(config.username, config.password));
     if (res.status === 207 || res.ok) {
@@ -205,7 +222,7 @@ async function testAddress(
     return { kind: 'status', code: res.status };
   } catch (e) {
     log.warn('connection test failed', e instanceof Error ? e.message : e);
-    return { kind: 'transport' };
+    return unreachedOutcome(e);
   }
 }
 
@@ -228,9 +245,19 @@ export async function testWebdavConnection(candidate?: WebdavConfig): Promise<We
   let answer: WebdavTestOutcome = { kind: 'transport' };
   for (const [index, url] of candidates.entries()) {
     const gated = candidates.length > 1 && index === 0 && /^https:/i.test(url);
-    const outcome = await testAddress(url, config, gated);
+    let outcome: WebdavTestOutcome;
+    if (gated) {
+      const refused = await probeWebdav(url);
+      // A server that answered the probe as WebDAV has answered for this address: whatever it
+      // says to the credential is the outcome, and the password is never sent to the http form.
+      outcome = refused ?? (await testAddress(url, config));
+      if (!refused) return outcome;
+    } else {
+      outcome = await testAddress(url, config);
+    }
     if (outcome.kind === 'ok') return outcome;
-    // A server that answered beats a connection that failed, so the screen names the server's verdict.
+    // A server that answered, or a certificate it showed, beats a connection that failed,
+    // so the screen names what was found.
     if (outcome.kind !== 'transport' || answer.kind === 'transport') answer = outcome;
   }
   return answer;
@@ -243,22 +270,50 @@ export async function testWebdavConnection(candidate?: WebdavConfig): Promise<We
  * 207; nothing is sent over http, and a failed probe leaves the stored address as
  * it was. Returns the move made, or null.
  */
-export async function upgradeStoredHttpAddress(): Promise<{ from: string; to: string } | null> {
+export async function upgradeStoredHttpAddress(
+  options: { holdsBackups?: boolean } = {}
+): Promise<{ from: string; to: string } | null> {
   const config = getWebdavConfig();
   if (!config || webdavConfigProblem(config) || !isPlainHttp(config.url)) return null;
   const secure = webdavCandidates(config.url)[0];
   if (!secure || !/^https:/i.test(secure)) return null;
-  if (!(await answersAsWebdav(secure))) return null;
+  if (await probeWebdav(secure)) return null;
   try {
     const res = await propfindAt(secure, authHeaders(config.username, config.password));
     if (res.status !== 207) return null;
   } catch {
     return null;
   }
+  // The two addresses can be different shares. Backups were written at the stored address, so
+  // the https form is taken only when its own Veloq folder lists backups, which is read over
+  // https and never sends the password in the clear.
+  if (options.holdsBackups && !(await listsBackups(secure, config))) return null;
   // A run that began on a config another save has since replaced moves nothing.
   if (getWebdavConfig()?.url !== config.url) return null;
   await moveWebdavUrl(secure);
   return { from: config.url, to: secure };
+}
+
+/** Whether the Veloq folder at `base` lists at least one backup by name. */
+async function listsBackups(base: string, config: WebdavConfig): Promise<boolean> {
+  try {
+    const res = await request('List backups', joinUrl(base, REMOTE_DIR), {
+      method: 'PROPFIND',
+      headers: {
+        ...authHeaders(config.username, config.password),
+        Depth: '1',
+        'Content-Type': 'application/xml',
+      },
+      body: PROPFIND_BODY,
+    });
+    if (res.status !== 207 && !res.ok) return false;
+    return extractHrefs(res.body).some((href) => {
+      const name = href.replace(/\/+$/, '').split('/').pop() ?? '';
+      return backupNameTimestamp(decodeURIComponent(name)) !== null;
+    });
+  } catch {
+    return false;
+  }
 }
 
 async function downloadNamed(operation: string, name: string, destPath: string): Promise<void> {

@@ -13,7 +13,7 @@
 import * as FileSystem from 'expo-file-system/legacy';
 
 import { withAwakeDeadline } from '@/shared/async/awakeDeadline';
-import { openLibrary } from '@/shared/storage/routeDbLocation';
+import { openLibraryAsync } from '@/shared/storage/routeDbLocation';
 
 import { inBackupSlot } from './backup/backupSlot';
 import { CLEAR_SNAPSHOT_SUFFIX, clearDatabaseSidecars } from './backup/databaseSidecars';
@@ -42,7 +42,7 @@ const CLEAR_SNAPSHOT_TIMEOUT_MS = 5 * 60 * 1000;
 interface SnapshotEngine {
   writeClearSnapshot(destPath: string): Promise<void>;
   destroyEngine(): void;
-  initWithPath(path: string): boolean;
+  openWithPath(path: string): Promise<boolean>;
 }
 
 /**
@@ -78,7 +78,7 @@ export async function withDatabaseSnapshot<T>(
     result = await work();
   } catch (error) {
     // The engine holds the file the copy is about to overwrite, and
-    // `initWithPath` no-ops on an engine that is already open.
+    // `openWithPath` no-ops on an engine that is already open.
     try {
       engine.destroyEngine();
       // The snapshot is a standalone file from the online backup, so anything
@@ -100,7 +100,7 @@ export async function withDatabaseSnapshot<T>(
       );
     }
     try {
-      openLibrary(engine, dbPath);
+      await openLibraryAsync(engine, dbPath);
     } catch {
       // An engine that will not reopen needs a relaunch, not a second attempt.
     }

@@ -11,7 +11,11 @@ import {
 } from '../../../web/connect/pages/ActivityPage';
 import type { DetailData } from '../../../web/connect/activity';
 import type { ChartData } from '../../../web/connect/chart';
-import type { FfiActivityRecord } from '../../../web/connect/schema';
+import type {
+  FfiActivityRecord,
+  FfiExerciseSession,
+  FfiExerciseSet,
+} from '../../../web/connect/schema';
 import { ConfirmDialog, ToastProvider } from '../../../web/connect/ui';
 import { fakePhone } from '../__shared__/connectPhone';
 import { createWithKit as create } from '../__shared__/connectKit';
@@ -600,6 +604,7 @@ const RANGE_ANSWER = {
     averageSpeed: 7,
     pace: null,
     averageCadence: null,
+    cadenceUnit: 'rpm',
   },
 };
 
@@ -1422,6 +1427,66 @@ describe('connectPageActivityPage', () => {
       )!;
       await act(async () => head.props.onClick());
       expect(location.hash).toContain('sort-laps=power');
+    });
+
+    describe('the exercises tab', () => {
+      const SET: FfiExerciseSet = {
+        activityId: 'ride-3',
+        setOrder: 0,
+        exerciseCategory: 28,
+        exerciseName: 3,
+        displayName: 'Bench press',
+        setType: 0,
+        repetitions: 8,
+        weightKg: 60,
+        durationSecs: null,
+        startTime: null,
+        recordedDisplayName: null,
+        side: null,
+      };
+      const session = (phoneRecorded: boolean): FfiExerciseSession => ({
+        sets: [SET],
+        groups: [
+          {
+            name: 'Bench press',
+            exerciseCategory: 28,
+            sets: [SET],
+            bestSet: SET,
+            restSeconds: [],
+            hasReps: true,
+            hasWeight: true,
+            hasTime: false,
+            bestSetStandsOut: false,
+          },
+        ],
+        activeSetCount: 1,
+        exerciseCount: 1,
+        totalVolumeKg: 480,
+        totalDurationSecs: 0,
+        phoneRecorded,
+        uploaded: false,
+        replacementOwed: false,
+        replacementParked: null,
+      });
+      const buttonsNamed = (root: ReactTestRenderer, label: string) =>
+        hosts(root, 'button').filter((b) => textOf(b).includes(label));
+      const phoneLine = (root: ReactTestRenderer) =>
+        hosts(root, 'p').filter((p) => p.props.id === 'activity-exercises-phone');
+
+      it('offers no exercise change on a session recorded on the phone, and says its sets are edited there', async () => {
+        const root = await mountConnectPageActivityPage({ exercises: session(true) });
+        await openTab(root, 'exercises');
+        expect(buttonsNamed(root, 'connectPage.strength.changeExercise')).toHaveLength(0);
+        expect(phoneLine(root)).toHaveLength(1);
+        expect(textOf(phoneLine(root)[0]!)).toContain('connectPage.strength.recordedOnPhone');
+      });
+
+      it('offers the exercise change on a watch session and no phone line', async () => {
+        const root = await mountConnectPageActivityPage({ exercises: session(false) });
+        await openTab(root, 'exercises');
+        expect(buttonsNamed(root, 'connectPage.strength.changeExercise')).toHaveLength(1);
+        expect(phoneLine(root)).toHaveLength(0);
+      });
     });
   });
 

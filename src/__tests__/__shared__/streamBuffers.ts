@@ -42,5 +42,6 @@ export function streamBuffers(series: StreamSeries = {}): ActivityStreamBuffers 
     wbal: floats(series.wbal),
     gap: floats(series.gap),
     noElevation: false,
+    elevationOwed: false,
   };
 }

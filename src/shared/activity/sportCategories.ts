@@ -1,4 +1,4 @@
-import { sportFamilyColours, themePalette } from '@/theme';
+import { sportFamilyColours } from '@/theme';
 import type { MaterialIconName } from '@/shared/activity/activityUtils';
 import {
   SPORT_FAMILY_MEMBERS,
@@ -9,7 +9,7 @@ import {
 import { SPORT_FAMILY_ICONS } from './sportFamilyIcons';
 
 export type { SportFamily };
-export { SPORT_FAMILY_MEMBERS, SPORT_FAMILY_ICONS };
+export { SPORT_FAMILY_MEMBERS };
 
 /** The families in the order a stack of them is drawn, as the engine declares them. */
 export const SPORT_FAMILY_ORDER = Object.keys(SPORT_FAMILY_MEMBERS) as SportFamily[];
@@ -49,12 +49,6 @@ export function sportFamilyIcon(family: string): MaterialIconName {
 /** The family an activity type is drawn in; a type no family lists is Other. */
 export function getActivityCategory(type: string): SportFamily {
   return FAMILY_OF.get(type) ?? 'Other';
-}
-
-/** Fill and label ink of a selected period or distance chip, in the given theme. */
-export function filterChip(isDark: boolean): { fill: string; ink: string } {
-  const palette = themePalette(isDark);
-  return { fill: palette.actionPrimary, ink: palette.textOnFill };
 }
 
 const SHADE_OF: ReadonlyMap<string, number> = new Map(

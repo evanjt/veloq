@@ -379,7 +379,14 @@ describe('wipeInventory', () => {
     });
 
     describe('with the counts the engine reads from the ride holders', () => {
-      const twoAndTwo = { returning: 2, forGood: 2, imported: 1 };
+      const twoAndTwo = {
+        returning: 2,
+        fromGarmin: 0,
+        fromHealthStore: 0,
+        recorded: 0,
+        forGood: 2,
+        imported: 1,
+      };
 
       it('names the rides that come back and the rides deleted for good, each under its heading', () => {
         const built = wipeConfirmMessage(t, INTERVALS, twoAndTwo);
@@ -391,8 +398,53 @@ describe('wipeInventory', () => {
         expect(built).not.toMatch(/synced from your account/);
       });
 
+      it('says a Garmin-only library gets its activities back from Garmin, keeps its recordings, and deletes the rest', () => {
+        const garminOnly = {
+          returning: 0,
+          fromGarmin: 800,
+          fromHealthStore: 0,
+          recorded: 5,
+          forGood: 0,
+          imported: 0,
+        };
+        const built = wipeConfirmMessage(t, GARMIN_ONLY, garminOnly);
+        const returns = listUnder(built, t('alerts.wipeList.returns')).join('\n');
+        const kept = listUnder(built, t('alerts.wipeList.kept')).join('\n');
+        const deleted = listUnder(built, t('alerts.wipeList.deleted')).join('\n');
+
+        expect(returns).toMatch(/800 activities from Garmin/);
+        expect(returns).not.toMatch(/intervals\.icu/);
+        expect(kept).toMatch(/5 activities recorded on this phone, without the edits and labels/);
+        expect(deleted).not.toMatch(/\d+ activit/);
+        expect(built).not.toMatch(/no connected source holds/);
+      });
+
+      it('counts rides a health store sends again as returning, with its history limit', () => {
+        const built = wipeConfirmMessage(t, INTERVALS, {
+          returning: 0,
+          fromGarmin: 0,
+          fromHealthStore: 2,
+          recorded: 0,
+          forGood: 0,
+          imported: 0,
+        });
+        const returns = listUnder(built, t('alerts.wipeList.returns')).join('\n');
+        const deleted = listUnder(built, t('alerts.wipeList.deleted')).join('\n');
+
+        expect(returns).toMatch(/2 activities from Health Connect or Apple Health/);
+        expect(returns).toMatch(/30 days on Health Connect without the history permission/);
+        expect(deleted).not.toMatch(/\d+ activit/);
+      });
+
       it('names no deleted activities when none is deleted for good', () => {
-        const built = wipeConfirmMessage(t, INTERVALS, { returning: 3, forGood: 0, imported: 0 });
+        const built = wipeConfirmMessage(t, INTERVALS, {
+          returning: 3,
+          fromGarmin: 0,
+          fromHealthStore: 0,
+          recorded: 0,
+          forGood: 0,
+          imported: 0,
+        });
         const deleted = listUnder(built, t('alerts.wipeList.deleted')).join('\n');
 
         expect(listUnder(built, t('alerts.wipeList.returns')).join('\n')).toMatch(/3 activities/);
@@ -400,14 +452,28 @@ describe('wipeInventory', () => {
       });
 
       it('uses the singular for one activity', () => {
-        const built = wipeConfirmMessage(t, INTERVALS, { returning: 1, forGood: 1, imported: 0 });
+        const built = wipeConfirmMessage(t, INTERVALS, {
+          returning: 1,
+          fromGarmin: 0,
+          fromHealthStore: 0,
+          recorded: 0,
+          forGood: 1,
+          imported: 0,
+        });
 
         expect(built).toMatch(/1 activity/);
         expect(built).not.toMatch(/1 activities/);
       });
 
       it('names no activity line under either heading for an empty library', () => {
-        const built = wipeConfirmMessage(t, FILES_ONLY, { returning: 0, forGood: 0, imported: 0 });
+        const built = wipeConfirmMessage(t, FILES_ONLY, {
+          returning: 0,
+          fromGarmin: 0,
+          fromHealthStore: 0,
+          recorded: 0,
+          forGood: 0,
+          imported: 0,
+        });
 
         expect(listUnder(built, t('alerts.wipeList.returns')).join('\n')).not.toMatch(
           /\d+ activit/
@@ -418,8 +484,22 @@ describe('wipeInventory', () => {
       });
 
       it('names the imported line only when the library holds an imported ride', () => {
-        const without = wipeConfirmMessage(t, INTERVALS, { returning: 2, forGood: 0, imported: 0 });
-        const withOne = wipeConfirmMessage(t, INTERVALS, { returning: 2, forGood: 1, imported: 1 });
+        const without = wipeConfirmMessage(t, INTERVALS, {
+          returning: 2,
+          fromGarmin: 0,
+          fromHealthStore: 0,
+          recorded: 0,
+          forGood: 0,
+          imported: 0,
+        });
+        const withOne = wipeConfirmMessage(t, INTERVALS, {
+          returning: 2,
+          fromGarmin: 0,
+          fromHealthStore: 0,
+          recorded: 0,
+          forGood: 1,
+          imported: 1,
+        });
 
         expect(without).not.toMatch(/[Ii]mported from files/);
         expect(withOne).toMatch(/[Ii]mported from files/);
@@ -428,7 +508,14 @@ describe('wipeInventory', () => {
 
     it.each(locales)('%s names the counted activities under each heading', (locale) => {
       const tl = translator(locale);
-      const built = wipeConfirmMessage(tl, INTERVALS, { returning: 2, forGood: 5, imported: 1 });
+      const built = wipeConfirmMessage(tl, INTERVALS, {
+        returning: 2,
+        fromGarmin: 0,
+        fromHealthStore: 0,
+        recorded: 0,
+        forGood: 5,
+        imported: 1,
+      });
 
       expect(listUnder(built, tl('alerts.wipeList.returns')).join('\n')).toMatch(/\b2\b/);
       expect(listUnder(built, tl('alerts.wipeList.deleted')).join('\n')).toMatch(/\b5\b/);
@@ -447,6 +534,43 @@ describe('wipeInventory', () => {
         }
         expect(built).not.toMatch(/alerts\./);
       }
+    });
+
+    describe('with backups already saved off the phone', () => {
+      it('names a WebDAV server that has received a backup under the kept heading', () => {
+        const built = wipeConfirmMessage(t, INTERVALS, undefined, undefined, ['webdav']);
+        const kept = listUnder(built, t('alerts.wipeList.keptElsewhere')).join('\n');
+
+        expect(kept).toMatch(/WebDAV/);
+      });
+
+      it('names each place that holds a backup, Google Drive and iCloud Drive included', () => {
+        const built = wipeConfirmMessage(t, FILES_ONLY, undefined, undefined, [
+          'googleDrive',
+          'icloud',
+        ]);
+        const kept = listUnder(built, t('alerts.wipeList.keptElsewhere')).join('\n');
+
+        expect(kept).toMatch(/Google Drive/);
+        expect(kept).toMatch(/iCloud Drive/);
+      });
+
+      it('names no kept line when no destination holds a backup', () => {
+        const heading = t('alerts.wipeList.keptElsewhere');
+
+        expect(wipeConfirmMessage(t, INTERVALS, undefined, undefined, [])).not.toContain(heading);
+        expect(wipeConfirmMessage(t, INTERVALS)).not.toContain(heading);
+      });
+
+      it.each(locales)('%s names the saved places under their own heading', (locale) => {
+        const tl = translator(locale);
+        const built = wipeConfirmMessage(tl, INTERVALS, undefined, undefined, ['webdav', 'folder']);
+        const kept = listUnder(built, tl('alerts.wipeList.keptElsewhere')).join('\n');
+
+        expect(kept).toContain(tl('alerts.wipeList.savedWebdav'));
+        expect(kept).toContain(tl('alerts.wipeList.savedFolder'));
+        expect(built).not.toMatch(/alerts\./);
+      });
     });
   });
 });

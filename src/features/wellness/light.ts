@@ -8,4 +8,5 @@
  */
 export { hasWellnessSourceNow, wellnessSourceNow } from './hooks/useHasWellnessSource';
 export { formDisplayChanged } from './hooks/useWellness';
-export { wellnessSourceKind } from './lib/wellnessSourceCopy';
+export { trendSourceKind, wellnessSourceKind } from './lib/wellnessSourceCopy';
+export type { WellnessSourceKind } from './lib/wellnessSourceCopy';

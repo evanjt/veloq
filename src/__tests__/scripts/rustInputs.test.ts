@@ -671,6 +671,19 @@ pub const LATE: &str = include_str!("../late.sql");
       expect(rustInputFiles(rustDir)).toContain(join(rustDir, 'engine/late.sql'));
     });
 
+    it('names the files a macro lists by literal, and skips the metavariable it forwards', () => {
+      writeRustInputs('engine/one.sql', 'SELECT 1;');
+      writeRustInputs(
+        'engine/src/lib.rs',
+        `${LIB}macro_rules! list {
+    ($(include_str!($path:literal)),*) => { &[$(include_str!($path)),*] };
+}
+pub const ALL: &[&str] = list!(include_str!("../one.sql"));
+`
+      );
+      expect(rustInputFiles(rustDir)).toContain(join(rustDir, 'engine/one.sql'));
+    });
+
     it('leaves out the unsealer crate, which the library never builds', () => {
       const before = hashRustInputsRustInputs(rustDir);
       writeRustInputs('veloq-unseal/Cargo.toml', '[package]\nname = "veloq-unseal"\n');

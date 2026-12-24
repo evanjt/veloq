@@ -10,6 +10,8 @@
     "hrvWindowDays": 7,
     "sectionChangeWindowDays": 14,
     "staleThresholdDays": 30,
+    "staleRecordMaxAgeDays": 760,
+    "staleCrossingWindowDays": 28,
     "staleMinGainPercent": 3,
     "staleMaxOpportunities": 3,
     "staleMinTraversals": 2,

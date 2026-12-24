@@ -10,7 +10,6 @@ import { installWindowStandIn, removeWindowStandIn } from '../__shared__/connect
 import { fakePhone } from '../__shared__/connectPhone';
 import { createWithKit as create } from '../__shared__/connectKit';
 import { ConfirmDialog } from '../../../web/connect/ui';
-import { formatLocalDate } from '@/shared/time/localDay';
 import { Chart } from '../../../web/connect/charts/Chart';
 import { Lanes } from '../../../web/connect/charts/Lanes';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
@@ -162,8 +161,8 @@ const PREFERENCES = {
 
 const THRESHOLDS = {
   profile: [
-    { field: 'restingHr', value: null, source: null },
-    { field: 'weightKg', value: 70, source: 'sportSettings' },
+    { field: 'restingHr', value: null, source: null, others: [] },
+    { field: 'weightKg', value: 70, source: 'sportSettings', others: [] },
   ],
   sports: [
     {
@@ -172,9 +171,14 @@ const THRESHOLDS = {
       powerZones: [55, 75, 90, 105, 120, 150, 999],
       powerZoneSource: 'sportSettings',
       figures: [
-        { field: 'ftp', value: 240, source: 'file' },
-        { field: 'thresholdHr', value: 165, source: 'sportSettings' },
-        { field: 'maxHr', value: 190, source: 'athlete' },
+        {
+          field: 'ftp',
+          value: 250,
+          source: 'file',
+          others: [{ value: 260, source: 'garmin' }],
+        },
+        { field: 'thresholdHr', value: 165, source: 'sportSettings', others: [] },
+        { field: 'maxHr', value: 190, source: 'athlete', others: [] },
       ],
     },
     {
@@ -183,9 +187,9 @@ const THRESHOLDS = {
       powerZones: [],
       powerZoneSource: 'default',
       figures: [
-        { field: 'ftp', value: null, source: null },
-        { field: 'thresholdHr', value: 170, source: 'file' },
-        { field: 'maxHr', value: 192, source: 'file' },
+        { field: 'ftp', value: null, source: null, others: [] },
+        { field: 'thresholdHr', value: 170, source: 'file', others: [] },
+        { field: 'maxHr', value: 192, source: 'file', others: [] },
       ],
     },
   ],
@@ -328,7 +332,8 @@ describe('connectPageSettingsPage', () => {
   afterEach(removeWindowStandIn);
 
   describe('the settings page', () => {
-    it('sends detection.setStrictness for an edited strictness value', async () => {
+    it('sends detection.setStrictness for an edited strictness value once it is confirmed', async () => {
+      useVariant('../../../web/connect/ui/Dialog', 0);
       const { phone, root } = await render('detection-settings');
       const field = root.root.findByProps({ id: 'detection-minMatchPct' });
       await act(async () => {
@@ -336,6 +341,9 @@ describe('connectPageSettingsPage', () => {
       });
       await act(async () => {
         root.root.findByProps({ id: 'detection-minMatchPct' }).props.onBlur();
+      });
+      await act(async () => {
+        root.root.findByType(ConfirmDialog).props.onConfirm();
       });
       await settle();
       expect(phone.callsOf('detection.setStrictness')).toEqual([
@@ -345,6 +353,7 @@ describe('connectPageSettingsPage', () => {
         },
       ]);
       root.unmount();
+      useVariant('../../../web/connect/ui/Dialog', 1);
     });
 
     it('shows a refused detection value in the row of its own field', async () => {
@@ -523,34 +532,6 @@ describe('connectPageSettingsPage', () => {
           root.unmount();
         });
 
-        it("edits today's figure from the change table's first row with one settings.setThreshold", async () => {
-          const { root, phone } = await render('thresholds-settings', withHistory);
-          const first = root.root
-            .findAllByType('tr')
-            .find((row) => row.props['data-threshold-now']);
-          expect(first).toBeDefined();
-          expect(first!.findByProps({ id: 'threshold-now-Ride-ftp' }).props.value).toBe('240');
-          await act(async () => {
-            first!.findByProps({ id: 'threshold-now-Ride-ftp' }).props.onChange('260');
-          });
-          await act(async () => {
-            root.root.findByProps({ id: 'threshold-now-Ride-ftp' }).props.onBlur();
-          });
-          await settle();
-          expect(phone.callsOf('settings.setThreshold')).toEqual([
-            {
-              method: 'settings.setThreshold',
-              params: {
-                sport: 'Ride',
-                field: 'ftp',
-                value: 260,
-                effectiveFrom: formatLocalDate(new Date()),
-              },
-            },
-          ]);
-          root.unmount();
-        });
-
         it("shows only today's tables against a phone without the history read", async () => {
           const { root, phone } = await render('thresholds-settings', withHistory, [
             'settings.thresholds',
@@ -592,95 +573,44 @@ describe('connectPageSettingsPage', () => {
         });
       });
 
-      it('sends settings.setThreshold for an edited figure and nothing for an unchanged one', async () => {
-        const { phone, root } = await render('thresholds-settings');
-        await act(async () => {
-          root.root.findByProps({ id: 'threshold-Ride-ftp' }).props.onChange('255');
-        });
-        await act(async () => {
-          root.root.findByProps({ id: 'threshold-Ride-ftp' }).props.onBlur();
-        });
-        await settle();
-        expect(phone.callsOf('settings.setThreshold')).toEqual([
-          {
-            method: 'settings.setThreshold',
-            params: {
-              sport: 'Ride',
-              field: 'ftp',
-              value: 255,
-              effectiveFrom: formatLocalDate(new Date()),
-            },
-          },
-        ]);
-
-        await act(async () => {
-          root.root.findByProps({ id: 'threshold-Run-maxHr' }).props.onBlur();
-        });
-        await settle();
-        expect(phone.callsOf('settings.setThreshold')).toHaveLength(1);
+      it("draws each source's value beside the figure in force, with its source", async () => {
+        const { root } = await render('thresholds-settings');
+        const table = root.root.findByProps({ id: 'settings-thresholds-Ride' });
+        const ftp = table
+          .findAllByType('tr')
+          .find((row) =>
+            leaves(row.children as never).includes('connectPage.settings.thresholds.fields.ftp')
+          )!;
+        const text = leaves(ftp.children as never).join(' ');
+        expect(text).toContain('250');
+        expect(text).toContain('260');
+        expect(text).toContain('connectPage.settings.thresholds.source.file');
+        expect(text).toContain('connectPage.settings.thresholds.source.garmin');
         root.unmount();
       });
 
-      it('sends settings.setZones for edited zone edges and refuses edges out of order', async () => {
-        const { phone, root } = await render('thresholds-settings');
-        const edit = async (id: string, text: string) => {
-          await act(async () => {
-            root.root.findByProps({ id }).props.onChange(text);
-          });
-          await act(async () => {
-            root.root.findByProps({ id }).props.onBlur();
-          });
-          await settle();
-        };
-        expect(root.root.findByProps({ id: 'zones-Ride-power' }).props.value).toBe('');
-
-        await edit('zones-Ride-heartRate', '150, 130');
-        expect(phone.callsOf('settings.setZones')).toHaveLength(0);
+      it('leaves a figure no source gives blank', async () => {
+        const { root } = await render('thresholds-settings');
+        const table = root.root.findByProps({ id: 'settings-thresholds-Run' });
+        const ftp = table
+          .findAllByType('tr')
+          .find((row) =>
+            leaves(row.children as never).includes('connectPage.settings.thresholds.fields.ftp')
+          )!;
         expect(
-          root.root
-            .findAllByProps({ id: 'zones-notice-Ride-heartRate' })
-            .some((n) => n.props.role === 'alert')
-        ).toBe(true);
-
-        await edit('zones-Ride-power', '50, 70, 85, 100, 115, 140');
-        expect(phone.callsOf('settings.setZones')).toEqual([
-          {
-            method: 'settings.setZones',
-            params: { sport: 'Ride', kind: 'power', upper: [50, 70, 85, 100, 115, 140] },
-          },
-        ]);
+          leaves(ftp.children as never).filter(
+            (leaf) => leaf !== 'connectPage.settings.thresholds.fields.ftp'
+          )
+        ).toEqual([]);
         root.unmount();
       });
 
-      it('refuses a figure the engine would refuse and shows why, with no write', async () => {
-        const { phone, root } = await render('thresholds-settings');
-        await act(async () => {
-          root.root.findByProps({ id: 'threshold-Ride-ftp' }).props.onChange('-4');
-        });
-        await act(async () => {
-          root.root.findByProps({ id: 'threshold-Ride-ftp' }).props.onBlur();
-        });
-        await settle();
-        expect(phone.callsOf('settings.setThreshold')).toHaveLength(0);
-        expect(
-          root.root.findAllByProps({ id: 'threshold-notice' }).some((n) => n.props.role === 'alert')
-        ).toBe(true);
-        root.unmount();
-      });
-
-      it("clears a figure the athlete set from the source cell's button", async () => {
-        const { phone, root } = await render('thresholds-settings');
-        expect(root.root.findAllByProps({ id: 'threshold-clear-Ride-ftp' })).toHaveLength(0);
-        await act(async () => {
-          root.root.findByProps({ id: 'threshold-clear-Ride-maxHr' }).props.onClick();
-        });
-        await settle();
-        expect(phone.callsOf('settings.setThreshold')).toEqual([
-          {
-            method: 'settings.setThreshold',
-            params: { sport: 'Ride', field: 'maxHr', value: null },
-          },
-        ]);
+      it('renders no input, form or button', async () => {
+        const { root } = await render('thresholds-settings');
+        const pane = root.root.findByProps({ id: 'thresholds-pane' });
+        expect(pane.findAllByType('input')).toHaveLength(0);
+        expect(pane.findAllByType('form')).toHaveLength(0);
+        expect(pane.findAllByType('button')).toHaveLength(0);
         root.unmount();
       });
     });

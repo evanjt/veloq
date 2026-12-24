@@ -17,6 +17,8 @@ export interface Env extends LinkEnv {
   /** Counts the day's registrations with no credential, shared by every address. */
   LEGACY_BUDGET: DurableObjectNamespace;
   WEBHOOK_SECRET?: string;
+  /** The secret being retired, accepted beside `WEBHOOK_SECRET` only while it is set. */
+  WEBHOOK_SECRET_PREVIOUS?: string;
   /** The build the deploy named, answered at `/health`; unset in a deploy made outside the script. */
   WORKER_BUILD?: string;
   /** Athlete whose deliveries are described in the log, unset between captures. */

@@ -561,6 +561,15 @@ describe('generateInsights', () => {
           hrAtReferencePace,
         })),
         hrChangeIntervalBpm: 2,
+        comparison: {
+          recentCount: 5,
+          baselineCount: 10,
+          recentFrom: 1_700_000_000,
+          baselineFrom: 1_690_000_000,
+          recentHrBpm: 150,
+          baselineHrBpm: 156,
+          isNew: false,
+        },
         effortsNeeded: 0,
         direction: EfficiencyDirection.Improving,
         hrChangeBpm: -6.2,
@@ -592,6 +601,7 @@ describe('generateInsights', () => {
           traversalCount: 12,
         })),
         hrvTrend: {
+          sources: [],
           label: 'trendingUp',
           reason: 'halves',
           avg: 55,
@@ -1073,7 +1083,6 @@ describe('insightSectionSportIdentity', () => {
     const data = (order: string[]) =>
       ({
         blocks: [],
-        form: null,
         currentWeek: { count: 0, totalDuration: 0, totalDistance: 0, totalTss: 0 },
         previousWeek: { count: 0, totalDuration: 0, totalDistance: 0, totalTss: 0 },
         chronicWeekAverage: { count: 0, totalDuration: 0, totalDistance: 0, totalTss: 0 },
@@ -1183,6 +1192,15 @@ describe('insightSectionSportIdentity', () => {
           hrAtReferencePace,
         })),
         hrChangeIntervalBpm: 2,
+        comparison: {
+          recentCount: 5,
+          baselineCount: 10,
+          recentFrom: 1_700_000_000,
+          baselineFrom: 1_690_000_000,
+          recentHrBpm: 150,
+          baselineHrBpm: 156,
+          isNew: false,
+        },
         effortsNeeded: 0,
         direction: EfficiencyDirection.Improving,
         hrChangeBpm: -6.2,

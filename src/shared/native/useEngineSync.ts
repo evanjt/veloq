@@ -42,10 +42,31 @@ import { useSyncState } from './useSyncStatus';
 /** What the sync hook calls into the features for, handed in by the composition root. */
 export interface EngineSyncHooks {
   restoreGarminKey: () => Promise<unknown>;
+  garminSourceEnabled: () => boolean;
   scheduleWidgetSnapshot: () => void;
 }
 
-export function useEngineSync({ restoreGarminKey, scheduleWidgetSnapshot }: EngineSyncHooks): void {
+/**
+ * The longest the launch pull waits for the Garmin key. A key that lands later
+ * asks one Connected pull, so the limit only decides whether Garmin joins the
+ * launch run or follows it.
+ */
+const GARMIN_KEY_WAIT_MS = 500;
+
+/** Resolves once `promise` settles or `ms` has passed, whichever comes first. */
+function settleWithin(promise: Promise<unknown>, ms: number): Promise<unknown> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, ms);
+  });
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+}
+
+export function useEngineSync({
+  restoreGarminKey,
+  garminSourceEnabled,
+  scheduleWidgetSnapshot,
+}: EngineSyncHooks): void {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const isDemoMode = useAuthStore((s) => s.isDemoMode);
   const authMethod = useAuthStore((s) => s.authMethod);
@@ -84,13 +105,28 @@ export function useEngineSync({ restoreGarminKey, scheduleWidgetSnapshot }: Engi
     pulledForRef.current = session;
     const ask = ++askRef.current;
     // The Garmin pull needs its key, which the keychain holds and the engine
-    // keeps in memory only.
+    // keeps in memory only. A launch with no Garmin source does not wait for
+    // that read, and a key that lands after the pull asks one Connected pull.
+    let pulledBeforeKey = false;
+    let keyRead = false;
     const pull = () => {
       if (ask !== askRef.current) return;
-      if (pullSources(trigger)) wipedRef.current = false;
-      else pulledForRef.current = before;
+      if (pullSources(trigger)) {
+        wipedRef.current = false;
+        pulledBeforeKey = !keyRead;
+      } else {
+        pulledForRef.current = before;
+      }
     };
-    void restoreGarminKey().then(pull, pull);
+    const key = restoreGarminKey().catch(() => undefined);
+    void key.then(() => {
+      keyRead = true;
+      if (pulledBeforeKey && ask === askRef.current && garminSourceEnabled()) {
+        pullSources(FfiPullTrigger.Connected);
+      }
+    });
+    if (garminSourceEnabled()) void settleWithin(key, GARMIN_KEY_WAIT_MS).then(pull);
+    else pull();
   }, [
     isAuthenticated,
     isDemoMode,
@@ -99,6 +135,7 @@ export function useEngineSync({ restoreGarminKey, scheduleWidgetSnapshot }: Engi
     engineReadyNonce,
     resetNonce,
     restoreGarminKey,
+    garminSourceEnabled,
   ]);
 
   useForeground(() => {

@@ -714,6 +714,10 @@ describe('local notifications without a push token', () => {
     } as never);
     mockGetPermissions.mockReset().mockResolvedValue({ status: 'undetermined', canAskAgain: true });
     mockRequestPermissions.mockReset().mockResolvedValue({ status: 'granted', canAskAgain: true });
+    // The app mounts the network provider above the screen; the switch reads it.
+    jest
+      .spyOn(require('@/shared/app/NetworkContext'), 'useNetwork')
+      .mockReturnValue({ isOnline: true, hasReading: true } as never);
   });
 
   afterEach(() => {
@@ -775,6 +779,117 @@ describe('local notifications without a push token', () => {
     expect(useNotificationPreferences.getState().enabled).toBe(true);
     expect(register).not.toHaveBeenCalled();
     read.mockRestore();
+  });
+
+  it('offers a switch that starts OAuth in place and keeps the API key source', async () => {
+    const oauth = require('@/features/auth/lib/oauth');
+    jest.spyOn(oauth, 'isOAuthConfigured').mockReturnValue(true);
+    const startFlow = jest
+      .spyOn(oauth, 'startOAuthFlow')
+      .mockResolvedValue({ outcome: 'cancelled' });
+    const { settings } = require('veloqrs');
+    jest.spyOn(settings, 'getLibraryState').mockReturnValue({ capabilities: [], failed: [] });
+    const engine = require('@/shared/native/engine');
+    jest.spyOn(engine, 'getEngine').mockReturnValue({ subscribe: () => () => {} });
+    jest.mocked(settings.removeLibrarySource).mockClear();
+    useAuthStore.setState({ authMethod: 'apiKey', isDemoMode: false, athleteId: 'i1' });
+    const { getByTestId } = await render(<NotificationSection />);
+
+    expect(getByTestId('settings-notifications-toggle')).toBeDisabled();
+    expect(getByTestId('settings-notifications-unavailable')).toBeTruthy();
+
+    await fireEvent.press(getByTestId('settings-notifications-switch-connection'));
+    await flush();
+
+    expect(startFlow).toHaveBeenCalledTimes(1);
+    expect(settings.removeLibrarySource).not.toHaveBeenCalled();
+    expect(useAuthStore.getState()).toMatchObject({ authMethod: 'apiKey', athleteId: 'i1' });
+  });
+
+  it('names the lost Garmin key and not the API key copy', async () => {
+    const { settings, FfiSourceKind, FfiProviderState, FfiNotifyTiming } = require('veloqrs');
+    const { provider } = require('@/__tests__/__shared__/accountScreen');
+    jest.spyOn(settings, 'getLibraryState').mockReturnValue({ capabilities: [], failed: [] });
+    jest.spyOn(settings, 'getAccountScreenData').mockReturnValue({
+      providers: [provider(FfiSourceKind.Garmin, { state: FfiProviderState.KeyNeeded.new() })],
+      removed: [],
+      addable: [],
+      compare: { now: { rows: [], notify: FfiNotifyTiming.None }, adding: [] },
+      overlap: undefined,
+    });
+    const engine = require('@/shared/native/engine');
+    jest.spyOn(engine, 'getEngine').mockReturnValue({ subscribe: () => () => {} });
+    useAuthStore.setState({ authMethod: 'apiKey', isDemoMode: false, athleteId: 'i1' });
+    const { getByTestId, queryByText, getByText } = await render(<NotificationSection />);
+
+    expect(getByTestId('settings-notifications-unavailable')).toBeTruthy();
+    expect(getByText('notifications.settings.requiresGarminKey')).toBeTruthy();
+    expect(queryByText('notifications.settings.requiresOAuth')).toBeNull();
+  });
+
+  it('names the refused Garmin key though the library still counts it as an alert source', async () => {
+    const {
+      settings,
+      FfiSourceKind,
+      FfiProviderState,
+      FfiDataKind,
+      FfiAvailability,
+      FfiNotifyTiming,
+    } = require('veloqrs');
+    const { provider } = require('@/__tests__/__shared__/accountScreen');
+    jest.spyOn(settings, 'getLibraryState').mockReturnValue({
+      capabilities: [{ kind: FfiDataKind.LocalNotify, availability: FfiAvailability.Supplied }],
+      failed: [],
+    });
+    jest
+      .spyOn(settings, 'getLibrarySources')
+      .mockReturnValue([{ kind: FfiSourceKind.Garmin, enabled: true }] as never);
+    jest.spyOn(settings, 'getAccountScreenData').mockReturnValue({
+      providers: [provider(FfiSourceKind.Garmin, { state: FfiProviderState.KeyNeeded.new() })],
+      removed: [],
+      addable: [],
+      compare: { now: { rows: [], notify: FfiNotifyTiming.OnOpen }, adding: [] },
+    });
+    const engine = require('@/shared/native/engine');
+    jest.spyOn(engine, 'getEngine').mockReturnValue({ subscribe: () => () => {} });
+    useAuthStore.setState({ authMethod: 'garmin', isDemoMode: false, athleteId: 'g1' });
+    const { getByText, queryByTestId } = await render(<NotificationSection />);
+
+    expect(getByText('notifications.settings.requiresGarminKey')).toBeTruthy();
+    expect(queryByTestId('settings-notifications-timing')).toBeNull();
+  });
+
+  it('says a Garmin source alerts when Veloq opens', async () => {
+    const {
+      settings,
+      FfiSourceKind,
+      FfiDataKind,
+      FfiAvailability,
+      FfiNotifyTiming,
+    } = require('veloqrs');
+    const { provider } = require('@/__tests__/__shared__/accountScreen');
+    jest.spyOn(settings, 'getLibraryState').mockReturnValue({
+      capabilities: [{ kind: FfiDataKind.LocalNotify, availability: FfiAvailability.Supplied }],
+      failed: [],
+    });
+    jest
+      .spyOn(settings, 'getLibrarySources')
+      .mockReturnValue([{ kind: FfiSourceKind.Garmin, enabled: true }] as never);
+    jest.spyOn(settings, 'getAccountScreenData').mockReturnValue({
+      providers: [provider(FfiSourceKind.Garmin)],
+      removed: [],
+      addable: [],
+      compare: { now: { rows: [], notify: FfiNotifyTiming.OnOpen }, adding: [] },
+      overlap: undefined,
+    });
+    const engine = require('@/shared/native/engine');
+    jest.spyOn(engine, 'getEngine').mockReturnValue({ subscribe: () => () => {} });
+    useAuthStore.setState({ authMethod: 'garmin', isDemoMode: false, athleteId: 'g1' });
+    const { getByTestId } = await render(<NotificationSection />);
+
+    expect(getByTestId('settings-notifications-timing').props.children).toBe(
+      'notifications.settings.garminOnOpen'
+    );
   });
 
   it('still registers a token for an OAuth session', async () => {

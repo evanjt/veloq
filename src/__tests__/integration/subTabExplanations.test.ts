@@ -51,30 +51,36 @@ describe('subTabExplanations', () => {
 
     const sourcesText = (
       wellness: Parameters<typeof insightsExplanation>[1],
-      origins: Parameters<typeof insightsExplanation>[2]
+      intervals: Parameters<typeof insightsExplanation>[2]
     ) =>
-      insightsExplanation(t, wellness, origins).rows.find((row) => row.key === 'sources')?.text ??
+      insightsExplanation(t, wellness, intervals).rows.find((row) => row.key === 'sources')?.text ??
       '';
 
-    it.each([
-      [{ intervals: true, veloq: true }, 'sourcesFiguresBoth'],
-      [{ intervals: true, veloq: false }, 'sourcesFiguresIntervals'],
-      [{ intervals: false, veloq: true }, 'sourcesFiguresVeloq'],
-    ])('names each figure origin the library holds: %o', (origins, key) => {
-      const text = sourcesText('garmin', origins);
+    it('names intervals.icu as the figures source of a library that holds its figures', () => {
+      const text = sourcesText('garmin', true);
 
-      expect(text).toContain(`insights.explanation.${key}`);
+      expect(text).toContain('insights.explanation.sourcesFiguresIntervals');
       expect(text.match(/sourcesFigures/g)).toHaveLength(1);
       expect(text).toContain('insights.explanation.sourcesHrvGarmin');
     });
 
-    it('follows the rides the library holds over the connected account', () => {
-      const text = JSON.stringify(
-        aboutInsights(t, 'insights', null, true, { scored: 3, served: 0 }).rows
-      );
+    it('names no figure origin for a library with no intervals.icu', () => {
+      const text = sourcesText('garmin', false);
 
-      expect(text).toContain('insights.explanation.sourcesFiguresVeloq');
-      expect(text).not.toContain('sourcesFiguresIntervals');
+      expect(text).not.toContain('sourcesFigures');
+      expect(text).toContain('insights.explanation.sourcesHrvGarmin');
+    });
+
+    it('names intervals.icu when recent rides carry its figures after it was removed', () => {
+      const text = JSON.stringify(aboutInsights(t, 'insights', null, false, 3).rows);
+
+      expect(text).toContain('insights.explanation.sourcesFiguresIntervals');
+    });
+
+    it('names no figure origin when neither the account nor a recent ride is intervals.icu', () => {
+      const text = JSON.stringify(aboutInsights(t, 'insights', null, false, 0).rows);
+
+      expect(text).not.toContain('sourcesFigures');
     });
   });
 });

@@ -47,6 +47,14 @@ export function activityFormDiffers(form: ActivityEditForm, opened: ActivityEdit
   return EDIT_FIELDS.some((field) => form[field] !== opened[field]);
 }
 
+/** The fields the athlete changed since the form opened, in the order the form lists them. */
+export function changedFields(
+  form: ActivityEditForm,
+  opened: ActivityEditForm
+): ActivityEditField[] {
+  return EDIT_FIELDS.filter((field) => form[field] !== opened[field]);
+}
+
 /**
  * The edit the form amounts to. A field that says what the source says is the source's, a blank
  * name is the source's since an activity always has one, and a removed description is the empty

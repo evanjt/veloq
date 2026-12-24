@@ -1,5 +1,4 @@
-//! Numbers the widget prints, written with the separators the app's locale
-//! hands over, so a widget reads "72,5 kg" where the app does.
+//! Numbers the widget prints: a duration rounds to the nearest second.
 
 use super::super::*;
 

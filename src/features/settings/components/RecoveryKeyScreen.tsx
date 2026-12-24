@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, StyleSheet, View, type ViewInstance } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
@@ -16,6 +16,7 @@ import { SettingsCard } from './SettingsCard';
 import { informShareFailed } from '@/shared/ui/shareFailure';
 import {
   backupKey,
+  isBackupKeyLost,
   pickConfirmGroups,
   type RecoveryStatus,
   type ShownRecoveryKey,
@@ -23,7 +24,9 @@ import {
 import { recoveryKeyUsername, savePasswordCredential } from '@/shared/native/passwordManager';
 import { shareSecretText, shareText } from '@/shared/native/shareFile';
 import { isAutoBackupEnabled, performBackup } from '@/features/settings/lib/autobackup';
+import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { useConfirmChangeRecoveryKey } from './RecoveryKeyRow';
+import { useScreenLock } from '../hooks/useScreenLock';
 import { RetiredKeyDestinations } from './RetiredKeyDestinations';
 
 /**
@@ -34,6 +37,8 @@ type Phase =
   | { kind: 'unlocking' }
   | { kind: 'locked' }
   | { kind: 'unreadable' }
+  /** The keychain lost the key it held: no key is shown until the athlete makes a new one. */
+  | { kind: 'lost' }
   | { kind: 'showing'; key: ShownRecoveryKey }
   /**
    * The type-back step. Its `key` is held only while the key is on screen: leaving the app drops
@@ -47,6 +52,11 @@ const LARGE_TEXT_GROUPS_PER_LINE = 3;
 /** How long a copied key stays on the iOS clipboard before the system removes it. */
 const KEY_CLIPBOARD_LIFE_MS = 2 * 60 * 1000;
 
+/** When a copied key leaves the clipboard on iOS. */
+function clipboardExpiry(): Date {
+  return new Date(Date.now() + KEY_CLIPBOARD_LIFE_MS);
+}
+
 /** Once the key is saved, the backup that waited on it runs, when automatic backup is on. */
 function releaseWaitingBackup(): void {
   if (isAutoBackupEnabled()) void performBackup(true).catch(() => undefined);
@@ -59,7 +69,7 @@ function releaseWaitingBackup(): void {
  * lines, shared out evenly with the longer ones first, and a key of two or more
  * groups never leaves one alone on a line.
  */
-export function keyLines(groups: string[], maxPerLine = Infinity): string[][] {
+function keyLines(groups: string[], maxPerLine = Infinity): string[][] {
   if (groups.length === 0) return [];
   const count = Math.max(Math.min(2, groups.length), Math.ceil(groups.length / maxPerLine));
   const base = Math.floor(groups.length / count);
@@ -81,6 +91,7 @@ export function keyLines(groups: string[], maxPerLine = Infinity): string[][] {
  * waits on the key. Once it is saved, the waiting backup runs.
  */
 export function RecoveryKeyScreen() {
+  const screenLock = useScreenLock();
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const [phase, setPhase] = useState<Phase>({ kind: 'unlocking' });
@@ -135,16 +146,18 @@ export function RecoveryKeyScreen() {
       let key: ShownRecoveryKey | null;
       try {
         key = await backupKey.showRecoveryKey();
-      } catch {
+      } catch (error) {
         // A throw is the keychain failing, which Unlock would only repeat.
-        if (active) setPhase({ kind: 'unreadable' });
+        if (active) setPhase({ kind: isBackupKeyLost(error) ? 'lost' : 'unreadable' });
         return;
       }
       const next = await backupKey.recoveryStatus().catch(() => null);
       const waiting = key ? await backupKey.pendingKeyId().catch(() => null) : null;
       if (!active) return;
-      setPending(key !== null && waiting === key.keyId);
-      setStatus(next);
+      const isPending = key !== null && waiting === key.keyId;
+      setPending(isPending);
+      // The held key's saved date belongs to the old key, so a pending key is never saved.
+      setStatus(isPending ? { saved: false } : next);
       setPhase(key === null ? { kind: 'locked' } : { kind: 'showing', key });
     };
     void read();
@@ -231,6 +244,13 @@ export function RecoveryKeyScreen() {
   const largeText = useLargeText();
   const secondary = isDark ? darkColors.textSecondary : colors.textSecondary;
   const primary = isDark ? darkColors.textPrimary : colors.textPrimary;
+  const readEngine = useEngineRead(['settings']);
+  const saved = status?.saved ?? false;
+  // The note is drawn once the key is saved, so the setting is read again then and not only at mount.
+  const autoBackupOn = useMemo(
+    () => (saved ? readEngine(isAutoBackupEnabled) : false),
+    [readEngine, saved]
+  );
 
   const consequence = status && !status.saved ? t('backup.recoveryKeyConsequence') : null;
 
@@ -290,6 +310,23 @@ export function RecoveryKeyScreen() {
           variant="secondary"
           onPress={unlock}
         />
+        <Button
+          testID="recovery-key-make-new"
+          label={t('backup.recoveryKeyMakeNew')}
+          variant="primary"
+          onPress={makeNew}
+        />
+      </View>
+    );
+  }
+
+  if (phase.kind === 'lost') {
+    return (
+      <View testID="recovery-key-screen" style={styles.screen}>
+        {header}
+        <Text testID="recovery-key-lost" style={[styles.body, { color: primary }]}>
+          {t('backup.recoveryKeyLostMessage')}
+        </Text>
         <Button
           testID="recovery-key-make-new"
           label={t('backup.recoveryKeyMakeNew')}
@@ -382,7 +419,7 @@ export function RecoveryKeyScreen() {
   const copy = async () => {
     await Clipboard.setStringAsync(keyText, {
       android: { isSensitive: true },
-      ios: { localOnly: true, expiresAt: new Date(Date.now() + KEY_CLIPBOARD_LIFE_MS) },
+      ios: { localOnly: true, expiresAt: clipboardExpiry() },
     });
     setCopied(true);
   };
@@ -449,6 +486,16 @@ export function RecoveryKeyScreen() {
             .join('\n')}
         </Text>
       </SettingsCard>
+      {screenLock === 'none' ? (
+        <Txt
+          testID="recovery-key-no-screen-lock"
+          role="caption"
+          tone="secondary"
+          style={styles.inset}
+        >
+          {t('backup.recoveryKeyNoScreenLock')}
+        </Txt>
+      ) : null}
       <SettingsCard>
         <RowGroup>
           <Row
@@ -489,7 +536,7 @@ export function RecoveryKeyScreen() {
       <View style={[styles.actions, styles.inset]}>
         {status?.saved ? (
           <Text testID="recovery-key-saved-note" style={[styles.body, { color: primary }]}>
-            {isAutoBackupEnabled()
+            {autoBackupOn
               ? t('backup.recoveryKeySavedBackupsOn')
               : t('backup.recoveryKeySavedNote')}
           </Text>

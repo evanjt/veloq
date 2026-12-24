@@ -20,10 +20,13 @@ const STATE_NAMES: Record<string, ParseKeys> = {
   off: 'connectPage.settings.garmin.off',
 };
 
-/** A row's state in words: its own run, else the reason its last run failed, else its connection. */
+/**
+ * A row's state in words: its own run, else the reason its last run failed, else its connection.
+ * An account with no state was never connected.
+ */
 function stateText(row: SourceRow, t: TFunction): string {
   const state = row.state;
-  if (!state) return '';
+  if (!state) return t('connectPage.sourcesTable.states.notConnected');
   const source = t(SOURCE_NAMES[row.id]);
   switch (state.kind) {
     case 'removed':
@@ -80,6 +83,9 @@ function Panel({ id, reads }: { id: SourceRow['id']; reads: Readonly<SettingsRea
           <a href="#/recordings">{t('connectPage.sourcesTable.openRecordings')}</a>
         </p>
       ) : null}
+      {id === 'healthConnect' || id === 'appleHealth' ? (
+        <p className="note">{t('connectPage.sourcesTable.healthOnPhone')}</p>
+      ) : null}
     </section>
   );
 }
@@ -126,6 +132,7 @@ export function SourcesPane({
           ))}
         </tbody>
       </table>
+      <p className="note">{t('connectPage.sourcesTable.wellnessOrderOnPhone')}</p>
       {selected ? <Panel id={selected} reads={reads} /> : null}
     </>
   );

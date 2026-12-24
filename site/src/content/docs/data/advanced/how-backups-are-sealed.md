@@ -16,9 +16,9 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/seal/backup_key.rs#make_backup_key_with
   - says: The recovery key is 16 random bytes written as 26 letters and digits, and spaces, hyphens and letter case do not matter when it is typed.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/seal/backup_key.rs#normalise_recovery_key
-  - says: A sealed file is one of five kinds, a record, a month of rides, the list of those months, the wellness rows and the recorded strength sessions.
+  - says: A sealed file is one of five kinds, a record, a month of activities, the list of those months, the wellness rows and the recorded strength sessions.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/seal/layout.rs#Kind
-  - says: A month of rides, the list of months, the wellness rows and the strength sessions carry no wraps, and name their key by its id.
+  - says: A month of activities, the list of months, the wellness rows and the strength sessions carry no wraps, and name their key by its id.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/seal/pack.rs#pack_name
   - says: Backups are written and sent only once the recovery key is saved.
     proof: src/features/settings/lib/autobackup/autoBackup.ts#SEAL_WITHHELD
@@ -26,7 +26,7 @@ claims:
     proof: src/features/settings/lib/autobackup/autoBackup.ts#STALE_INTERVAL_MS
   - says: Each record copy is downloaded again and compared by size and SHA-256 before it counts.
     proof: src/features/settings/lib/autobackup/autoBackup.ts#verifyCarrierCopy
-  - says: Each month of rides is sent with a check too.
+  - says: Each month of activities is sent with a check too.
     proof: src/features/settings/lib/autobackup/ridePacks.ts#putVerified
   - says: The record copy written on the phone each run is carried by the iPhone device backup, and Android's own backup is off for the app.
     proof: src/shared/storage/platformRecord.ts#PLATFORM_RECORD_FILE
@@ -65,7 +65,7 @@ Changing your recovery key makes a whole new data key, so the old recovery key o
 
 It is 16 random bytes, shown as 26 letters and digits (A to Z and 2 to 7) in groups of four with a last group of two. When you type it back, spaces, hyphens and letter case are ignored. It is shown after your phone's own lock confirms it is you, with Face ID, Touch ID, a fingerprint or the phone's PIN, where the phone has a lock set, and **{{label backup.recoveryKeyChange}}** makes a new one.
 
-Nothing is written or sent until the key is saved, so a backup is never sealed under a key you could not recover. A phone that had automatic backup on and no saved key shows **{{label backup.pausedForKey}}** until you save it.
+No backup is written or sent until the key is saved, so a backup is never sealed under a key you could not recover. A phone that had automatic backup on and no saved key shows **{{label backup.pausedForKey}}** until you save it.
 
 | You have | Result |
 |---|---|
@@ -94,12 +94,12 @@ The whole header is authenticated with the body, so changing any field of it mak
 | Kind | Holds | Carries the wraps |
 |---|---|---|
 | Record | Your names, sections and settings | Yes |
-| Month of rides | One calendar month of rides | No |
+| Month of activities | One calendar month of activities | No |
 | List of months | Which months a destination holds | No |
-| Wellness | Sleep, resting heart rate, HRV and weight rows | No |
+| Wellness | Sleep, resting heart rate, HRV and weight rows, and your name, sex and birth date | No |
 | Activity | Strength sessions you recorded | No |
 
-Only the record carries the wraps. The other four are encrypted with the same data key, and name it by its id, so a destination holds one copy of the wraps and not one per file. The consequence is that the record has to sit beside the rides: a month of rides alone cannot be opened.
+Only the record carries the wraps. The other four are encrypted with the same data key, and name it by its id, so a destination holds one copy of the wraps and not one per file. The consequence is that the record has to sit beside the activities: a month of activities alone cannot be opened.
 
 Names follow the same pattern. The record is `veloq-backup-YYYY-MM-DD-HHMMSS.sealed`. The others carry the key id, written in lower case letters and digits: `veloq-pack-<key id>-YYYY-MM.sealed` for a month, `veloq-packs-<key id>.manifest.sealed` for the list, `veloq-wellness-<key id>.sealed` and `veloq-activity-<key id>.sealed`.
 
@@ -110,7 +110,7 @@ You choose three scopes under **{{label backup.sectionDestinations}}**, in **{{l
 | Scope | Holds | On Android | On iPhone |
 |---|---|---|---|
 | {{label backup.scopeMetadata}} | Section names and edits, settings | Always | Always |
-| {{label backup.scopeActivity}} | Ride files, streams and the figures worked out from them | On | Off, except where the phone already sent rides |
+| {{label backup.scopeActivity}} | Activity files, streams and the figures worked out from them | On | Off, except where the phone already sent activities |
 | {{label backup.scopeWellness}} | Sleep, resting heart rate, HRV, weight | On | Off |
 
 Those are the defaults before you choose. Never in any backup are: credentials and keys, the Garmin choices, the upload grant, how far each health source has been read, the state of What's New and of the support card, the time of the last sync, and the coordinates of your export home. The backup says only that a home was set and its radius, so after a restore you set the home again.
@@ -122,7 +122,7 @@ Those are the defaults before you choose. Never in any backup are: credentials a
 - On reconnecting, only to send a copy that is still owed.
 - When you turn **{{label backup.autoBackup}}** on, straight away.
 
-There is no night-time schedule: the app has to have been open. Each record copy is then read back from the destination and compared by size and SHA-256 with what was sent, and a copy that differs does not count as a backup and is sent again. A month of rides is sent with a check of its own. A destination that failed is retried by itself.
+There is no night-time schedule: the app has to have been open. Each record copy is then read back from the destination and compared by size and SHA-256 with what was sent, and a copy that differs does not count as a backup and is sent again. A month of activities is sent with a check of its own. A destination that failed is retried by itself.
 
 ## Where copies go
 

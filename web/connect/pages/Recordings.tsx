@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { totalClock, km, localDateTime } from '../format';
+import { totalClock, km, localDateTime, climb } from '../format';
 import { go, replaceRoute, write, type Route } from '../router';
 import {
   nextOrder,
@@ -55,10 +55,7 @@ function RecordingPreview({ row }: { row: Recording }) {
   const figures: [string, string | null][] = [
     [t('connectPage.columns.distance'), km(row.distanceMeters)],
     [t('connectPage.recordings.duration'), totalClock(row.durationSeconds)],
-    [
-      t('connectPage.facts.climbing'),
-      row.elevationGain == null ? null : `${Math.round(row.elevationGain)} m`,
-    ],
+    [t('connectPage.facts.climbing'), row.elevationGain == null ? null : climb(row.elevationGain)],
     [t('connectPage.recordings.upload'), statusName(knownStatus(row.uploadStatus))],
   ];
   return (

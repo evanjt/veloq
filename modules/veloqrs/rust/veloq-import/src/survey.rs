@@ -107,7 +107,7 @@ pub fn survey(paths: &[PathBuf]) -> Result<Survey, String> {
                 e.0
             ));
         }
-        days.extend(found);
+        days.extend(found.into_days());
     }
     out.wellness_days = days.len() as u64;
     out.wellness_fields = wellness_spans(&days);
@@ -188,7 +188,7 @@ impl Survey {
             .or_default() += 1;
         let bytes = match bytes {
             Ok(bytes) => bytes,
-            Err(reason) => return self.fail(name, reason),
+            Err(reason) => return self.fail(name, reason.detail),
         };
         if is_fit {
             self.record_fit(name, &bytes, index, digests);

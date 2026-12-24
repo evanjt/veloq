@@ -382,6 +382,14 @@ impl PersistentEngine {
     pub fn get_sport_settings(&self) -> Option<String> {
         sport_settings_from(&self.db)
     }
+
+    /// Roll the library over to the day `now_wall` names, as a launch on that
+    /// day does, for the tests that hold a library to a fixed calendar. `true`
+    /// when there was a day to roll.
+    #[doc(hidden)]
+    pub fn settle_day_at(&self, now_wall: i64) -> SqlResult<bool> {
+        curves_local::settle_day(&self.db, now_wall)
+    }
 }
 
 /// Where the athlete body carries the athlete's API key.

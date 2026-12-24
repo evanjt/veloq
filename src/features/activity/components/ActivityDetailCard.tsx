@@ -25,9 +25,10 @@ import {
   ComponentErrorBoundary,
   ErrorState,
   ExpandableText,
+  PressTarget,
   Spinner,
-  SwipeableTabs,
   type SwipeableTab,
+  SwipeableTabs,
 } from '@/shared/ui';
 import { sheetScrollProps } from '@/shared/ui/SheetScrollView';
 import { HeroScrollContext } from '@/shared/ui/heroScroll';
@@ -53,7 +54,7 @@ import {
 import { useWellnessForDate } from '@/features/wellness';
 import { useDebugStore } from '@/features/settings';
 import { MuscleGroupView, useExerciseSets } from '@/features/strength';
-import { colors, darkColors, spacing, stroke } from '@/theme';
+import { colors, darkColors, spacing, stroke, typography } from '@/theme';
 import {
   useActivity,
   useActivityDetailStreams,
@@ -77,7 +78,7 @@ import {
 } from '../lib/activityCardState';
 import { activityExportAvailability } from '../lib/activityExportAvailability';
 import type { SectionsSummaryCounts } from '../lib/sectionsSummaryParts';
-import { openActivityEditSheet } from '../lib/activityEdit';
+import { isActivityEdited, openActivityEditSheet } from '../lib/activityEdit';
 import { openActivityLabelsSheet } from '../lib/activityLabels';
 import { ActivityLabelRow } from './ActivityLabelRow';
 import { ActivityChartsSection } from './ActivityChartsSection';
@@ -328,14 +329,53 @@ export function ActivityDetailCard({
     () =>
       edits
         ? () => {
-            void openActivityEditSheet({ activityId: id, edits }).then((result) => {
+            void openActivityEditSheet({
+              activityId: id,
+              edits,
+              sourceKind: detail?.provenance,
+            }).then((result) => {
               if (result.kind !== 'selected') return;
               refreshDetail();
               refetch();
             });
           }
         : undefined,
-    [id, edits, refreshDetail, refetch]
+    [id, edits, detail?.provenance, refreshDetail, refetch]
+  );
+
+  const edited = edits !== undefined && isActivityEdited(edits);
+  const editedNote = useMemo(
+    () =>
+      edited && handleEdit ? (
+        <PressTarget
+          testID="activity-edited-note"
+          accessibilityRole="button"
+          onPress={handleEdit}
+          style={styles.editedNote}
+        >
+          <Text
+            style={[
+              styles.editedNoteText,
+              { color: isDark ? darkColors.textSecondary : colors.textSecondary },
+            ]}
+          >
+            {t('activityDetail.edit.editedBadge')}
+          </Text>
+        </PressTarget>
+      ) : null,
+    [edited, handleEdit, isDark, t]
+  );
+  const trailing = useMemo(
+    () =>
+      editedNote ? (
+        <>
+          {descriptionBlock}
+          {editedNote}
+        </>
+      ) : (
+        descriptionBlock
+      ),
+    [descriptionBlock, editedNote]
   );
 
   const labels = detail?.labels;
@@ -355,6 +395,8 @@ export function ActivityDetailCard({
 
   const hasTrack = detail?.hasGpsTrack ?? coordinates.length > 0;
   const hasSamples = detail?.hasSamples ?? (streams?.time?.length ?? 0) > 0;
+  const fitSource = detail?.fitSource ?? null;
+  const fitKeptFrom = detail?.fitKeptFrom ?? null;
   const exportAvailability = activityExportAvailability({
     hasTrack,
     hasSamples,
@@ -373,8 +415,10 @@ export function ActivityDetailCard({
         hasTrack,
         hasSamples,
         hasSets: hasExercises,
+        fitSource,
+        fitKeptFrom,
       }),
-    [id, hasTrack, hasSamples, hasExercises]
+    [id, hasTrack, hasSamples, hasExercises, fitSource, fitKeptFrom]
   );
 
   const openOnIntervals = useOpenOnIntervals(detail?.intervalsId);
@@ -524,7 +568,7 @@ export function ActivityDetailCard({
       name={activity.name ?? ''}
       activityType={activityType}
       startDateLocal={activity.startDateLocal}
-      stats={activityHeroStats(activity, isMetric, t)}
+      stats={activityHeroStats(activity, isMetric, t, detail?.replacedClimb)}
       debugEnabled={debugEnabled}
     />
   ) : null;
@@ -534,7 +578,12 @@ export function ActivityDetailCard({
       {peek}
       {/* With no map to carry the date and stats, they sit under the header */}
       {!inSheet && !isStrength && (
-        <ActivitySummaryStrip activity={activity} isMetric={isMetric} isDark={isDark} />
+        <ActivitySummaryStrip
+          activity={activity}
+          isMetric={isMetric}
+          isDark={isDark}
+          replacedClimb={detail?.replacedClimb}
+        />
       )}
       <ActivityLabelRow labels={labels ?? NO_LABELS} />
       {detailReadFailed ? (
@@ -622,16 +671,17 @@ export function ActivityDetailCard({
             hrZones={detail?.hrZones}
             powerZones={detail?.powerZones}
             provenance={detail?.provenance}
+            provenanceWriter={detail?.provenanceWriter}
+            suppliedParts={detail?.suppliedParts}
             notificationClaim={detail?.notificationClaim}
             heldBack={detail?.heldBack}
             origins={detail}
-            estimatedFtp={detail?.estimatedFtp}
             blocks={detail?.blocks}
             onLayoutChanged={refreshDetail}
             transitionSettled={transitionSettled}
             onPointSelect={handlePointSelect}
             onInteractionChange={setChartInteracting}
-            trailing={descriptionBlock}
+            trailing={trailing}
           />
 
           {isStrength ? (
@@ -746,6 +796,11 @@ const styles = StyleSheet.create({
     borderBottomWidth: stroke.hairline,
     borderBottomColor: colors.border,
   },
+  editedNote: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  editedNoteText: typography.caption,
   descriptionOnScreenDark: {
     backgroundColor: darkColors.surface,
     borderBottomColor: darkColors.border,

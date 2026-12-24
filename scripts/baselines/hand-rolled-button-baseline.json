@@ -1,1 +1,12 @@
-{}
+{
+  "src/app/sheets/plan-fill.tsx": 1,
+  "src/features/activity/components/ActivityDetailCard.tsx": 1,
+  "src/features/fitness/components/sections/WeekPlanCard.tsx": 3,
+  "src/features/recording/components/StrengthFocusView.tsx": 1,
+  "src/features/recording/components/StrengthLiveHeader.tsx": 1,
+  "src/features/settings/components/BackgroundJobsBar.tsx": 2,
+  "src/features/settings/components/DebugScreen.tsx": 1,
+  "src/features/settings/components/ImportCollection.tsx": 2,
+  "src/features/settings/components/ImportEntries.tsx": 1,
+  "src/features/strength/components/ExerciseTable.tsx": 1
+}

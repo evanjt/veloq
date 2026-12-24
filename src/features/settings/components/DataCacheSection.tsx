@@ -9,6 +9,7 @@ import { formatDateOrDash } from '@/shared/format/format';
 import { getAthleteFilesSize } from '@/shared/storage/librarySize';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
+import { readHeldWindowOldest } from '@/shared/app/syncRangeSeed';
 import {
   clearHeatmapTileSets,
   clearUnpinnedBasemapTiles,
@@ -21,6 +22,7 @@ import {
   type BasemapTileSizes,
 } from '@/features/maps';
 import { settings } from 'veloqrs';
+import { getEngine } from '@/shared/native/engine';
 import { engineErrorKey } from '@/shared/native/engineError';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { RowDivider } from '@/shared/ui/RowGroup';
@@ -161,10 +163,13 @@ export function DataCacheSection() {
   }, [refreshCacheSizes, cacheStats.totalActivities, routeProcessedCount]);
 
   const handleClearCache = useCallback(() => {
+    // The next full sync reloads back to the engine's held window, which the
+    // 90-day reset of the sync range does not change, so the confirm names that date.
+    const heldOldest = readHeldWindowOldest(() => getEngine()?.getStats());
     // Offline the wipe still goes through and the reload cannot start, so the
     // feed, maps and routes stay empty until the connection returns.
     const message = offlineConfirmMessage(
-      t('alerts.clearCacheMessage'),
+      t('alerts.clearCacheMessage', { date: formatDateOrDash(heldOldest) }),
       t('alerts.clearCacheOffline'),
       isOnline
     );

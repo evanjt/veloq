@@ -539,15 +539,15 @@ describe('format', () => {
 
         const constructor = jest.spyOn(Intl, 'DateTimeFormat');
         for (let i = 0; i < 180; i++)
-          fresh.format.formatShortDate(new Date(2024, 0, 1 + (i % 28), 12));
+          fresh.format.formatShortDate(new Date(2024, 0, 1 + (i % 28), 12), day);
         expect(constructor).toHaveBeenCalledTimes(1);
 
         await fresh.i18n.changeLanguage('fr');
-        expect(fresh.format.formatShortDate(day)).toBe(frenchExpected);
+        expect(fresh.format.formatShortDate(day, day)).toBe(frenchExpected);
         expect(constructor).toHaveBeenCalledTimes(2);
 
         for (let i = 0; i < 180; i++)
-          fresh.format.formatShortDate(new Date(2024, 0, 1 + (i % 28), 12));
+          fresh.format.formatShortDate(new Date(2024, 0, 1 + (i % 28), 12), day);
         expect(constructor).toHaveBeenCalledTimes(2);
       });
     });

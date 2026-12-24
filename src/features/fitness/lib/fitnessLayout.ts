@@ -20,19 +20,34 @@ function isFitnessBlock(id: string): id is FitnessBlock {
   return Object.hasOwn(BLOCK_PAGE, id);
 }
 
+/** Which cards a library can draw: wellness needs a wellness source, the chart a fitness source. */
+interface Availability {
+  wellness: boolean;
+  fitness?: boolean;
+}
+
+const ALL_AVAILABLE: Availability = { wellness: true, fitness: true };
+
+function isAvailable(id: string, available: Availability): boolean {
+  if (id === 'wellness') return available.wellness;
+  if (id === 'chart') return available.fitness ?? true;
+  return true;
+}
+
 /**
  * The cards `place` draws: those of the engine's layout that are shown and belong to the page,
  * in the order the engine returned them. An id the app has no card for is skipped, and the
- * wellness card is left out of a library with no wellness source.
+ * wellness card is left out of a library with no wellness source and the chart card of one with
+ * no fitness source.
  */
 export function fitnessBlocksOnPage(
   blocks: readonly FfiLayoutBlock[],
   place: FitnessPlace,
-  available: { wellness: boolean } = { wellness: true }
+  available: Availability = ALL_AVAILABLE
 ): FitnessBlock[] {
   const onPage: FitnessBlock[] = [];
   for (const block of blocks) {
-    if (!available.wellness && block.id === 'wellness') continue;
+    if (!isAvailable(block.id, available)) continue;
     if (block.shown && isFitnessBlock(block.id) && BLOCK_PAGE[block.id] === place) {
       onPage.push(block.id);
     }
@@ -42,14 +57,14 @@ export function fitnessBlocksOnPage(
 
 /** How many cards the layout hides. */
 /**
- * The blocks the layout editor offers: the engine's list, less the wellness card in a library
- * with no wellness source, which would be a switch for a card that cannot draw.
+ * The blocks the layout editor offers: the engine's list, less a card the library cannot draw,
+ * which would be a switch for nothing.
  */
 export function editableFitnessBlocks(
   blocks: readonly FfiLayoutBlock[],
-  available: { wellness: boolean } = { wellness: true }
+  available: Availability = ALL_AVAILABLE
 ): FfiLayoutBlock[] {
-  return blocks.filter((block) => available.wellness || block.id !== 'wellness');
+  return blocks.filter((block) => isAvailable(block.id, available));
 }
 
 export function hiddenFitnessBlocks(blocks: readonly FfiLayoutBlock[]): number {

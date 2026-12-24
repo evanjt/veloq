@@ -91,7 +91,7 @@ const EXPECTED_STEPS: Record<string, string[]> = {
   'session.discardHeldImport': ['settings-held-import'],
   'session.disconnectGarmin': ['settings-garmin'],
   'session.removeAppleHealth': ['health-apple-health'],
-  'wipe.beforeEngine': ['recording-ownerless-adoptions'],
+  'wipe.beforeEngine': ['health-reads-cancel', 'recording-ownerless-adoptions'],
   'wipe.parallel': [
     'maps-terrain-previews',
     'maps-camera-overrides',

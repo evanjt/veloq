@@ -115,15 +115,6 @@
     ],
     "end": "end"
   },
-  "which-load-is-used": {
-    "title": "title",
-    "steps": [
-      { "text": "power", "dropOut": "power-out" },
-      { "text": "heart-rate", "dropOut": "heart-rate-out" },
-      { "text": "pace", "dropOut": "pace-out" }
-    ],
-    "end": "end"
-  },
   "insight-is-chosen": {
     "title": "title",
     "steps": [

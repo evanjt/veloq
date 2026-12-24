@@ -128,6 +128,7 @@ function backupAt(status: RecordingBackup['status'], savedAtSeconds: number): Re
     activityType: 'Ride',
     mode: 'gps',
     status,
+    sessionId: START_TIME,
     startTime: START_TIME,
     stopTime: status === 'stopped' ? START_TIME + savedAtSeconds * 1000 : null,
     pausedDuration: 0,
@@ -286,6 +287,19 @@ describe('backgroundLocationRestore', () => {
 
       expect(rt.loadRecordingBackup).toHaveBeenCalledTimes(1);
       expect(rt.useRecordingStore.getState().streams.time).toEqual([0, 70, 90]);
+      expect(rt.saveRecordingBackup).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps holding the restored ride after the phone clock is set', async () => {
+      const rt = freshRuntime();
+      rt.loadRecordingBackup.mockResolvedValue(backupAt('recording', 60));
+      await rt.handleBackgroundLocations(locationsFrom([70], [100]));
+
+      // A step of the phone clock moves the ride's start and leaves the ride the same.
+      rt.useRecordingStore.setState({ startTime: START_TIME + 5_000 });
+      await rt.handleBackgroundLocations(locationsFrom([90], [300]));
+
+      expect(rt.loadRecordingBackup).toHaveBeenCalledTimes(1);
       expect(rt.saveRecordingBackup).toHaveBeenCalledTimes(2);
     });
 

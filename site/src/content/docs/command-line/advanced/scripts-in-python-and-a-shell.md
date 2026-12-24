@@ -50,6 +50,8 @@ asyncio.run(main())
 
 The package keeps its pairing in `veloq-link-python.json` in `XDG_CONFIG_HOME`, or in `~/.config` without it, or in the file `VELOQ_LINK_STATE` names. That file is separate from the command's, so Python and the command each hold their own link.
 
+When the phone has removed the computer, `connect` fails and says so if the phone answers. If it does not, a removed computer and a phone that is away look alike, so the error also offers `connect(pair=True)`. That call pairs again, shows the code or QR code once more, and keeps the new pairing in place of the old one once the athlete accepts it. Without `pair=True` the package never pairs on its own, so a phone that is only away is reconnected to.
+
 ### Building it from a clone
 
 ```

@@ -6,7 +6,8 @@ import { fitnessTarget, rangeCovering } from '@/shared/app/fitnessEntry';
 import { sparkline } from '../lib/sparkline';
 import { formatHrv } from '@/shared/format/format';
 import { printedValue } from '../lib/printedValue';
-import type { WellnessSourceKind } from '@/features/wellness';
+import { trendSourceKind, type WellnessSourceKind } from '@/shared/format/sourceKind';
+import type { FfiSourceKind } from 'veloqrs';
 
 interface TrendShape {
   label: string; // "trendingUp" | "stable" | "trendingDown"
@@ -18,6 +19,8 @@ interface TrendShape {
   sparkline: { value: number; date: number }[];
   windowSplit?: number;
   signalDelta?: number;
+  /** The sources that gave the readings. Absent on a trend that does not say. */
+  sources?: FfiSourceKind[];
 }
 
 /**
@@ -29,17 +32,19 @@ interface TrendShape {
  * read here with an engine call of its own, on top of the heaviest read in the
  * tree.
  *
- * `source` is the source that serves the library's wellness: the card names
- * it under its method, and Garmin's one overnight average a night is labelled
- * as such. Unknown, the card names none.
+ * The card names the source that gave the readings the trend used, and
+ * Garmin's one overnight average a night is labelled as such. A window of
+ * several sources, or an unknown one, names none. `library` is the library's
+ * wellness source, for a trend that carries no sources of its own.
  */
 export function generateHrvTrendInsight(
   trend: TrendShape | null | undefined,
   now: number,
   t: TFunc,
-  source: WellnessSourceKind = null
+  library: WellnessSourceKind = null
 ): Insight[] {
   if (!trend) return [];
+  const source = trendSourceKind(trend.sources, library);
 
   const trendKey = trend.label; // "trendingUp" | "stable" | "trendingDown"
 

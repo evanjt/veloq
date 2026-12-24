@@ -1,67 +1,54 @@
 ---
 title: Power and pace curves
-description: How the power curve, the pace curves and the estimated FTP are worked out on the phone, and what only intervals.icu gives.
+description: How the power curve and the pace curves are worked out on the phone, and what only intervals.icu gives.
 sidebar:
   order: 3
 claims:
   - says: Veloq's own curves hold the best power at 61 durations and the best time at 20 distances.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs#POWER_DURATIONS
-  - says: Only the first stretch of a ride, up to a longest length, is read for the curves, and a missing reading or a gap in the clock reads as nought.
+  - says: Only the first stretch of an activity, up to a longest length, is read for the curves, and a missing reading or a gap in the clock reads as nought.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs#resample_1hz
-  - says: The pace chart shows D' and R² beside its fit.
+  - says: The pace chart shows D' and R² beside the model intervals.icu serves.
     proof: src/features/stats/components/PaceCurveChart.tsx
   - says: The pace curve's distances run from the shortest to the marathon.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs#PACE_DISTANCES
-  - says: Critical power is the slope of a least-squares line through work against time, and W' is its intercept, and a fit needs at least three points, a positive slope and a non-negative intercept.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs#critical_fit
-  - says: The power fit takes the bests between two durations, and the pace fit the distances reached between two times.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs#power_fit
-  - says: eFTP is the critical power of the fit, or a share of the 20 minute best when no fit is supported.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs#eftp_of
-  - says: A day's eFTP is fitted over the trailing days ending that day, one for each day with a ride, and a day intervals.icu serves keeps its figure.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local/daily.rs#rebuild_daily_eftp
+  - says: No day's eFTP is fitted on the phone, and one an earlier version fitted is cleared.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local/daily.rs#clear_fitted_eftp
+  - says: No critical power, critical speed or threshold pace is fitted on the phone, and the ones an earlier version fitted are cleared once.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local/daily.rs#clear_fitted_figures
   - says: The curves are kept for windows of seven, thirty, forty-two, ninety, a hundred and eighty and three hundred and sixty-five days, and for all time.
     proof: modules/veloqrs/rust/veloqrs/src/net/offline_prefetch.rs#CURVE_DAYS
-  - says: The FTP line on the power curve is the FTP in the intervals.icu sport settings, else the FTP the newest ride was judged against.
+  - says: The FTP line on the power curve is the cycling FTP the Thresholds page shows, from intervals.icu's sport settings or a file, never an estimate.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/sport_settings.rs#cycling_ftp
-  - says: The local fit is stored under the model name CP_LINEAR.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs#MODEL_KIND
   - says: The chart tells you when its curve was worked out on the phone from your own activities.
     proof: src/features/stats/components/PowerCurveChart.tsx
 ---
 
 A power curve answers one question: what is the most power you have held for each length of time? A pace curve answers the same for running and swimming: what is the quickest you have covered each distance?
 
-Where intervals.icu serves the curves, Veloq draws intervals.icu's, with its own power models. For rides it does not serve, Veloq works the curves out on the phone, and says so on the chart.
+Where intervals.icu serves the curves, Veloq draws intervals.icu's, with its power models. For activities it does not serve, Veloq works the curves out on the phone, and says so on the chart.
 
 ## The curves
 
-For every ride Veloq keeps its best at {{fact curves.durations.length}} lengths of time, from the shortest burst up to two hours, and at {{fact curves.distances.length}} distances. A library curve takes the best of every ride in the window. The windows are the last 7, 30, 42, 90, 180 and 365 days, and all time.
+For every activity Veloq keeps its best at {{fact curves.durations.length}} lengths of time, from the shortest burst up to two hours, and at {{fact curves.distances.length}} distances. A library curve takes the best of every activity in the window. The windows are the last 7, 30, 42, 90, 180 and 365 days, and all time.
 
-Veloq reads at most {{fact curves.maxRideHours}} hours of one ride, since more than that is a recording left running. A missing power reading, or a gap in the ride's clock, counts as zero watts.
+Veloq reads at most {{fact curves.maxRideHours}} hours of one activity, since more than that is a recording left running. A missing power reading, or a gap in the activity's clock, counts as zero watts.
 
 {{walk fitness-power-curve}}
 
-## The straight-line fit
+## Models
 
-Over a few minutes to about twenty, the work you can do is close to a straight line against time. Veloq fits that line by least squares through your bests from {{fact curves.fitFromSeconds}} to {{fact curves.fitToSeconds}} seconds:
-
-- The slope is **critical power**, the most you can hold without tiring on the line's reckoning.
-- The intercept is **W′**, a store of work above critical power.
-
-A fit needs at least three bests, a rising line and a W′ that is not negative. Where those fail, there is no fit. The pace curves take the same fit through distance against time, giving **critical speed** and **D′**, with the R² of the line shown beside them.
-
-The local fit is stored under the model name `CP_LINEAR`, and the chart labels it as one straight-line fit. It does not offer the three-parameter, FFT or extended models. Those are intervals.icu's, and only appear where intervals.icu serves the curve.
+Veloq fits no model of its own. Where intervals.icu serves a curve, its models (critical power, W′ and the rest, and critical speed and D′ for running) are shown as it sent them. A curve worked out on the phone shows your bests and no model, and so does a served curve whose bests moved after intervals.icu was removed, since the model no longer describes them.
 
 ## Estimated FTP
 
-Estimated FTP is the critical power of that fit. Where no fit is supported but the curve holds a twenty minute best, it is {{fact curves.eftpFallbackPercent}} per cent of that best.
+No estimated FTP is worked out on the phone. A day shows the figure intervals.icu served, or none, and an estimate is never taken as your FTP. The same holds for threshold pace: a reading is one intervals.icu served.
 
-Each day with a ride gets its own estimate, fitted over the {{fact curves.eftpWindowDays}} days ending that day. A day intervals.icu serves keeps intervals.icu's figure. Those daily estimates are what [Thresholds and zones](../thresholds-and-zones/) reads when it needs an FTP for a library with none set.
+A version that fitted these figures itself left some behind in a library. The next time the library's figures are refreshed, Veloq clears the critical speeds it fitted, taking the threshold pace readings on days that hold a run or swim intervals.icu does not serve, and leaves every other reading.
 
 ## The FTP line
 
-The dashed FTP line on the power curve is labelled "FTP setting". It reads the FTP in your intervals.icu sport settings, and without one, the FTP the newest cycling ride was judged against. A figure you type under {{label thresholds.title}} moves the line only where Veloq scored that ride. Where intervals.icu serves the FTP, it does not.
+The dashed FTP line on the power curve is labelled "FTP setting". It reads the cycling FTP {{label thresholds.title}} shows, from your intervals.icu sport settings or an activity file, and never an estimate. A figure you type under {{label thresholds.title}} moves the line only where Veloq scored that activity. Where intervals.icu serves the FTP, it does not.
 
 ## What stays with intervals.icu
 

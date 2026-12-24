@@ -27,14 +27,25 @@ class RecordingActionReceiver : BroadcastReceiver() {
   companion object {
     private fun file(context: Context) = File(context.filesDir, PENDING_FILE)
 
-    /** One line per press, `<session>\t<action>`, so a drain can tell whose it is. */
-    fun appendPending(context: Context, action: String, session: Long) {
-      file(context).appendText("$session\t$action\n")
+    /**
+     * One line per press, `<session>\t<action>\t<pressed at, epoch ms>`, so a drain can tell whose
+     * it is and when it happened: a drain can come minutes after the press.
+     */
+    fun appendPending(
+      context: Context,
+      action: String,
+      session: Long,
+      pressedAt: Long = System.currentTimeMillis()
+    ) = appendPendingTo(file(context), action, session, pressedAt)
+
+    internal fun appendPendingTo(file: File, action: String, session: Long, pressedAt: Long) {
+      file.appendText("$session\t$action\t$pressedAt\n")
     }
 
     /** Oldest first, and the queue is emptied by the read. */
-    fun drainPending(context: Context): List<String> {
-      val f = file(context)
+    fun drainPending(context: Context): List<String> = drainPendingFrom(file(context))
+
+    internal fun drainPendingFrom(f: File): List<String> {
       if (!f.exists()) return emptyList()
       val lines = f.readLines().filter { it.isNotBlank() }
       f.delete()

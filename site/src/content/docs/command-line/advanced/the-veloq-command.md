@@ -44,7 +44,7 @@ claims:
 
 `--scope` lists what to ask for besides reading, from `read`, `import`, `edit` and `delete`. Without it the command asks for `import`, and reading is always added.
 
-The pairing is kept in a file, one phone to a file. Pairing again replaces it. `--state` names another file, so two phones need two state files. A link lapses after {{fact link.idleDays}} days with no connection, and each connection renews it.
+The pairing is kept in a file, one phone to a file. Pairing again replaces it. `--state` names another file, so two phones need two state files. `veloq agent --pair` keeps the agent's pairing in a file of its own, beside this one. A link lapses after {{fact link.idleDays}} days with no connection, and each connection renews it.
 
 ## The subcommands
 
@@ -58,7 +58,7 @@ The pairing is kept in a file, one phone to a file. Pairing again replaces it. `
 | `veloq call METHOD [JSON]` | Calls any method, reads and writes. |
 | `veloq methods` | Lists every method, the right it needs and what it does. |
 | `veloq dash` | The [terminal dashboard](../the-terminal-dashboard/). |
-| `veloq agent` | A [server for an agent](../giving-an-agent-your-library/). |
+| `veloq agent` | A [server for an agent](../giving-an-agent-your-library/), which reads only. `--pair` links the agent first. |
 | `veloq connect` | Serves the Connect page from this computer. |
 | `veloq relay` | Runs [a relay of your own](../../../connect/advanced/running-your-own-relay/). |
 
@@ -70,7 +70,7 @@ The pairing is kept in a file, one phone to a file. Pairing again replaces it. `
 
 ## Importing
 
-`veloq import` takes folders, files and archives of FIT, GPX and TCX files. It asks the phone which files it already holds and sends only the rest. The phone scans them and shows a preview, which you confirm, or `--yes` confirms for you. The phone has to be open and unlocked for rides to land.
+`veloq import` takes folders, files and archives of FIT, GPX and TCX files. It asks the phone which files it already holds and sends only the rest. The phone scans them and shows a preview, which you confirm, or `--yes` confirms for you. The phone has to be open and unlocked for activities to land.
 
 `veloq import --watch --yes DIR` keeps running and imports each file that appears or changes, with no preview, so it needs `--yes`. A file counts once its size and time have stayed the same for `--settle` seconds (2 by default), and the folders are listed again every `--rescan` seconds (10 by default) for drives that send no change notices. Each file ends as sent, held, duplicate, unreadable, rejected or waiting.
 

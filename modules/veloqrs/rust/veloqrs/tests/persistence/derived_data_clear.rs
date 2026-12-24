@@ -413,6 +413,10 @@ fn activity_keyed_seeds() -> Vec<(&'static str, &'static str)> {
             "INSERT INTO temperature_checked (activity_id) VALUES (?1)",
         ),
         (
+            "phone_series_checked",
+            "INSERT INTO phone_series_checked (activity_id) VALUES (?1)",
+        ),
+        (
             "stream_bodies",
             "INSERT INTO stream_bodies (activity_id, types, raw) VALUES (?1, 'watts', '{}')",
         ),
@@ -601,6 +605,8 @@ const REACHED_OTHERWISE: &[&str] = &[
     "processed_activities",
     "evidence_cluster_members",
     "push_runs",
+    // The tombstone a delete writes; the derived clear writes none and sign-out empties it.
+    "removed_rides",
 ];
 
 /// The seeded tables whose row for a removed activity is the athlete's own
@@ -1056,6 +1062,7 @@ fn a_relabelled_watch_set_is_still_relabelled_after_a_clear_and_the_next_parse()
         duration_secs: None,
         start_time: None,
         corrected_from: None,
+        side: None,
     };
     let file = [set(0, 5), set(1, 5)];
     engine.store_exercise_sets("plain", &file).expect("store");
@@ -1172,4 +1179,17 @@ fn a_clear_keeps_a_linked_file_and_recording_with_their_tracks() {
         0,
         "an intervals.icu ride is the engine's to remove"
     );
+}
+
+#[test]
+fn a_clear_with_no_credential_to_send_the_rides_again_deletes_no_activity() {
+    let dir = TempDir::new().unwrap();
+    let path = seed(&dir);
+    let mut engine = open(&path);
+
+    let cleared = engine.clear_derived_for(false).expect("clear");
+
+    assert_eq!(cleared.activities_removed, 0);
+    assert_eq!(cleared.activities_kept, 3);
+    assert!(engine.get_activity_ids().contains(&"plain".to_string()));
 }

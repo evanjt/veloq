@@ -8,6 +8,7 @@
 //! stream is missing is absent.
 
 use super::{FfiActivityRange as ActivityRange, activity_range};
+use crate::FfiCadenceUnit;
 use crate::fit::synthetic::{Activity, Sample, SessionTotals, Thresholds, outdoor_ride};
 use crate::net::garmin::ingest::ingest_into;
 use crate::net::garmin::wire::ListedActivity;
@@ -75,10 +76,39 @@ fn ride(power: bool) -> Activity {
 }
 
 fn stored(power: bool) -> (TempDir, PersistentEngine, String) {
+    stored_ride(&ride(power))
+}
+
+fn stored_ride(activity: &Activity) -> (TempDir, PersistentEngine, String) {
     let dir = TempDir::new().unwrap();
     let mut engine = PersistentEngine::new(dir.path().join("routes.db").to_str().unwrap()).unwrap();
-    ingest_into(&mut engine, false, &listed(), &ride(power).to_fit()).expect("stored");
+    ingest_into(&mut engine, false, &listed(), &activity.to_fit()).expect("stored");
     (dir, engine, garmin_source_key(GARMIN_ID))
+}
+
+/// A cycling activity at 3 m/s with one sample at each second in `ats`, and the
+/// distance `distance` gives for that second.
+fn sampled_ride(ats: &[u32], distance: impl Fn(u32) -> f64) -> Activity {
+    let mut ride = outdoor_ride();
+    ride.samples = ats
+        .iter()
+        .map(|&at| Sample {
+            at,
+            position: None,
+            altitude: None,
+            heart_rate: None,
+            cadence: None,
+            distance: Some(distance(at)),
+            speed: Some(3.0),
+            power: None,
+            temperature: None,
+        })
+        .collect();
+    ride.totals = SessionTotals {
+        elapsed_secs: ats.last().map(|&at| f64::from(at)),
+        ..SessionTotals::default()
+    };
+    ride
 }
 
 fn near(got: Option<f64>, want: f64, tolerance: f64) {
@@ -103,11 +133,22 @@ fn the_whole_range_agrees_with_the_ride() {
         0.0,
     );
     near(whole.distance, body["distance"].as_f64().unwrap(), 0.0);
+    // A minute at 100 W then a minute at 300 W: a steady part's normalised
+    // power is its power, and the whole lies between the two.
     near(
-        whole.normalised_power,
-        body["icu_weighted_avg_watts"].as_f64().unwrap(),
-        0.001,
+        range(&engine, &key, 0, 59).unwrap().normalised_power,
+        100.0,
+        1e-9,
     );
+    near(
+        range(&engine, &key, 60, SECONDS - 1)
+            .unwrap()
+            .normalised_power,
+        300.0,
+        1e-9,
+    );
+    let np = whole.normalised_power.expect("a normalised power");
+    assert!(np > 200.0 && np < 300.0, "{np}");
     near(whole.elapsed_seconds, 119.0, 0.0);
     near(whole.moving_seconds, 119.0, 0.0);
 }
@@ -163,4 +204,85 @@ fn a_single_sample_has_a_point_and_no_span() {
         "shorter than the rolling window"
     );
     assert_eq!(one.average_grade, None, "no distance to divide by");
+}
+
+/// Scenario: 90 s with no sample in the middle of a 1 Hz track, the distance
+/// still counting at 3 m/s across it.
+///
+/// Expected behaviour: the gap's time counts as moving, because the distance
+/// covered over it is at a moving pace, so the average speed is the pace the
+/// distance and the time together give.
+#[test]
+fn a_gap_that_covers_distance_counts_its_time() {
+    let ats: Vec<u32> = (0..60).chain(150..210).collect();
+    let (_dir, engine, key) = stored_ride(&sampled_ride(&ats, |at| f64::from(at) * 3.0));
+    let whole = range(&engine, &key, 0, (ats.len() - 1) as u32).expect("figures");
+
+    near(whole.moving_seconds, 209.0, 0.0);
+    near(whole.average_speed, 3.0, 0.001);
+}
+
+/// Scenario: samples 12 s apart at 3 m/s, with the distance advancing across
+/// every gap.
+///
+/// Expected behaviour: each gap is judged by the distance it covers, so the
+/// whole span is moving and the average speed is 3 m/s.
+#[test]
+fn samples_twelve_seconds_apart_still_have_moving_time() {
+    let ats: Vec<u32> = (0..12).map(|i| i * 12).collect();
+    let (_dir, engine, key) = stored_ride(&sampled_ride(&ats, |at| f64::from(at) * 3.0));
+    let whole = range(&engine, &key, 0, (ats.len() - 1) as u32).expect("figures");
+
+    near(whole.moving_seconds, 132.0, 0.0);
+    near(whole.average_speed, 3.0, 0.001);
+}
+
+/// Scenario: the same 90 s gap, but the distance stops with the recorder's
+/// samples, so the athlete stood still in it.
+///
+/// Expected behaviour: the stopped gap is not moving time, and the average
+/// speed is the pace of the two moving halves.
+#[test]
+fn a_gap_with_no_distance_is_not_moving_time() {
+    let ats: Vec<u32> = (0..60).chain(150..210).collect();
+    let distance = |at: u32| match at {
+        0..60 => f64::from(at) * 3.0,
+        60..150 => 177.0,
+        _ => 177.0 + f64::from(at - 150) * 3.0,
+    };
+    let (_dir, engine, key) = stored_ride(&sampled_ride(&ats, distance));
+    let whole = range(&engine, &key, 0, (ats.len() - 1) as u32).expect("figures");
+
+    near(whole.moving_seconds, 118.0, 0.0);
+    near(whole.average_speed, 3.0, 0.001);
+}
+
+/// FIT sport number for running.
+const SPORT_RUNNING: u8 = 1;
+
+fn with_cadence(mut activity: Activity, cadence: u8) -> Activity {
+    for sample in &mut activity.samples {
+        sample.cadence = Some(cadence);
+    }
+    activity
+}
+
+/// Scenario: a run and a ride, each recorded at a cadence of 85 in the unit its
+/// sport stores it in: strides a minute for a run, revolutions for a ride.
+///
+/// Expected behaviour: the run's range answers its cadence in steps a minute,
+/// twice the stored strides, and the ride's answers the stored revolutions.
+#[test]
+fn a_range_answers_cadence_in_the_unit_its_sport_counts_in() {
+    let mut run = ride(false);
+    run.sport = SPORT_RUNNING;
+    let (_dir, engine, key) = stored_ride(&with_cadence(run, 85));
+    let on_foot = range(&engine, &key, 0, SECONDS - 1).expect("figures");
+    near(on_foot.average_cadence, 170.0, 0.0);
+    assert_eq!(on_foot.cadence_unit, FfiCadenceUnit::StepsPerMinute);
+
+    let (_dir, engine, key) = stored_ride(&with_cadence(ride(false), 85));
+    let cycling = range(&engine, &key, 0, SECONDS - 1).expect("figures");
+    near(cycling.average_cadence, 85.0, 0.0);
+    assert_eq!(cycling.cadence_unit, FfiCadenceUnit::Rpm);
 }

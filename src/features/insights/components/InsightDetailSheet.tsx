@@ -26,6 +26,7 @@ import { layoutBlockLabels } from '@/shared/app/layoutBlockLabels';
 import { layoutWithHidden } from '../lib/rules';
 import type { Insight } from '@/types';
 import { Row, SheetHeader, SheetScrollView, Txt } from '@/shared/ui';
+import { runSettingCommand } from '@/shared/storage/settingsStorage';
 import { Icon } from '@/shared/ui/Icon';
 import { TrackPreview, normaliseTrackPoints } from '@/shared/ui/TrackPreview';
 import { ROW_PREVIEW_HEIGHT, ROW_PREVIEW_WIDTH } from '@/shared/ui/trackRowLayout';
@@ -48,11 +49,13 @@ export const InsightDetailSheet = React.memo(function InsightDetailSheet({
   }, [detailTarget, onClose, insight.id]);
 
   const hideCategory = useCallback(() => {
-    saveScreenLayout(
-      'insights',
-      layoutWithHidden(settings.screenLayout('insights'), insight.category)
+    const held = runSettingCommand(() =>
+      saveScreenLayout(
+        'insights',
+        layoutWithHidden(settings.screenLayout('insights'), insight.category)
+      )
     );
-    onClose();
+    if (held) onClose();
   }, [insight.category, onClose]);
   const categoryLabel = layoutBlockLabels('insights', t)[insight.category] ?? insight.category;
 

@@ -24,8 +24,6 @@ import { formatLocalDate } from '@/shared/time/localDay';
 export const HEATMAP_WEEKS = 52;
 export const HEATMAP_CELL_SIZE = 10;
 export const HEATMAP_CELL_GAP = spacing.xxs;
-/** One column's width, cell and gap. */
-export const HEATMAP_PITCH = HEATMAP_CELL_SIZE + HEATMAP_CELL_GAP;
 
 /**
  * Columns a month label keeps clear before the next one. A short month name

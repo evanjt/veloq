@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within, waitFor } from '@testing-librar
 import LoginScreen from '@/app/login';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { initialiseI18n, i18n } from '@/i18n';
-import { Alert, ScrollView } from 'react-native';
+import { Alert, Platform, ScrollView } from 'react-native';
 import * as Notice from '@/shared/ui/Notice';
 import * as FileSystem from 'expo-file-system/legacy';
 import {
@@ -17,11 +17,25 @@ import { startRows } from '@/features/auth/lib/startComparison';
 import { compareStartsAnswer } from '../__shared__/veloqrsStub';
 import { readPendingGarminSetup, setPendingGarminSetup } from '@/shared/app/pendingGarminSetup';
 import { clearAccountData } from '@/shared/storage';
+import { useEngineStatus } from '@/shared/native/engineStatus';
 import { navigateTo } from '@/shared/app/navigation';
 import { rememberLibraryId, forgetLibraryIdMirror } from '@/shared/storage/libraryMirror';
 import { FfiSourceKind, FfiStart, GarminKeyStatus, settings } from 'veloqrs';
 import { accountScreen, provider } from '../__shared__/accountScreen';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
+
+const mockRequestStoreAccess = jest.fn(async () => true);
+const mockInstalled = jest.fn(async () => true);
+jest.mock('@/features/health', () => ({
+  ...jest.requireActual('@/features/health'),
+  healthConnectInstalled: () => mockInstalled(),
+  connectAppleHealth: () => mockRequestStoreAccess(),
+  requestHealthConnectAccess: () => mockRequestStoreAccess(),
+}));
+jest.mock('@/features/settings/lib/autobackup/healthNotice', () => ({
+  askThenRequestHealth: (_t: unknown, _kind: unknown, request: () => Promise<boolean>) => request(),
+  askHealthBackupNotice: async () => true,
+}));
 
 let mockFontScale = 1;
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
@@ -399,6 +413,34 @@ describe('login', () => {
      * with it on, the Garmin-only form is there.
      */
 
+    /**
+     * Scenario: an athlete signs in while the library on the device has an upgrade to run, and
+     * stays on the login screen until the open ends.
+     *
+     * Expected behaviour: the screen says the library is being updated while the open runs, and
+     * the notice is gone once it ends.
+     */
+    describe('loginLibraryUpgrade', () => {
+      beforeAll(async () => {
+        await initialiseI18n('en-GB');
+      });
+
+      afterEach(() => {
+        useEngineStatus.setState({ libraryOpening: false });
+      });
+
+      it('shows an updating notice while the library opens and drops it after', async () => {
+        await render(<LoginScreen />);
+        expect(screen.queryByTestId('login-upgrading-text')).toBeNull();
+
+        act(() => useEngineStatus.setState({ libraryOpening: true }));
+        expect(screen.getByTestId('login-upgrading-text')).toBeTruthy();
+
+        act(() => useEngineStatus.setState({ libraryOpening: false }));
+        expect(screen.queryByTestId('login-upgrading-text')).toBeNull();
+      });
+    });
+
     describe('loginGarminExperimental', () => {
       beforeAll(async () => {
         await initialiseI18n('en-GB');
@@ -413,6 +455,24 @@ describe('login', () => {
             fireEvent.press(screen.getByTestId('login-garmin-start-button'));
           });
           expect(screen.getByTestId('garmin-key-sheet')).toBeTruthy();
+        });
+
+        it('states the key life and where the key is kept before a key can be pasted', async () => {
+          useDebugStore.setState({ experimentalFeatures: {} });
+          await render(<LoginScreen />);
+          await act(async () => {
+            fireEvent.press(screen.getByTestId('login-garmin-start-button'));
+          });
+          const sheet = within(screen.getByTestId('garmin-key-sheet'));
+          expect(
+            sheet.getByText('2. Create a Personal key, choose one year, and copy it.')
+          ).toBeTruthy();
+          expect(
+            sheet.getByText(
+              "Your key is kept on this phone and sent only to Garmin, never to our server. Use it within Garmin's terms."
+            )
+          ).toBeTruthy();
+          expect(sheet.getByTestId('garmin-sheet-connect')).toBeDisabled();
         });
       });
     });
@@ -680,6 +740,18 @@ describe('login', () => {
       expect(intervals?.kindKeys).toContain('login.compareKindCalendar');
     });
 
+    it('keeps the write kind out of what a start brings and names it on its own line', () => {
+      const rows = startRows(
+        compareStartsAnswer(FfiSourceKind.HealthConnect),
+        FfiSourceKind.HealthConnect
+      );
+      const intervals = rows.find((r) => r.start === FfiStart.Intervals);
+      expect(intervals?.kindKeys).not.toContain('login.compareKindWriteBack');
+      expect(intervals?.writeKey).toBe('login.compareWriteBack');
+      const garmin = rows.find((r) => r.start === FfiStart.Garmin);
+      expect(garmin?.writeKey).toBeUndefined();
+    });
+
     it('names the platform store a phone has and lists none when it has none', () => {
       const ios = startRows(
         compareStartsAnswer(FfiSourceKind.AppleHealth),
@@ -745,7 +817,7 @@ describe('login', () => {
           authMethod: 'files',
           athleteId: null,
         });
-        expect(takePostEntryRoute()).toBe('/import-collection');
+        expect(takePostEntryRoute()).toBe('/import-collection?pick=1');
       });
 
       it('explains both starts with one comparison entry each', async () => {
@@ -754,6 +826,96 @@ describe('login', () => {
         expect(screen.getByTestId('login-compare-intervals')).toBeTruthy();
         expect(screen.getByTestId('login-compare-garmin')).toBeTruthy();
         expect(screen.getByTestId('login-compare-local')).toBeTruthy();
+      });
+
+      it('gives every start the comparison lists a control, and the health store one enters the library and asks for access', async () => {
+        mockRequestStoreAccess.mockClear();
+        await render(<LoginScreen />);
+        const controls: Record<string, string> = {
+          intervals: 'login-oauth-button',
+          garmin: 'login-garmin-start-button',
+          local: 'login-start-without-account-button',
+          store: 'login-store-start-button',
+        };
+        for (const id of Object.keys(controls)) {
+          expect(screen.getByTestId(`login-compare-${id}`)).toBeTruthy();
+          expect(screen.getByTestId(controls[id])).toBeTruthy();
+        }
+
+        await act(async () => {
+          fireEvent.press(screen.getByTestId('login-store-start-button'));
+        });
+
+        expect(useAuthStore.getState()).toMatchObject({
+          isAuthenticated: true,
+          authMethod: 'files',
+        });
+        expect(mockRequestStoreAccess).not.toHaveBeenCalled();
+        await act(async () => {
+          useEngineStatus.getState().markEngineReady();
+        });
+        await waitFor(() => expect(mockRequestStoreAccess).toHaveBeenCalledTimes(1));
+      });
+
+      describe('on Android', () => {
+        const realOs = Platform.OS;
+        beforeEach(() => {
+          Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
+          useEngineStatus.getState().markEngineReady();
+        });
+        afterEach(() => {
+          Object.defineProperty(Platform, 'OS', { value: realOs, configurable: true });
+          mockInstalled.mockImplementation(async () => true);
+          mockRequestStoreAccess.mockImplementation(async () => true);
+        });
+
+        it('lists the health store start once the phone says it has Health Connect', async () => {
+          await render(<LoginScreen />);
+          expect(await screen.findByTestId('login-store-start-button')).toBeTruthy();
+        });
+
+        it('does not list the health store start on a phone without Health Connect', async () => {
+          mockInstalled.mockImplementation(async () => false);
+          await render(<LoginScreen />);
+          await waitFor(() => expect(mockInstalled).toHaveBeenCalled());
+          expect(screen.queryByTestId('login-store-start-button')).toBeNull();
+          expect(screen.queryByTestId('login-compare-store')).toBeNull();
+        });
+
+        it('says so when the access request is refused', async () => {
+          mockRequestStoreAccess.mockImplementation(async () => false);
+          const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+          await render(<LoginScreen />);
+          const start = await screen.findByTestId('login-store-start-button');
+          await act(async () => {
+            fireEvent.press(start);
+          });
+          await act(async () => {
+            useEngineStatus.getState().markEngineReady();
+          });
+          await waitFor(() => expect(alert).toHaveBeenCalled());
+          expect(alert.mock.calls[0][0]).toBe('sources.accessRefused');
+          alert.mockRestore();
+        });
+
+        it('says so, without an unhandled rejection, when the access request throws', async () => {
+          mockRequestStoreAccess.mockImplementation(async () => {
+            throw new Error('denied');
+          });
+          jest.spyOn(console, 'warn').mockImplementation(() => {});
+          const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+          await render(<LoginScreen />);
+          const start = await screen.findByTestId('login-store-start-button');
+          await act(async () => {
+            fireEvent.press(start);
+          });
+          await act(async () => {
+            useEngineStatus.getState().markEngineReady();
+          });
+          await waitFor(() => expect(alert).toHaveBeenCalled());
+          expect(alert.mock.calls[0][0]).toBe('errorState.defaultTitle');
+          alert.mockRestore();
+        });
       });
 
       it('sets up both by keeping the choice and running the intervals.icu sign-in', async () => {

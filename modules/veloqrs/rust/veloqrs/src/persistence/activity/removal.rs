@@ -31,7 +31,7 @@ pub struct DerivedClear {
 
 /// Remove the detected catalogue and the route caches, keeping every
 /// section the athlete touched. Returns how many sections went.
-fn wipe_derived_catalogue(db: &rusqlite::Connection) -> SqlResult<usize> {
+pub(crate) fn wipe_derived_catalogue(db: &rusqlite::Connection) -> SqlResult<usize> {
     let sections = super::super::sections::wipe_detected_sections(db)?;
     // Every indicator row the engine writes targets a section; the legacy
     // route kinds target route groups, which this wipe empties whole, so they
@@ -197,6 +197,7 @@ pub(super) const ACTIVITY_KEYED_TABLES: &[&str] = &[
     "file_track_checks",
     "stored_part_repairs",
     "temperature_checked",
+    "phone_series_checked",
     "ride_identity",
     "ride_sources",
     "ride_parts",
@@ -714,7 +715,7 @@ impl PersistentEngine {
     /// Drop one activity from the tiers that hold it, after its rows are gone.
     ///
     /// The registry and processed set are published by the transaction owner.
-    pub(super) fn forget_activity_in_memory(&mut self, id: &str) {
+    pub(crate) fn forget_activity_in_memory(&mut self, id: &str) {
         self.activity_metrics.remove(id);
         self.forget_track_in_memory(id);
     }
@@ -917,6 +918,7 @@ impl PersistentEngine {
              DELETE FROM recorded_climbs;
              DELETE FROM file_track_checks;
              DELETE FROM temperature_checked;
+             DELETE FROM phone_series_checked;
              DELETE FROM stored_part_repairs;
              DELETE FROM pack_state;
              DELETE FROM pack_carried;
@@ -964,11 +966,19 @@ impl PersistentEngine {
              DELETE FROM linked_devices;
              DELETE FROM removed_links;
              DELETE FROM removed_rides;
+             DELETE FROM merged_rides;
              DELETE FROM linked_watches;
              DELETE FROM linked_refusals;
              DELETE FROM import_entries;
              DELETE FROM import_runs;
              DELETE FROM import_seen;",
+        )?;
+        // `lift_pairs` is a device table, kept for the recordings that stay on
+        // the handset, so only the parting survives: the sets set aside and
+        // the edit and labels carried are the athlete's own text.
+        tx.execute(
+            "UPDATE lift_pairs SET partner_sets = NULL, carried = NULL",
+            [],
         )?;
         // The session tables are the athlete's own, listed once in
         // `SESSION_TABLES` beside the record backup. Reversed, a child table
@@ -1122,7 +1132,15 @@ impl PersistentEngine {
     /// minted here, a row read from a file and one holding a file original
     /// stay even when linked to an intervals.icu page, and `activities_kept`
     /// counts them.
+    #[doc(hidden)]
     pub fn clear_derived(&mut self) -> SqlResult<DerivedClear> {
+        self.clear_derived_for(true)
+    }
+
+    /// `clear_derived`, told whether a credential is held to send the
+    /// activities again. With none, no activity is deleted: the stored copy is
+    /// the only one until the athlete signs in.
+    pub fn clear_derived_for(&mut self, refills: bool) -> SqlResult<DerivedClear> {
         self.identity_restore_if_owed();
         let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         let sections_removed = wipe_derived_catalogue(&tx)?;
@@ -1135,10 +1153,13 @@ impl PersistentEngine {
         );
         // A row that fails to read is an unreadable dormant reference, and the
         // clear stops there rather than keep going with a partial list.
-        let removed_ids: Vec<String> = tx
-            .prepare(&format!("SELECT a.id {doomed}"))?
-            .query_map([], |row| row.get::<_, String>(0))?
-            .collect::<SqlResult<_>>()?;
+        let removed_ids: Vec<String> = if refills {
+            tx.prepare(&format!("SELECT a.id {doomed}"))?
+                .query_map([], |row| row.get::<_, String>(0))?
+                .collect::<SqlResult<_>>()?
+        } else {
+            Vec::new()
+        };
         let mut activities_removed = 0;
         for id in &removed_ids {
             activities_removed += tx.execute("DELETE FROM activities WHERE id = ?1", [id])?;

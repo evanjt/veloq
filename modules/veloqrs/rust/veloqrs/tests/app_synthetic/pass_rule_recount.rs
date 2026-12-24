@@ -242,3 +242,33 @@ fn the_recount_runs_off_the_opening_thread_and_agrees_with_the_foreground_pass()
     assert_eq!(visits, rows);
     assert!(stamp(&lib.path).is_some());
 }
+
+/// Scenario: the app opens a library stamped by the previous release through
+/// the engine install path. Expected behaviour: the recount belongs to the
+/// engine that open installs, so it stamps the live rule instead of refusing
+/// the write as a replaced library.
+#[test]
+fn an_app_open_of_a_previously_stamped_library_recounts_and_stamps() {
+    const PREVIOUS_RELEASE_STAMP: i64 = 4;
+    let lib = build();
+    Connection::open(&lib.path)
+        .unwrap()
+        .execute(
+            "INSERT OR REPLACE INTO schema_info (key, value) VALUES (?1, ?2)",
+            params![STAMP, PREVIOUS_RELEASE_STAMP.to_string()],
+        )
+        .unwrap();
+    assert!(
+        veloqrs::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
+            lib.path.clone()
+        )
+    );
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while stamp(&lib.path) == Some(PREVIOUS_RELEASE_STAMP) && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(
+        stamp(&lib.path).unwrap() > PREVIOUS_RELEASE_STAMP,
+        "the recount an app open starts stamps the live rule"
+    );
+}

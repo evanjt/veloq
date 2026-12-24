@@ -6,8 +6,6 @@ use super::*;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
 pub enum FfiThresholdSource {
-    /// The athlete set it in the app.
-    Athlete,
     /// The sport settings body the athlete's account holds.
     SportSettings,
     /// The athlete profile the athlete's account holds.
@@ -29,12 +27,9 @@ pub enum FfiThresholdSource {
     AppleHealth,
     /// The newest wellness day at or before the ride that holds the figure.
     Wellness,
-    /// What the app estimates from the athlete's own rides when no source
-    /// gives a figure.
-    Estimate,
 }
 
-/// One of the figures the thresholds screen lets the athlete set.
+/// One of the figures the thresholds screen shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
 pub enum FfiThresholdField {
@@ -59,22 +54,32 @@ pub struct FfiThresholdFigure {
     /// Unit: varies.
     pub value: Option<f64>,
     pub source: Option<FfiThresholdSource>,
-    /// The day, `YYYY-MM-DD`, a figure the athlete set holds from. Unset for
-    /// one that holds from the start of history and for every other source.
-    pub effective_from: Option<String>,
+    /// The other sources' values for this figure, in the library's order. The
+    /// source the figure is read from is not repeated, and a value equal to the
+    /// figure's is still listed. Empty when no other source gives one.
+    pub others: Vec<FfiThresholdOther>,
+}
+
+/// One source's value for a figure.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiThresholdOther {
+    /// Unit: varies.
+    pub value: f64,
+    pub source: FfiThresholdSource,
 }
 
 /// The figures of one sport family.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiSportThresholds {
-    /// The family's first sport type, the key a write names.
+    /// The family's first sport type.
     pub sport: String,
     pub figures: Vec<FfiThresholdFigure>,
     /// The sport's heart rate zone edges and where they came from.
     pub hr_zones: crate::persistence::fitness::zone_settings::ZoneBounds,
-    /// The upper edge of each power zone as a percent of FTP: the athlete's
-    /// own, else the sport settings', else the defaults a ride is scored by.
+    /// The upper edge of each power zone as a percent of FTP: the sport
+    /// settings', else the defaults a ride is scored by.
     /// Unit: percent.
     pub power_zones: Vec<f64>,
     /// Where `power_zones` came from.
@@ -104,30 +109,14 @@ pub enum FfiZoneSource {
     /// The fixed bands used when no zones are listed: percents of FTP for
     /// power, of maximum heart rate for heart rate.
     Default,
-    /// The bounds the athlete set by hand.
-    Athlete,
-}
-
-/// The kind of zone bounds the athlete sets.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Enum)]
-#[serde(rename_all = "camelCase")]
-pub enum FfiZoneKind {
-    /// Each bound is a zone's upper edge as a percent of FTP, 999 for an open
-    /// top zone.
-    Power,
-    /// Each bound is a zone's upper edge in bpm.
-    HeartRate,
-    /// Each bound is a zone's upper edge as a percent of threshold pace read
-    /// as a speed, 999 for an open top zone.
-    Pace,
 }
 
 /// What the thresholds settings screen shows.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiThresholdsScreenData {
-    /// The athlete's own figures, resting heart rate and weight, which hold
-    /// for every sport.
+    /// The athlete's profile figures, resting heart rate and weight, which hold
+    /// for every sport, then the fitness and fatigue days.
     pub profile: Vec<FfiThresholdFigure>,
     pub sports: Vec<FfiSportThresholds>,
     /// The upper edge of each heart rate zone, as a percent of maximum heart

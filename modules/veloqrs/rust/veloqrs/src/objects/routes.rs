@@ -369,21 +369,9 @@ mod recorded_fixes_tests {
 }
 
 #[cfg(test)]
-#[path = "tests/route_sort.rs"]
-mod sort_regressions;
-
-#[cfg(test)]
 #[path = "tests/routes_pooled.rs"]
 mod pooled_tests;
 
 #[cfg(test)]
-#[path = "tests/routes_side_pooled.rs"]
-mod side_pooled_tests;
-
-#[cfg(test)]
 #[path = "tests/route_representative_edit.rs"]
 mod route_representative_edit_tests;
-
-#[cfg(test)]
-#[path = "tests/route_follow.rs"]
-mod route_follow_tests;

@@ -32,6 +32,10 @@ fn engine() -> (TempDir, PersistentEngine) {
 fn file_ride(engine: &mut PersistentEngine, start_shift: i64) -> String {
     let mut ride = outdoor_ride();
     ride.start_unix += start_shift;
+    file_ride_of(engine, &ride)
+}
+
+fn file_ride_of(engine: &mut PersistentEngine, ride: &crate::fit::synthetic::Activity) -> String {
     let fit = ride.to_fit();
     let key = file_source_key(&fit);
     settle(
@@ -581,7 +585,12 @@ fn a_body_stored_again_reads_back_under_its_new_check() {
     )];
     engine.upsert_activity_bodies(&rows).unwrap();
 
-    assert_eq!(engine.get_activity_body(&key), Some(rows[0].2.clone()));
+    // The body is stored with its keys in sorted order and no figure the file
+    // did not give.
+    assert_eq!(
+        engine.get_activity_body(&key).as_deref(),
+        Some(r#"{"distance":1234,"id":"x"}"#)
+    );
     let crc: Option<i64> = engine
         .db
         .query_row(
@@ -742,11 +751,11 @@ fn a_pack_restores_the_original_before_the_source_is_asked() {
     assert_eq!(original_of(&engine.db, &key).unwrap(), Some(whole));
 }
 
-/// Scenario: the source refuses the download.
+/// Scenario: Garmin answers that it holds no file for the ride.
 /// Expected behaviour: the original stays unchanged and the ride is marked
 /// as having lost it.
 #[test]
-fn a_refused_download_marks_the_original_lost() {
+fn a_download_garmin_holds_no_file_for_marks_the_original_lost() {
     let (_dir, mut engine) = engine();
     let key = file_ride(&mut engine, 0);
     engine
@@ -758,7 +767,7 @@ fn a_refused_download_marks_the_original_lost() {
         .unwrap();
     break_original(&engine, &key);
     assert_eq!(original_of(&engine.db, &key).unwrap(), None);
-    let source = Serves(Err("offline".into()), Default::default());
+    let source = Serves(Ok(None), Default::default());
 
     let pass = repair_all_from(&mut engine, 10, &source);
 
@@ -769,6 +778,48 @@ fn a_refused_download_marks_the_original_lost() {
         part_repairs::lost_parts(&engine.db, &key).unwrap(),
         vec![Part::Original]
     );
+}
+
+/// Scenario: the phone is offline, or holds no Garmin key, when the repair
+/// runs, and the next pass finds Garmin reachable.
+/// Expected behaviour: the first pass leaves the original owed and not lost,
+/// and the second downloads it.
+#[test]
+fn an_unreachable_source_leaves_the_original_owed_until_a_later_pass() {
+    let (_dir, mut engine) = engine();
+    let mut ride = outdoor_ride();
+    // A download without a file_id is refused as not a FIT file.
+    ride.time_created = Some(ride.start_unix);
+    let key = file_ride_of(&mut engine, &ride);
+    let whole = original_of(&engine.db, &key).unwrap().expect("an original");
+    engine
+        .db
+        .execute(
+            "INSERT INTO ride_sources (activity_id, kind, upstream_ref, first_seen) VALUES (?1, 'garmin', '4242', 0)",
+            [&key],
+        )
+        .unwrap();
+    break_original(&engine, &key);
+    assert_eq!(original_of(&engine.db, &key).unwrap(), None);
+    let offline = Serves(Err("offline".into()), Default::default());
+
+    let first = repair_all_from(&mut engine, 10, &offline);
+
+    assert_eq!((first.lost, first.failed), (0, 1), "{first:?}");
+    assert_eq!(offline.1.get(), 1);
+    assert!(
+        part_repairs::lost_parts(&engine.db, &key)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(part_repairs::owed_count(&engine.db).unwrap(), 1);
+
+    let online = Serves(Ok(Some(whole.clone())), Default::default());
+    let second = repair_all_from(&mut engine, 10, &online);
+
+    assert_eq!((second.redownloaded, second.lost), (1, 0), "{second:?}");
+    assert_eq!(original_of(&engine.db, &key).unwrap(), Some(whole));
+    assert_eq!(part_repairs::owed_count(&engine.db).unwrap(), 0);
 }
 
 /// Scenario: the ride has no Garmin source.

@@ -31,6 +31,15 @@ fn count(conn: &Connection, table: &str) -> i64 {
     .expect(table)
 }
 
+fn count_where(conn: &Connection, table: &str, clause: &str) -> i64 {
+    conn.query_row(
+        &format!("SELECT count(*) FROM {table} WHERE {clause}"),
+        [],
+        |row| row.get(0),
+    )
+    .expect(table)
+}
+
 fn reopen(path: &Path) {
     let mut engine = PersistentEngine::new(path.to_str().unwrap()).expect("open");
     engine.load().expect("load");
@@ -64,7 +73,10 @@ fn upgrade(path: &Path, map: Option<&str>) -> Vec<(String, String, f64, Option<i
         (
             count(&conn, "activities"),
             count(&conn, "gps_tracks"),
-            count(&conn, "settings") - i64::from(map.is_some()),
+            // A signed-in library's athlete id moves into the sources table.
+            count(&conn, "settings")
+                - i64::from(map.is_some())
+                - count_where(&conn, "settings", "key = '__athlete_id'"),
         )
     };
 
@@ -79,7 +91,7 @@ fn upgrade(path: &Path, map: Option<&str>) -> Vec<(String, String, f64, Option<i
             count(&conn, "settings") - library_id_rows(&conn)
         ),
         before,
-        "every row is kept and only the map leaves the settings"
+        "every row is kept, the map leaves the settings and the athlete id moves to the sources"
     );
     let moved = figures(&conn);
     drop(conn);

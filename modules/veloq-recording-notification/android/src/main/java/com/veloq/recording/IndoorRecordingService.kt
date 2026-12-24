@@ -11,7 +11,6 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
-import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 
@@ -28,21 +27,13 @@ class IndoorRecordingService : Service() {
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    val title = intent?.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "Recording" }
+    val spec = ServiceNotice.fromIntent(this, intent)
     // Low importance, like the location service's channel: the notification is a
     // status line with buttons, not something to sound for.
     getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-      NotificationChannel(channelId(this), title, NotificationManager.IMPORTANCE_LOW)
+      NotificationChannel(channelId(this), spec.title, NotificationManager.IMPORTANCE_LOW)
     )
-    val notification = NotificationCompat.Builder(this, channelId(this))
-      .setSmallIcon(smallIcon())
-      .setContentTitle(title)
-      .setCategory(NotificationCompat.CATEGORY_SERVICE)
-      .setVisibility(RecordingChannel.LOCK_SCREEN_VISIBILITY)
-      .setOngoing(true)
-      .setOnlyAlertOnce(true)
-      .setSilent(true)
-      .build()
+    val notification = ServiceNotice.build(this, channelId(this), spec)
     try {
       ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, foregroundType())
     } catch (e: Exception) {
@@ -52,6 +43,11 @@ class IndoorRecordingService : Service() {
       Log.w(TAG, "indoor recording service refused", e)
       stopSelf()
     }
+    // A stop that arrived before the foreground was reached is due now that it has been.
+    if (gate.foregroundReached()) stopSelf()
+    // The ride's own notification posts over this one, and a post that found no service to
+    // replace is not left to its timed retries: it is made again now that there is one.
+    else VeloqRecordingNotificationModule.serviceReachedForeground()
     // A process that died with the ride has no ride to keep alive. The
     // interrupted-ride notice tells the rider at the next start.
     return START_NOT_STICKY
@@ -69,15 +65,11 @@ class IndoorRecordingService : Service() {
       0
     }
 
-  private fun smallIcon(): Int {
-    val id = resources.getIdentifier("notification_icon", "drawable", packageName)
-    return if (id != 0) id else applicationInfo.icon
-  }
-
   companion object {
     private const val TAG = "VeloqIndoorRecording"
-    private const val EXTRA_TITLE = "title"
     private const val NOTIFICATION_ID = 0x5e10
+
+    private val gate = ForegroundStopGate()
 
     /**
      * The channel the service posts on. The ride's notification is found by its
@@ -90,27 +82,40 @@ class IndoorRecordingService : Service() {
      * missing or Android refused a start from the background, in which case the
      * caller asks again once the app is in front.
      */
-    fun start(context: Context, title: String): Boolean {
+    fun start(context: Context, title: String, session: Long, actions: List<ServiceAction>): Boolean {
       val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) ==
         PackageManager.PERMISSION_GRANTED
       if (!IndoorServicePrerequisites.met(Build.VERSION.SDK_INT, granted)) return false
-      val intent = Intent(context, IndoorRecordingService::class.java).putExtra(EXTRA_TITLE, title)
+      val intent = ServiceNotice.putExtras(
+        Intent(context, IndoorRecordingService::class.java),
+        title,
+        session,
+        actions
+      )
+      gate.startAsked()
       return try {
         ContextCompat.startForegroundService(context, intent)
         true
       } catch (e: IllegalStateException) {
         // ForegroundServiceStartNotAllowedException: the app is not in front.
         Log.w(TAG, "indoor recording service not allowed to start", e)
+        startFailed(context)
         false
       } catch (e: SecurityException) {
         Log.w(TAG, "indoor recording service not permitted", e)
+        startFailed(context)
         false
       }
     }
 
     fun stop(context: Context) {
-      context.stopService(Intent(context, IndoorRecordingService::class.java))
+      if (gate.stopAsked()) context.stopService(Intent(context, IndoorRecordingService::class.java))
+    }
+
+    // A refused start never reaches the foreground, so a stop held for it is due now.
+    private fun startFailed(context: Context) {
+      if (gate.startRefused()) context.stopService(Intent(context, IndoorRecordingService::class.java))
     }
   }
 }

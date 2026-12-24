@@ -11,4 +11,3 @@ export { useSectionPreview } from './hooks/useSectionPreview';
 export { ledgerDate } from './lib/sectionLedger';
 export { isRouteMatchingEnabled } from './stores/RouteSettingsStore';
 export { routesExplanation, sectionsExplanation } from './lib/explanationCopy';
-export { shortPointsOfEncoded } from './lib/encodedTrack';

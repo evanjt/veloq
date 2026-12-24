@@ -15,6 +15,7 @@ import {
   type PlatformWellnessDay,
   type PlatformWellnessEngine,
   type PlatformWellnessStore,
+  type WellnessZoneRun,
 } from './platformWellness';
 
 export type { AppleWellnessRead, PlatformWellnessDay };
@@ -26,8 +27,16 @@ const APPLE_HRV_METHOD = 'sdnn';
 export interface AppleWellnessPlatform {
   /** Whether the athlete granted the wellness types; false asks for nothing. */
   wellnessGranted(): Promise<boolean>;
-  /** Readings from the local day `sinceDate` (YYYY-MM-DD) on; all of them when null. */
-  readWellness(query: { sinceDate: string | null }): Promise<AppleWellnessRead>;
+  /**
+   * Readings from the local day `sinceDate` (YYYY-MM-DD) on; all of them when
+   * null. A day `zones` holds sums its steps by its held offset.
+   */
+  readWellness(query: {
+    sinceDate: string | null;
+    zones: WellnessZoneRun[];
+  }): Promise<AppleWellnessRead>;
+  /** The oldest reading, in unix seconds, the store lets us read of each type that holds any. */
+  oldestWellness?(): Promise<Record<string, number>>;
 }
 
 /** Run one read. A denied grant reads nothing and writes nothing. */
@@ -38,14 +47,39 @@ export async function syncAppleWellness(
   today: string
 ): Promise<void> {
   if (!(await platform.wellnessGranted())) return;
+  // The store lets the athlete widen what it shares after the first read, and a read
+  // starts at the watermark. A type with history older than any read so far, or one
+  // that first holds data, reads whole.
+  const found = platform.oldestWellness && store.saveOldest ? await platform.oldestWellness() : {};
+  const kept = (await store.loadOldest?.()) ?? {};
+  const widened = Object.entries(found).some(
+    ([kind, unix]) => kept[kind] === undefined || unix < kept[kind]
+  );
+  // A whole read never moves the watermark back.
+  const reading: AppleWellnessStore = widened
+    ? {
+        ...store,
+        load: async () => null,
+        save: async (day) => {
+          const mark = await store.load();
+          if (mark === null || day > mark) await store.save(day);
+        },
+      }
+    : store;
   await syncPlatformWellness(
-    async (sinceDate) => {
-      const { sdnn, ...rest } = await platform.readWellness({ sinceDate });
+    async (sinceDate, zones) => {
+      const { sdnn, ...rest } = await platform.readWellness({ sinceDate, zones });
       return { ...rest, hrv: sdnn };
     },
     APPLE_HRV_METHOD,
     engine,
-    store,
+    reading,
     today
   );
+  if (widened) {
+    const next = { ...kept };
+    for (const [kind, unix] of Object.entries(found))
+      next[kind] = Math.min(unix, kept[kind] ?? unix);
+    await store.saveOldest?.(next);
+  }
 }

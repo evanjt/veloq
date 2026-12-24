@@ -3,7 +3,3 @@
 //! crate's, so the phone and a client ask the same way.
 
 pub use veloq_link::stun::*;
-
-#[cfg(test)]
-#[path = "tests/stun.rs"]
-mod tests;

@@ -15,9 +15,13 @@ use serde_json::Value;
 use crate::poison::Recover;
 
 /// How long a request that needs the athlete's consent waits for the phone.
-pub const CONSENT_WAIT: Duration = Duration::from_secs(28);
+pub const CONSENT_WAIT: Duration = Duration::from_secs(58);
 /// How long a request the app answers by itself waits for the phone.
 pub const QUICK_WAIT: Duration = Duration::from_secs(10);
+
+/// What the browser is told when the wait ends with no answer. The page words
+/// it in the athlete's language, so the text is a token it matches exactly.
+pub const NO_ANSWER: &str = "the phone did not answer";
 
 /// What the browser asked of the connector.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,6 +69,15 @@ pub struct FfiLinkGarminAnswer {
     /// The Garmin pull the phone reads, for the browser's status line. `None`
     /// while no Garmin key is held.
     pub pull: Option<crate::FfiGarminPull>,
+    /// What removing the Garmin source keeps and deletes, for the browser's
+    /// confirm. `None` while no Garmin source is held. Only the app writes it.
+    #[serde(default, skip_deserializing)]
+    pub removal: Option<crate::FfiProviderRemoval>,
+    /// How many of another account's activities stayed when this key's account
+    /// took the Garmin source, for the browser's notice. `None` when no other
+    /// account's activities were kept. Only the app writes it.
+    #[serde(default, skip_deserializing)]
+    pub replaced: Option<u32>,
 }
 
 const STATUSES: [&str; 9] = [
@@ -147,7 +160,7 @@ pub fn ask(
             .0;
     };
     drop(board);
-    let answer = answer.ok_or_else(|| "the phone did not answer".to_owned())?;
+    let answer = answer.ok_or_else(|| NO_ANSWER.to_owned())?;
     let value = serde_json::to_value(&answer).map_err(|error| error.to_string())?;
     if let Some(secret) = guard.as_deref()
         && !secret.trim().is_empty()
@@ -182,6 +195,16 @@ pub fn take_secret(id: u32) -> Option<String> {
         .iter_mut()
         .find(|slot| slot.id == id)
         .and_then(|slot| slot.secret.take())
+}
+
+/// Whether request `id` is still held for an answer. False once it was
+/// answered or its wait passed, so the app withdraws what it showed for it.
+pub fn is_open(id: u32) -> bool {
+    BOARD
+        .lock_recover()
+        .slots
+        .iter()
+        .any(|slot| slot.id == id && slot.answer.is_none())
 }
 
 /// The app's answer to request `id`. False when the request has ended or the

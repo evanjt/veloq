@@ -45,3 +45,26 @@ function rows(): TourRow[] {
 export function ChangesSlide() {
   return <TourRowsPicture rows={rows()} testID="tour-changes-picture" />;
 }
+
+const ROWS_050: TourRow[] = [
+  ['key-variant', 'Backup'],
+  ['file-download-outline', 'Files'],
+  ['elevation-rise', 'Elevation'],
+  ['altimeter', 'Climb'],
+  ['history', 'Passes'],
+  ['bell-outline', 'Notifications'],
+  ['calendar-month-outline', 'Calendar'],
+  ['calculator-variant-outline', 'Figures'],
+  ['chart-line-variant', 'Efficiency'],
+  ['export-variant', 'Gone'],
+  ['account-switch-outline', 'Account'],
+].map(([icon, name]) => ({
+  icon: icon as TourRow['icon'],
+  labelKey: `whatsNew.v050.changes${name}Label`,
+  captionKey: `whatsNew.v050.changes${name}Caption`,
+}));
+
+/** What 0.5.0 changed or removed without being asked, one row each. */
+export function ChangesSlide050() {
+  return <TourRowsPicture rows={ROWS_050} testID="tour-changes-050-picture" />;
+}

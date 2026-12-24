@@ -14,7 +14,7 @@ claims:
     proof: app.json
 ---
 
-Veloq reads your activities and shows them back in more detail than the place they came from does. It draws them on a map, scores them, tracks fitness and fatigue, and notices the roads and climbs you keep coming back to.
+Veloq reads your activities and shows them back in more detail than the place they came from does. It draws them on a map, counts the time in each zone, and notices the roads and climbs you keep coming back to. Load, fitness, fatigue and form come from intervals.icu, so without an intervals.icu account they are not shown.
 
 It is built around one idea: the numbers are yours, and they live on your phone.
 

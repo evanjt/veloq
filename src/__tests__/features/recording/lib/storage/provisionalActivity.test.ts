@@ -122,6 +122,7 @@ describe('writeProvisionalActivity', () => {
     expect(body.id).toBe('local-deadbeef');
     expect(body.name).toBe('Evening Ride');
     expect(body.type).toBe('Ride');
+    expect(body.start_date).toBe(new Date(ENTRY.startTime).toISOString().replace('.000Z', 'Z'));
     expect(body.start_date_local).toBe('2026-03-08T18:30:00');
     expect(body.moving_time).toBe(3600);
     expect(body.distance).toBe(28_400);

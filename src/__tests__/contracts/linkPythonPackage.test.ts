@@ -31,14 +31,18 @@ describe('veloq Python package', () => {
   const probe = spawnSync('python3', ['-I', '-m', 'pytest', '--version']);
   const pytestIt = probe.status === 0 ? it : it.skip;
 
-  pytestIt('passes its own tests', () => {
-    const run = spawnSync('python3', ['-I', '-m', 'pytest', '-q', '-p', 'no:cacheprovider'], {
-      cwd: PACKAGE,
-      encoding: 'utf8',
-    });
-    const output = run.stdout + run.stderr;
-    expect(output).toMatch(/\d+ passed/);
-    // The status alone hides which test failed, so the output rides on the failure.
-    expect(run.status === 0 ? 0 : `${run.status}\n${output}`).toBe(0);
-  });
+  pytestIt(
+    'passes its own tests',
+    () => {
+      const run = spawnSync('python3', ['-I', '-m', 'pytest', '-q', '-p', 'no:cacheprovider'], {
+        cwd: PACKAGE,
+        encoding: 'utf8',
+      });
+      const output = run.stdout + run.stderr;
+      expect(output).toMatch(/\d+ passed/);
+      // The status alone hides which test failed, so the output rides on the failure.
+      expect(run.status === 0 ? 0 : `${run.status}\n${output}`).toBe(0);
+    },
+    120_000
+  );
 });

@@ -1,4 +1,4 @@
-import { formatDuration, formatRelativeDate } from '@/shared/format/format';
+import { formatDuration, formatMonthYear, formatRelativeDate } from '@/shared/format/format';
 import { formatLocalDate } from '@/shared/time/localDay';
 import type { Insight, SectionPR, TFunc } from '../types';
 import { makeInsight } from '../lib/insightBuilder';
@@ -18,6 +18,29 @@ function achievedOn(pr: SectionPR, now: number): Date {
   return pr.achievedDate != null
     ? wallClockSecondsToLocalDate(pr.achievedDate)
     : new Date(now - pr.daysAgo * TIME.DAY);
+}
+
+/** A previous best older than this is named by its month and year. */
+const OLD_BEST_DAYS = 365;
+
+/**
+ * What the record beat, appended to the row: how many efforts it is the
+ * fastest of, and the month and year of the earlier best once that is over a
+ * year old. Each part is a translated suffix that carries its own separator.
+ */
+function recordContext(pr: SectionPR, now: number, t: TFunc): string {
+  const efforts =
+    pr.standingCount != null && pr.standingCount > 1
+      ? t('insights.line.sectionPrFastestOf', { count: pr.standingCount })
+      : '';
+  const previous =
+    pr.previousBestDate != null &&
+    Math.floor(now / TIME.DAY) - Math.floor(pr.previousBestDate / 86_400) > OLD_BEST_DAYS
+      ? t('insights.line.sectionPrPreviousBest', {
+          month: formatMonthYear(wallClockSecondsToLocalDate(pr.previousBestDate)),
+        })
+      : '';
+  return efforts + previous;
 }
 
 export function generateSectionPRInsights(
@@ -53,13 +76,16 @@ export function generateSectionPRInsights(
         }),
         // The margin only where the engine found an earlier best to beat.
         line:
-          pr.deltaSeconds != null && pr.deltaSeconds > 0
+          (pr.deltaSeconds != null && pr.deltaSeconds > 0
             ? t('insights.line.sectionPrFaster', {
                 name: pr.sectionName,
                 time: printedValue(bestTime),
                 delta: formatDuration(pr.deltaSeconds),
               })
-            : t('insights.line.sectionPr', { name: pr.sectionName, time: printedValue(bestTime) }),
+            : t('insights.line.sectionPr', {
+                name: pr.sectionName,
+                time: printedValue(bestTime),
+              })) + recordContext(pr, now, t),
         navigationTarget: `/section/${pr.sectionId}`,
         timestamp: now,
         confidence: confidenceFrom('section_pr', pr.traversalCount),

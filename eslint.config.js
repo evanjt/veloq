@@ -164,13 +164,13 @@ const rnComponentBan = (name, message, { namedImports = true } = {}) => [
 ];
 const ownerBans = [
   {
-    owners: ['src/shared/ui/dialog.ts'],
+    owners: [],
     syntax: [
       {
         selector:
           'CallExpression[callee.object.name="Alert"][callee.property.name=/^(alert|prompt)$/]',
         message:
-          'Raise dialogs through src/shared/ui/dialog.ts, not Alert: it carries the dismissal and the button order Android needs.',
+          'Raise dialogs through src/shared/ui/dialog.ts, not Alert: the themed dialog is the one place a dialog is drawn.',
       },
       genericDialogText(
         'title',
@@ -245,7 +245,7 @@ const ownerBans = [
         selector:
           'CallExpression[callee.object.name="remote"][callee.property.name="setLinkedDeviceScope"]',
         message:
-          'Change a linked device\'s rights through changeLinkedDeviceScope, which asks the device lock before a right is added.',
+          "Change a linked device's rights through changeLinkedDeviceScope, which asks the device lock before a right is added.",
       },
     ],
     paths: [],

@@ -17,6 +17,11 @@ set -eu
 udid=$1
 out=${2:-locked-widget-captures}
 here=$(cd "$(dirname "$0")" && pwd)
+
+# Every session on the Mac shares its booted simulator, so the run takes turns on it.
+if [ -z "${VELOQ_SIM_LOCK_HELD:-}" ]; then
+  exec "$here/../../with-simulator-lock.sh" "$udid" "$0" "$@"
+fi
 for pages in 1 4; do
   maestro --device "$udid" test -e PAGES="$pages" "$here/add-widget.yaml"
 done

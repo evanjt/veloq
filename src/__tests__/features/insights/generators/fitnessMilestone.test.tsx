@@ -25,7 +25,7 @@ import { fixtures } from '@/shared/demo/activity/activities';
 import { INSIGHTS_CONFIG } from '@/features/insights/lib/config';
 import { seriesChartModel } from '@/shared/charts/seriesChart';
 import { paceSeriesFormat } from '@/features/insights/lib/paceSeriesFormat';
-import { paceSecondsForUnit } from '@/shared/format/format';
+import { formatEpochDayUtcWithYear, paceSecondsForUnit } from '@/shared/format/format';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('veloqrs', () =>
@@ -78,6 +78,10 @@ function otherShapes(t: TFunc): Insight[] {
   const paceTrend = (latestPace: number, previousPace: number) => ({
     latestPace,
     previousPace,
+    latestPaceMetricText: '4:46',
+    latestPaceImperialText: '7:40',
+    previousPaceMetricText: '5:12',
+    previousPaceImperialText: '8:23',
     gainPercent: ((latestPace - previousPace) / previousPace) * 100,
     deltaSeconds: latestPace > previousPace ? 12 : -12,
     previousDate,
@@ -315,10 +319,23 @@ describe('fitnessMilestone', () => {
 
     describe.each(loadableLocales())('the row sentence in %s', (locale) => {
       let cards: Insight[] = [];
+      let others: Insight[] = [];
 
       beforeAll(async () => {
         const t = await translatorFor(locale);
-        cards = [...oneOfEach(t, [easedOff]), ...otherShapes(t)];
+        others = otherShapes(t);
+        cards = [...oneOfEach(t, [easedOff]), ...others];
+      });
+
+      it('names the day of the reading it compares with, for eFTP, run and swim', () => {
+        const milestones = others.filter((card) => card.category === 'fitness_milestone');
+        expect(milestones.map((card) => card.id).sort()).toHaveLength(3);
+        for (const card of milestones) {
+          expect({ id: card.id, line: card.line }).toEqual({
+            id: card.id,
+            line: expect.stringContaining(formatEpochDayUtcWithYear(1_700_000_000)),
+          });
+        }
       });
 
       it('holds the figure and the change the card states', () => {
@@ -407,29 +424,25 @@ describe('fitnessMilestone', () => {
           expect(dataPoint(insight, 'insights.data.change')).toBe('+13');
         });
 
-        it('names Veloq for the eFTP when the library has no intervals.icu rows', () => {
+        it('credits intervals.icu for the eFTP', () => {
           const [insight] = generateFitnessMilestoneInsights(
             ftp({ deltaWatts: 13 }),
             null,
             null,
             NOWDemoFitnessMilestone,
-            t,
-            true,
-            false
+            t
           );
 
-          expect(insight.methodology!.description).toBe('insights.methodology.ftpEstimationVeloq');
+          expect(insight.methodology!.description).toBe('insights.methodology.ftpEstimation');
         });
 
-        it('keeps the intervals.icu eFTP when the library holds intervals.icu rows', () => {
+        it('credits intervals.icu for the eFTP even when the newest day was computed here', () => {
           const [insight] = generateFitnessMilestoneInsights(
-            ftp({ deltaWatts: 13 }),
+            ftp({ deltaWatts: 13, latestComputed: true }),
             null,
             null,
             NOWDemoFitnessMilestone,
-            t,
-            true,
-            true
+            t
           );
 
           expect(insight.methodology!.description).toBe('insights.methodology.ftpEstimation');

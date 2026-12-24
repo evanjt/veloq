@@ -3,6 +3,7 @@ import {
   type FfiWeekPlanDraft,
   type FfiWeekPlanFill,
   type FfiWeekPlanLine,
+  type FfiWeekPlanStep,
 } from 'veloqrs';
 
 import { addLocalDays, formatLocalDate, parseDay } from '@/shared/time/localDay';
@@ -36,6 +37,12 @@ export interface LineForm {
   follow: boolean | null;
 }
 
+/** The longest line text the engine takes, in characters. */
+export const WEEK_PLAN_TEXT_LIMIT = 200;
+
+/** The sport of a line that holds a saved workout. */
+export const STRENGTH_SPORT = 'WeightTraining';
+
 /** The sport an added line starts on. */
 export const DEFAULT_LINE_SPORT = 'Ride';
 
@@ -67,6 +74,30 @@ export function lineForm(monday: string, line: FfiWeekPlanLine | null): LineForm
     withLater: false,
     follow: null,
   };
+}
+
+/** Whether two readings are the same steps, whatever words they came from. */
+function sameShape(a: readonly FfiWeekPlanStep[], b: readonly FfiWeekPlanStep[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (step, i) =>
+        step.rest === b[i]?.rest && step.seconds === b[i]?.seconds && step.metres === b[i]?.metres
+    )
+  );
+}
+
+/**
+ * What the Follow these steps switch shows: the athlete's answer once given, otherwise the
+ * opened line's yes, which the engine keeps only while the text still reads as the same steps.
+ */
+export function followShown(
+  line: FfiWeekPlanLine | null,
+  form: LineForm,
+  steps: readonly FfiWeekPlanStep[]
+): boolean {
+  if (form.follow != null) return form.follow;
+  return !!line?.follow && sameShape(line.steps ?? [], steps);
 }
 
 /** Whether the form can be saved: a line needs words or a saved workout. */

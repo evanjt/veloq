@@ -553,7 +553,8 @@ impl NotificationGate {
 }
 
 /// One kind as the settings screen lists it.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
 pub struct FfiNotificationType {
     pub id: String,
     pub label_key: String,
@@ -584,7 +585,8 @@ pub fn read(conn: &rusqlite::Connection) -> rusqlite::Result<Option<Notification
 /// The sport families the Personal bests and Faster than usual pages draw a
 /// switch for: each family the library holds, in the engine's family order,
 /// with whether that kind keeps it.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
 pub struct FfiNotificationSportFamilies {
     pub pr_sports: Vec<crate::FfiSportFamilyChoice>,
     pub faster_sports: Vec<crate::FfiSportFamilyChoice>,

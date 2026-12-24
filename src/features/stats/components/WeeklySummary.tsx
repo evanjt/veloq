@@ -88,13 +88,15 @@ function getTimeRangeLabel(
   const span = (start: Date, end: Date) => {
     if (range === 'week') {
       return t('stats.calendarRange', {
-        start: formatShortDate(start),
+        start: formatShortDate(start, end),
         end: formatShortDate(end),
       });
     }
     return t('stats.calendarRange', {
       start:
-        start.getFullYear() === end.getFullYear() ? formatShortDate(start) : formatFullDate(start),
+        start.getFullYear() === end.getFullYear()
+          ? formatShortDate(start, end)
+          : formatFullDate(start),
       end: formatFullDate(end),
     });
   };
@@ -150,6 +152,17 @@ export function WeeklySummary({ training }: WeeklySummaryProps) {
   // Whether the period is on the device, judged by the engine beside the
   // moves it withholds for a period it holds only part of.
   const currentNotDownloaded = comparison?.currentCoverage === RangeCoverage.NotFetched;
+
+  // The load move the engine withholds for activities with no recorded load is said beside the
+  // figure. A period not downloaded withholds every move, so it is never given this reason.
+  const loadlessNote =
+    comparison != null &&
+    comparison.moves.tss == null &&
+    comparison.loadless > 0 &&
+    comparison.currentCoverage !== RangeCoverage.NotFetched &&
+    comparison.previousCoverage !== RangeCoverage.NotFetched
+      ? t('connectPage.volume.loadless', { n: comparison.loadless })
+      : undefined;
 
   const labels = useMemo(
     () => getTimeRangeLabel(timeRange, t, comparison),
@@ -230,6 +243,8 @@ export function WeeklySummary({ training }: WeeklySummaryProps) {
                 label={label}
                 value={value}
                 delta={statDelta(stat, comparison?.moves[stat] ?? null)}
+                caption={stat === 'tss' ? loadlessNote : undefined}
+                captionTestID={`weekly-summary-${stat}-caption`}
               />
             </View>
           ))}

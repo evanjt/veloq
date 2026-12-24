@@ -1,0 +1,56 @@
+# Clear the app's data and start a library with no account and no demo, then
+# land on the empty Feed. The library is open and holds nothing.
+appId: ${APP_ID}
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: allow
+
+- extendedWaitUntil:
+    visible:
+      id: "login-screen"
+    timeout: 30000
+
+# The start sits below the fold at the largest text sizes.
+- repeat:
+    while:
+      notVisible:
+        id: "login-start-without-account-button"
+    times: 8
+    commands:
+      - swipe:
+          start: 50%, 75%
+          end: 50%, 30%
+          duration: 400
+- tapOn:
+    id: "login-start-without-account-button"
+
+# The start opens the import screen, and the system file picker over it. Close
+# the picker, then leave the import screen for the feed.
+- extendedWaitUntil:
+    notVisible:
+      id: "login-start-without-account-button"
+    timeout: 15000
+- runFlow:
+    when:
+      notVisible:
+        id: "import-collection-screen"
+    commands:
+      - back
+- extendedWaitUntil:
+    visible:
+      id: "import-collection-screen"
+    timeout: 15000
+- runFlow:
+    file: go-back.yaml
+- runFlow:
+    file: dismiss-first-run-dialogs.yaml
+- extendedWaitUntil:
+    visible:
+      id: "home-screen"
+    timeout: 30000
+
+# This library belongs to no account and no demo.
+- assertNotVisible:
+    id: "demo-mode-banner"

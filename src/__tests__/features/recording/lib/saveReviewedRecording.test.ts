@@ -38,6 +38,7 @@ function harness(overrides: Partial<ReviewSaveEffects> = {}, sessionPatch = {}) 
   const calls: string[] = [];
   const session: ReviewSessionSnapshot = {
     athleteId: 'ath-1',
+    sessionId: 1_000_000,
     startTime: 1_000_000,
     stopTime: 1_000_500,
     status: 'stopped',
@@ -71,6 +72,7 @@ function harness(overrides: Partial<ReviewSaveEffects> = {}, sessionPatch = {}) 
       return entry;
     },
     writeProvisionalActivity: async () => null,
+    ownActivityId: () => 'local-rec-1',
     attachEngineActivity: async () => null,
     joinWeekPlanLine: (lineId, activityId) => {
       calls.push(`join:${lineId}:${activityId}`);
@@ -122,7 +124,7 @@ describe('saveReviewedRecording', () => {
     };
 
     it('joins the saved activity to the line and sends no paired event', async () => {
-      const saved: Array<{ pairedEventId?: number | undefined }> = [];
+      const saved: { pairedEventId?: number | undefined }[] = [];
       const { effects, calls } = harness({
         ...withEngineId,
         saveRecording: async (params) => {
@@ -142,7 +144,7 @@ describe('saveReviewedRecording', () => {
     });
 
     it('keeps a source workout paired beside a line', async () => {
-      const saved: Array<{ pairedEventId?: number | undefined }> = [];
+      const saved: { pairedEventId?: number | undefined }[] = [];
       const { effects } = harness({
         ...withEngineId,
         saveRecording: async (params) => {
@@ -163,6 +165,50 @@ describe('saveReviewedRecording', () => {
       });
       await saveReviewedRecording({ ...review, lineId: 'line-1' }, effects);
       expect(calls).toContain('upload');
+    });
+  });
+
+  describe('a ride joined to an activity intervals.icu holds', () => {
+    // The phone's own key is `local-rec-1`; the row it joined is `i200`.
+    const joined = {
+      ownActivityId: () => 'local-rec-1',
+      writeProvisionalActivity: async () => 'i200',
+      attachEngineActivity: async () => ({ ...entry, engineActivityId: 'i200' }) as never,
+    };
+    const uploadAnswer = (heldUpstream: boolean) => async () =>
+      ({ outcome: FfiUploadOutcome.Uploaded, heldUpstream }) as never;
+
+    it('says so on save when intervals.icu held the activity and sent nothing', async () => {
+      const { effects, calls } = harness({ ...joined, uploadNow: uploadAnswer(true) });
+      await saveReviewedRecording(review, effects);
+      expect(calls).toContain('finish:recording.addedFromIntervals');
+    });
+
+    it('says nothing when the ride was sent', async () => {
+      const { effects, calls } = harness({ ...joined, uploadNow: uploadAnswer(false) });
+      await saveReviewedRecording(review, effects);
+      expect(calls).toContain('finish:null');
+      expect(calls).not.toContain('finish:recording.addedFromIntervals');
+    });
+
+    it('says nothing for a ride saved under its own key, held or not', async () => {
+      const { effects, calls } = harness({
+        ownActivityId: () => 'local-rec-1',
+        writeProvisionalActivity: async () => 'local-rec-1',
+        uploadNow: uploadAnswer(true),
+      });
+      await saveReviewedRecording(review, effects);
+      expect(calls).toContain('finish:null');
+    });
+
+    it('says nothing when no engine row was written for the ride', async () => {
+      const { effects, calls } = harness({
+        ...joined,
+        writeProvisionalActivity: async () => null,
+        uploadNow: uploadAnswer(true),
+      });
+      await saveReviewedRecording(review, effects);
+      expect(calls).toContain('finish:null');
     });
   });
 

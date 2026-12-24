@@ -1003,69 +1003,19 @@ fn wellness_day(
     }
 }
 
-/// Form is fitness, fatigue and the difference, which every caller was sorting
-/// a month of rows to reach. The bundle carries the day it was read from, so a
-/// stale reading can be named rather than passed off as today's.
-#[test]
-fn the_bundle_carries_the_newest_form_reading_in_its_window() {
-    let _serial_state = crate::serial_state();
-    let mut s = populated();
-    s.engine
-        .upsert_wellness(&[
-            wellness_day("2026-09-10", Some(40.0), Some(55.0)),
-            wellness_day("2026-09-12", Some(42.0), Some(30.0)),
-        ])
-        .expect("store wellness");
-
-    let mut p = insights_params();
-    p.wellness_oldest = "2026-09-01".to_string();
-    p.wellness_newest = "2026-09-30".to_string();
-
-    let form = s.engine.insights_data(&p).form.expect("a window with rows");
-
-    assert_eq!(
-        form.date, "2026-09-12",
-        "the newest day in the window is the reading"
-    );
-    assert_eq!(form.ctl, 42.0);
-    assert_eq!(form.atl, 30.0);
-}
-
-/// A day the athlete logged without an upstream fitness figure is still the
-/// newest day, and it reads as nothing rather than as a collapse to zero.
-#[test]
-fn a_newest_day_missing_its_figures_reads_as_zero_rather_than_reaching_back() {
-    let _serial_state = crate::serial_state();
-    let mut s = populated();
-    s.engine
-        .upsert_wellness(&[
-            wellness_day("2026-09-10", Some(40.0), Some(20.0)),
-            wellness_day("2026-09-12", None, None),
-        ])
-        .expect("store wellness");
-
-    let mut p = insights_params();
-    p.wellness_oldest = "2026-09-01".to_string();
-    p.wellness_newest = "2026-09-30".to_string();
-
-    let form = s
-        .engine
-        .insights_data(&p)
-        .form
-        .expect("the window has rows");
-    assert_eq!(form.date, "2026-09-12");
-    assert_eq!(form.ctl, 0.0);
-    assert_eq!(form.atl, 0.0);
-}
-
-/// Three runs over one line, the newest the fastest, each inside the record
+/// Four runs over one line, the newest the fastest, each inside the record
 /// window of `insights_params`.
-fn three_runs_over_one_line() -> Setup {
+fn four_runs_over_one_line() -> Setup {
     let mut s = setup();
     let track = line(46.2, 7.35, 200);
     let now = 1_700_200_000;
     let mut rows = Vec::new();
-    for (id, days_ago, moving_time) in [("r1", 5, 320), ("r2", 3, 310), ("r3", 1, 280)] {
+    for (id, days_ago, moving_time) in [
+        ("r0", 6, 330),
+        ("r1", 5, 320),
+        ("r2", 3, 310),
+        ("r3", 1, 280),
+    ] {
         s.engine
             .add_activity(id.to_string(), track.clone(), "Run".to_string())
             .expect("add run");
@@ -1088,7 +1038,7 @@ fn three_runs_over_one_line() -> Setup {
 
 #[test]
 fn insights_leaves_an_excluded_run_out_of_the_route_record() {
-    let s = three_runs_over_one_line();
+    let s = four_runs_over_one_line();
     s.raw
         .execute(
             "UPDATE activity_matches SET excluded = 1 WHERE activity_id = 'r3'",
@@ -1100,7 +1050,7 @@ fn insights_leaves_an_excluded_run_out_of_the_route_record() {
 
     assert_eq!(bundle.route_insights.len(), 1);
     assert_eq!(bundle.route_insights[0].best_time, 310.0);
-    assert_eq!(bundle.route_insights[0].attempt_count, 2);
+    assert_eq!(bundle.route_insights[0].attempt_count, 3);
 }
 
 /// One section ridden five times with the third the fastest, a fortnight of

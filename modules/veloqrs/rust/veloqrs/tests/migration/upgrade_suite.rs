@@ -473,6 +473,29 @@ fn a_second_open_of_every_upgraded_release_changes_nothing() {
 }
 
 #[test]
+fn the_first_open_of_every_upgraded_release_gives_a_recorded_ride_its_start() {
+    let unfilled: Vec<String> = upgraded_releases()
+        .iter()
+        .filter(|upgraded| upgraded.user_version >= 79)
+        .filter(|upgraded| {
+            let start: Option<i64> = open_read_only(&upgraded.after)
+                .query_row(
+                    "SELECT start_utc FROM ride_identity WHERE activity_id = 'lib-run-1'",
+                    [],
+                    |r| r.get(0),
+                )
+                .expect("the recorded ride has an identity row");
+            start != Some(1_761_436_800)
+        })
+        .map(|upgraded| upgraded.name.to_string())
+        .collect();
+    assert!(
+        unfilled.is_empty(),
+        "no recording start after the first open: {unfilled:?}"
+    );
+}
+
+#[test]
 fn the_engine_loads_every_upgraded_release() {
     for upgraded in upgraded_releases() {
         let dir = TempDir::new().expect("tempdir");

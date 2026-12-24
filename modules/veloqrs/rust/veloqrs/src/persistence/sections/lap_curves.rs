@@ -970,7 +970,7 @@ fn line_profile(axis: &Axis, line: &[GpsPoint]) -> Option<FfiLineProfile> {
 ///
 /// `series_of` is asked once per activity and series, and only for a lap that
 /// has a projection.
-pub(crate) fn lap_series<T, S, V>(
+pub(crate) fn lap_series<T, S, V, P>(
     line: &[GpsPoint],
     perf: &SectionPerformanceResult,
     asked: &[(String, u32)],
@@ -978,11 +978,13 @@ pub(crate) fn lap_series<T, S, V>(
     mut track_of: T,
     mut stream_of: S,
     mut series_of: V,
+    mut sport_of: P,
 ) -> Result<FfiLapSeriesRead, String>
 where
     T: FnMut(&str) -> Option<Vec<GpsPoint>>,
     S: FnMut(&str) -> Option<Vec<u32>>,
     V: FnMut(&str, FfiLapSeriesKind) -> Option<Vec<Option<f64>>>,
+    P: FnMut(&str) -> Option<String>,
 {
     refuse_overlong(asked.len())?;
     let axis = Axis::new(line).ok_or_else(|| {
@@ -1006,6 +1008,7 @@ where
         times: Option<Vec<u32>>,
         track: Option<Vec<GpsPoint>>,
         series: HashMap<FfiLapSeriesKind, Option<Vec<Option<f64>>>>,
+        sport: String,
     }
     let mut held: HashMap<&str, Held> = HashMap::new();
     let mut laps = Vec::new();
@@ -1021,6 +1024,7 @@ where
                 times,
                 track,
                 series: HashMap::new(),
+                sport: sport_of(id).unwrap_or_default(),
             }
         });
         let lost = |reason| FfiLapSeriesMissing {
@@ -1072,6 +1076,7 @@ where
             heart_rate: read(FfiLapSeriesKind::HeartRate),
             power: read(FfiLapSeriesKind::Power),
             cadence: read(FfiLapSeriesKind::Cadence),
+            cadence_unit: crate::sport::cadence_unit(&held.sport),
             time_gap: None,
         });
     }
@@ -1349,7 +1354,29 @@ pub(crate) mod pooled {
         kind: FfiLapSeriesKind,
     ) -> Option<Vec<Option<f64>>> {
         count(&DECODES);
-        crate::persistence::streams::pooled::activity_series(conn, id, kind.stream())
+        let series = crate::persistence::streams::pooled::activity_series(conn, id, kind.stream())?;
+        if kind != FfiLapSeriesKind::Cadence {
+            return Some(series);
+        }
+        // Stored cycles a minute become the sport's own unit, as the activity page shows them.
+        let sport = crate::persistence::activities::pooled::metrics_of(conn, id)
+            .map(|metrics| metrics.sport_type)
+            .unwrap_or_default();
+        Some(
+            series
+                .into_iter()
+                .map(|value| value.map(|stored| crate::sport::cadence_per_minute(&sport, stored)))
+                .collect(),
+        )
+    }
+
+    fn decode_sport(conn: &Connection, id: &str) -> Option<String> {
+        conn.query_row(
+            "SELECT sport_type FROM activity_metrics WHERE activity_id = ?",
+            [id],
+            |row| row.get(0),
+        )
+        .ok()
     }
 
     /// The streams of chosen laps of one section along its stored line, under
@@ -1380,6 +1407,7 @@ pub(crate) mod pooled {
                 |id| decode_track(conn, id),
                 |id| decode_times(conn, id),
                 |id, kind| decode_series(conn, id, kind),
+                |id| decode_sport(conn, id),
             )
         })
     }
@@ -1433,6 +1461,7 @@ pub(crate) mod pooled {
                 |id| decode_track(conn, id),
                 |id| decode_times(conn, id),
                 |id, kind| decode_series(conn, id, kind),
+                |id| decode_sport(conn, id),
             )
         })
     }

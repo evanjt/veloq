@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import { usePathname } from 'expo-router';
 
-export function isSheetPath(pathname: string): boolean {
+function isSheetPath(pathname: string): boolean {
   return pathname.startsWith('/sheets/');
 }
 
@@ -16,7 +16,7 @@ export function isSheetPath(pathname: string): boolean {
  * not one. A view mounted while a sheet is already up has seen nothing under it and reads the
  * sheet's path.
  */
-export function screenPathUnder(pathname: string, lastScreen: string | null): string {
+function screenPathUnder(pathname: string, lastScreen: string | null): string {
   return isSheetPath(pathname) && lastScreen !== null ? lastScreen : pathname;
 }
 

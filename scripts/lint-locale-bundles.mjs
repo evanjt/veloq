@@ -35,7 +35,7 @@ import { guardRoot } from './lib/guardArgs.mjs';
 const root = guardRoot(import.meta.url);
 
 const TYPES_FILE = 'src/i18n/types.ts';
-// Words ending in s after a value that are not plural nouns.
+// Words ending in s after a value that are not plural nouns: verbs, and `ms`, a unit symbol.
 const NOT_PLURAL = new Set([
   'is',
   'was',
@@ -47,6 +47,9 @@ const NOT_PLURAL = new Set([
   'this',
   'thus',
   'overlaps',
+  'keeps',
+  'follows',
+  'ms',
 ]);
 // The counts a screen interpolates are whole numbers well inside this range.
 const COUNT_RANGE = 10000;

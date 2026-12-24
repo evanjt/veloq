@@ -31,14 +31,14 @@ pub const FITNESS_FTP_LOOKBACK_DAYS: i64 = 90;
 ///
 /// The trend is read from wellness bodies and the eFTP markers a sync
 /// stores, the speeds from the snapshots a pace curve download writes, and
-/// the thresholds from the stored sport settings, else the FTP the newest
-/// ride was analysed against, and all of them land with the `activities`
-/// event. The trend's coverage is the
-/// wellness over the days its chart draws, so an empty chart can say
-/// whether those bodies were never pulled. The range and sport the
-/// athlete taps are not here: a tap would otherwise re-read the trend to
-/// get a curve. The decoupling ride and the strip's activities follow the
-/// range, so the read answers each of `span_days` and a tap reads nothing.
+/// the cycling FTP and running LTHR as the Thresholds page answers them,
+/// and all of them land with the `activities` event.
+///
+/// The trend's coverage is the wellness over the days its chart draws, so an
+/// empty chart can say whether those bodies were never pulled. The range and
+/// sport the athlete taps are not here: a tap would otherwise re-read the
+/// trend to get a curve. The decoupling ride and the strip's activities follow
+/// the range, so the read answers each of `span_days` and a tap reads nothing.
 ///
 /// The calendar, the weekly card and the year comparison sit on the same
 /// tab and go stale on the same event, so they are here too: the heatmap
@@ -59,8 +59,7 @@ pub fn fitness_screen_data(
 ) -> rusqlite::Result<crate::FfiFitnessScreenData> {
     use crate::persistence::fitness::derivations::pooled as fitness;
     use crate::persistence::fitness::derivations::pooled::{activity_heatmap, monthly_stats};
-    use crate::persistence::fitness::sport_settings::{self, SportSettings};
-    let settings = SportSettings::read(conn);
+    use crate::persistence::fitness::sport_settings;
     let today_date = chrono::NaiveDate::parse_from_str(today, "%Y-%m-%d").ok();
     let window_start = today_date
         .map(|day| (day - chrono::Duration::days(FITNESS_FTP_LOOKBACK_DAYS)).to_string())
@@ -83,7 +82,7 @@ pub fn fitness_screen_data(
         crate::clock::summary_period_bounds(now_wall_seconds)
             .map(|bounds| super::summary_comparison(conn, bounds));
     let dots = load_dots(conn, today_date, span_days);
-    let (veloq_scored_rides, served_rides) = scored_rides(conn, today_date, span_days)?;
+    let served_rides = served_ride_count(conn, today_date, span_days)?;
     Ok(crate::FfiFitnessScreenData {
         has_new_best_efforts: crate::persistence::fitness::bests_seen::read(conn).has_fresh(),
         blocks: crate::persistence::screen_layout::read(
@@ -100,8 +99,8 @@ pub fn fitness_screen_data(
         sport_mix: sport_mix(conn),
         fitness_days,
         fatigue_days,
-        cycling_ftp_setting: sport_settings::cycling_ftp(conn, &settings),
-        running_lthr: sport_settings::running_lthr(&settings),
+        cycling_ftp_setting: sport_settings::cycling_ftp(conn, now_wall_seconds),
+        running_lthr: sport_settings::running_lthr(conn, now_wall_seconds),
         decoupling_sources: decoupling_sources(conn, today_date, span_days),
         load_trend: load_trend(&dots),
         load_dots: dots,
@@ -133,16 +132,6 @@ pub fn fitness_screen_data(
             three_months: three_months?,
             six_months: six_months?,
         },
-        counted_imports: crate::persistence::fitness::fitness_series::rides_in_share(conn)?,
-        uncounted_imports:
-            crate::persistence::fitness::curves_local::imports_outside_server_figures(conn)?,
-        figures_withheld: crate::persistence::fitness::fitness_series::fold_withheld(conn)?,
-        fitness_source_change: crate::persistence::fitness::fitness_series::source_change(conn)?
-            .map(|change| crate::FfiFitnessSourceChange {
-                first: change.first,
-                last: change.last,
-            }),
-        veloq_scored_rides,
         served_rides,
     })
 }
@@ -343,38 +332,35 @@ fn load_dots(
     .unwrap_or_default()
 }
 
-/// How many rides of the longest span Veloq scored, and how many
-/// intervals.icu served the figures of.
-fn scored_rides(
+/// How many rides of the longest span intervals.icu served the figures of.
+fn served_ride_count(
     conn: &Connection,
     today: Option<chrono::NaiveDate>,
     span_days: &[u32],
-) -> rusqlite::Result<(u32, u32)> {
+) -> rusqlite::Result<u32> {
     let (Some(today), Some(&longest)) = (today, span_days.iter().max()) else {
-        return Ok((0, 0));
+        return Ok(0);
     };
     let (start, end) = span_bounds(today, longest);
-    scored_rides_between(conn, start, end)
+    served_ride_count_between(conn, start, end)
 }
 
-/// The same two counts over the rides starting from `start` to `end`.
-fn scored_rides_between(conn: &Connection, start: i64, end: i64) -> rusqlite::Result<(u32, u32)> {
+/// The same count over the rides starting from `start` to `end`.
+fn served_ride_count_between(conn: &Connection, start: i64, end: i64) -> rusqlite::Result<u32> {
     conn.prepare_cached(
-        "SELECT COUNT(CASE WHEN p.origin = ?3 THEN 1 END),
-                COUNT(CASE WHEN p.origin = ?4 THEN 1 END)
+        "SELECT COUNT(*)
          FROM activity_metrics m
-         JOIN ride_parts p ON p.activity_id = m.activity_id AND p.part = ?5
+         JOIN ride_parts p ON p.activity_id = m.activity_id AND p.part = ?3 AND p.origin = ?4
          WHERE m.date BETWEEN ?1 AND ?2",
     )?
     .query_row(
         rusqlite::params![
             start,
             end,
-            Origin::Veloq.as_str(),
-            Origin::INTERVALS.as_str(),
             RidePart::Figures.as_str(),
+            Origin::INTERVALS.as_str(),
         ],
-        |row| Ok((row.get(0)?, row.get(1)?)),
+        |row| row.get(0),
     )
 }
 
@@ -905,6 +891,10 @@ fn route_standing(
     let mut member_ids = group.activity_ids.clone();
     member_ids.push(activity_id.to_string());
     let metrics = activities::metrics_for_ids(conn, &member_ids);
+    let outings = crate::persistence::ride_identity::outings_among(
+        conn,
+        member_ids.iter().map(String::as_str),
+    );
     let result = route_performances(
         &group.activity_ids,
         Some(&match_info),
@@ -912,6 +902,7 @@ fn route_standing(
         |id| metrics.get(id).cloned(),
         Some(activity_id),
         None,
+        &outings,
     );
     if result.attempt_count < 2 {
         return None;
@@ -926,12 +917,15 @@ fn route_standing(
         rank: result.current_rank,
         attempt_count: result.attempt_count,
         time_delta_seconds: current_gap_seconds(&result),
-        prior_attempt_seconds: result
-            .performances
-            .iter()
-            .filter(|p| !p.is_current && is_comparable_attempt(p, direction))
-            .map(|p| p.moving_time)
-            .collect(),
+        prior_attempt_seconds: crate::persistence::fitness::performances::one_per_outing(
+            &result.performances,
+            &outings,
+            Some(activity_id),
+        )
+        .iter()
+        .filter(|p| !p.is_current && is_comparable_attempt(p, direction))
+        .map(|p| p.moving_time)
+        .collect(),
     })
 }
 
@@ -996,7 +990,7 @@ pub fn route_detail_data(conn: &Connection, group_id: &str) -> crate::FfiRouteDe
         excluded_attempts,
         map_signatures: activities::map_signatures_for_ids(conn, &activity_ids),
         missing_time_stream_ids: activities::activities_missing_time_streams(conn, &activity_ids),
-        group: group.map(crate::FfiRouteGroup::from),
+        group: group.map(|g| routes::ffi_group(conn, g)),
         blocks: crate::persistence::screen_layout::read(
             conn,
             crate::persistence::screen_layout::Screen::Route,
@@ -1067,6 +1061,10 @@ pub fn route_detail_performance_to(
     // from the same members.
     let metrics = activities::metrics_for_ids(conn, &activity_ids);
     let metrics_of = |id: &str| metrics.get(id).cloned();
+    let copies = crate::persistence::ride_identity::outings_among(
+        conn,
+        activity_ids.iter().map(String::as_str),
+    );
     let route_distance = group
         .as_ref()
         .and_then(|g| activities::metrics_of(conn, &g.representative_id))
@@ -1099,6 +1097,7 @@ pub fn route_detail_performance_to(
                 metrics_of,
                 None,
                 sport,
+                &copies,
             ),
             laps::Rows::Excluded => excluded_route_performances(
                 &activity_ids,
@@ -1145,6 +1144,7 @@ pub fn route_detail_performance_to(
                 metrics_of,
                 None,
                 Some(sport),
+                &copies,
             );
             // Counted attempts with a heart rate, in the latest one's
             // direction: the way back is a different climb, as the
@@ -1221,7 +1221,7 @@ pub(crate) fn activity_detail_data_with_key(
 
     let route_groups: Vec<crate::FfiRouteGroup> = routes::group_holding(conn, activity_id)
         .filter(|g| g.activity_ids.len() as u32 >= min_route_activities)
-        .map(crate::FfiRouteGroup::from)
+        .map(|g| routes::ffi_group(conn, g))
         .into_iter()
         .collect();
     let representative_signature = route_groups
@@ -1282,6 +1282,13 @@ pub(crate) fn activity_detail_data_with_key(
     let (max_hr, max_hr_source) = super::activity_max_hr(conn, activity_id);
     let hr_zones = super::activity_hr_zones_from(conn, activity_id);
     let body = activities::activity_body(conn, activity_id).ok().flatten();
+    let provenance = crate::persistence::ride_sources::label_of(
+        &crate::persistence::ride_sources::holders_of(conn, activity_id).unwrap_or_default(),
+    );
+    let provenance_writer = provenance
+        .is_health_store()
+        .then(|| crate::persistence::health_session::writing_app_of(conn, activity_id))
+        .flatten();
     let power_zones = super::activity_power_zones(body.as_deref()).unwrap_or_default();
     let lost =
         crate::persistence::part_repairs::unreadable_parts(conn, activity_id).unwrap_or_default();
@@ -1292,10 +1299,11 @@ pub(crate) fn activity_detail_data_with_key(
             .find(|stamped| stamped.part == wanted)
             .map(|stamped| stamped.origin)
     };
-    let (figures_origin, figures_computed_here) = split_origin(part(RidePart::Figures));
-    let (zones_origin, zones_computed_here) = split_origin(part(RidePart::Zones));
+    let (figures_origin, _) = split_origin(part(RidePart::Figures));
+    let (zones_origin, _) = split_origin(part(RidePart::Zones));
     let (series_origin, series_computed_here) = split_origin(part(RidePart::Series));
     let server_figures = part(RidePart::ServerFigures).is_some();
+    let export_sources = crate::persistence::export::activity_export_sources(conn, activity_id);
     crate::FfiActivityDetailData {
         exercise_groups: crate::persistence::strength::pooled::exercise_sets(conn, activity_id)
             .map(|sets| {
@@ -1331,8 +1339,9 @@ pub(crate) fn activity_detail_data_with_key(
         // The catalogue row and the track are written in one batch and the
         // track cascades from the row, so holding one is holding the other.
         has_gps_track: activities::has_activity(conn, activity_id).unwrap_or(false),
-        has_samples: crate::persistence::export::activity_export_sources(conn, activity_id)
-            .has_samples,
+        has_samples: export_sources.has_samples,
+        fit_source: export_sources.fit_source,
+        fit_kept_from: export_sources.fit_kept_from,
         section_count: sections::section_count(conn),
         route_groups,
         representative_signature,
@@ -1385,7 +1394,6 @@ pub(crate) fn activity_detail_data_with_key(
         pool_swim: crate::persistence::strength::pooled::pool_swim(conn, activity_id)
             .unwrap_or_default(),
         hrv_beat_intervals: beat_intervals(conn, activity_id),
-        estimated_ftp: super::estimated_ftp(body.as_deref()),
         sync_failure: crate::persistence::activity_sync_failures::of(conn, activity_id)
             .unwrap_or_default(),
         held_back: crate::persistence::activity_held_back::of(conn, activity_id)
@@ -1406,10 +1414,14 @@ pub(crate) fn activity_detail_data_with_key(
                 | crate::persistence::part_repairs::Part::Original => None,
             })
             .collect(),
-        provenance: crate::persistence::ride_sources::label_of(
-            &crate::persistence::ride_sources::holders_of(conn, activity_id).unwrap_or_default(),
-        ),
+        provenance,
+        provenance_writer,
         heatmap_hidden: crate::persistence::tiles::is_heatmap_hidden(conn, activity_id),
+        replaced_climb: crate::persistence::recorded_climbs::replaced(conn, activity_id)
+            .unwrap_or_else(|e| {
+                log::warn!("veloqrs: [climbs] the climb of {activity_id} was not read: {e}");
+                None
+            }),
         edits: crate::persistence::activity_edits::of(conn, activity_id).unwrap_or_default(),
         labels: crate::persistence::activity_labels::of(conn, activity_id).unwrap_or_default(),
         imagery_sharp: activities::imagery_sharp(conn, activity_id),
@@ -1428,12 +1440,18 @@ pub(crate) fn activity_detail_data_with_key(
             crate::persistence::screen_layout::Screen::Activity,
         ),
         figures_origin,
-        figures_computed_here,
         zones_origin,
-        zones_computed_here,
         series_origin,
         series_computed_here,
         server_figures,
+        supplied_parts: crate::persistence::ride_parts::supplied_by(conn, activity_id)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(part, source)| crate::FfiSuppliedPart {
+                part: part.as_str().to_string(),
+                source,
+            })
+            .collect(),
     }
 }
 
@@ -1474,6 +1492,7 @@ pub(super) fn insights_data_at(
     conn: &Connection,
     p: &crate::FfiInsightsParams,
 ) -> crate::FfiInsightsData {
+    use crate::persistence::fitness::derivations::efficiency_claim_evidence;
     use crate::persistence::fitness::derivations::pooled as derivations;
     use crate::persistence::sections::named::pooled as named;
     use crate::persistence::sections::queries::pooled as sections;
@@ -1509,7 +1528,8 @@ pub(super) fn insights_data_at(
     );
 
     // Trends
-    let ftp_trend = derivations::ftp_trend_to(conn, &crate::persistence::wellness::today_iso());
+    let today = crate::persistence::wellness::today_iso();
+    let ftp_trend = derivations::ftp_trend_to(conn, &today);
     let run_pace_trend = derivations::pace_trend(conn, "Run");
 
     // Recent PRs - loop stays in Rust, never crosses FFI
@@ -1532,7 +1552,8 @@ pub(super) fn insights_data_at(
             if filter.hides(sport_filter::SECTION_PR, sport) {
                 return;
             }
-            let standing = super::section_pr_standing(&perf.records, record, reverse);
+            let outings = crate::persistence::records::Outings::of_result(perf);
+            let standing = super::section_pr_standing(&perf.records, record, reverse, &outings);
             // One row per (section, sport): a section holds a record in
             // each sport that travels it, and neither replaces the other.
             match recent_prs
@@ -1553,14 +1574,14 @@ pub(super) fn insights_data_at(
                     held.previous_best_date = standing.previous_best_date;
                     held.delta_seconds = standing.delta_seconds;
                     held.best_activity_id = Some(record.activity_id.clone());
-                    held.recent_efforts =
-                        super::activity_series_tail(perf.records.iter(), p.history_limit, |r| {
-                            (
-                                r.best_time,
-                                r.activity_date.0 as f64,
-                                Some(r.activity_id.clone()),
-                            )
-                        });
+                    held.recent_efforts = super::activity_series_tail(
+                        crate::persistence::records::record_direction_efforts(
+                            &perf.records,
+                            reverse,
+                        ),
+                        p.history_limit,
+                        |(r, time)| (time, r.activity_date.0 as f64, Some(r.activity_id.clone())),
+                    );
                 }
                 Some(_) => {}
                 None => recent_prs.push(crate::FfiRecentPr {
@@ -1584,15 +1605,12 @@ pub(super) fn insights_data_at(
                     // tail of it rather than the sheet reading the whole
                     // bundle back per open.
                     recent_efforts: super::activity_series_tail(
-                        perf.records.iter(),
+                        crate::persistence::records::record_direction_efforts(
+                            &perf.records,
+                            reverse,
+                        ),
                         p.history_limit,
-                        |r| {
-                            (
-                                r.best_time,
-                                r.activity_date.0 as f64,
-                                Some(r.activity_id.clone()),
-                            )
-                        },
+                        |(r, time)| (time, r.activity_date.0 as f64, Some(r.activity_id.clone())),
                     ),
                     best_activity_id: Some(record.activity_id.clone()),
                     // Filled below, from one query over the rows that
@@ -1693,15 +1711,25 @@ pub(super) fn insights_data_at(
         }
     }
 
+    // Each section's recent activities against the ones before them, as of
+    // the panel's own day rather than over every effort the section had.
+    let today_start = crate::ffi_types::int_from_wire(p.today_start);
     let mut efficiency_trends: Vec<crate::FfiEfficiencyTrend> = Vec::new();
     for (section_id, sport_type) in &candidates {
-        let Some(trend) =
-            section_efficiency_trend_of(conn, section_id, sport_type, &names, i64::MIN, i64::MAX)
+        let Some((name, length)) = sections::section_name_and_length(conn, section_id, &names)
         else {
             continue;
         };
-        // The engine calls a direction only from its own effort floor, so
-        // Flat is every trend still short of it.
+        let Some(trend) = derivations::section_efficiency_claim(
+            conn,
+            section_id,
+            sport_type,
+            name.as_deref().unwrap_or("Section"),
+            length,
+            today_start,
+        ) else {
+            continue;
+        };
         if trend.direction == crate::EfficiencyDirection::Flat
             || trend.effort_count < p.efficiency_min_efforts
         {
@@ -1712,7 +1740,9 @@ pub(super) fn insights_data_at(
         }
         efficiency_trends.push(trend);
     }
-    efficiency_trends.sort_by_key(|trend| trend.direction != crate::EfficiencyDirection::Improving);
+    // The claims the data back most strongly first, whichever way they go.
+    efficiency_trends
+        .sort_by(|a, b| efficiency_claim_evidence(b).total_cmp(&efficiency_claim_evidence(a)));
     efficiency_trends.truncate(p.efficiency_limit as usize);
 
     let has_strength_data = strength::strength_activity_count(conn).unwrap_or(0) > 0;
@@ -1734,12 +1764,6 @@ pub(super) fn insights_data_at(
         &last_week,
         &chronic_week_average,
     );
-    let form = crate::persistence::wellness::pooled::latest_form(
-        conn,
-        &p.wellness_oldest,
-        &p.wellness_newest,
-    );
-
     // The three tails the insights screen used to reach back for, one
     // engine call each, on top of the heaviest read in the tree.
     //
@@ -1806,6 +1830,10 @@ pub(super) fn insights_data_at(
     };
     let exclude = record_pairs.clone();
     let swim_pace_trend = derivations::pace_trend(conn, "Swim");
+    let now_secs = crate::ffi_types::int_from_wire(now_ts);
+    let ftp_step = derivations::ftp_trend_for_insights(conn, &today);
+    let run_pace_step = derivations::pace_trend_for_insights(conn, "Run", now_secs);
+    let swim_pace_step = derivations::pace_trend_for_insights(conn, "Swim", now_secs);
     let stale_pr_opportunities = crate::persistence::fitness::stale_pr::opportunities(
         &crate::persistence::fitness::stale_pr::StalePrTrends {
             ftp: &ftp_trend,
@@ -1818,6 +1846,7 @@ pub(super) fn insights_data_at(
             min_gain_percent: p.stale_min_gain_percent,
             max_opportunities: p.stale_max_opportunities,
             min_traversals: p.stale_min_traversals,
+            now: now_secs as f64,
             exclude_section_sports: &exclude,
             exclude_sections: &std::collections::HashSet::new(),
         },
@@ -1844,6 +1873,22 @@ pub(super) fn insights_data_at(
                 &mut o.recent_efforts,
                 &mut o.best_activity_id,
             );
+            // The record's chart draws the counted laps of its own direction,
+            // as a fresh record's does, not every lap on the section.
+            if let Some(activity_id) = o.best_activity_id.as_deref() {
+                let perf =
+                    crate::persistence::fitness::performances::pooled::cached_section_performances(
+                        conn,
+                        &o.section_id,
+                        Some(sport),
+                    );
+                o.recent_efforts = crate::persistence::records::standing_record_efforts(
+                    &perf,
+                    activity_id,
+                    o.best_time_secs,
+                    p.history_limit,
+                );
+            }
         }
     }
     let stale_pr_opportunities = crate::persistence::fitness::stale_pr::with_record_detail(
@@ -1953,14 +1998,14 @@ pub(super) fn insights_data_at(
     let route_record_count = route_insights.iter().filter(|r| r.is_recent_record).count() as u32;
     let route_faster_count = route_insights.iter().filter(|r| r.trend > 0).count() as u32;
     let route_slower_count = route_insights.iter().filter(|r| r.trend < 0).count() as u32;
-    let (veloq_scored_rides, served_rides) = scored_rides_between(
+    let served_rides = served_ride_count_between(
         conn,
         crate::ffi_types::int_from_wire(p.current_end) - i64::from(p.active_window_days) * 86_400,
         crate::ffi_types::int_from_wire(p.current_end),
     )
     .unwrap_or_else(|e| {
-        log::warn!("veloqrs: [insights] scored ride counts failed: {e}");
-        (0, 0)
+        log::warn!("veloqrs: [insights] served ride count failed: {e}");
+        0
     });
 
     crate::FfiInsightsData {
@@ -1973,9 +2018,9 @@ pub(super) fn insights_data_at(
         chronic_period,
         chronic_week_average,
         weekly_totals,
-        ftp_trend,
-        run_pace_trend,
-        swim_pace_trend,
+        ftp_trend: ftp_step,
+        run_pace_trend: run_pace_step,
+        swim_pace_trend: swim_pace_step,
         recent_pr_counts: super::recent_pr_counts(
             recent_prs
                 .iter()
@@ -1997,12 +2042,10 @@ pub(super) fn insights_data_at(
         strength_series,
         week_over_week,
         week_against_chronic,
-        form,
         hrv_trend,
         hrv_withheld_since,
         recent_section_changes,
         stale_pr_opportunities,
-        veloq_scored_rides,
         served_rides,
     }
 }
@@ -2150,12 +2193,25 @@ fn sections_visited_since(
 }
 
 /// Strength volume over one month and a set of weeks, or `None` when a
-/// range cannot be read.
+/// range cannot be read or a session in the month is still owed its file.
+///
+/// An owed session has no sets yet, so a week it falls in reads as zero
+/// rather than untrained. The series waits for those files, and the cards
+/// built from it (progression, balance and snapshot) wait with it.
 fn strength_insight_series(
     conn: &Connection,
     month: &crate::FfiTimestampRange,
     weeks: &[crate::FfiTimestampRange],
 ) -> Option<crate::FfiStrengthInsightSeries> {
+    let owed = crate::persistence::strength::pooled::unprocessed_strength_count_in_range(
+        conn,
+        crate::ffi_types::int_from_wire(month.start_ts),
+        crate::ffi_types::int_from_wire(month.end_ts),
+    )
+    .ok()?;
+    if owed > 0 {
+        return None;
+    }
     let monthly = crate::strength::aggregate::aggregate_strength_sets(
         &crate::persistence::strength::pooled::exercise_sets_in_range(
             conn,
@@ -2268,13 +2324,7 @@ pub fn startup_data_refilling(
     let data = crate::FfiStartupData {
         summary_card: summary_card(conn, current_start, current_end, prev_start, prev_end),
         preview_tracks,
-        sparklines: crate::persistence::wellness::pooled::sparklines_to(
-            conn,
-            super::FEED_SPARKLINE_DAYS,
-            &crate::persistence::wellness::today_iso(),
-        )
-        .ok()
-        .flatten(),
+        sparklines: feed_sparklines(conn, &crate::persistence::wellness::today_iso()),
         remote_search,
         feed_card_blocks: crate::persistence::screen_layout::read(
             conn,
@@ -2283,6 +2333,19 @@ pub fn startup_data_refilling(
         has_new_best_efforts: crate::persistence::fitness::bests_seen::read(conn).has_fresh(),
     };
     (data, refilled)
+}
+
+/// The feed card's plots ending on `today`, over the period the card stored.
+/// A library shorter than the period gives the days it has.
+pub(crate) fn feed_sparklines(
+    conn: &Connection,
+    today: &str,
+) -> Option<crate::FfiWellnessSparklines> {
+    use crate::persistence::summary_card_choice::{period_days, read};
+    let days = period_days(&read(conn).period);
+    crate::persistence::wellness::pooled::sparklines_to(conn, days, today)
+        .ok()
+        .flatten()
 }
 
 /// The week against the week before it, plus the three trends beside them.

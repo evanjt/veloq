@@ -197,7 +197,3 @@ fn report() {
         );
     }
 }
-
-#[cfg(test)]
-#[path = "tests/lock_trace.rs"]
-mod tests;

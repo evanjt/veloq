@@ -26,7 +26,7 @@ The **{{label navigation.map}}** tab shows all of your activities on one map.
 
 ## What you see
 
-Each activity is a dot in its sport's colour, so a loop of runs and a loop of rides look different. Dots close together cluster into one with a count. A dot fades with age, from full colour for a recent one to about a third for one a year old or more. Zoom in to about the width of a city and tracks are drawn. The map opens on all time and where you left it.
+Each activity is a dot in its sport's colour, so a run loop and a cycling loop look different. Dots close together cluster into one with a count. A dot fades with age, from full colour for a recent one to about a third for one a year old or more. Zoom in to about the width of a city and tracks are drawn. The map opens on all time and where you left it.
 
 ## Filters
 

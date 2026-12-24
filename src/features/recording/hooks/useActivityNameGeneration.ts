@@ -7,7 +7,7 @@ import type { ActivityType } from '@/types';
 type TimeOfDayKey = 'morning' | 'afternoon' | 'evening' | 'night';
 
 /** The local time-of-day bucket of the hour the activity started, or of now when it has none. */
-export function getTimeOfDayKey(startTime: number | null): TimeOfDayKey {
+function getTimeOfDayKey(startTime: number | null): TimeOfDayKey {
   const hour = new Date(startTime ?? Date.now()).getHours();
   if (hour < 12) return 'morning';
   if (hour < 17) return 'afternoon';

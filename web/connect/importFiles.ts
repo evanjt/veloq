@@ -3,11 +3,19 @@
 // single file goes as it is. Stored mode copies the bytes, so the bundle is a list of blob parts
 // and nothing is held in memory beyond the headers.
 
+import { READABLE } from '@/shared/native/readable';
+
 /** One file to import and the path it was found under. */
 export type DroppedEntry = { path: string; file: File };
 
-/** The names the phone's import reads, the one list the picker, a drop and a refusal read. */
-const READABLE_SUFFIXES = ['.zip', '.gz', '.tar', '.tgz', '.fit', '.gpx', '.tcx'];
+/** The names the phone's import reads, from the walk's own table. */
+const READABLE_SUFFIXES = READABLE.map((row) => row.suffix);
+
+/**
+ * An export's index files, which name the rides beside them. One inside a folder or bundle goes
+ * with the rides; one alone is a strength document.
+ */
+const INDEX_SUFFIXES = ['.csv', '.json'];
 
 /** A track file the phone reads inside an archive, and alone only when it lists the method below. */
 const TRACK_SUFFIXES = ['.gpx', '.tcx'];
@@ -229,13 +237,20 @@ export function sendSize(entries: readonly DroppedEntry[]): number {
   return entries.length === 1 && only ? only.file.size : bundleSize(entries);
 }
 
+/** Whether an entry is an index file found inside a folder, which goes with the rides beside it. */
+export const isFolderIndex = (entry: DroppedEntry) =>
+  entry.path.includes('/') && endsWithOne(entry.file.name, INDEX_SUFFIXES);
+
 /**
- * What one drop or pick sends: its single readable file as it is, or the readable files bundled.
- * Null when nothing in it is readable.
+ * What one drop or pick sends: its single readable file as it is, or the readable files bundled
+ * with the index files of their folders. Null when nothing in it is readable.
  */
 export async function importableFrom(entries: readonly DroppedEntry[]): Promise<File | null> {
   const readable = entries.filter((entry) => isReadableName(entry.file.name));
   if (readable.length === 0) return null;
-  const [only] = readable;
-  return readable.length === 1 && only ? only.file : bundleEntries(readable);
+  const sending = entries.filter(
+    (entry) => isReadableName(entry.file.name) || isFolderIndex(entry)
+  );
+  const [only] = sending;
+  return sending.length === 1 && only ? only.file : bundleEntries(sending);
 }

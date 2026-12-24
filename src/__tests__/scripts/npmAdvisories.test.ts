@@ -11,7 +11,7 @@ const TODAY = '2026-12-22';
 
 /** An `npm audit --json` report carrying one object advisory per entry, keyed by package. */
 function report(
-  entries: Array<{ pkg: string; id: string; severity: string; dependencyEdge?: boolean }>
+  entries: { pkg: string; id: string; severity: string; dependencyEdge?: boolean }[]
 ) {
   const vulnerabilities: Record<string, unknown> = {};
   for (const e of entries) {

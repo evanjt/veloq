@@ -7,9 +7,11 @@
  */
 
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, View } from 'react-native';
+import { FlatList, StyleSheet, View } from 'react-native';
+import { FitText, PressTarget } from '@/shared/ui';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import {
   FfiImportAddition,
   FfiImportClass,
@@ -18,6 +20,7 @@ import {
   type FfiImportEntriesPage,
   type FfiImportFilter,
   type FfiImportListedEntry,
+  type FfiImportReason,
   type FfiImportRide,
 } from 'veloqrs';
 
@@ -25,17 +28,18 @@ import { SportIcon } from '@/shared/activity/SportIcon';
 import {
   formatDistance,
   formatDuration,
-  formatEpochDayUtc,
+  formatEpochDayUtcWithYear,
   formatMonthYear,
 } from '@/shared/format/format';
 import { formatDecimal } from '@/shared/format/number';
 import { useMetricSystem } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
 import { readImportEntriesPage } from '@/shared/native/collectionImport';
+import { importReasonText } from '../lib/importReasons';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 
 /** The entries one page read returns. */
-export const ENTRY_PAGE = 200;
+const ENTRY_PAGE = 200;
 
 /** One height for every row and header, so an offset is an index times this. */
 const ITEM_HEIGHT = spacing.xxl + spacing.md;
@@ -61,7 +65,7 @@ interface ImportEntriesProps {
   /** The year whose first month the list opens at. */
   year?: number | undefined;
   /** The refusal reason a `refused` list is narrowed to. */
-  reason?: string | undefined;
+  reason?: FfiImportReason | undefined;
   /** The class of refusal a `refused` list holds. */
   refusalKind?: FfiImportClass | undefined;
 }
@@ -292,26 +296,22 @@ const EntryRow = memo(function EntryRow({
     return (
       <View testID={`import-entries-row-${offset}`} style={styles.row}>
         <View style={styles.rowBody}>
-          <Text
-            testID={`import-entries-row-title-${offset}`}
-            style={[styles.rowTitle, text]}
-            numberOfLines={1}
-          >
+          <FitText testID={`import-entries-row-title-${offset}`} style={[styles.rowTitle, text]}>
             {entry.name}
-          </Text>
-          <Text
+          </FitText>
+          <FitText
             testID={`import-entries-row-name-${offset}`}
             style={[styles.rowDetail, secondary]}
-            numberOfLines={1}
           >
-            {entry.reason ?? ''}
-          </Text>
+            {entry.reason === undefined ? '' : importReasonText(t, entry.reason)}
+          </FitText>
         </View>
       </View>
     );
   }
 
-  const when = entry.startLocal === undefined ? undefined : formatEpochDayUtc(entry.startLocal);
+  const when =
+    entry.startLocal === undefined ? undefined : formatEpochDayUtcWithYear(entry.startLocal);
   const length = lengthText(entry.distance, entry.elapsed, isMetric);
   const file = (
     <View style={styles.fileSide}>
@@ -321,20 +321,12 @@ const EntryRow = memo(function EntryRow({
         <View style={styles.iconSlot} />
       )}
       <View style={styles.rowBody}>
-        <Text
-          testID={`import-entries-row-title-${offset}`}
-          style={[styles.rowTitle, text]}
-          numberOfLines={1}
-        >
-          {[when, entry.sport].filter(Boolean).join(' · ')}
-        </Text>
-        <Text
-          testID={`import-entries-row-name-${offset}`}
-          style={[styles.rowDetail, secondary]}
-          numberOfLines={1}
-        >
+        <FitText testID={`import-entries-row-title-${offset}`} style={[styles.rowTitle, text]}>
+          {[when, entry.sport && sportName(t, entry.sport)].filter(Boolean).join(' · ')}
+        </FitText>
+        <FitText testID={`import-entries-row-name-${offset}`} style={[styles.rowDetail, secondary]}>
           {entry.name}
-        </Text>
+        </FitText>
       </View>
       <Text testID={`import-entries-row-length-${offset}`} style={[styles.rowLength, secondary]}>
         {length}
@@ -425,6 +417,11 @@ const EntryRow = memo(function EntryRow({
   );
 });
 
+/** A sport's name in the athlete's language, the raw code when no translation is held. */
+function sportName(t: TFunction, sport: string): string {
+  return t(`activityTypes.${sport}` as never, sport) as string;
+}
+
 interface PairSideProps {
   testID: string;
   ride: FfiImportRide;
@@ -435,26 +432,29 @@ interface PairSideProps {
 
 /** A held ride beside the file's, or the stored ride above its rivals: its name, date, sport and length, pressed to open its activity. */
 function PairSide({ testID, ride, isDark, isMetric, label }: PairSideProps) {
+  const { t } = useTranslation();
   const text = isDark ? styles.textLight : undefined;
   const secondary = isDark ? styles.textSecondaryDark : styles.textSecondary;
-  const when = ride.start === undefined ? undefined : formatEpochDayUtc(ride.start);
+  const when = ride.start === undefined ? undefined : formatEpochDayUtcWithYear(ride.start);
   return (
-    <Pressable
+    <PressTarget
       testID={testID}
       accessibilityRole="button"
       onPress={() => navigateTo(`/activity/${ride.id}`)}
       style={styles.heldSide}
     >
       {label ? <Text style={[styles.rowDetail, secondary]}>{label}</Text> : null}
-      <Text style={[styles.rowTitle, text]} numberOfLines={1}>
-        {ride.name}
-      </Text>
-      <Text style={[styles.rowDetail, secondary]} numberOfLines={1}>
-        {[when, ride.sport, lengthText(ride.distance, ride.elapsed, isMetric)]
+      <FitText style={[styles.rowTitle, text]}>{ride.name}</FitText>
+      <FitText style={[styles.rowDetail, secondary]}>
+        {[
+          when,
+          ride.sport && sportName(t, ride.sport),
+          lengthText(ride.distance, ride.elapsed, isMetric),
+        ]
           .filter(Boolean)
           .join(' · ')}
-      </Text>
-    </Pressable>
+      </FitText>
+    </PressTarget>
   );
 }
 

@@ -328,6 +328,7 @@ const mockEngineClearCacheDerived = {
   subscribe: jest.fn(() => () => {}),
   destroyEngine: jest.fn(),
   initWithPath: jest.fn(() => true),
+  openWithPath: jest.fn(async () => true),
   enableHeatmapTiles: jest.fn(),
   runClearDerived: jest.fn(() =>
     Promise.resolve({ sectionsRemoved: 12, activitiesRemoved: 300, activitiesKept: 4 })
@@ -581,7 +582,10 @@ describe('useActivityBoundsCache', () => {
           from: 'file:///data/routes.db.clear-bak',
           to: 'file:///data/routes.db',
         });
-        expect(mockEngineClearCacheDerived.initWithPath).toHaveBeenCalledWith('/data/routes.db');
+        expect(mockEngineClearCacheDerived.openWithPath).toHaveBeenCalledWith(
+          '/data/routes.db',
+          expect.any(Function)
+        );
       });
 
       it('fails as not open, and wipes no files, when there is no engine to clear', async () => {

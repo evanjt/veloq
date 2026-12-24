@@ -1,0 +1,390 @@
+//! Why a library file was replaced, kept in the file that replaced it.
+//!
+//! A file that cannot be opened, migrated or read is moved aside and a fresh
+//! one takes its place. The log line that says why is out of reach on a
+//! release build, so the cause, the old file's version records and what the
+//! salvage carried are written into the fresh file. The last five are kept, and
+//! one row is told to the app once, which survives a process that dies before
+//! the app asks.
+//!
+//! The message holds what SQLite says about the file: SQL and table names. No
+//! row content goes into it.
+
+use rusqlite::{Connection, OpenFlags, Result as SqlResult, params};
+
+use crate::objects::quarantine::FfiQuarantineReport;
+use crate::persistence::schema_info;
+use crate::persistence::sections::SalvageCounts;
+
+/// How many rebuilds are kept.
+const KEPT: i64 = 5;
+
+/// The longest message kept, in characters.
+const MESSAGE_CHARS: usize = 200;
+
+/// What made the engine replace the library file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiRebuildCause {
+    /// The file carried no SQLite header.
+    NoHeader,
+    /// The open failed.
+    OpenFailed,
+    /// A migration failed.
+    MigrationFailed,
+    /// The library check found damaged pages.
+    DamageFound,
+    /// Reading the library after the open hit corruption.
+    LoadFailed,
+}
+
+impl FfiRebuildCause {
+    fn token(self) -> &'static str {
+        match self {
+            Self::NoHeader => "no_header",
+            Self::OpenFailed => "open_failed",
+            Self::MigrationFailed => "migration_failed",
+            Self::DamageFound => "damage_found",
+            Self::LoadFailed => "load_failed",
+        }
+    }
+
+    fn from_token(token: &str) -> Self {
+        match token {
+            "no_header" => Self::NoHeader,
+            "migration_failed" => Self::MigrationFailed,
+            "damage_found" => Self::DamageFound,
+            "load_failed" => Self::LoadFailed,
+            _ => Self::OpenFailed,
+        }
+    }
+}
+
+/// What the caller of a rebuild knows of why it is happening.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RebuildFacts {
+    pub cause: FfiRebuildCause,
+    /// Unit: identifier.
+    pub sqlite_code: Option<i32>,
+    pub message: String,
+    pub migration: Option<String>,
+}
+
+impl RebuildFacts {
+    /// A cause with nothing more to say about it.
+    pub fn bare(cause: FfiRebuildCause) -> Self {
+        Self {
+            cause,
+            sqlite_code: None,
+            message: String::new(),
+            migration: None,
+        }
+    }
+
+    /// A cause SQLite reported, with its code and message.
+    pub fn from_error(cause: FfiRebuildCause, error: &rusqlite::Error) -> Self {
+        let (sqlite_code, message) = match error {
+            rusqlite::Error::SqliteFailure(failure, message) => (
+                Some(failure.extended_code),
+                message.clone().unwrap_or_else(|| error.to_string()),
+            ),
+            other => (None, other.to_string()),
+        };
+        Self {
+            cause,
+            sqlite_code,
+            message: cut(&message),
+            migration: None,
+        }
+    }
+
+    /// A cause with a message of its own, such as the lines of a check.
+    pub fn with_message(cause: FfiRebuildCause, message: &str) -> Self {
+        Self {
+            message: cut(message),
+            ..Self::bare(cause)
+        }
+    }
+
+    /// The migration that failed, when one did.
+    pub fn in_migration(mut self, migration: Option<String>) -> Self {
+        if migration.is_some() {
+            self.cause = FfiRebuildCause::MigrationFailed;
+            self.migration = migration;
+        }
+        self
+    }
+}
+
+fn cut(message: &str) -> String {
+    message.chars().take(MESSAGE_CHARS).collect()
+}
+
+/// One rebuild of the library file, newest first on the status screen.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLibraryRebuild {
+    /// When the rebuild happened, in epoch milliseconds.
+    pub at: crate::WholeNumber,
+    pub cause: FfiRebuildCause,
+    /// The extended SQLite result code, when SQLite reported one.
+    /// Unit: identifier.
+    pub sqlite_code: Option<i32>,
+    /// What SQLite said, cut to a fixed length. Empty when it said nothing.
+    pub message: String,
+    /// The migration that failed, by position and first line, when one did.
+    pub migration: Option<String>,
+    /// The old file's `schema_info` version, where it could be read.
+    /// Unit: identifier.
+    pub old_schema_version: Option<i32>,
+    /// The old file's `user_version`, where it could be read.
+    /// Unit: identifier.
+    pub old_user_version: Option<i32>,
+    /// The app version that did the rebuild.
+    pub build: String,
+    /// The name of the file the old library was moved to.
+    pub quarantined_file: String,
+    /// What the salvage carried across, and what it could not read.
+    pub salvaged: FfiQuarantineReport,
+}
+
+/// The version records of the quarantined file: `schema_info` and
+/// `user_version`, each `None` where the file would not say.
+fn old_versions(path: &str) -> (Option<i32>, Option<i32>) {
+    if std::fs::metadata(path)
+        .map(|m| m.len() == 0)
+        .unwrap_or(true)
+    {
+        return (None, None);
+    }
+    let Ok(old) = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+        return (None, None);
+    };
+    let schema = schema_info::get_integer(&old, "schema_version")
+        .ok()
+        .flatten()
+        .and_then(|v| i32::try_from(v).ok());
+    let user = old
+        .query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0))
+        .ok();
+    (schema, user)
+}
+
+/// Put the rides a catalogue copy settled on the rebuild of `quarantined`,
+/// once the copy that rebuild owed has ended.
+pub(crate) fn settle_rides(
+    fresh: &Connection,
+    quarantined: &str,
+    carried: usize,
+    lost: usize,
+) -> SqlResult<()> {
+    let file = std::path::Path::new(quarantined)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    fresh.execute(
+        "UPDATE library_rebuilds SET rides_carried = ?1, rides_lost = ?2 \
+         WHERE quarantined_file = ?3",
+        params![carried as i64, lost as i64, file],
+    )?;
+    Ok(())
+}
+
+/// The columns of a report, in the order `report_of` reads them.
+const REPORT_COLUMNS: &str = "history, geometry, pins, sections, intents, recordings, \
+     route_names, rides_carried, rides_lost, settings, settings_unread, history_unread, \
+     geometry_unread, pins_unread, sections_unread, intents_unread, recordings_unread, \
+     route_names_unread";
+
+const COLUMNS: &str = "at_ms, cause, sqlite_code, message, migration, old_schema_version, \
+     old_user_version, build, quarantined_file, history, geometry, pins, sections, intents, \
+     recordings, route_names, rides_carried, rides_lost, settings, settings_unread, taken, \
+     history_unread, geometry_unread, pins_unread, sections_unread, intents_unread, \
+     recordings_unread, route_names_unread";
+
+/// Bring the rebuilds the quarantined file held into the fresh one, so the
+/// last five survive a second rebuild. A file that cannot be read carries none.
+fn carry_earlier(fresh: &Connection, quarantined: &str) {
+    if std::fs::metadata(quarantined)
+        .map(|m| m.len() == 0)
+        .unwrap_or(true)
+    {
+        return;
+    }
+    let Ok(old) = Connection::open_with_flags(quarantined, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+        return;
+    };
+    let carried = (|| -> SqlResult<usize> {
+        // An earlier build's table may lack the newer columns, which then
+        // take their default.
+        let held: Vec<String> = old
+            .prepare("PRAGMA table_info(library_rebuilds)")?
+            .query_map([], |row| row.get::<_, String>(1))?
+            .collect::<SqlResult<_>>()?;
+        let shared: Vec<&str> = COLUMNS
+            .split(", ")
+            .map(str::trim)
+            .filter(|name| held.iter().any(|h| h == name))
+            .collect();
+        let list = shared.join(", ");
+        let width = shared.len();
+        let mut read = old.prepare(&format!(
+            "SELECT {list} FROM library_rebuilds ORDER BY id DESC LIMIT {KEPT}"
+        ))?;
+        let rows = read
+            .query_map([], |row| {
+                (0..width)
+                    .map(|i| row.get::<_, rusqlite::types::Value>(i))
+                    .collect::<SqlResult<Vec<_>>>()
+            })?
+            .collect::<SqlResult<Vec<_>>>()?;
+        let marks = vec!["?"; width].join(", ");
+        // Oldest first, so ids keep their order.
+        for values in rows.iter().rev() {
+            fresh.execute(
+                &format!("INSERT INTO library_rebuilds ({list}) VALUES ({marks})"),
+                rusqlite::params_from_iter(values.iter()),
+            )?;
+        }
+        Ok(rows.len())
+    })();
+    if let Err(e) = carried {
+        log::warn!("veloqrs: [rebuild] Could not carry earlier rebuilds: {e}");
+    }
+}
+
+/// Write the record of a rebuild into the fresh file, after carrying the
+/// earlier ones across, and keep the last five.
+pub(crate) fn record(
+    fresh: &Connection,
+    facts: &RebuildFacts,
+    quarantined: &str,
+    salvaged: &SalvageCounts,
+) {
+    carry_earlier(fresh, quarantined);
+    let (old_schema, old_user) = old_versions(quarantined);
+    let file = std::path::Path::new(quarantined)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let written = fresh.execute(
+        &format!(
+            "INSERT INTO library_rebuilds ({COLUMNS}) VALUES \
+             (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, 0, \
+             ?21, ?22, ?23, ?24, ?25, ?26, ?27)"
+        ),
+        params![
+            crate::persistence::attempts::now_ms(),
+            facts.cause.token(),
+            facts.sqlite_code,
+            facts.message,
+            facts.migration,
+            old_schema,
+            old_user,
+            env!("CARGO_PKG_VERSION"),
+            file,
+            salvaged.history as i64,
+            salvaged.geometry as i64,
+            salvaged.pins as i64,
+            salvaged.sections as i64,
+            salvaged.intents as i64,
+            salvaged.recordings as i64,
+            salvaged.route_names as i64,
+            salvaged.rides_carried as i64,
+            salvaged.rides_lost as i64,
+            salvaged.settings as i64,
+            salvaged.settings_unread,
+            salvaged.unread.history as i64,
+            salvaged.unread.geometry as i64,
+            salvaged.unread.pins as i64,
+            salvaged.unread.sections as i64,
+            salvaged.unread.intents as i64,
+            salvaged.unread.recordings as i64,
+            salvaged.unread.route_names as i64,
+        ],
+    );
+    let kept = written.and_then(|_| {
+        fresh.execute(
+            "DELETE FROM library_rebuilds WHERE id NOT IN \
+             (SELECT id FROM library_rebuilds ORDER BY id DESC LIMIT ?1)",
+            [KEPT],
+        )
+    });
+    if let Err(e) = kept {
+        log::warn!("veloqrs: [rebuild] Could not record the rebuild: {e}");
+    }
+}
+
+fn report_of(row: &rusqlite::Row<'_>, from: usize) -> SqlResult<FfiQuarantineReport> {
+    let count = |i: usize| row.get::<_, u32>(from + i);
+    let mut report = FfiQuarantineReport {
+        history: count(0)?,
+        geometry: count(1)?,
+        pins: count(2)?,
+        sections: count(3)?,
+        intents: count(4)?,
+        recordings: count(5)?,
+        route_names: count(6)?,
+        rides_carried: count(7)?,
+        rides_lost: count(8)?,
+        settings: count(9)?,
+        settings_unread: row.get(from + 10)?,
+        history_unread: count(11)?,
+        geometry_unread: count(12)?,
+        pins_unread: count(13)?,
+        sections_unread: count(14)?,
+        intents_unread: count(15)?,
+        recordings_unread: count(16)?,
+        route_names_unread: count(17)?,
+        anything_lost: false,
+    };
+    report.anything_lost = report.lost_anything();
+    Ok(report)
+}
+
+/// The kept rebuilds, newest first.
+pub fn rebuilds(conn: &Connection) -> SqlResult<Vec<FfiLibraryRebuild>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT at_ms, cause, sqlite_code, message, migration, old_schema_version, \
+         old_user_version, build, quarantined_file, {REPORT_COLUMNS} \
+         FROM library_rebuilds ORDER BY id DESC"
+    ))?;
+    stmt.query_map([], |row| {
+        Ok(FfiLibraryRebuild {
+            at: row.get::<_, i64>(0)?.into(),
+            cause: FfiRebuildCause::from_token(&row.get::<_, String>(1)?),
+            sqlite_code: row.get(2)?,
+            message: row.get(3)?,
+            migration: row.get(4)?,
+            old_schema_version: row.get(5)?,
+            old_user_version: row.get(6)?,
+            build: row.get(7)?,
+            quarantined_file: row.get(8)?,
+            salvaged: report_of(row, 9)?,
+        })
+    })?
+    .collect()
+}
+
+/// What the app is still owed: the newest rebuild it was not told of. Every
+/// rebuild before it is marked told too, so a read is once per rebuild.
+pub(crate) fn take_owed(conn: &Connection) -> SqlResult<Option<FfiQuarantineReport>> {
+    let owed = conn
+        .query_row(
+            &format!(
+                "SELECT {REPORT_COLUMNS} \
+                 FROM library_rebuilds WHERE taken = 0 ORDER BY id DESC LIMIT 1"
+            ),
+            [],
+            |row| report_of(row, 0),
+        )
+        .map(Some)
+        .or_else(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => Ok(None),
+            other => Err(other),
+        })?;
+    if owed.is_some() {
+        conn.execute("UPDATE library_rebuilds SET taken = 1 WHERE taken = 0", [])?;
+    }
+    Ok(owed)
+}

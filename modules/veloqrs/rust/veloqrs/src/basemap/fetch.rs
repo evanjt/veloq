@@ -161,6 +161,8 @@ impl TileFetcher {
                 .user_agent(TILE_USER_AGENT)
                 .timeout(Duration::from_secs(20))
                 .no_gzip()
+                .redirect(crate::net::client::https_only_policy())
+                .https_only(crate::net::client::HTTPS_ONLY)
                 .pool_idle_timeout(POOL_IDLE_TIMEOUT)
         };
         let (client, http2) = crate::runtime::in_context(|| {

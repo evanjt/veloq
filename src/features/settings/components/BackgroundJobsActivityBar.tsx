@@ -37,7 +37,7 @@ import { colors, darkColors, iconSize, layout, spacing, typography } from '@/the
 type JobIcon = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
 
 /** What a job's row and its page show for that job. */
-export interface JobPresentation {
+interface JobPresentation {
   /** The glyph the job is drawn with. */
   icon: JobIcon;
   /** The key of the plain title. */

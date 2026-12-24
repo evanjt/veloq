@@ -9,6 +9,7 @@
 
 use std::io;
 use std::sync::Once;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{Builder, JoinHandle};
 
 static CPU_POOL: Once = Once::new();
@@ -181,5 +182,68 @@ pub fn lower_background_priority() {
         if status != 0 {
             log::warn!("veloqrs: [threads] could not set the utility QoS class: {status}");
         }
+    }
+}
+
+/// A claim on a background job's one slot, released when the guard drops.
+///
+/// Take it before spawning and move it into the worker, so a panic in the pass
+/// and a spawn the OS refuses both free the slot as they unwind. Dropping the
+/// guard early is the explicit release, for a pass that frees its slot before
+/// a last step that may start the next one.
+#[must_use = "the slot is released as soon as the guard drops"]
+pub(crate) struct JobSlot(&'static AtomicBool);
+
+impl JobSlot {
+    /// The slot, or `None` while another run holds it.
+    pub(crate) fn claim(flag: &'static AtomicBool) -> Option<Self> {
+        flag.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .ok()
+            .map(|_| Self(flag))
+    }
+}
+
+impl Drop for JobSlot {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    #[test]
+    fn a_panicking_pass_frees_its_slot() {
+        static FLAG: AtomicBool = AtomicBool::new(false);
+        let slot = JobSlot::claim(&FLAG).expect("the slot starts free");
+        assert!(JobSlot::claim(&FLAG).is_none(), "one run at a time");
+        let ended = spawn_named("veloq-test-slot", move || {
+            let _slot = slot;
+            panic!("a decoder gave up");
+        })
+        .join();
+        assert!(ended.is_err());
+        assert!(!FLAG.load(Ordering::SeqCst));
+        assert!(JobSlot::claim(&FLAG).is_some(), "a later start is accepted");
+    }
+
+    #[test]
+    fn an_early_drop_releases_the_slot_for_the_next_claim() {
+        static FLAG: AtomicBool = AtomicBool::new(false);
+        let slot = JobSlot::claim(&FLAG).expect("free");
+        drop(slot);
+        assert!(JobSlot::claim(&FLAG).is_some());
+    }
+
+    #[test]
+    fn a_closure_dropped_unrun_frees_its_slot() {
+        static FLAG: AtomicBool = AtomicBool::new(false);
+        let slot = JobSlot::claim(&FLAG).expect("free");
+        let work = move || drop(slot);
+        let refused = catch_unwind(AssertUnwindSafe(move || drop(work)));
+        assert!(refused.is_ok());
+        assert!(!FLAG.load(Ordering::SeqCst));
     }
 }

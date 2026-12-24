@@ -201,7 +201,7 @@ pub(super) fn stage_activity(
         });
     }
     let object = write_activity(&payload, sealing, rng)?;
-    written.push(stage(staging, &name, &object)?);
+    written.push(stage(staging, &name, &object, sealing)?);
     let bytes = object.len() as u64;
     Ok(Staged {
         listed: Some(ManifestObject {

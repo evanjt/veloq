@@ -65,6 +65,46 @@ pub fn sync_from_body(conn: &Connection, activity_id: &str, body: &str) -> SqlRe
     }
 }
 
+/// Whether the body `raw` intervals.icu sent for `activity_id` is refused in
+/// favour of the body the row already keeps.
+///
+/// A stub says nothing about the ride it names, so it never takes the place of
+/// a body the ride keeps: a Garmin row keeps its original, and any other row
+/// keeps the stored body whenever that body is not a stub, whatever source
+/// stored it. A body that is not a stub is never refused.
+pub fn keeps_stored_body(conn: &Connection, activity_id: &str, raw: &str) -> SqlResult<bool> {
+    let Ok(incoming) = serde_json::from_str::<ActivityRecord>(raw) else {
+        return Ok(false);
+    };
+    if !incoming.is_held_back() {
+        return Ok(false);
+    }
+    if crate::persistence::ride_sources::garmin_id_of(conn, activity_id).is_some() {
+        return Ok(true);
+    }
+    // A file that filled the stub's figures stamped the body, and a stub says
+    // nothing against what a file measured.
+    if crate::persistence::ride_parts::origin_of(
+        conn,
+        activity_id,
+        crate::persistence::ride_parts::Part::Body,
+    )?
+    .is_some()
+    {
+        return Ok(true);
+    }
+    let stored: Option<String> = conn
+        .query_row(
+            "SELECT raw FROM activity_bodies WHERE activity_id = ?1",
+            params![activity_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(stored
+        .and_then(|raw| serde_json::from_str::<ActivityRecord>(&raw).ok())
+        .is_some_and(|record| !record.is_held_back()))
+}
+
 /// Move the mark of `from` to `to`, replacing any `to` carries, or clear `to`'s
 /// when `from` has none. A row that absorbs the stub of its own ride keeps the
 /// stub's mark, so intervals.icu is not taken to serve figures it withholds.

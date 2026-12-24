@@ -9,6 +9,7 @@ import { navigateTo } from '@/shared/app/navigation';
 import { Button, Row, ScreenSafeAreaView } from '@/shared/ui';
 import { formatShortDate } from '@/shared/format/format';
 import { layout, spacing, typography } from '@/theme';
+import { runSettingCommand } from '@/shared/storage/settingsStorage';
 import { useJobDetail } from '../hooks/useBackgroundJobs';
 import { jobErrorFromToken } from '../lib/jobErrorReasons';
 
@@ -38,8 +39,7 @@ export function JobErrorActivities({ job, reason }: { job: string; reason: strin
     [job, named.reason]
   );
   const onRetry = () => {
-    settings.jobCommand(job, FfiJobControl.RetryFailed);
-    reread();
+    if (runSettingCommand(() => settings.jobCommand(job, FfiJobControl.RetryFailed))) reread();
   };
 
   return (

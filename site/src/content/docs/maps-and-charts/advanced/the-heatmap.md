@@ -22,11 +22,11 @@ claims:
     proof: src/features/activity/components/ActivityOverflowMenu.tsx
   - says: Turning the heatmap off stops the work in progress and deletes the tiles, and turning it on starts it again; the switch shows what the tiles use.
     proof: src/features/settings/components/HeatmapRow.tsx#HeatmapRow
-  - says: A tap on the heatmap lists the rides, routes and sections that pass under that point.
+  - says: A tap on the heatmap lists the activities, routes and sections that pass under that point.
     proof: src/features/maps/lib/underPointSheet.ts
 ---
 
-The heatmap is every ride you have stored, laid over one map, brighter where you have been more often. It is drawn on the phone from your own tracks and goes nowhere.
+The heatmap is every activity you have stored, laid over one map, brighter where you have been more often. It is drawn on the phone from your own tracks and goes nowhere.
 
 {{diagram activity-on-heatmap}}
 
@@ -40,9 +40,9 @@ The tiles are drawn once. Each base map is given them in its own colours, so the
 
 ## Hiding an activity
 
-A ride you do not want on the heatmap, such as a commute from your front door, can be hidden. The activity's overflow menu has **{{label activityDetail.hideFromHeatmap}}** and **{{label activityDetail.showOnHeatmap}}**. Hiding leaves the ride in your feed, your statistics and your sections. Only the heatmap leaves it out, and the next pass redraws the tiles without it.
+An activity you do not want on the heatmap, such as a commute from your front door, can be hidden. The activity's overflow menu has **{{label activityDetail.hideFromHeatmap}}** and **{{label activityDetail.showOnHeatmap}}**. Hiding leaves the activity in your feed, your statistics and your sections. Only the heatmap leaves it out, and the next pass redraws the tiles without it.
 
-Every hidden activity is listed under **{{label settings.heatmapHiddenTitle}}** in the Maps settings, with **{{label settings.heatmapHiddenShow}}** beside it, so a choice can be undone without opening the ride.
+Every hidden activity is listed under **{{label settings.heatmapHiddenTitle}}** in the Maps settings, with **{{label settings.heatmapHiddenShow}}** beside it, so a choice can be undone without opening the activity.
 
 ## The switch and its cost
 
@@ -52,4 +52,4 @@ The **{{label settings.heatmapGeneration}}** row in the Maps settings turns the 
 
 ## Reading it on the map
 
-The map's layers menu, **{{label maps.layerHeatmap}}**, shows or hides the heatmap on a map. Tapping a point on the heatmap opens a sheet of the rides, routes and sections that pass under it.
+The map's layers menu, **{{label maps.layerHeatmap}}**, shows or hides the heatmap on a map. Tapping a point on the heatmap opens a sheet of the activities, routes and sections that pass under it.

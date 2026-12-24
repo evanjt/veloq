@@ -7,6 +7,7 @@ export {
   pickBackupFolder,
   getBackupFolderName,
   forgetBackupFolder,
+  isBackupFolderOnPhone,
   isSharedBackupFolder,
   stopBackupFolder,
 } from './folderBackend';

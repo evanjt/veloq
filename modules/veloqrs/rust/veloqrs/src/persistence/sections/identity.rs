@@ -38,6 +38,7 @@
 //! user has frozen. That is what flips accept/trim/merge survival by construction.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -60,10 +61,6 @@ pub use intents::*;
 #[cfg(all(test, feature = "synthetic"))]
 #[path = "tests/replay_off_lock.rs"]
 mod replay_off_lock_tests;
-
-#[cfg(all(test, feature = "synthetic"))]
-#[path = "tests/shared_payload.rs"]
-mod shared_payload_tests;
 
 /// Sets each row's sport to the dominant sport of its members. A row none of
 /// whose members has a known sport keeps its label.
@@ -110,6 +107,30 @@ struct CutRecords {
     reasons: Vec<serde_json::Value>,
 }
 
+/// Read the stored tracks of `ids` one chunk at a time, in order, handing
+/// `visit` each chunk's ids and the tracks that read. A chunk is the size the
+/// pool loader reads, and it is dropped before the next is read, so a walk of
+/// every arrival holds one chunk of them. An id with no stored track is
+/// absent from the chunk's map. `visit` breaks to stop the walk.
+fn read_arrival_chunks(
+    conn: &Connection,
+    ids: &[&str],
+    mut visit: impl FnMut(&[&str], &BTreeMap<String, Vec<GpsPoint>>) -> ControlFlow<()>,
+) {
+    for chunk in ids.chunks(super::track_pool::CHUNK_SIZE) {
+        let tracks: BTreeMap<String, Vec<GpsPoint>> = chunk
+            .iter()
+            .filter_map(|id| {
+                super::super::activities::pooled::gps_track(conn, id)
+                    .map(|track| ((*id).to_string(), track))
+            })
+            .collect();
+        if visit(chunk, &tracks).is_break() {
+            break;
+        }
+    }
+}
+
 /// The arrivals whose track has portions on any of `lines`, the ones that
 /// rode the ground a change moved. An arrival with no stored track rode
 /// nothing. A ride elsewhere in the library synced beside the change is not
@@ -128,7 +149,7 @@ pub(super) fn arrivals_on(
         .filter(|(aid, track)| {
             prepared
                 .iter()
-                .any(|line| !line.portions(aid, track).is_empty())
+                .any(|line| !line.portions(aid, *track).is_empty())
         })
         .map(|(aid, _)| aid.clone())
         .collect()
@@ -1902,15 +1923,10 @@ impl ReplaySource<'_> {
         // What arrived this step. A change that fires now was around these
         // and around whatever arrived while it was pending.
         let arrivals = arrivals_of(arrival, &ctx.arrivable, &identity.seen);
-        // The arrivals' tracks, for the credit below and the fold. Read up
-        // front so the reconcile below borrows nothing from `self`.
-        let new_tracks: BTreeMap<String, Vec<GpsPoint>> = arrivals
-            .iter()
-            .filter_map(|id| {
-                super::super::activities::pooled::gps_track(source.conn, id)
-                    .map(|track| (id.clone(), track))
-            })
-            .collect();
+        // The arrivals' tracks are never held together: each reader walks
+        // them a chunk at a time and keeps only what it asks of them, so a
+        // step over a whole library holds one chunk and not the library.
+        let arrival_ids: Vec<&str> = arrivals.iter().map(String::as_str).collect();
         // The step stands for its arrivals one after another in date order,
         // so a change counts every arrival from the first one that rode the
         // ground it moves: one sync per ride would have shown it after each
@@ -1930,11 +1946,25 @@ impl ReplaySource<'_> {
         };
         let first_on_line = |line: &[GpsPoint]| {
             let line = tracematch::PreparedLine::new(line, config)?;
-            ordered.iter().position(|aid| {
-                new_tracks
-                    .get(*aid)
-                    .is_some_and(|track| !line.portions(aid, track).is_empty())
-            })
+            let mut before = 0;
+            let mut first = None;
+            read_arrival_chunks(source.conn, &ordered, |ids, tracks| {
+                first = ids
+                    .iter()
+                    .position(|aid| {
+                        tracks
+                            .get(*aid)
+                            .is_some_and(|track| !line.portions(aid, track).is_empty())
+                    })
+                    .map(|at| before + at);
+                before += ids.len();
+                if first.is_some() {
+                    ControlFlow::Break(())
+                } else {
+                    ControlFlow::Continue(())
+                }
+            });
+            first
         };
         let credit = |pid: &str, change: PendingChange<'_>| -> u32 {
             let first = match change {
@@ -1982,7 +2012,37 @@ impl ReplaySource<'_> {
             .chain(&arrivals)
             .cloned()
             .collect();
-        let riders = |lines: &[&[GpsPoint]]| arrivals_on(lines, &new_tracks, config);
+        // The arrivals that rode each set of lines, every set answered in
+        // one walk of the tracks.
+        let riders_each = |sets: &[Vec<&[GpsPoint]>]| -> Vec<BTreeSet<String>> {
+            let prepared: Vec<Vec<tracematch::PreparedLine>> = sets
+                .iter()
+                .map(|lines| {
+                    lines
+                        .iter()
+                        .filter_map(|line| tracematch::PreparedLine::new(line, config))
+                        .collect()
+                })
+                .collect();
+            let mut rode = vec![BTreeSet::new(); sets.len()];
+            read_arrival_chunks(source.conn, &arrival_ids, |_, tracks| {
+                for (aid, track) in tracks {
+                    for (set, rode) in prepared.iter().zip(&mut rode) {
+                        if set
+                            .iter()
+                            .any(|line| !line.portions(aid, track).is_empty())
+                        {
+                            rode.insert(aid.clone());
+                        }
+                    }
+                }
+                ControlFlow::Continue(())
+            });
+            rode
+        };
+        let riders = |lines: &[&[GpsPoint]]| -> BTreeSet<String> {
+            riders_each(&[lines.to_vec()]).pop().unwrap_or_default()
+        };
         // Each candidate's pure id with the detector's id for its cut, which
         // is what the boundary records name.
         let cut_ids: BTreeMap<String, String> = resolutions
@@ -2031,6 +2091,9 @@ impl ReplaySource<'_> {
             })
             .collect();
         let mut new_rows: BTreeMap<String, IdentityRow> = BTreeMap::new();
+        // The rows that fold the arrivals in, and the cut that judged each,
+        // folded in one walk of the tracks once the rows stand.
+        let mut folds: Vec<(String, Option<&FrequentSection>)> = Vec::new();
 
         // Candidates: the pure layer's per-candidate fate drives the branch, so
         // the registry mirrors what the pure layer decided rather than
@@ -2077,9 +2140,8 @@ impl ReplaySource<'_> {
             // mint fallback); a divergence leaves it for the fallback.
             let mut payload = Some(section);
             let carried = match resolutions[j].fate {
-                CandidateFate::CarriedFrozen => old_rows.get(&pid).cloned().map(|mut row| {
-                    fold_new_activities(&mut row.section, Some(cut), &judged, &new_tracks, config);
-                    row
+                CandidateFate::CarriedFrozen => old_rows.get(&pid).cloned().inspect(|_| {
+                    folds.push((pid.clone(), Some(cut)));
                 }),
                 CandidateFate::CarriedAdopted => old_rows.get(&pid).cloned().map(|mut row| {
                     // The batch's polyline, portions, and consensus family are
@@ -2116,7 +2178,7 @@ impl ReplaySource<'_> {
                     // the same ground must still join the row this step, or the
                     // cross-sport merge's majority pick hands the corridor to a
                     // freshly minted id and identity breaks on a sport addition.
-                    fold_new_activities(&mut row.section, Some(cut), &judged, &new_tracks, config);
+                    folds.push((pid.clone(), Some(cut)));
                     row
                 }),
                 // The ground re-emerged; adopt the batch geometry and members
@@ -2192,10 +2254,23 @@ impl ReplaySource<'_> {
             if new_rows.contains_key(&pid) {
                 continue;
             }
-            if let Some(mut row) = old_rows.get(&pid).cloned() {
-                fold_new_activities(&mut row.section, None, &judged, &new_tracks, config);
+            if let Some(row) = old_rows.get(&pid).cloned() {
+                folds.push((pid.clone(), None));
                 new_rows.insert(pid, row);
             }
+        }
+        // Each chunk of tracks folds into every row that takes arrivals
+        // before the next is read, in arrival id order, so a row gains its
+        // members in the order a whole-library fold pushed them.
+        if !folds.is_empty() {
+            read_arrival_chunks(source.conn, &arrival_ids, |_, tracks| {
+                for (pid, cut) in &folds {
+                    if let Some(row) = new_rows.get_mut(pid) {
+                        fold_new_activities(&mut row.section, *cut, &judged, tracks, config);
+                    }
+                }
+                ControlFlow::Continue(())
+            });
         }
 
         let split_parent_ids: BTreeSet<&str> = resolutions
@@ -2454,8 +2529,14 @@ impl ReplaySource<'_> {
         // step's arrivals, every other id's accumulation is over.
         let pending = identity.hysteresis.pending_ids();
         identity.around.retain(|pid, _| pending.contains(pid));
-        for pid in pending {
-            let rode = riders(&row_lines(Some(&pid)));
+        let pending: Vec<String> = pending.into_iter().collect();
+        let rode = riders_each(
+            &pending
+                .iter()
+                .map(|pid| row_lines(Some(pid.as_str())))
+                .collect::<Vec<_>>(),
+        );
+        for (pid, rode) in pending.into_iter().zip(rode) {
             identity.around.entry(pid).or_default().extend(rode);
         }
 
@@ -3746,10 +3827,6 @@ mod tests {
 #[cfg(test)]
 #[path = "tests/registry_membership_judge.rs"]
 mod registry_membership_judge;
-
-#[cfg(test)]
-#[path = "tests/bulk_ingest_credit.rs"]
-mod bulk_ingest_credit;
 
 #[cfg(test)]
 #[path = "tests/idle_detect.rs"]

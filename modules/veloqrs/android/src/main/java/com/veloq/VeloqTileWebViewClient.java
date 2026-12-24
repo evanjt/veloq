@@ -1,7 +1,10 @@
 package com.veloq;
 
+import android.net.Uri;
+import android.net.http.SslError;
 import android.util.Log;
 import android.webkit.WebResourceRequest;
+import android.webkit.SslErrorHandler;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 
@@ -72,6 +75,26 @@ public class VeloqTileWebViewClient extends RNCWebViewClient {
     }
     return new WebResourceResponse("application/x-protobuf", null, 200, "OK", headers,
         new ByteArrayInputStream(bytes));
+  }
+
+  /**
+   * The tile listener's certificate is self-signed, so the WebView raises an
+   * error for it. It proceeds only for 127.0.0.1 with the certificate the engine
+   * reports, and every other error goes to the parent, which cancels.
+   */
+  @Override
+  public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+    try {
+      String host = Uri.parse(error.getUrl()).getHost();
+      byte[] der = TileCertPin.derOf(error.getCertificate());
+      if (TileCertPin.accepts(host, der, TileBridge.listenerFingerprint())) {
+        handler.proceed();
+        return;
+      }
+    } catch (Throwable t) {
+      Log.w(TAG, "tile certificate check failed", t);
+    }
+    super.onReceivedSslError(view, handler, error);
   }
 
   @Override

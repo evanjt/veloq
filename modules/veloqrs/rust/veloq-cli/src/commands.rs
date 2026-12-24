@@ -15,7 +15,7 @@ use veloq_link_client::atomic::write_atomic;
 
 use crate::methods;
 use crate::report::{Event, Report};
-use crate::scan::{Local, Packed, Scan, pack, scan};
+use crate::scan::{Local, Scan, Sent, pack, scan};
 
 /// The most digests one `import.check` takes.
 pub const CHECK_BATCH: usize = 1000;
@@ -28,7 +28,7 @@ pub struct ImportSummary {
     /// Of those, the ones the phone already held, which were not sent.
     pub held: usize,
     /// The ones sent, under the names the phone was given.
-    pub sent: Vec<Packed>,
+    pub sent: Vec<Sent>,
     /// The import the phone ran, when anything was sent.
     pub driven: Option<Driven>,
     /// The digests the phone already held.
@@ -67,7 +67,7 @@ pub enum Fate {
 /// What became of each file of `sent`, in that order, read from the final
 /// status of the import that carried them.
 #[must_use]
-pub fn fates(driven: &Driven, sent: &[Packed]) -> Vec<Fate> {
+pub fn fates(driven: &Driven, sent: &[Sent]) -> Vec<Fate> {
     let status = &driven.status;
     if !driven.confirmed || status["state"] != "done" {
         let why = status["stopped"]
@@ -442,7 +442,7 @@ pub(crate) mod tests {
     /// A confirmed import of `sent` that the phone finished, having stored
     /// `stored` of them and failed each of `failures`.
     pub(crate) fn finished(
-        sent: Vec<Packed>,
+        sent: Vec<Sent>,
         stored: u32,
         failures: &[(&str, &str)],
     ) -> ImportSummary {
@@ -474,8 +474,8 @@ pub(crate) mod tests {
         }
     }
 
-    fn packed(name: &str) -> Packed {
-        Packed {
+    fn packed(name: &str) -> Sent {
+        Sent {
             sha256: format!("digest of {name}"),
             name: name.into(),
         }

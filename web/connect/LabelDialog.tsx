@@ -4,18 +4,13 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { closeLabelDialog, useLabelTarget, type LabelTarget } from './labelTarget';
+import { closeLabelDialog, type LabelTarget } from './labelTarget';
 import { labelsEdit, marksOf, nextChoice, type Choice, type Mark } from './labelMenu';
 import { Button, Checkbox, Dialog, TextField, WriteReason } from './ui';
 import { useEdit } from './useEdit';
 import { useRead } from './useRead';
 
-export function LabelDialogHost() {
-  const target = useLabelTarget();
-  return target === null ? null : <LabelDialog key={target.ids.join(',')} target={target} />;
-}
-
-function LabelDialog({ target }: { target: LabelTarget }) {
+export function LabelDialog({ target }: { target: LabelTarget }) {
   const { t } = useTranslation();
   const editor = useEdit();
   const library = useRead('labels.list', { unused: null }).data?.labels ?? [];

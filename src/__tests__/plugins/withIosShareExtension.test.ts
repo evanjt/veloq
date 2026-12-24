@@ -59,3 +59,79 @@ it('refuses a prebuild in which expo-sharing wrote no controller', () => {
     /expo-sharing/
   );
 });
+
+describe('the privacy manifest resource', () => {
+  const { installManifestResource } = require('../../plugins/with-ios-share-extension');
+  const xcode = require('xcode');
+
+  const EXTENSION = 'expo-sharing-extension';
+
+  type Phase = { files: { comment: string }[] };
+
+  function openProject() {
+    const file = path.join(platformRoot, 'project.pbxproj');
+    fs.copyFileSync(path.join(__dirname, '__fixtures__', 'project.pbxproj'), file);
+    return xcode.project(file).parseSync();
+  }
+
+  // expo-sharing names the extension's resources phase after its embed group, not `Resources`.
+  function addStockExtension(proj: ReturnType<typeof openProject>) {
+    const target = proj.addTarget(EXTENSION, 'app_extension', EXTENSION, 'com.example.app.share');
+    proj.addBuildPhase(
+      [],
+      'PBXResourcesBuildPhase',
+      'Embed Foundation Extensions',
+      target.uuid,
+      'app_extension',
+      '""'
+    );
+    return target.uuid as string;
+  }
+
+  function phaseFiles(proj: ReturnType<typeof openProject>, targetUuid: string): string[] {
+    const target = proj.pbxNativeTargetSection()[targetUuid] as {
+      buildPhases: { value: string }[];
+    };
+    const phases = proj.hash.project.objects.PBXResourcesBuildPhase as Record<string, Phase>;
+    return target.buildPhases
+      .filter(({ value }) => phases[value])
+      .flatMap(({ value }) => phases[value].files.map((f) => f.comment));
+  }
+
+  it("copies the manifest in the extension target's own resources phase, not the app's", () => {
+    const proj = openProject();
+    const appTarget = proj.getFirstTarget().uuid as string;
+    const appBefore = phaseFiles(proj, appTarget);
+    const extension = addStockExtension(proj);
+
+    installManifestResource(proj);
+
+    expect(phaseFiles(proj, extension)).toEqual(['PrivacyInfo.xcprivacy in Resources']);
+    expect(phaseFiles(proj, appTarget)).toEqual(appBefore);
+  });
+
+  it('adds it once however often the project is written', () => {
+    const proj = openProject();
+    const extension = addStockExtension(proj);
+
+    installManifestResource(proj);
+    installManifestResource(proj);
+
+    expect(phaseFiles(proj, extension)).toHaveLength(1);
+  });
+
+  it('refuses a project in which expo-sharing has not added the extension yet', () => {
+    expect(() => installManifestResource(openProject())).toThrow(/expo-sharing/);
+  });
+
+  it('is listed before expo-sharing, so its project mod runs after the one that adds the target', () => {
+    const app = JSON.parse(fs.readFileSync(path.join(projectRoot, 'app.json'), 'utf8'));
+    const names: string[] = app.expo.plugins.map((p: string | string[]) =>
+      Array.isArray(p) ? p[0] : p
+    );
+    expect(names.indexOf('./src/plugins/with-ios-share-extension')).toBeGreaterThan(-1);
+    expect(names.indexOf('./src/plugins/with-ios-share-extension')).toBeLessThan(
+      names.indexOf('expo-sharing')
+    );
+  });
+});

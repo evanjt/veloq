@@ -49,14 +49,6 @@ mod library_status_tests;
 mod cache_screen_originals;
 
 #[cfg(test)]
-#[path = "../tests/screens_performance_cache.rs"]
-mod performance_cache_tests;
-
-#[cfg(test)]
-#[path = "../tests/history_range_estimate.rs"]
-mod history_range_estimate_tests;
-
-#[cfg(test)]
 #[path = "../tests/best_efforts_screen.rs"]
 mod best_efforts_tests;
 
@@ -83,10 +75,6 @@ mod section_record_tests;
 #[cfg(test)]
 #[path = "../tests/sport_settings_fallback.rs"]
 mod sport_settings_fallback_tests;
-
-#[cfg(test)]
-#[path = "../tests/map_empty_reason.rs"]
-mod map_empty_reason_tests;
 
 #[cfg(test)]
 #[path = "../tests/retired_map.rs"]

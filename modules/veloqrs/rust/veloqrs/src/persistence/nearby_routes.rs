@@ -147,6 +147,10 @@ pub(crate) mod pooled {
             |id| metrics.get(id).filter(|m| in_family(m)).cloned(),
             None,
             None,
+            &crate::persistence::ride_identity::outings_among(
+                conn,
+                group.activity_ids.iter().map(String::as_str),
+            ),
         );
         Some((metrics, performances))
     }

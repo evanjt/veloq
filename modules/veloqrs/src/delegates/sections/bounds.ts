@@ -18,7 +18,8 @@ import type { DelegateHost } from '../host';
 
 /** One edit to a section's bounds, the indices in the range the edit names. */
 export type SectionBoundsEdit =
-  | { kind: 'trim'; sectionId: string; startIndex: number; endIndex: number }
+  /** `lineVersion` is the version of the stored line the indices were read from. */
+  | { kind: 'trim'; sectionId: string; startIndex: number; endIndex: number; lineVersion?: number }
   | { kind: 'reset'; sectionId: string }
   /** `startIndex..=endIndex` of the activity's track becomes the section's line. */
   | {
@@ -41,6 +42,7 @@ function toEngineEdit(edit: SectionBoundsEdit): FfiSectionBoundsEdit {
         sectionId: edit.sectionId,
         startIndex: edit.startIndex,
         endIndex: edit.endIndex,
+        ...(edit.lineVersion === undefined ? {} : { lineVersion: edit.lineVersion }),
       });
     case 'reset':
       return FfiSectionBoundsEdit.Reset.new({ sectionId: edit.sectionId });

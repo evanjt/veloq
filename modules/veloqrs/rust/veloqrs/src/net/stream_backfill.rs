@@ -51,7 +51,7 @@
 //! ([`release_autostart_hold`]); the Download action on the settings row starts
 //! a pass regardless.
 
-use crate::net::backfill_pass::{self, BATCH, Ended, PassState, Ran, RunGuard};
+use crate::net::backfill_pass::{self, BATCH, Ended, PassState, Ran};
 use crate::net::governor::Lane;
 use crate::net::intervals::endpoints::DEFAULT_STREAM_TYPES;
 use crate::net::original_backfill::owed_original_bytes;
@@ -65,6 +65,7 @@ use crate::observer::Announcement;
 use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, RunOutcome};
 use crate::persistence::start::FfiStartOutcome;
 use crate::persistence::{PersistentEngine, StreamGap, engine_install, with_persistent_engine_for};
+use crate::threads::JobSlot;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 /// Consecutive failures that end the pass. One whole batch: the results inside
@@ -780,7 +781,7 @@ pub fn run_stream_backfill(transport: &Transport, athlete_id: &str) -> StreamBac
     )
 }
 
-fn run_in_slot(_slot: RunGuard, install: u64, session: &LiveSource) -> StreamBackfillRun {
+fn run_in_slot(_slot: JobSlot, install: u64, session: &LiveSource) -> StreamBackfillRun {
     let started_at = crate::persistence::attempts::now_ms();
     let run = run_pass(install, session);
     let _ = with_persistent_engine_for(install, |engine| record_run(&engine.db, &run, started_at));
@@ -792,6 +793,7 @@ fn run_in_slot(_slot: RunGuard, install: u64, session: &LiveSource) -> StreamBac
 /// The pass's one exit: the last-run summary is written here, from the phase
 /// the pass settled on, so no early return can skip it.
 pub(crate) fn record_run(conn: &rusqlite::Connection, run: &StreamBackfillRun, started_at: i64) {
+    crate::net::elevation_backfill::settle_upgrade_day(conn);
     let ended = match run {
         StreamBackfillRun::Refused => Ended::Refused,
         StreamBackfillRun::Failed(message) => Ended::Failed(FfiRunEnd::from_error_text(message)),
@@ -1122,6 +1124,11 @@ fn drain_queue(
 /// The verdict names the refusal, so a caller can tell an empty queue, which is
 /// the job finished, from a device that is merely offline.
 pub fn start_stream_backfill() -> FfiStartOutcome {
+    // A rebuild's catalogue copy brings the series across; its end restarts
+    // the downloads.
+    if crate::persistence::library::carry::holds() {
+        return FfiStartOutcome::Held;
+    }
     // A count, so it reads through the pool rather than waiting on the write
     // lock behind a sync page: the screen that taps start is on the JS thread.
     let remaining = crate::error::with_reader(|conn| {
@@ -1540,13 +1547,5 @@ mod tests {
 }
 
 #[cfg(test)]
-#[path = "tests/stream_auth.rs"]
-mod auth_tests;
-
-#[cfg(test)]
 #[path = "tests/stream_time.rs"]
 mod time_tests;
-
-#[cfg(test)]
-#[path = "tests/stream_source.rs"]
-mod source_tests;

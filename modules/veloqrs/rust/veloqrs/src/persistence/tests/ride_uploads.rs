@@ -112,3 +112,94 @@ fn a_landing_whose_holder_fails_writes_neither() {
     assert!(holders_of_ref(&e.db, "i42").is_empty());
     assert_eq!(e.intervals_id("local-r1"), None);
 }
+
+/// Scenario: a pending upload whose ride intervals.icu holds already, as
+/// when the ride joined a row the sync stored.
+/// Expected behaviour: the begin closes it as landed under the held
+/// reference and refuses, so nothing is sent.
+#[test]
+fn a_begin_on_a_ride_intervals_holds_closes_the_upload_unsent() {
+    let (_dir, e) = engine();
+    stored_ride(&e, "local-r1");
+    e.insert_recording(&recording("r1", Some("local-r1"), "pending"))
+        .unwrap();
+    crate::persistence::ride_sources::record(
+        &e.db,
+        "local-r1",
+        crate::persistence::SourceKind::Intervals,
+        ATHLETE,
+        "i200",
+        1,
+    )
+    .unwrap();
+
+    let answer = e
+        .transition_recording("r1", &UploadTransition::Begin, NOW)
+        .unwrap();
+
+    assert!(!answer.applied);
+    let upload = get(&e.db, &intervals_key("local-r1")).unwrap().unwrap();
+    assert_eq!(upload.state, "uploaded");
+    assert_eq!(upload.upstream_ref.as_deref(), Some("i200"));
+}
+
+/// Scenario: the athlete deleted an activity at intervals.icu, so the census
+/// stamped that holder gone, and the activity stays for another source. A
+/// phone recording of it still owes its upload and begins.
+/// Expected behaviour: the reference the activity held is not a copy the
+/// server still has, so the upload is not closed as landed and is sent.
+#[test]
+fn a_begin_on_a_ride_whose_intervals_holder_has_gone_is_sent() {
+    let (_dir, e) = engine();
+    stored_ride(&e, "local-r1");
+    e.insert_recording(&recording("r1", Some("local-r1"), "pending"))
+        .unwrap();
+    crate::persistence::ride_sources::record(
+        &e.db,
+        "local-r1",
+        crate::persistence::SourceKind::Intervals,
+        ATHLETE,
+        "i200",
+        1,
+    )
+    .unwrap();
+    crate::persistence::ride_sources::depart_intervals_claim(&e.db, "local-r1", 2).unwrap();
+
+    let answer = e
+        .transition_recording("r1", &UploadTransition::Begin, NOW)
+        .unwrap();
+
+    assert!(answer.applied, "the upload was closed against a deleted id");
+    let upload = get(&e.db, &intervals_key("local-r1")).unwrap().unwrap();
+    assert_eq!(upload.state, "uploading");
+    assert_eq!(upload.upstream_ref, None);
+}
+
+/// Scenario: a pending upload joins an activity whose intervals.icu holder
+/// has gone.
+/// Expected behaviour: nothing is closed as landed under the departed id, and
+/// the upload is owed under the joined key.
+#[test]
+fn a_join_onto_a_ride_whose_intervals_holder_has_gone_leaves_the_upload_owed() {
+    let (_dir, e) = engine();
+    stored_ride(&e, "local-r1");
+    stored_ride(&e, "held-row");
+    e.insert_recording(&recording("r1", Some("local-r1"), "pending"))
+        .unwrap();
+    crate::persistence::ride_sources::record(
+        &e.db,
+        "held-row",
+        crate::persistence::SourceKind::Intervals,
+        ATHLETE,
+        "i200",
+        1,
+    )
+    .unwrap();
+    crate::persistence::ride_sources::depart_intervals_claim(&e.db, "held-row", 2).unwrap();
+
+    super::settle_on_join(&e.db, "local-r1", "held-row", NOW).unwrap();
+
+    let upload = get(&e.db, &intervals_key("held-row")).unwrap().unwrap();
+    assert_ne!(upload.state, "uploaded", "closed against a deleted id");
+    assert_eq!(upload.upstream_ref, None);
+}

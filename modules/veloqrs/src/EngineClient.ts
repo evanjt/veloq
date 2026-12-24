@@ -45,7 +45,7 @@ import * as generated from './generated/veloqrs';
 
 import { createAwakeClock } from '../../../src/shared/app/awakeClock';
 import { validateId } from './conversions';
-import type { DelegateHost } from './delegates/host';
+import type { AnnouncedEvent, DelegateHost } from './delegates/host';
 import * as heatmapDelegates from './delegates/heatmap';
 import type { HeatmapDay } from './delegates/shared-types';
 
@@ -132,6 +132,9 @@ const OPEN_DEADLINE_MS = 10 * 60 * 1_000;
 
 /** Where a call is made from, which sets its budget: a frame in a gesture, 100 ms on a tap or mount, 200 ms once at launch. */
 export type CallPlace = 'gesture' | 'tap' | 'mount' | 'launch';
+
+/** What a prefer did: altered the catalogue, found the choice already standing, or was refused. */
+type PreferSectionResult = 'changed' | 'unchanged' | 'failed';
 
 class EngineClient implements DelegateHost {
   private static instance: EngineClient;
@@ -372,8 +375,12 @@ class EngineClient implements DelegateHost {
    * is better than none. An upgrade that outlasts `OPEN_DEADLINE_MS` is reported
    * as failed and is not retried here, because the blocking open would wait on
    * the same file for the rest of the upgrade.
+   *
+   * `onOffThread` is called once, when an open has begun on a Rust thread (or one
+   * was already running), so a caller can say the library is upgrading. An open
+   * that needs no upgrade never calls it.
    */
-  async openWithPath(dbPath: string): Promise<boolean> {
+  async openWithPath(dbPath: string, onOffThread?: () => void): Promise<boolean> {
     if (this.initialised && this.dbPath === dbPath) return true;
     if (!this.ensureBindingInitialised()) return this.refuseOpen();
     try {
@@ -385,6 +392,8 @@ class EngineClient implements DelegateHost {
       console.warn('[EngineClient] Off-thread open could not start:', e);
       return this.initWithPath(dbPath);
     }
+    onOffThread?.();
+    this.lastStorageShortfall = null;
     const awake = createAwakeClock(OPEN_POLL_MS);
     const deadline = awake() + OPEN_DEADLINE_MS;
     for (;;) {
@@ -399,6 +408,10 @@ class EngineClient implements DelegateHost {
       if (progress.phase === generated.FfiOpenPhase.Finished) {
         if (progress.outcome !== FfiInitOutcome.Opened) {
           this.lastInitOutcome = progress.outcome ?? FfiInitOutcome.Failed;
+          this.lastStorageShortfall =
+            this.lastInitOutcome === FfiInitOutcome.StorageUnavailable
+              ? (progress.storageShortfall ?? null)
+              : null;
           return false;
         }
         return this.initWithPath(dbPath);
@@ -538,7 +551,7 @@ class EngineClient implements DelegateHost {
       if (!path) {
         throw new Error('Engine wipe has no database to open: the engine is closed');
       }
-      if (!this.initWithPath(path)) {
+      if (!(await this.openWithPath(path))) {
         throw new Error(`Engine wipe could not open ${path}`);
       }
     }
@@ -571,7 +584,7 @@ class EngineClient implements DelegateHost {
     this.engine = null;
     this.observerRegistered = false;
     this.pendingWrites = [];
-    if (dbPath) this.initWithPath(dbPath);
+    if (dbPath) await this.openWithPath(dbPath);
     this.notifyAll('activities', 'groups', 'sections', 'syncReset');
     if (wipeError) throw wipeError;
   }
@@ -594,13 +607,16 @@ class EngineClient implements DelegateHost {
    *
    * False before the engine is open, which is a launch that has not reached
    * `initWithPath` yet: it has nothing stale to take, because its first read
-   * of the file is still ahead of it.
+   * of the file is still ahead of it. When it took something, the channels
+   * that read the reloaded tiers are told, so an open screen re-reads them.
    */
   takeExternalWrites = (): boolean => {
     try {
       const handle = this.handle;
       if (!handle) return false;
-      return this.timed('takeExternalWrites', () => handle.takeExternalWrites());
+      const took = this.timed('takeExternalWrites', () => handle.takeExternalWrites());
+      if (took) this.notifyAll('activities', 'groups', 'sections');
+      return took;
     } catch (e) {
       console.warn('[EngineClient] Could not take what a push handler wrote:', e);
       return false;
@@ -736,6 +752,14 @@ class EngineClient implements DelegateHost {
     return this.timed('bootElapsedMs', () => generated.bootElapsedMs());
   }
 
+  /**
+   * The name a file opened or shared into the app is kept under for the import, from its first
+   * bytes, or null when the import does not read it. Needs no open library.
+   */
+  importStagedName(path: string, name: string): string | null {
+    return this.timed('importStagedName', () => generated.importStagedName(path, name)) ?? null;
+  }
+
   /** The symbol beside a weight in the athlete's unit. */
   weightUnitSymbol(isMetric: boolean): string {
     return this.timed('weightUnitSymbol', () => generated.weightUnitSymbol(isMetric));
@@ -779,12 +803,19 @@ class EngineClient implements DelegateHost {
    * export privacy home. Rejects with `Cancelled` when `cancelRun` stopped it,
    * writing nothing.
    *
-   * With `seal` the record is written as a sealed container under the same name
-   * with a `.sealed` extension in place of `.zip`, and the plain zip of that
-   * name is removed.
+   * The record is written as a sealed container under the same name with a
+   * `.sealed` extension in place of `.zip`, and the plain zip of that name is
+   * removed. It names `deviceName` as the phone that wrote it, or no phone
+   * when that is null.
    */
-  async runRecordBackup(destPath: string, scope: RecordScope, seal?: FfiSeal): Promise<void> {
+  async runRecordBackup(
+    destPath: string,
+    scope: RecordScope,
+    seal: FfiSeal,
+    deviceName: string | null
+  ): Promise<void> {
     if (!this.ready) throw new Error('Engine not initialised');
+    this.nameWritingPhone(deviceName);
     await this.engine.runRecordBackup(destPath, scope, seal);
   }
 
@@ -792,18 +823,26 @@ class EngineClient implements DelegateHost {
    * Write the athlete's whole library as one archive at `destPath`, off the JS
    * thread: the encrypted form needs `seal` and is refused without it, the
    * decrypted form is open files. A stop through `cancelRun` rejects with
-   * `Cancelled` and leaves nothing at `destPath`.
+   * `Cancelled` and leaves nothing at `destPath`. Its record names
+   * `deviceName` as the phone that wrote it, or no phone when that is null.
    */
   async runLibraryExport(
     destPath: string,
     form: 'encrypted' | 'decrypted',
-    seal?: FfiSeal
+    seal: FfiSeal | undefined,
+    deviceName: string | null
   ): Promise<FfiLibraryExportResult> {
     if (!this.ready) throw new Error('Engine not initialised');
     const options = {
       form: form === 'encrypted' ? LibraryExportForm.Encrypted : LibraryExportForm.Decrypted,
     };
+    this.nameWritingPhone(deviceName);
     return this.engine.runLibraryExport(destPath, options, seal);
+  }
+
+  /** Hand the engine the name the records this phone writes carry. Null names none. */
+  private nameWritingPhone(deviceName: string | null): void {
+    this.timed('setBackupDeviceName', () => generated.setBackupDeviceName(deviceName ?? ''));
   }
 
   /**
@@ -1058,23 +1097,24 @@ class EngineClient implements DelegateHost {
 
   /**
    * Keep one of two sections on the same ground and let the other leave the
-   * catalogue with a ledger row naming the kept one. Resolves false when the
-   * engine refuses the pair or the write fails.
+   * catalogue with a ledger row naming the kept one. Resolves 'changed' when
+   * the call altered the catalogue, 'unchanged' when the choice already stood,
+   * and 'failed' when the engine refuses the pair or the write fails.
    */
-  async preferSection(keptId: string, otherId: string): Promise<boolean> {
-    if (!this.ready) return false;
+  async preferSection(keptId: string, otherId: string): Promise<PreferSectionResult> {
+    if (!this.ready) return 'failed';
     validateId(keptId, 'section ID');
     validateId(otherId, 'section ID');
     try {
-      await this.timedAsync('preferSection', () =>
+      const changed = await this.timedAsync('preferSection', () =>
         this.engine.sections().preferSection(keptId, otherId)
       );
       this.notifyAll('sections');
-      return true;
+      return changed ? 'changed' : 'unchanged';
     } catch (e) {
-      // empty-on-error: a write; false is its failure.
+      // empty-on-error: a write; 'failed' is its failure.
       console.error('[Engine] preferSection failed:', keptId, otherId, e);
-      return false;
+      return 'failed';
     }
   }
 
@@ -1197,11 +1237,13 @@ class EngineClient implements DelegateHost {
       // A linked browser changed a fact the phone shows. The kind is the
       // channel the screens that show it already follow, so they re-read on
       // that refresh. `remoteWrote` is for the link's own views, which name the
-      // change rather than re-read a catalogue. A kind this build does not
-      // know is dropped.
+      // change rather than re-read a catalogue, so it is posted for every write,
+      // including a kind that moves no screen's channel (an import, a saved
+      // view). The channel list only chooses which screens re-read: a kind this
+      // build does not know wakes none.
       remoteWrote: (kind) => {
+        post('remoteWrote');
         if (REMOTE_WRITE_CHANNELS.includes(kind as RefreshChannel)) {
-          post('remoteWrote');
           this.triggerRefresh(kind as RefreshChannel);
         }
       },
@@ -1253,6 +1295,19 @@ class EngineClient implements DelegateHost {
     queueMicrotask(() => this.deliver('bodyStored', { kind, activityId }));
   }
 
+  /**
+   * Announce a change this process committed, as the observer announces the
+   * same change when a worker commits it: the event for the readers that
+   * follow it, and the channel the screens that re-read follow.
+   */
+  announce(event: AnnouncedEvent, activityId?: string): void {
+    this.received.set(event, (this.received.get(event) ?? 0) + 1);
+    const payload = event === 'fitParsed' && activityId !== undefined ? { activityId } : undefined;
+    queueMicrotask(() => this.deliver(event, payload));
+    const channel = ANNOUNCED_CHANNELS[event];
+    if (channel) this.triggerRefresh(channel);
+  }
+
   triggerRefresh(event: RefreshChannel): void {
     if (event === 'syncReset') {
       this.notifyImmediate(event);
@@ -1286,7 +1341,15 @@ class EngineClient implements DelegateHost {
 }
 
 /** The channels a refresh is delivered on, which no single engine event owns. */
-type RefreshChannel = 'groups' | 'sections' | 'activities' | 'settings' | 'syncReset';
+type RefreshChannel =
+  'groups' | 'sections' | 'activities' | 'settings' | 'strength' | 'calendar' | 'syncReset';
+
+/** The channel an announced event also wakes, for the screens that re-read on it. */
+const ANNOUNCED_CHANNELS: Partial<Record<AnnouncedEvent, RefreshChannel>> = {
+  activitiesStored: 'activities',
+  groupsChanged: 'groups',
+  detectionApplied: 'sections',
+};
 
 /** The channels a linked browser's write can move. */
 const REMOTE_WRITE_CHANNELS: readonly RefreshChannel[] = [
@@ -1294,6 +1357,8 @@ const REMOTE_WRITE_CHANNELS: readonly RefreshChannel[] = [
   'sections',
   'activities',
   'settings',
+  'strength',
+  'calendar',
 ];
 
 export { EngineClient };

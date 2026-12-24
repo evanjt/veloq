@@ -55,23 +55,32 @@ pub(crate) const INTERNAL_SETTINGS: &[(&str, SettingClass)] = &[
     (super::record_restore::REPLAY_KEY, Library),
     (super::record_restore::RIDES_KEY, Library),
     (super::record_restore::RIDES_ASKED_KEY, Library),
+    // The athlete's answer that a key's carrier rides are let go names the
+    // library that was held, so a new library asks again.
+    (super::seal::pack_run::RIDES_RELEASED_SETTING, Library),
     (keys::EXPORT_HOME_LAT, Library),
     (keys::EXPORT_HOME_LNG, Library),
     (keys::EXPORT_ZONE_SEED, Library),
     (keys::GARMIN_CONNECTOR_ENABLED, Library),
+    (keys::GARMIN_REFUSAL_NOTICED, Library),
     (keys::FILE_THRESHOLDS, Library),
     (keys::SYNC_LAST_SUCCESS_AT, Library),
     (keys::HELD_BACK_IN_LAST_DOWNLOAD, Library),
     (keys::BEST_EFFORTS_SEEN, Library),
     (super::climb_bests::JUDGEMENT_OWED_KEY, Library),
-    (keys::FITNESS_SOURCE_CHANGE, Library),
     (keys::WIDGET_CONTEXT, Library),
     // The key ids, digests and sizes of the sealed objects the last local
     // backup wrote name the library that went.
     (super::seal::activity::ACTIVITY_STATE_KEY, Library),
     (super::seal::wellness::WELLNESS_STATE_KEY, Library),
-    // What the curve fit last read, so the next fit skips unchanged days.
-    (super::fitness::curves_local::EFTP_FIT_STATE_KEY, Library),
+    // What an earlier build's daily eFTP fit last read, until the next fold
+    // clears it.
+    (super::fitness::curves_local::FITTED_EFTP_STATE_KEY, Library),
+    // That an earlier build's fitted figures were cleared from this library.
+    (
+        super::fitness::curves_local::FITTED_FIGURES_CLEARED_KEY,
+        Library,
+    ),
     (crate::net::sync::OLDEST_ACTIVITY_DATE_KEY, Library),
     (crate::net::sync::ACTIVITY_YEAR_COUNTS_KEY, Library),
     (crate::net::sync::WELLNESS_ANSWERED_KEY, Library),
@@ -92,7 +101,8 @@ pub(crate) const INTERNAL_SETTINGS: &[(&str, SettingClass)] = &[
     (keys::EXPORT_HOME_CHOSEN, Athlete),
     (keys::EXPORT_PRIVACY_RADIUS_M, Athlete),
     // intervals.icu's fitness and fatigue days, which no device computation
-    // can derive and which set each day's constants for the fitness series.
+    // can derive and which set each day's constants for a ride's fitness
+    // impact.
     (keys::FITNESS_MODEL_EVENTS, Athlete),
     // Only a backup made before the dated table carries it, and a restore
     // moves its figures into that table.
@@ -221,6 +231,24 @@ mod tests {
             );
             assert!(!is_record_setting(key), "{key} travelled");
         }
+    }
+
+    /// Scenario: the athlete let a recovery key's carrier rides go, then deleted
+    /// the library.
+    /// Expected behaviour: the answer is gone and no record carries it, so the
+    /// same key typed again does not let a pack run count the rides the next
+    /// library lacks as deleted.
+    #[test]
+    fn the_released_rides_answer_leaves_with_the_library() {
+        let key = crate::persistence::seal::pack_run::RIDES_RELEASED_SETTING;
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        engine.set_setting(key, "ab12").unwrap();
+
+        engine.clear().unwrap();
+
+        assert_eq!(engine.get_setting(key).unwrap(), None);
+        assert_eq!(class_of(key), Some(Library));
+        assert!(!is_record_setting(key), "{key} travelled");
     }
 
     /// Expected behaviour: the record backup carries a declared key exactly

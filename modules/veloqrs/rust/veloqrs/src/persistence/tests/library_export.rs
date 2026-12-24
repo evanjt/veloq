@@ -93,7 +93,7 @@ fn seed_detail(db: &Connection, key: &str) {
 /// A library with a synced ride holding every kind of row, an imported ride
 /// with its original, a named pinned section, two wellness days and a linked
 /// device with its certificate.
-pub(super) fn seeded() -> PersistentEngine {
+pub(crate) fn seeded() -> PersistentEngine {
     let mut engine = PersistentEngine::in_memory().unwrap();
     seed_ride(&engine.db, SYNCED, Some(SYNCED), SYNCED_START);
     seed_detail(&engine.db, SYNCED);
@@ -151,7 +151,7 @@ pub(super) fn seeded() -> PersistentEngine {
     engine
 }
 
-pub(super) fn export(
+pub(crate) fn export(
     engine: &PersistentEngine,
     dir: &std::path::Path,
     name: &str,
@@ -169,7 +169,7 @@ pub(super) fn export(
     path
 }
 
-pub(super) fn all() -> LibraryExportOptions {
+pub(crate) fn all() -> LibraryExportOptions {
     LibraryExportOptions {
         since: None,
         until: None,
@@ -326,6 +326,7 @@ fn the_record_carries_exercise_corrections_and_no_table_file_does() {
             duration_secs: None,
             start_time: None,
             corrected_from: None,
+            side: None,
         })
         .collect();
     engine.store_exercise_sets(SYNCED, &sets).unwrap();
@@ -1702,7 +1703,10 @@ fn a_table_export_writes_a_name_a_spreadsheet_would_run_as_a_formula_as_text() {
             .split("\r\n")
             .find(|line| line.starts_with("ride-b,"))
             .unwrap();
-        assert!(row.contains(&format!(",{written},")), "{name:?} wrote {row}");
+        assert!(
+            row.contains(&format!(",{written},")),
+            "{name:?} wrote {row}"
+        );
     }
 }
 

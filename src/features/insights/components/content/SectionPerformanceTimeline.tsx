@@ -67,7 +67,7 @@ export const SectionPerformanceTimeline = React.memo(function SectionPerformance
     ? colorWithOpacity(ink.white, opacity.dim)
     : colorWithOpacity(ink.black, opacity.tint3);
 
-  const title = t('insights.sectionPrSheet.allEfforts', { n: sorted.length });
+  const title = t('insights.sectionPrSheet.efforts', { count: sorted.length });
 
   return (
     <ComponentErrorBoundary part="chart" height={CHART_HEIGHT}>
@@ -81,6 +81,7 @@ export const SectionPerformanceTimeline = React.memo(function SectionPerformance
           invert
           pointColor={dotColor}
           marker={marker}
+          joined={false}
         />
       </ChartCard>
     </ComponentErrorBoundary>

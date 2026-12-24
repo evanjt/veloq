@@ -17,6 +17,10 @@ import type { CallPlace } from '../EngineClient';
  */
 type EngineHandle = VeloqEngineLike;
 
+/** The engine events a write on this thread announces itself. */
+export type AnnouncedEvent =
+  'activitiesStored' | 'fitParsed' | 'groupsChanged' | 'detectionApplied';
+
 export interface DelegateHost {
   /** Cached UniFFI VeloqEngine handle. Null before initWithPath(). */
   readonly engine: EngineHandle;
@@ -43,6 +47,12 @@ export interface DelegateHost {
   notify(event: string): void;
   /** Emit change notifications across multiple event channels at once. */
   notifyAll(...events: string[]): void;
+  /**
+   * Announce a change this process wrote the way the engine announces one it
+   * stored, so a reader that follows the named event hears of it. A write the
+   * engine commits on this thread has no observer call behind it.
+   */
+  announce(event: AnnouncedEvent, activityId?: string): void;
   /**
    * The heatmap tiles path in force, or null when the athlete has it off.
    *

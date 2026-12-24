@@ -10,6 +10,7 @@ import {
   IMPROVEMENT_BASIS,
   LOAD_METRIC,
 } from '@/features/insights/lib/engineEnums';
+import { SOURCE_KIND } from '@/shared/format/sourceKind';
 import { ledgerDate } from '@/features/routes/lib/sectionLedger';
 import { generateStrengthInsights } from '@/features/insights/generators/strength';
 import {
@@ -134,6 +135,11 @@ export function engineForm(reply: InsightsReply): InsightsData {
   }
   for (const trend of records(bundle.efficiencyTrends)) {
     trend.direction = EFFICIENCY_DIRECTION[trend.direction as keyof typeof EFFICIENCY_DIRECTION];
+  }
+  for (const trend of records(bundle.hrvTrend)) {
+    trend.sources = (trend.sources as (keyof typeof SOURCE_KIND)[]).map(
+      (word) => SOURCE_KIND[word]
+    );
   }
   for (const list of [bundle.rankedSections, bundle.trendSections]) {
     for (const bySport of records(list)) {

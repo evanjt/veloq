@@ -30,6 +30,8 @@ const HEALTH_CONNECT_PERMISSIONS = [
   'android.permission.health.READ_WEIGHT',
 ];
 
+const HEALTH_CONNECT_WRITER_ACTION = 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE';
+
 /** Add each declared permission to a parsed AndroidManifest, once, in place. */
 function configureManifest(androidManifest) {
   const manifest = androidManifest.manifest;
@@ -43,6 +45,19 @@ function configureManifest(androidManifest) {
     }
   }
   manifest['uses-permission'] = permissions;
+
+  // Android 11 and later hides other apps. Apps that write to Health Connect answer this action,
+  // so declaring it lets the app read their names for the ride's source line.
+  const queries = manifest.queries ?? [{}];
+  const intents = queries[0].intent ?? [];
+  const asks = intents.some(
+    (entry) => entry.action?.[0]?.$['android:name'] === HEALTH_CONNECT_WRITER_ACTION
+  );
+  if (!asks) {
+    intents.push({ action: [{ $: { 'android:name': HEALTH_CONNECT_WRITER_ACTION } }] });
+  }
+  queries[0].intent = intents;
+  manifest.queries = queries;
 
   return androidManifest;
 }

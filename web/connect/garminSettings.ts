@@ -2,9 +2,9 @@
 // it without a browser. The status is the phone's own word; a word the page
 // does not know is shown as unknown rather than guessed at.
 
-import type { ParseKeys } from 'i18next';
+import type { ParseKeys, TFunction } from 'i18next';
 
-import type { Methods } from './schema';
+import type { FfiProviderRemoval, Methods } from './schema';
 
 /** What the phone says about a key it was sent. */
 export type KeyResult = Methods['garmin.connectKey']['result'];
@@ -29,3 +29,26 @@ export const wasKept = (result: KeyResult): boolean => result.status === 'connec
 
 /** Whether a pasted key is worth sending: something besides whitespace. */
 export const canSend = (pasted: string): boolean => pasted.trim() !== '';
+
+/**
+ * The remove dialog's text, from the strings the phone's own confirm uses:
+ * activities stay, which other sources hold them, the ones no other source
+ * holds, the profile values the source supplied (only when the phone says
+ * there are some) and what happens to the key.
+ */
+export function removalText(t: TFunction, removal: FfiProviderRemoval | null | undefined): string {
+  const lines = removal
+    ? [
+        ...removal.shared.map(({ labelKey, rides }) =>
+          t('sources.removeShared', { count: rides, name: t(labelKey as ParseKeys) })
+        ),
+        ...(removal.onlyHere > 0 ? [t('sources.removeOnlyHere', { count: removal.onlyHere })] : []),
+        ...(removal.forgetsProfile ? [t('sources.removeProfile')] : []),
+      ].map((line) => `• ${line}`)
+    : [];
+  return [
+    t('sources.removeMessage'),
+    ...(lines.length > 0 ? [lines.join('\n')] : []),
+    t('garmin.removeKey'),
+  ].join('\n\n');
+}

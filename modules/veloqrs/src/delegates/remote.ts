@@ -47,7 +47,8 @@ export function linkedDevicesScreen(
   writesLimit: number,
   connectionsLimit: number
 ): FfiLinkedDevicesScreen {
-  if (!host.ready) return { browsers: [], refusedToday: 0, helperServer: true, removed: [] };
+  if (!host.ready)
+    return { browsers: [], refusedToday: 0, helperServer: true, removed: [], needsRelink: false };
   return host.timed('linkedDevicesScreen', () =>
     host.engine.remote().linkedDevicesScreen(writesLimit, connectionsLimit)
   );
@@ -231,10 +232,10 @@ export function directListen(
   return host.timedAsync('directListen', () => host.engine.remote().directListen(open));
 }
 
-/** Where the direct listener is bound now, none while it is closed. */
-export function directAddress(host: DelegateHost): FfiLinkDirect | undefined {
-  if (!host.ready) return undefined;
-  return host.timed('directAddress', () => host.engine.remote().directAddress());
+/** Every address the direct listener is bound on now, none while it is closed. */
+export function directAddresses(host: DelegateHost): FfiLinkDirect[] {
+  if (!host.ready) return [];
+  return host.timed('directAddresses', () => host.engine.remote().directAddresses());
 }
 
 /**
@@ -279,6 +280,15 @@ export function connectedClients(host: DelegateHost): FfiConnectedClient[] {
   return host.timed('connectedClients', () => host.engine.remote().connectedClients());
 }
 
+/**
+ * The rooms of `linkedRooms` whose own device is connected to the listener now,
+ * none before the engine is ready.
+ */
+export function roomsConnectedDirectly(host: DelegateHost): string[] {
+  if (!host.ready) return [];
+  return host.timed('roomsConnectedDirectly', () => host.engine.remote().roomsConnectedDirectly());
+}
+
 /** Whether a linked device's import or export is under way, kept after its link drops. */
 export function transferUnderWay(host: DelegateHost): boolean {
   if (!host.ready) return false;
@@ -321,6 +331,15 @@ export function confirmPairingOnce(host: DelegateHost, granted: string[]): boole
   return host.timed('confirmPairingOnce', () => host.engine.remote().confirmPairingOnce(granted));
 }
 
+/**
+ * Accept the proved client as a new device beside the one it would renew,
+ * granting the rights in `granted`. True when one was linked.
+ */
+export function confirmPairingAsNew(host: DelegateHost, granted: string[]): boolean {
+  if (!host.ready) throw new Error('Engine not initialised');
+  return host.timed('confirmPairingAsNew', () => host.engine.remote().confirmPairingAsNew(granted));
+}
+
 /** Close the open pairing. */
 export function cancelPairing(host: DelegateHost): void {
   if (!host.ready) return;
@@ -343,4 +362,10 @@ export function phoneSecret(host: DelegateHost, id: number): string | null {
 export function phoneAnswer(host: DelegateHost, id: number, answer: FfiLinkGarminAnswer): boolean {
   if (!host.ready) return false;
   return host.timed('phoneAnswer', () => host.engine.remote().phoneAnswer(id, answer));
+}
+
+/** Whether a waiting request is still held for an answer. False once it has ended. */
+export function phoneOpen(host: DelegateHost, id: number): boolean {
+  if (!host.ready) return false;
+  return host.timed('phoneOpen', () => host.engine.remote().phoneOpen(id));
 }

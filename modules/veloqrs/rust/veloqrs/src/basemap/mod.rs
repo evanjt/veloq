@@ -21,6 +21,10 @@
 //!   client and their own pace, and never touch that budget.
 
 mod bundled;
+#[allow(
+    unsafe_code,
+    reason = "exports the C symbols the iOS scheme handler calls"
+)]
 mod c;
 mod composite;
 mod encoding;
@@ -28,7 +32,12 @@ mod fetch;
 mod geo;
 mod glyphs;
 #[cfg(target_os = "android")]
+#[allow(
+    unsafe_code,
+    reason = "exports the JNI functions the Android app calls"
+)]
 mod jni;
+#[cfg(not(target_vendor = "apple"))]
 pub mod listener;
 mod notfound;
 pub(crate) mod preseed;
@@ -110,6 +119,11 @@ static INTERACTIVE: LazyLock<Option<TileFetcher>> =
 
 /// Record where one source's tiles come from.
 pub fn set_template(source: String, template: String) {
+    if !crate::net::client::admits(&template) {
+        log::warn!("[basemap] {} refused a template that is not https", source);
+        TEMPLATES.lock_recover().remove(&source);
+        return;
+    }
     log::info!("[basemap] {} <- {}", source, template);
     TEMPLATES.lock_recover().insert(source, template);
 }

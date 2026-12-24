@@ -1,14 +1,20 @@
 import {
   type DetailData,
+  factsOfDetail,
   rangeGroups,
+  sourceTextOf,
   statGroups,
   keyFigures,
   fitToSave,
   gpxToSave,
 } from '../../../web/connect/activity';
+import type { TFunction } from 'i18next';
+import english from '../../i18n/locales/en-GB.json';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { ActivityPage, ActivityRoute } from '../../../web/connect/pages/ActivityPage';
 import * as leaveGuard from '../../../web/connect/useLeaveGuard';
+import { setUnitSystem } from '../../../web/connect/format';
+import * as router from '../../../web/connect/router';
 import { parse } from '../../../web/connect/router';
 import type { Session, Snapshot } from '../../../web/connect/session';
 import { demoScript, SHOWN_ACTIVITY } from '../__shared__/connectDemoLibrary';
@@ -436,6 +442,23 @@ describe('connectPageActivityStats', () => {
     });
   });
 
+  describe('the figures beside the map for an imperial athlete', () => {
+    afterEach(() => setUnitSystem('metric'));
+
+    it('writes climb in feet and temperature in Fahrenheit', () => {
+      setUnitSystem('imperial');
+      const flat = Object.fromEntries(
+        statGroups({
+          record: { ...RECORDConnectPageActivityStats, elevationGain: 366, weatherTemp: 20 },
+          summary: SUMMARY,
+          detail: DETAILConnectPageActivityStats,
+        }).flatMap((group) => group.rows.map((row) => [row.key, row.value]))
+      );
+      expect(flat['climbing']).toBe('1,201 ft');
+      expect(flat['temperature']).toBe('68 °F');
+    });
+  });
+
   describe('the key figures leading the page', () => {
     const figures = (record: FfiActivityRecord, detail: DetailData | undefined) =>
       keyFigures(statGroups({ record, summary: SUMMARY, detail })).map((row) => row.key);
@@ -469,6 +492,7 @@ describe('connectPageActivityStats', () => {
       averageSpeed: 5,
       pace: { metric: '5:00 /km', imperial: '8:03 /mi' },
       averageCadence: 88,
+      cadenceUnit: 'stepsPerMinute',
     } as FfiActivityRange;
 
     const rows = (groups: ReturnType<typeof rangeGroups>) =>
@@ -482,6 +506,11 @@ describe('connectPageActivityStats', () => {
       expect(shown['maxHr']).toBe('172 bpm');
       expect(shown['averageGrade']).toBe('1.2 %');
       expect(shown['averagePace']).toBe('5:00 /km');
+    });
+
+    it('writes the cadence in the unit the engine sent it in, steps a minute for a run and revolutions for a ride', () => {
+      expect(rows(rangeGroups(range))['averageCadence']).toBe('88 spm');
+      expect(rows(rangeGroups({ ...range, cadenceUnit: 'rpm' }))['averageCadence']).toBe('88 rpm');
     });
   });
 
@@ -683,7 +712,13 @@ describe('editing an activity on the page', () => {
       }
       return { text: '', ok: true };
     });
-    return { phone, writes };
+    /** A rename made on the phone, then the page's read asked again as the change feed does. */
+    const phoneRenames = async (name: string) => {
+      edits = { ...edits, edited: { ...edits.edited, name } };
+      await act(async () => phone.queries.invalidate(() => true));
+      await settle();
+    };
+    return { phone, writes, phoneRenames };
   }
 
   beforeEach(() => {
@@ -746,12 +781,29 @@ describe('editing an activity on the page', () => {
     const reads = phone.callsOf('activity.detail').length;
     await press(root, 'common.save');
     expect(writes).toEqual([
-      ['activity.setEdit', { activityId: 'ride-3', edit: { name: 'Gravel loop' } }],
+      [
+        'activity.setEdit',
+        { activityId: 'ride-3', edit: { name: 'Gravel loop' }, changed: ['name'] },
+      ],
     ]);
     expect(phone.callsOf('activity.detail').length).toBeGreaterThan(reads);
     expect(panel(root)).toBeUndefined();
     await undo(root);
-    expect(writes[1]).toEqual(['activity.setEdit', { activityId: 'ride-3', edit: {} }]);
+    expect(writes[1]).toEqual([
+      'activity.setEdit',
+      { activityId: 'ride-3', edit: {}, changed: ['name'] },
+    ]);
+  });
+
+  it('leaves a name the phone changed meanwhile out of the fields a save sends', async () => {
+    const { phone, writes, phoneRenames } = editSession();
+    const root = await mount(phone);
+    await openEdit(root);
+    await type(root, 'activityDetail.edit.description', 'Windy');
+    await phoneRenames('Phone name');
+    await press(root, 'common.save');
+    expect(writes).toHaveLength(1);
+    expect((writes[0]![1] as { changed: string[] }).changed).toEqual(['description']);
   });
 
   // The demo phone answers every activity read, so the page runs over the real query layer.
@@ -810,6 +862,30 @@ describe('editing an activity on the page', () => {
     guard.mockRestore();
   });
 
+  it('opens an activity merged into another under the key its record answers, and edits nothing under the old one', async () => {
+    const replaced = jest.spyOn(router, 'replaceRoute').mockImplementation(() => undefined);
+    const phone = fakePhone((method, params) => {
+      const ask = params as Record<string, unknown>;
+      if (ask.id !== 'i900') return answerAsk(demo, method, ask).result;
+      return method === 'activity.record'
+        ? answerAsk(demo, method, { ...ask, id: SHOWN_ACTIVITY }).result
+        : undefined;
+    });
+    const root = await mountRoute(phone, '#/activity/i900?range=10-20');
+
+    expect(replaced).toHaveBeenCalledTimes(1);
+    expect(replaced.mock.lastCall?.[0]).toMatchObject({
+      screen: 'activity',
+      id: SHOWN_ACTIVITY,
+      query: [['range', '10-20']],
+    });
+    expect(root.root.findAllByProps({ id: 'activity-header' })).toEqual([]);
+    expect(
+      phone.callsOf('activity.range').filter((c) => (c.params as { id: string }).id === 'i900')
+    ).toEqual([]);
+    replaced.mockRestore();
+  });
+
   it('does not light the previous activity’s range on the next one', async () => {
     const phone = demoPhone();
     const root = await mountRoute(phone, `#/activity/${SHOWN_ACTIVITY}?range=10-20`);
@@ -822,5 +898,85 @@ describe('editing an activity on the page', () => {
     expect(
       phone.callsOf('activity.range').filter((c) => (c.params as { id: string }).id === NEXT)
     ).toEqual([]);
+  });
+});
+
+describe('where a ride’s parts came from', () => {
+  /**
+   * Scenario: a ride whose map came from the phone and whose load came from
+   * intervals.icu, and one whose parts all came from a single source, read in
+   * English from the phone's own bundle.
+   *
+   * Expected behaviour: more than one source names each part with its source,
+   * in the phone's words, and a single source keeps its one line. A part the
+   * page has no words for is left out rather than shown as a key. The Source
+   * row of the figures takes the text it is given.
+   */
+
+  /** The English the bundle reads for a dotted key, with its `{{values}}` filled in. */
+  function englishOf(key: string, values: Record<string, string> = {}): string {
+    const text = key
+      .split('.')
+      .reduce<unknown>((node, part) => (node as Record<string, unknown>)[part], english);
+    if (typeof text !== 'string') throw new Error(`no English text for ${key}`);
+    return text.replace(/\{\{(\w+)\}\}/g, (_, name: string) => values[name] ?? '');
+  }
+  const englishT = englishOf as unknown as TFunction;
+
+  it('names each part with its source when more than one source gave parts', () => {
+    const text = sourceTextOf(
+      'phone',
+      [
+        { part: 'track', source: 'phone' },
+        { part: 'figures', source: 'intervals' },
+      ],
+      englishT
+    );
+    expect(text).toBe('Map from this phone. Load from intervals.icu.');
+  });
+
+  it('keeps the one line of a single source, in the same words the page header reads', () => {
+    const text = sourceTextOf(
+      'garmin',
+      [
+        { part: 'track', source: 'garmin' },
+        { part: 'series', source: 'garmin' },
+      ],
+      englishT
+    );
+    expect(text).toBe(englishOf('connectPage.activity.provenance.garminOnPhone'));
+  });
+
+  it('leaves out a part it has no words for, and names the other parts', () => {
+    const text = sourceTextOf(
+      'phone',
+      [
+        { part: 'mystery', source: 'phone' },
+        { part: 'track', source: 'garmin' },
+        { part: 'figures', source: 'intervals' },
+      ],
+      englishT
+    );
+    expect(text).toBe('Map from Garmin. Load from intervals.icu.');
+  });
+
+  it('draws no line for a ride with neither a source nor parts', () => {
+    expect(sourceTextOf(null, [], englishT)).toBeNull();
+    expect(sourceTextOf(undefined, undefined, englishT)).toBeNull();
+  });
+
+  it('writes the Source row of the figures from the text it is given, not a fixed wording', () => {
+    const facts = factsOfDetail(
+      undefined,
+      { provenance: 'garmin' } as unknown as DetailData,
+      'ride-3',
+      null,
+      false,
+      'Map from this phone. Load from intervals.icu.'
+    );
+    expect(facts.notes).toContainEqual({
+      label: 'Source',
+      value: 'Map from this phone. Load from intervals.icu.',
+    });
   });
 });

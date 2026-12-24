@@ -28,6 +28,10 @@ pub use persistence::{
 pub mod runtime;
 
 // Names for the pool and the workers, so a sampler can tell them apart
+#[allow(
+    unsafe_code,
+    reason = "reads the CPU count and sets thread priority through libc"
+)]
 pub mod threads;
 
 // Consolidated intervals.icu networking: transport + endpoint fetchers
@@ -46,6 +50,10 @@ pub use error::VeloqError;
 
 // Domain objects (UniFFI Object API)
 pub mod objects;
+#[allow(
+    unsafe_code,
+    reason = "exports the C symbol the native shell calls when the runtime is torn down"
+)]
 pub mod observer;
 pub use objects::{FfiQuarantineReport, VeloqEngine, take_quarantine_report};
 pub use persistence::coverage::RangeCoverage;
@@ -58,6 +66,7 @@ pub use types::*;
 // Trend verdicts, claims, signals and correlation
 pub mod stats;
 
+#[allow(unsafe_code, reason = "reads the monotonic clock through libc")]
 pub mod clock;
 /// The one sport taxonomy, three questions of an open sport string.
 pub(crate) mod sport;
@@ -122,6 +131,10 @@ pub(crate) mod test_log;
 /// allocates.
 #[cfg(test)]
 #[path = "tests/test_alloc.rs"]
+#[allow(
+    unsafe_code,
+    reason = "the counting allocator is an unsafe impl of GlobalAlloc"
+)]
 pub(crate) mod test_alloc;
 
 /// Fixtures for the process-wide engine, detection handle and suspension
@@ -131,18 +144,15 @@ pub(crate) mod test_alloc;
 #[path = "tests/test_globals.rs"]
 pub(crate) mod test_globals;
 
+/// The one fake Garmin server, shared by the pull and push tests.
+#[cfg(test)]
+#[path = "tests/garmin_fake.rs"]
+pub(crate) mod garmin_fake;
+
 /// Statement tracing for tests that count or plan what SQLite ran.
 #[cfg(test)]
 #[path = "tests/test_trace.rs"]
 pub(crate) mod test_trace;
-
-#[cfg(test)]
-#[path = "tests/global_state.rs"]
-mod global_state_tests;
-
-#[cfg(test)]
-#[path = "tests/log_level.rs"]
-mod log_level_tests;
 
 /// Helper to calculate elapsed milliseconds from an Instant
 #[inline]

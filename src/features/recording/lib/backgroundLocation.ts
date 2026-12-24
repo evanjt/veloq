@@ -31,11 +31,12 @@ const SERVICE_CHECK_RETRIES = 6;
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// The start time of the ride this runtime rehydrated from disk, or null. The
+// The session id of the ride this runtime rehydrated from disk, or null. The
 // runtime can outlive the batch that restored it, and a later ride can start in
-// it, so the restore lasts only while the store holds that ride. See
+// it, so the restore lasts only while the store holds that ride. The id and not
+// the start time, which moves when the phone clock is set. See
 // `restoredRideHeld`.
-let restoredRideStart: number | null = null;
+let restoredRideSession: number | null = null;
 
 // The restore in flight. Batches delivered together share it, so none of them
 // starts a second restore that could overwrite the ride the first one set.
@@ -46,14 +47,14 @@ let headlessDetector: AutoPauseDetector | null = null;
 
 /**
  * Whether the store still holds the ride this runtime restored. A reset to idle
- * clears the store's start time, and a session that starts later brings its own,
+ * clears the store's session id, and a session that starts later brings its own,
  * so either ends the restore. The detector this runtime built goes with it, and
  * a later ride is persisted and evaluated like any other.
  */
 function restoredRideHeld(): boolean {
-  if (restoredRideStart === null) return false;
-  if (useRecordingStore.getState().startTime === restoredRideStart) return true;
-  restoredRideStart = null;
+  if (restoredRideSession === null) return false;
+  if (useRecordingStore.getState().sessionId === restoredRideSession) return true;
+  restoredRideSession = null;
   if (headlessDetector && autoPauseDetector() === headlessDetector) setAutoPauseDetector(null);
   headlessDetector = null;
   return false;
@@ -109,11 +110,11 @@ async function restoreSessionFromBackup(): Promise<number | null> {
   // runtime does, and a session started later shares it.
   installRecordingNotificationActions();
   log.log('Restored a recording from its backup in a headless runtime');
-  return backup.startTime;
+  return backup.sessionId;
 }
 
 /**
- * The only writer of `restoredRideStart`. A batch that arrives during a
+ * The only writer of `restoredRideSession`. A batch that arrives during a
  * restore awaits that restore. Starting another one would find the store
  * already recording, return null, and overwrite the ride the first one set.
  */
@@ -123,8 +124,8 @@ function restoreIfIdle(): Promise<void> {
   }
   if (!restoring) {
     restoring = restoreSessionFromBackup()
-      .then((startTime) => {
-        restoredRideStart = startTime;
+      .then((sessionId) => {
+        restoredRideSession = sessionId;
       })
       .finally(() => {
         restoring = null;

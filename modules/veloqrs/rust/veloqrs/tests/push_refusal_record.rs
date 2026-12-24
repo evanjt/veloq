@@ -7,6 +7,8 @@
 //!
 //! Run: `cargo test -p veloqrs --test push_refusal_record`
 
+#![allow(unsafe_code, reason = "calls the C entry the iOS extension links")]
+
 use std::ffi::CString;
 use std::os::raw::c_char;
 

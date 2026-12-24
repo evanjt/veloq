@@ -1,8 +1,4 @@
-import {
-  PENDING_API_KEY,
-  appKeychainVault,
-  secureStoreIo,
-} from '@/shared/app/credentialKeychain';
+import { PENDING_API_KEY, appKeychainVault, secureStoreIo } from '@/shared/app/credentialKeychain';
 
 /** Read and written by the app alone, so it is kept in the app's own keychain group. */
 const pendingKey = appKeychainVault(secureStoreIo, PENDING_API_KEY);

@@ -22,6 +22,7 @@ import type {
   FfiPaceTrend,
   FfiPeriodStats,
   FfiPlannedEvent,
+  FfiPlotScale,
   FfiSourceKind,
   FfiStartupData,
   FfiSummaryCardData,
@@ -46,6 +47,7 @@ const EMPTY_PERIOD_STATS: FfiPeriodStats = {
   totalDuration: 0,
   totalDistance: 0,
   totalTss: 0,
+  loadlessCount: 0,
 };
 
 const EMPTY_FTP_TREND: FfiFtpTrend = {
@@ -54,6 +56,8 @@ const EMPTY_FTP_TREND: FfiFtpTrend = {
   history: [],
   historyDays: [],
   changes: [],
+  latestComputed: false,
+  previousComputed: false,
 };
 
 const EMPTY_PACE_TREND: FfiPaceTrend = { sampleCount: 0, history: [] };
@@ -136,7 +140,6 @@ export function getFitnessScreenData(
     };
     return {
       hasNewBestEfforts: false,
-      veloqScoredRides: 0,
       servedRides: 0,
       blocks: [],
       ftpTrend: EMPTY_FTP_TREND,
@@ -152,9 +155,6 @@ export function getFitnessScreenData(
       heatmap: [],
       calendarFirstDay: windows.heatmapFirstDay,
       calendarOlderOwed: 0,
-      countedImports: 0,
-      uncountedImports: 0,
-      figuresWithheld: false,
       months: [],
       seasonYear: empty,
       seasonMonths: [],
@@ -317,6 +317,13 @@ export interface WellnessSparklines {
   rhrDelta?: number | undefined;
   /** Indices into `fitness` of the days fitness rose by more than one point. */
   fitnessRiseDays?: number[];
+  /** Beside `fitness` and `fatigue`, to one decimal, for drawing the line. */
+  fitnessLine?: number[];
+  fatigueLine?: number[];
+  /** The limits each measure's own plot draws between; absent with no series. */
+  fitnessScale?: FfiPlotScale | undefined;
+  fatigueScale?: FfiPlotScale | undefined;
+  hrvScale?: FfiPlotScale | undefined;
 }
 
 export interface HrvTrendResult {
@@ -433,6 +440,8 @@ interface CurveRow {
   fetchedAt: number;
   /** `intervals` for a body the server sent, `veloq` for one worked out on the phone. */
   source: string;
+  /** How many points of a server body were worked out on the phone from rides the server does not serve. */
+  localPoints: number;
 }
 
 /** A stored power curve, parsed by the engine. */
@@ -564,12 +573,11 @@ export function getWeekPlan(host: DelegateHost, week: string): FfiWeekPlanLine[]
  */
 export function changeWeekPlan(host: DelegateHost, command: FfiWeekPlanCommand): FfiWeekPlanChange {
   if (!host.ready) return { before: [], after: [] };
-  return (
-    host.timed('changeWeekPlan', () => host.engine.fitness().changeWeekPlan(command)) ?? {
-      before: [],
-      after: [],
-    }
-  );
+  const change = host.timed('changeWeekPlan', () => host.engine.fitness().changeWeekPlan(command));
+  if (!change) return { before: [], after: [] };
+  // The plan is read by screens that are closed or open elsewhere, so a write names itself.
+  host.notify('calendar');
+  return change;
 }
 
 /** What filling the week holding `week` from the week holding `fromWeek` would add. Writes nothing. */

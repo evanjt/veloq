@@ -98,3 +98,66 @@ describe('the one function both surfaces call', () => {
     expect(mockSaveBackup).not.toHaveBeenCalled();
   });
 });
+
+describe('a Finish pressed while no process ran', () => {
+  const START = 1_781_000_000_000;
+  const PRESSED = START + 5 * 60_000;
+  const DRAINED = PRESSED + 10 * 60_000;
+
+  function seed(mode: 'gps' | 'indoor') {
+    jest.setSystemTime(START);
+    useRecordingStore.getState().reset();
+    useRecordingStore.getState().startRecording('Ride', mode);
+    const times = Array.from({ length: 16 }, (_, i) => i * 60);
+    const column = (v: number) => times.map(() => v);
+    useRecordingStore.setState({
+      startTime: START,
+      streams: {
+        time: times,
+        latlng: times.map((t) => [47 + t / 1e5, 8] as [number, number]),
+        altitude: column(400),
+        heartrate: column(140),
+        power: column(200),
+        cadence: column(90),
+        speed: column(5),
+        distance: times.map((t) => t * 5),
+      },
+      laps: [
+        { index: 0, startTime: 0, endTime: 240, startIndex: 0, endIndex: 4, movingEndTime: 240 },
+        { index: 1, startTime: 240, endTime: 720, startIndex: 5, endIndex: 12, movingEndTime: 720 },
+      ],
+    });
+    jest.setSystemTime(DRAINED);
+  }
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it.each(['gps', 'indoor'] as const)(
+    'ends a %s recording at the press, with no sample after it',
+    async (mode) => {
+      seed(mode);
+      const session = useRecordingStore.getState().sessionId ?? undefined;
+
+      await applyRecordingNotificationAction('stop', session, PRESSED);
+
+      const s = useRecordingStore.getState();
+      expect(s.status).toBe('stopped');
+      expect(s.stopTime).toBe(PRESSED);
+      expect(Math.max(...s.streams.time)).toBe(300);
+      for (const column of Object.values(s.streams)) expect(column).toHaveLength(6);
+      expect(s.laps).toHaveLength(2);
+      expect(s.laps[1]?.endTime).toBe(300);
+      expect(s.laps[1]?.endIndex).toBe(5);
+    }
+  );
+
+  it('ends at the read when the press is stamped in the future', async () => {
+    seed('gps');
+
+    await applyRecordingNotificationAction('stop', undefined, DRAINED + 60_000);
+
+    expect(useRecordingStore.getState().stopTime).toBe(DRAINED);
+    expect(useRecordingStore.getState().streams.time).toHaveLength(16);
+  });
+});

@@ -207,10 +207,12 @@ fn a_ride_with_no_original_comes_out_as_the_fit_file_built_from_its_rows() {
                 RideEntry {
                     kind: EntryKind::StreamsBin,
                     bytes: b"rows".to_vec(),
+                    source: None,
                 },
                 RideEntry {
                     kind: EntryKind::ActivityFit,
                     bytes: b"built fit".to_vec(),
+                    source: None,
                 },
             ],
         },
@@ -222,6 +224,7 @@ fn a_ride_with_no_original_comes_out_as_the_fit_file_built_from_its_rows() {
             entries: vec![RideEntry {
                 kind: EntryKind::StreamsBin,
                 bytes: b"rows only".to_vec(),
+                source: None,
             }],
         },
     ];

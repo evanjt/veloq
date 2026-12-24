@@ -43,7 +43,10 @@ describe('uploadRecordingNow', () => {
   it('never calls the engine when the library cannot write back', async () => {
     (settings.getLibraryState as jest.Mock).mockReturnValue(libraryState(FfiAvailability.Absent));
 
-    expect(await uploadRecordingNow('rec-1')).toEqual({ outcome: FfiUploadOutcome.NotStarted });
+    expect(await uploadRecordingNow('rec-1')).toEqual({
+      outcome: FfiUploadOutcome.NotStarted,
+      heldUpstream: false,
+    });
     expect(mockUploadRecording).not.toHaveBeenCalled();
   });
 
@@ -64,7 +67,7 @@ describe('uploadRecordingNow', () => {
 
     const result = await uploadRecordingNow('rec-1');
 
-    expect(result).toEqual({ outcome: FfiUploadOutcome.NotStarted });
+    expect(result).toEqual({ outcome: FfiUploadOutcome.NotStarted, heldUpstream: false });
     expect(mockUploadRecording).not.toHaveBeenCalled();
   });
 });

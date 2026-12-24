@@ -38,6 +38,7 @@ fn set_of(order: u32) -> FitExerciseSet {
         duration_secs: None,
         start_time: None,
         corrected_from: None,
+        side: None,
     }
 }
 

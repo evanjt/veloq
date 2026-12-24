@@ -36,6 +36,8 @@ export interface Transport {
   methods: () => readonly string[] | null;
   /** The protocol version agreed in the hello, or null before it is read. */
   version?: () => number | null;
+  /** Whether the phone is out of reach, so a read nothing holds cannot be answered until it returns. */
+  away?: () => boolean;
   /**
    * Ask one method. `signal` aborting withdraws the ask, and `slot` withdraws
    * an earlier ask still outstanding in the same slot.
@@ -442,6 +444,20 @@ export class QueryClient {
     if (!entry || entry.error?.kind === 'unsupported') return;
     entry.error = null;
     this.stale(entry);
+    this.needsPhone(entry);
+  }
+
+  /** The phone went out of reach: every read with nothing held says it needs the phone. */
+  away() {
+    for (const entry of [...this.entries.values()]) this.needsPhone(entry);
+  }
+
+  /** A read with nothing held and no phone to ask fails as needing the phone, until it is asked. */
+  private needsPhone(entry: Entry) {
+    if (entry.hasData || entry.inflight || entry.error !== null) return;
+    if (!this.transport.away?.()) return;
+    entry.error = new ReadError('failed', entry.method, NOT_CONNECTED);
+    this.publish(entry);
   }
 
   /**
@@ -618,17 +634,26 @@ export class QueryClient {
 
   /** Show what the copy holds for an entry that holds nothing, owed a newer answer. */
   private recall(entry: Entry) {
-    if (!this.copy) return;
+    if (!this.copy) {
+      this.needsPhone(entry);
+      return;
+    }
     this.copy.read(entry.method, entry.args).then(
       (held) => {
-        if (!held || entry.hasData || entry.error?.kind === 'unsupported') return;
+        if (!held) {
+          this.needsPhone(entry);
+          return;
+        }
+        if (entry.hasData || entry.error?.kind === 'unsupported') return;
+        // A held answer is what a read needing the phone was waiting for.
+        if (entry.error?.message === NOT_CONNECTED) entry.error = null;
         entry.data = held.data;
         entry.hasData = true;
         entry.stale = true;
         entry.kept = held.readAt;
         this.publish(entry);
       },
-      () => undefined
+      () => this.needsPhone(entry)
     );
   }
 

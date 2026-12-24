@@ -1,4 +1,7 @@
 {
+  "healthData": {
+    "dataUse": "Veloq lee datos de salud de Health Connect. Veloq lee estos valores en el teléfono, los guarda en tu biblioteca del teléfono y los muestra allí. Cuando actives una copia de seguridad que contenga estas salidas y aceptes el aviso que muestra Veloq, las copias cifradas se envían al almacenamiento que hayas elegido, y solo se pueden leer con la clave de la copia de seguridad. Una computadora o un navegador que vincules al teléfono recibe estos valores directamente desde el teléfono, de extremo a extremo, y una exportación que inicies incluye estas salidas. Nada se envía a intervals.icu ni al servidor del desarrollador, y los datos no se venden. Veloq lee en primer plano, cuando se abre la aplicación y cuando deslizas para actualizar, y no lee en segundo plano."
+  },
   "phaseNames": {
     "loading": "Cargando rutas"
   },
@@ -24,8 +27,8 @@
   },
   "alerts": {
     "cacheCleared": "Caché borrada",
-    "clearCacheMessage": "Esto borrará todos los datos de actividades en caché, trazas de actividad y datos de coincidencia de rutas, luego comenzará a recargar. Puede tardar unos minutos. El rango de datos locales vuelve a los últimos 90 días.",
-    "accountChangeUnknownDemoMessage": "Este dispositivo tiene una biblioteca de otra cuenta. Continuar en modo demo la eliminará permanentemente. Para conservarla, regresa e inicia sesión con esa cuenta primero."
+    "clearCacheMessage": "Esto borrará todos los datos de actividades en caché, trazas de actividad y datos de coincidencia de rutas, luego comenzará a recargar. Puede tardar unos minutos. Los datos locales volverán a incluir las actividades desde {{date}}.",
+    "accountChangeUnknownDemoMessage": "El modo demo la elimina permanentemente. Para conservarla, regresa y ábrela primero."
   },
   "backup": {
     "exportBackup": "Exportar respaldo",
@@ -77,7 +80,6 @@
       "versionMismatch": "No se pudieron abrir estos datos. Siguen en tu dispositivo: pedí ayuda en el foro desde Configuración."
     }
   },
-  "feed": {},
   "fitness": {
     "fitnessCTL": "Condición física (CTL)",
     "noData": "Sin datos de condición física"
@@ -184,8 +186,7 @@
     },
     "v030": {
       "backupTitle": "Respaldo y restauración",
-      "backupTip": "Toca Respaldar ahora para crear un respaldo, o activa el respaldo automático para tener siempre uno al día.",
-      "backupBody": "Guarda lo que intervals.icu no guarda: los nombres de tus secciones, tus ediciones, tus ajustes, tus actividades y tu bienestar."
+      "backupTip": "Toca Respaldar ahora para crear un respaldo, o activa el respaldo automático para tener siempre uno al día."
     }
   },
   "strength": {
@@ -275,13 +276,10 @@
         "imperial": "Imperial"
       },
       "thresholds": {
-        "note": "Un valor que ingresas se guarda en el teléfono y rige desde el día de al lado, hoy por defecto. Las actividades anteriores conservan el valor con el que se evaluaron, y se usa antes que el de intervals.icu o el de tus archivos de actividad.",
-        "invalid": "Ingresa un número mayor que cero, o deja la celda en blanco para usar los archivos de actividad.",
         "sports": {
           "Run": "Carrera"
         },
         "source": {
-          "athlete": "Ingresado aquí",
           "sportSettings": "Configuración de deporte de intervals.icu"
         },
         "zones": {

@@ -30,6 +30,10 @@ pub struct FfiPeriodStats {
     /// Total training load (TSS)
     /// Unit: tss.
     pub total_tss: f64,
+    /// Activities in the range with no recorded load. `total_tss` counts each
+    /// as zero, so it is a floor when this is above zero.
+    /// Unit: count.
+    pub loadless_count: u32,
 }
 
 /// Whether a local day's recorded activity load can be totalled.
@@ -337,6 +341,16 @@ pub struct FfiFtpTrend {
     /// Every activity that moved the accepted eFTP, oldest first, whatever the
     /// window: the fitness plot marks them over its own range.
     pub changes: Vec<FfiEftpChange>,
+    /// The connector that served the newest day's eFTP. `None` when Veloq
+    /// computed it (see `latest_computed`) or the day names none.
+    pub latest_source: Option<crate::persistence::library_sources::FfiSourceKind>,
+    /// The newest day's eFTP is Veloq's own estimate from the power curve.
+    pub latest_computed: bool,
+    /// The connector that served the compared-against day's eFTP, as
+    /// `latest_source`.
+    pub previous_source: Option<crate::persistence::library_sources::FfiSourceKind>,
+    /// The compared-against day's eFTP is Veloq's own estimate.
+    pub previous_computed: bool,
 }
 
 /// One activity that moved the athlete's accepted eFTP.
@@ -473,6 +487,9 @@ pub struct FfiWellnessSummary {
     /// Unit: millisecond.
     pub hrv: Option<f64>,
     pub hrv_trend: Option<String>,
+    /// The source of the newest HRV reading, absent with none or with a
+    /// source this build does not name.
+    pub hrv_source: Option<crate::persistence::library_sources::FfiSourceKind>,
     /// Unit: beat_per_minute.
     pub rhr: Option<f64>,
     pub rhr_trend: Option<String>,
@@ -555,6 +572,7 @@ impl From<WidgetWellnessSummary> for FfiWellnessSummary {
             form_previous_text: None,
             hrv: w.hrv,
             hrv_trend: w.hrv_trend,
+            hrv_source: None,
             rhr: w.rhr,
             rhr_trend: w.rhr_trend,
             weight: w.weight,

@@ -260,7 +260,7 @@ pub fn write_release_folder(work: &Path, dest: &Path) -> ReleaseFolder {
             RecordScope::Whole,
             engine_install(),
             Arc::new(AtomicBool::new(false)),
-            None,
+            fixed_sealing(),
         )
     })
     .expect("the engine is open");
@@ -269,7 +269,10 @@ pub fn write_release_folder(work: &Path, dest: &Path) -> ReleaseFolder {
         .expect("the backup worker answered")
         .expect("the record was written");
 
-    let record_zip = std::fs::read(&zip_path).expect("read the record zip");
+    let written = std::fs::read(zip_path.with_extension("sealed")).expect("read the sealed record");
+    let record_zip = veloqrs::persistence::seal::open(&written, secret().as_bytes())
+        .expect("open the record the writer sealed")
+        .plaintext;
     std::fs::write(dest.join(RECORD_FILE), seal_with_fixed_keys(&record_zip))
         .expect("write the record");
 

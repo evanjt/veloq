@@ -54,10 +54,14 @@ fn an_upgrade_keeps_a_session_and_a_plan_started_one_keeps_its_notes() {
 
     engine
         .start_live_strength_session(
-            &StartFrom::Plan(vec![
-                "Goblet squat 16kg 3x10".to_string(),
-                "Mobility 10 min".to_string(),
-            ]),
+            &StartFrom::Plan {
+                lines: vec![
+                    "Goblet squat 16kg 3x10".to_string(),
+                    "Mobility 10 min".to_string(),
+                ],
+                paired_event_id: None,
+                line_id: None,
+            },
             5_000,
         )
         .unwrap();

@@ -16,6 +16,8 @@ export interface Activity {
   id: string;
   name: string;
   type: ActivityType;
+  /** The UTC instant of the start, as an ISO string with a Z. */
+  start_date?: string;
   start_date_local: string;
   moving_time: number;
   elapsed_time: number;
@@ -81,6 +83,8 @@ export interface ActivityStreams {
   gap?: Float64Array;
   /** The engine's answer that an outdoor activity recorded no elevation. */
   noElevation?: boolean;
+  /** The engine's answer that the elevation is held back until it is fetched. */
+  elevationOwed?: boolean;
 }
 
 /** One lap of an activity, typed by the engine from the stored interval body. */
@@ -237,6 +241,8 @@ export interface PowerCurve {
   days?: number | undefined;
   /** `veloq` when the phone worked the curve and its models out; absent or `intervals` for the server's. */
   source?: string | undefined;
+  /** How many points were worked out on the phone from rides the server does not serve. */
+  localPoints?: number | undefined;
 }
 
 // Pace curve response (for running)
@@ -263,6 +269,8 @@ export interface PaceCurve {
   days?: number | undefined; // Number of days in the period
   /** `veloq` when the phone worked the curve and its model out; absent or `intervals` for the server's. */
   source?: string | undefined;
+  /** How many points were worked out on the phone from rides the server does not serve. */
+  localPoints?: number | undefined;
 }
 
 // Zone distribution for a time period

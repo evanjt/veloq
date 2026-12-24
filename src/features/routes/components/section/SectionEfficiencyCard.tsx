@@ -1,6 +1,7 @@
 /**
  * Heart rate at a matched pace on a section or a route: each counted effort's heart rate
- * moved to the trend's reference pace (or power), oldest to newest. The engine computes
+ * moved to the trend's reference pace (or power), oldest to newest, over the range the
+ * athlete chose, whose dates the caption states. The engine computes
  * the series and the regression in the performance read, this only plots them.
  */
 
@@ -13,14 +14,17 @@ import {
   lanesSummary,
   Sparkline,
   SPARKLINE_RANGE_WIDTH,
+  useChartColors,
   useMeasuredWidth,
   type SparklinePoint,
+  type SparklineSpan,
   type SummarySeries,
 } from '@/shared/charts';
 import { formatDecimal, formatSigned } from '@/shared/format';
-import { formatShortDate } from '@/shared/format/format';
+import { formatDateSpan, formatShortDate } from '@/shared/format/format';
 import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
 import type { TrendDirection } from '@/shared/format/trend';
+import type { ComparedBlocks } from '@/shared/format/efficiencyBlocks';
 import { efficiencyReference } from '@/shared/format/efficiencyReference';
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
 import { colors, darkColors, spacing, typography } from '@/theme';
@@ -32,12 +36,26 @@ interface SectionEfficiencyCardProps {
   /** The performance read's trend for the sport on screen, absent while it is read. */
   trend: EfficiencyTrend | null | undefined;
   isDark: boolean;
+  /** The blocks an insight card compared, marked on the chart; none draws the line plain. */
+  compared?: ComparedBlocks | undefined;
 }
 
-export function SectionEfficiencyCard({ trend, isDark }: SectionEfficiencyCardProps) {
+export function SectionEfficiencyCard({ trend, isDark, compared }: SectionEfficiencyCardProps) {
   const { t } = useTranslation();
   const { width, onLayout } = useMeasuredWidth();
   const isMetric = useMetricSystem();
+  const chartColors = useChartColors();
+  // The earlier block ends where the recent one starts, and the recent one runs to the newest effort.
+  const spans = useMemo<SparklineSpan[] | undefined>(
+    () =>
+      compared
+        ? [
+            { from: compared.baselineFrom, to: compared.recentFrom, color: chartColors.ink },
+            { from: compared.recentFrom, to: Infinity, color: chartColors.series },
+          ]
+        : undefined,
+    [compared, chartColors]
+  );
 
   const reading = useMemo(() => {
     if (!trend || trend.points.length === 0) return null;
@@ -70,6 +88,9 @@ export function SectionEfficiencyCard({ trend, isDark }: SectionEfficiencyCardPr
 
   if (!trend) return null;
 
+  // The range the athlete chose, stated by the efforts it holds.
+  const firstEffort = trend.points[0];
+  const lastEffort = trend.points[trend.points.length - 1];
   const reference = efficiencyReference(trend, isMetric);
   const interval = formatDecimal(trend.hrChangeIntervalBpm, 1);
   const tooFew = trend.effortsNeeded > 0;
@@ -127,7 +148,10 @@ export function SectionEfficiencyCard({ trend, isDark }: SectionEfficiencyCardPr
             summary={reading.summary}
             width={Math.max(0, width - SPARKLINE_RANGE_WIDTH - spacing.xs)}
             height={CHART_HEIGHT}
-            color={isDark ? darkColors.chartSeries : colors.chartSeries}
+            color={
+              compared ? chartColors.muted : isDark ? darkColors.chartSeries : colors.chartSeries
+            }
+            spans={spans}
             showRange
             invert
             showDataButton
@@ -143,6 +167,10 @@ export function SectionEfficiencyCard({ trend, isDark }: SectionEfficiencyCardPr
       <Txt role="caption" tone="secondary" testID="section-efficiency-caption">
         {t('sections.aerobicEfficiencyCaption', {
           quantity: t('insights.efficiencyTrend.quantity'),
+          dates: formatDateSpan(
+            firstEffort ? wallClockSecondsToLocalDate(firstEffort.date) : null,
+            lastEffort ? wallClockSecondsToLocalDate(lastEffort.date) : null
+          ),
         })}
       </Txt>
     </ChartCard>

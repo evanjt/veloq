@@ -17,24 +17,27 @@ interface SettingEntry {
   mirrorToAsyncStorage?: true;
   /** A legacy `.veloq` backup may carry it as a preference. */
   legacyRestorable?: true;
+  /** A linked browser may write it, so the running app follows the engine's row. */
+  writtenByLink?: true;
 }
 
 const entry = (
   key: string,
   reload: SettingReload,
-  flags: Pick<SettingEntry, 'mirrorToAsyncStorage' | 'legacyRestorable'> = {}
+  flags: Pick<SettingEntry, 'mirrorToAsyncStorage' | 'legacyRestorable' | 'writtenByLink'> = {}
 ): SettingEntry => ({ key, reload, ...flags });
 
 const legacy = { legacyRestorable: true } as const;
 const mirrored = { mirrorToAsyncStorage: true, legacyRestorable: true } as const;
+const linked = { legacyRestorable: true, writtenByLink: true } as const;
 
 export const SETTINGS_REGISTRY: readonly SettingEntry[] = [
-  entry('veloq-theme-preference', 'initialiseTheme', mirrored),
+  entry('veloq-theme-preference', 'initialiseTheme', { ...mirrored, writtenByLink: true }),
   entry('veloq-language-preference', 'initialiseLanguage', mirrored),
   entry('veloq-language-follows-system-checked', 'initialiseLanguage'),
-  entry('veloq-unit-preference', 'initialiseUnitPreference', legacy),
+  entry('veloq-unit-preference', 'initialiseUnitPreference', linked),
   entry('veloq-device-unit-system', 'initialiseUnitPreference'),
-  entry('veloq-primary-sport', 'initialiseSportPreference', legacy),
+  entry('veloq-primary-sport', 'initialiseSportPreference', linked),
   entry('veloq-wellness-smoothing', 'signal'),
   entry('veloq-map-preferences', 'reloadMapPreferences', legacy),
   entry('veloq-route-settings', 'initialiseRouteSettings', legacy),
@@ -94,3 +97,6 @@ export const MIRRORED_PREFERENCE_KEYS = keysWhere('mirrorToAsyncStorage');
  * rows either: each id converts to its own unplaced record below.
  */
 export const LEGACY_PREFERENCE_KEYS = keysWhere('legacyRestorable');
+
+/** The settings a linked browser can write, each with the reload that makes the app show it. */
+export const LINK_WRITABLE_SETTINGS = SETTINGS_REGISTRY.filter((e) => e.writtenByLink);

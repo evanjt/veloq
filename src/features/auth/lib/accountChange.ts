@@ -137,12 +137,11 @@ export function accountChangeAction(
 export function confirmAccountChange(): Promise<boolean> {
   const t = i18n.t.bind(i18n);
 
-  const title = t('alerts.accountChangeTitle', {
-    defaultValue: 'Different account detected',
+  const title = t('alerts.demoLibraryTitle', {
+    defaultValue: 'Your library is on this phone',
   });
   const body = t('alerts.accountChangeUnknownDemoMessage', {
-    defaultValue:
-      'This device holds a library from another account. Continuing to demo mode will permanently delete it. To keep it, go back and sign in to that account first.',
+    defaultValue: 'Demo mode permanently deletes it. To keep it, go back and open it first.',
   });
   const deleted = wipeListText('deleted', t);
   const continueLabel = t('alerts.accountChangeContinue', {

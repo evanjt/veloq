@@ -2,8 +2,7 @@ import { EOX_S2CLOUDLESS_TEMPLATE } from '@/features/maps/lib/eoxTemplate';
 import type { SatelliteSourceId } from '@/features/maps/components/mapStyles';
 
 /** Every source the map draws from: the base map's three, each satellite source and terrain. */
-export type MapSourceId =
-  'openstreetmap' | 'openmaptiles' | 'openfreemap' | SatelliteSourceId | 'terrain';
+type MapSourceId = 'openstreetmap' | 'openmaptiles' | 'openfreemap' | SatelliteSourceId | 'terrain';
 
 interface MapSourceCredit {
   /** The source as the licences screen names it. */
@@ -23,7 +22,7 @@ interface MapSourceCredit {
  * unsuffixed layer is the 2016 edition, and a later edition names its year as
  * `s2cloudless-YYYY`.
  */
-export function eoxDataYear(tilesUrl: string): string {
+function eoxDataYear(tilesUrl: string): string {
   const match = /\/s2cloudless(?:-(\d{4}))?_\d+\//.exec(tilesUrl);
   if (!match) throw new Error(`No Sentinel-2 cloudless layer in ${tilesUrl}`);
   return match[1] ?? '2016';
@@ -247,7 +246,7 @@ export const MAP_SOURCE_CREDITS: Record<MapSourceId, MapSourceCredit> = {
     licence: 'dl-de/by-2.0',
     url: 'https://www.govdata.de/dl-de/by-2-0',
     fullText:
-      'Aerial imagery of Rhineland-Palatinate. © GeoBasis-DE / LVermGeoRP, Digitale Orthophotos 20 cm, dl-de/by-2-0, http://www.lvermgeo.rlp.de.',
+      'Aerial imagery of Rhineland-Palatinate. © GeoBasis-DE / LVermGeoRP, Digitale Orthophotos 20 cm, dl-de/by-2-0, https://lvermgeo.rlp.de.',
   },
   'saxony-anhalt': {
     name: 'LVermGeo ST DOP20',

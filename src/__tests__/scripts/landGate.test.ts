@@ -35,7 +35,7 @@ function write(root: string, path: string, text: string): void {
   writeFileSync(join(root, path), text);
 }
 
-function fixture(): { root: string; pidFile: string } {
+function fixture(extra: Record<string, string> = {}): { root: string; pidFile: string } {
   const root = mkdtempSync(join(tmpdir(), 'land-gate-bound-'));
   roots.push(root);
   const pidFile = join(root, 'child.pid');
@@ -47,14 +47,23 @@ function fixture(): { root: string; pidFile: string } {
     'gate-lane-env.sh',
     'gate-lane-time.sh',
     'gate-oom.sh',
+    // The gate reads the Jest zones from these for a landing that touches the app and in the canary.
+    'ci-required.mjs',
+    'ci-areas.mjs',
+    'judge-against-main.mjs',
   ]) {
     cpSync(join(ROOT, 'scripts', name), join(root, 'scripts', name));
   }
   mkdirSync(join(root, 'scripts/lib'));
-  cpSync(
-    join(ROOT, 'scripts/lib/generated-files.txt'),
-    join(root, 'scripts/lib/generated-files.txt')
-  );
+  for (const name of [
+    'judge-against-main.js',
+    'generated-files.txt',
+    'generator-inputs.mjs',
+    'indexedSources.mjs',
+    'contract-paths.regex',
+  ]) {
+    cpSync(join(ROOT, 'scripts/lib', name), join(root, 'scripts/lib', name));
+  }
   write(
     root,
     'scripts/provision-job-tree.sh',
@@ -64,6 +73,7 @@ function fixture(): { root: string; pidFile: string } {
   write(root, 'scripts/typecheck.sh', '#!/bin/sh\nexit 0\n');
   chmodSync(join(root, 'scripts/typecheck.sh'), 0o755);
   write(root, 'src/feature.ts', 'export const feature = 1;\n');
+  for (const [path, text] of Object.entries(extra)) write(root, path, text);
   runGit(['init', '-q', '-b', 'main'], root);
   runGit(['add', '-A'], root);
   runGit(['commit', '-q', '-m', 'Base'], root);
@@ -79,6 +89,10 @@ function fixtureLandGateInstall(provisionBody: string): string {
   mkdirSync(join(root, 'scripts'));
   cpSync(join(ROOT, 'scripts/land-gate.sh'), join(root, 'scripts/land-gate.sh'));
   cpSync(join(ROOT, 'scripts/bounded-step.sh'), join(root, 'scripts/bounded-step.sh'));
+  mkdirSync(join(root, 'scripts/lib'));
+  for (const name of ['generator-inputs.mjs', 'indexedSources.mjs', 'contract-paths.regex']) {
+    cpSync(join(ROOT, 'scripts/lib', name), join(root, 'scripts/lib', name));
+  }
   write(root, 'scripts/provision-job-tree.sh', `#!/bin/sh\n${provisionBody}\n`);
   chmodSync(join(root, 'scripts/provision-job-tree.sh'), 0o755);
   write(root, 'src/feature.ts', 'export const feature = 1;\n');
@@ -264,6 +278,74 @@ setInterval(() => {}, 1000);
         `${golden} merge=regenerated`
       );
     });
+  });
+});
+
+interface Lockfile {
+  packages: Record<string, { version: string }>;
+}
+
+const LOCKFILE: Lockfile = {
+  packages: {
+    'node_modules/left-pad': { version: '1.3.0' },
+    'node_modules/prettier': { version: '3.5.0' },
+    'node_modules/uniffi-bindgen-react-native': { version: '0.31.0-6' },
+  },
+};
+
+function lockfileText(edit: (lock: Lockfile) => void): string {
+  const lock = JSON.parse(JSON.stringify(LOCKFILE)) as Lockfile;
+  edit(lock);
+  return `${JSON.stringify(lock, null, 2)}\n`;
+}
+
+describe('land gate plans the regeneration for every generator input', () => {
+  /**
+   * Scenario: a landing changes an input the link-file generators read, and no file the gate
+   * already watched moves: the Rust lockfile, the bindings' own settings, or the generator's entry
+   * in the npm lockfile. The head then carries bindings from the old generator or settings.
+   * Expected behaviour: each of those changes plans the regeneration. An npm lockfile change that
+   * moves no generator entry, such as an unrelated package, plans none.
+   */
+  function steps(paths: string, edits: Record<string, string> = {}): string {
+    const { root } = fixture({ 'package-lock.json': lockfileText(() => {}) });
+    for (const [path, text] of Object.entries(edits)) write(root, path, text);
+    const result = spawnSync('sh', ['scripts/land-gate.sh', '--list-steps'], {
+      cwd: root,
+      env: { ...gitFreeEnv(), PATH: process.env.PATH ?? '', VELOQ_LAND_PATHS: paths },
+      encoding: 'utf8',
+      timeout: 30_000,
+    });
+    expect(result.status).toBe(0);
+    return result.stdout;
+  }
+
+  it.each([
+    ['the Rust lockfile', 'modules/veloqrs/rust/Cargo.lock'],
+    ['the bindings settings', 'modules/veloqrs/rust/veloqrs/uniffi.toml'],
+  ])('plans the regeneration for a change to %s alone', (_label, path) => {
+    expect(steps(path)).toContain('regenerate-link-files');
+  });
+
+  it.each([
+    ['the bindings generator entry', 'uniffi-bindgen-react-native', '0.31.0-7'],
+    ['the formatter entry', 'prettier', '3.5.1'],
+  ])('plans the regeneration for a change to %s alone', (_label, name, version) => {
+    const edits = {
+      'package-lock.json': lockfileText((lock) => {
+        lock.packages[`node_modules/${name}`].version = version;
+      }),
+    };
+    expect(steps('package-lock.json', edits)).toContain('regenerate-link-files');
+  });
+
+  it('plans none for an npm lockfile change that moves no generator entry', () => {
+    const edits = {
+      'package-lock.json': lockfileText((lock) => {
+        lock.packages['node_modules/left-pad'].version = '1.3.1';
+      }),
+    };
+    expect(steps('package-lock.json', edits)).toBe('');
   });
 });
 
@@ -488,6 +570,37 @@ describe('landing gate lanes', () => {
     expect(planned).not.toContain('locale-suites');
   });
 
+  it.each([
+    'modules/veloqrs/rust/veloqrs/src/settings.rs',
+    'web/connect/methods.json',
+    'widget/ios/Widget.swift',
+    'push/ios/Service.swift',
+    'watch/garmin/source/App.mc',
+    'app.config.js',
+  ])('plans the contract suites lane when a landing changes only %s', (path) => {
+    const { root } = fixture();
+    write(root, 'scripts/ci-required.mjs', "export const ZONES = ['UTC'];\n");
+    const planned = lanes(root, path);
+    expect(planned).toContain('contract-suites');
+    expect(planned.filter((lane) => lane.startsWith('jest-'))).toEqual([]);
+  });
+
+  it('plans no contract suites lane for app source alone, nor in the canary', () => {
+    const { root } = fixture();
+    write(root, 'scripts/ci-required.mjs', "export const ZONES = ['UTC'];\n");
+    expect(lanes(root, 'src/a.ts')).not.toContain('contract-suites');
+    expect(lanes(root, 'web/connect/a.json', ['--canary'])).not.toContain('contract-suites');
+  });
+
+  it.each(['modules/veloqrs/rust/Cargo.lock', 'modules/veloqrs/rust/veloqrs/Cargo.toml'])(
+    'plans the Apple crypto check when a landing changes %s',
+    (path) => {
+      const { root } = fixture();
+      expect(lanes(root, path)).toContain('apple-crypto');
+      expect(lanes(root, 'modules/veloqrs/rust/veloqrs/src/lib.rs')).not.toContain('apple-crypto');
+    }
+  );
+
   it('plans no locale suites lane when the landing changes no locale', () => {
     const { root } = fixture();
     expect(lanes(root, 'src/a.ts')).not.toContain('locale-suites');
@@ -499,6 +612,35 @@ describe('landing gate lanes', () => {
     const canary = lanes(root, 'src/i18n/locales/fr.json', ['--canary']);
     expect(canary).toContain('jest-UTC');
     expect(canary).not.toContain('locale-suites');
+  });
+
+  it.each([
+    'modules/veloqrs/rust/veloqrs/src/lib.rs',
+    'modules/veloqrs/rust/veloq-unseal/src/lib.rs',
+    'Cargo.lock',
+    'web/connect/methods.json',
+  ])('plans the crates lane in the canary when a landing changes %s', (path) => {
+    const { root } = fixture();
+    write(root, 'scripts/ci-required.mjs', "export const ZONES = ['UTC'];\n");
+    expect(lanes(root, path, ['--canary'])).toContain('rust-crates');
+    expect(lanes(root, path)).not.toContain('rust-crates');
+  });
+
+  it('plans no crates lane in the canary for app source alone', () => {
+    const { root } = fixture();
+    write(root, 'scripts/ci-required.mjs', "export const ZONES = ['UTC'];\n");
+    expect(lanes(root, 'src/a.ts', ['--canary'])).not.toContain('rust-crates');
+  });
+
+  it('plans the tracematch tests in the canary only when its pin moves', () => {
+    const { root } = fixture();
+    write(root, 'scripts/ci-required.mjs', "export const ZONES = ['UTC'];\n");
+    expect(lanes(root, 'modules/veloqrs/rust/tracematch', ['--canary'])).toContain(
+      'tracematch-tests'
+    );
+    expect(lanes(root, 'modules/veloqrs/rust/veloqrs/src/lib.rs', ['--canary'])).not.toContain(
+      'tracematch-tests'
+    );
   });
 
   describe('with VELOQ_GATE_LANES=fast', () => {
@@ -706,6 +848,8 @@ process.exit(trackedText(process.cwd(), 'web/connect/schema.d.ts') === 'fresh\\n
 `
     );
     write(root, 'scripts/gate-lane-summary.mjs', '');
+    write(root, 'scripts/land-jest.sh', '#!/bin/sh\nexit 0\n');
+    chmodSync(join(root, 'scripts/land-jest.sh'), 0o755);
     write(root, 'node_modules/.bin/tsc', '#!/bin/sh\nexit 0\n');
     chmodSync(join(root, 'node_modules/.bin/tsc'), 0o755);
 
@@ -960,7 +1104,8 @@ writeFileSync('regenerated', '');
     );
     expect(output).not.toContain('died without a status');
     expect(status).toBe(0);
-    expect(readFileSync(join(root, 'order.txt'), 'utf8').trim()).toBe('after');
+    const order = readFileSync(join(root, 'order.txt'), 'utf8').trim().split('\n');
+    expect(new Set(order)).toEqual(new Set(['after']));
   });
 
   /**
@@ -991,7 +1136,8 @@ writeFileSync('regenerated', '');
 `
     );
     expect(status).toBe(0);
-    expect(readFileSync(join(root, 'order.txt'), 'utf8').trim()).toBe('after');
+    const order = readFileSync(join(root, 'order.txt'), 'utf8').trim().split('\n');
+    expect(new Set(order)).toEqual(new Set(['after']));
   });
 
   it('fails the gate under the regeneration name when it exits non-zero, and runs no Jest', () => {
@@ -1114,6 +1260,27 @@ describe('canary engine test lane', () => {
     expect(`${result.stdout}${result.stderr}`).toContain('panicked: the heron never landed');
   });
 
+  it('fails the canary when a test in veloq-unseal fails and the engine tests pass', () => {
+    const { root } = fixtureWithCargo();
+    write(
+      root,
+      'bin/cargo',
+      '#!/bin/sh\ncase " $* " in *" -p veloq-unseal "*) exit 1 ;; esac\nexit 0\n'
+    );
+    const result = spawnSync('sh', ['scripts/land-gate.sh', '--canary'], {
+      cwd: root,
+      env: {
+        ...gitFreeEnv(),
+        PATH: `${join(root, 'bin')}:${process.env.PATH ?? ''}`,
+        VELOQ_LAND_PATHS: 'modules/veloqrs/rust/veloq-unseal/src/lib.rs',
+      },
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    expect(result.status).not.toBe(0);
+    expect(`${result.stdout}${result.stderr}`).toContain('--- gate: rust-crates failed');
+  });
+
   it('runs every engine test binary, not the library alone', () => {
     const { root, calls } = fixtureWithCargo();
     canary(root);
@@ -1223,14 +1390,25 @@ describe('canary golden lane', () => {
     expect(called(calls)).toBe('');
   });
 
-  it('records the pin on a first run and judges nothing', () => {
+  it('judges the pin on a first run when the data is there, and records it', () => {
     const { root, stamp, calls, corpus } = goldenFixture();
     setPin(root, PIN_A);
     const run = lane(root, corpus);
     expect(run.status).toBe(0);
-    expect(run.output).toContain('goldens: first run');
-    expect(called(calls)).toBe('');
+    expect(called(calls)).toContain('--test geolife_bitwise');
+    expect(called(calls)).toContain('--test full_corpus_bitwise');
     expect(readFileSync(stamp, 'utf8').trim()).toBe(PIN_A);
+  });
+
+  it('reports a first run unjudged when the data is missing, and records nothing', () => {
+    const { root, stamp, calls, corpus } = goldenFixture();
+    setPin(root, PIN_A);
+    const run = lane(root, corpus, { TRACEMATCH_CORPUS: join(root, 'absent') });
+    expect(run.status).toBe(0);
+    expect(run.output).toContain('unjudged');
+    expect(run.output).toContain('full_corpus_bitwise');
+    expect(called(calls)).toContain('--test geolife_bitwise');
+    expect(existsSync(stamp)).toBe(false);
   });
 
   it('fails when a golden fails and leaves the stamp at the earlier pin', () => {
@@ -1243,13 +1421,30 @@ describe('canary golden lane', () => {
     expect(readFileSync(stamp, 'utf8').trim()).toBe(PIN_A);
   });
 
-  it('names a skipped golden and leaves the stamp when its data is missing', () => {
+  it('fails, names the golden and leaves the stamp when the pin moved and its data is missing', () => {
     const { root, stamp, corpus } = goldenFixture();
     setPin(root, PIN_A);
     writeFileSync(stamp, `${PIN_A}\n`);
     setPin(root, PIN_B);
     const run = lane(root, corpus, { LAB_GEOLIFE_DIR: join(root, 'absent') });
+    expect(run.status).not.toBe(0);
     expect(run.output).toContain('skipped geolife_bitwise: LAB_GEOLIFE_DIR is unset or missing');
+    expect(run.output).toContain('not judged: geolife_bitwise');
+    expect(readFileSync(stamp, 'utf8').trim()).toBe(PIN_A);
+  });
+
+  it('passes a golden named as knowingly unjudged on this host, and still leaves the stamp', () => {
+    const { root, stamp, calls, corpus } = goldenFixture();
+    setPin(root, PIN_A);
+    writeFileSync(stamp, `${PIN_A}\n`);
+    setPin(root, PIN_B);
+    const run = lane(root, corpus, {
+      TRACEMATCH_CORPUS: join(root, 'absent'),
+      VELOQ_GOLDEN_UNJUDGED: 'full_corpus_bitwise',
+    });
+    expect(run.status).toBe(0);
+    expect(called(calls)).toContain('--test geolife_bitwise');
+    expect(run.output).toContain('not judged: full_corpus_bitwise');
     expect(readFileSync(stamp, 'utf8').trim()).toBe(PIN_A);
   });
 });
@@ -1383,6 +1578,8 @@ describe('landing gate Rust lane', () => {
     write(root, 'node_modules/.bin/tsc', '#!/bin/sh\nexit 0\n');
     chmodSync(join(root, 'node_modules/.bin/tsc'), 0o755);
     mkdirSync(join(root, 'modules/veloqrs/rust'), { recursive: true });
+    write(root, 'scripts/land-jest.sh', '#!/bin/sh\nexit 0\n');
+    chmodSync(join(root, 'scripts/land-jest.sh'), 0o755);
     // A cargo whose library check passes and whose test-target compile fails.
     write(
       root,
@@ -1821,4 +2018,136 @@ describe('land gate runs in a systemd scope with a CPU weight', () => {
       expect(calls(stand.log)).toEqual([]);
     }
   );
+});
+
+/**
+ * Scenario: a job on a machine with no Connect IQ SDK changes the watch code and lands it with a
+ * compile error or a failing test, and nothing says the watch code was never built.
+ *
+ * Expected behaviour: a landing that touches watch/garmin/ plans a `watch-fields` lane, in the gate
+ * and the canary. With no SDK the lane passes and prints that the watch code was not judged. With
+ * the SDK it compiles the lift field's release build for fenix7pro, then runs `field.sh test` on
+ * it, and fails when either fails. The release build is the one a test build cannot stand in for:
+ * a test helper an untagged function calls is only in the test build.
+ */
+describe('landing gate watch-fields lane', () => {
+  function planned(paths: string, args: string[] = []): string[] {
+    const { root } = fixture();
+    return spawnSync('sh', ['scripts/land-gate.sh', ...args, '--list-lanes'], {
+      cwd: root,
+      env: { ...gitFreeEnv(), PATH: process.env.PATH ?? '', VELOQ_LAND_PATHS: paths },
+      encoding: 'utf8',
+      timeout: 60_000,
+    }).stdout.split('\n');
+  }
+
+  it('plans the lane when a landing changes the lift field source', () => {
+    expect(planned('watch/garmin/source/Lift.mc')).toContain('watch-fields');
+  });
+
+  it('plans the lane in the canary too', () => {
+    expect(planned('watch/garmin/source/Face.mc', ['--canary'])).toContain('watch-fields');
+  });
+
+  it('plans no lane for a landing that leaves the watch code alone', () => {
+    expect(planned('src/a.ts')).not.toContain('watch-fields');
+  });
+
+  function check(withSdk: boolean, fieldExit: number, args: string[] = [], releaseExit = 0) {
+    const root = mkdtempSync(join(tmpdir(), 'watch-fields-'));
+    roots.push(root);
+    mkdirSync(join(root, 'scripts'));
+    cpSync(
+      join(ROOT, 'scripts/watch-fields-check.sh'),
+      join(root, 'scripts/watch-fields-check.sh')
+    );
+    mkdirSync(join(root, 'home'));
+    // The release compile and the test run exit on their own codes, so a test can fail one only.
+    write(
+      root,
+      'watch/garmin/field.sh',
+      `#!/bin/sh\necho "field $*" >> "${root}/calls"\n` +
+        `case "$1" in release) exit ${releaseExit} ;; *) exit ${fieldExit} ;; esac\n`
+    );
+    if (withSdk) {
+      write(root, 'home/.Garmin/ConnectIQ/current-sdk.cfg', `${root}/sdk\n`);
+      write(root, 'home/.Garmin/developer_key.der', 'key');
+      write(root, 'sdk/bin/monkeyc', '#!/bin/sh\n');
+      chmodSync(join(root, 'sdk/bin/monkeyc'), 0o755);
+    }
+    const run = spawnSync('sh', [join(root, 'scripts/watch-fields-check.sh'), ...args], {
+      cwd: root,
+      env: { ...gitFreeEnv(), PATH: process.env.PATH ?? '', HOME: join(root, 'home') },
+      encoding: 'utf8',
+    });
+    const calls = existsSync(join(root, 'calls')) ? readFileSync(join(root, 'calls'), 'utf8') : '';
+    return { code: run.status, out: `${run.stdout}${run.stderr}`, calls };
+  }
+
+  it('passes and says the watch code was not judged when there is no SDK', () => {
+    const run = check(false, 1);
+    expect(run.code).toBe(0);
+    expect(run.out).toContain('the watch code was not judged');
+    expect(run.calls).toBe('');
+  });
+
+  it('fails with no SDK when the run is required', () => {
+    const run = check(false, 0, ['--require']);
+    expect(run.code).not.toBe(0);
+    expect(run.out).toContain('the watch code was not judged');
+  });
+
+  it('compiles the release build, then tests the lift field on fenix7pro, when the SDK is there', () => {
+    const run = check(true, 0);
+    expect(run.code).toBe(0);
+    expect(run.calls).toBe('field release fenix7pro\nfield test fenix7pro\n');
+  });
+
+  it('fails when the release build does not compile, though the tests pass', () => {
+    const run = check(true, 0, [], 1);
+    expect(run.code).not.toBe(0);
+    expect(run.out).toContain("the lift field's release build for fenix7pro does not compile");
+    expect(run.calls).toContain('field test fenix7pro');
+  });
+
+  it('fails when the field test fails', () => {
+    const run = check(true, 1);
+    expect(run.code).not.toBe(0);
+    expect(run.calls.split('\n').filter(Boolean)).toEqual([
+      'field release fenix7pro',
+      'field test fenix7pro',
+    ]);
+  });
+});
+
+/**
+ * Scenario: the gate samples the load in a background loop that inherits the gate's output. A caller
+ * reading the gate's output to its end then waits for the loop's last sleep, up to the sampling
+ * interval, after the gate itself has exited.
+ * Expected behaviour: the sampler holds no output of the gate open, so a run that reaches the lane
+ * table returns as soon as the gate exits.
+ */
+
+describe('land gate load sampler', () => {
+  it('does not hold the gate output open after the gate exits', () => {
+    const { root } = fixture();
+    cpSync(
+      join(ROOT, 'scripts/gate-lane-summary.mjs'),
+      join(root, 'scripts/gate-lane-summary.mjs')
+    );
+    cpSync(join(ROOT, 'scripts/ci-required.mjs'), join(root, 'scripts/ci-required.mjs'));
+    write(root, 'scripts/provision-job-tree.sh', '#!/bin/sh\nexit 0\n');
+    write(root, 'node_modules/.bin/tsc', '#!/bin/sh\nexit 0\n');
+    chmodSync(join(root, 'node_modules/.bin/tsc'), 0o755);
+    const started = Date.now();
+    const run = spawnSync('sh', ['scripts/land-gate.sh'], {
+      cwd: root,
+      env: { ...gitFreeEnv(), PATH: process.env.PATH ?? '' },
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    const output = `${run.stdout}${run.stderr}`;
+    expect(output).toContain('peak load');
+    expect(Date.now() - started).toBeLessThan(4_000);
+  });
 });

@@ -156,6 +156,7 @@ const totalsFitnessCalendarRead = (count: number, hours: number) => ({
   totalDuration: hours * 3600,
   totalDistance: count * 10_000,
   totalTss: count * 50,
+  loadlessCount: 0,
 });
 
 const engineFitnessCalendarRead = {

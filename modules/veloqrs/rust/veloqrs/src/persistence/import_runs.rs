@@ -13,7 +13,7 @@
 //! digest alone says whether a file is known.
 
 use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 /// Where an import came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,6 +147,138 @@ impl Outcome {
     }
 }
 
+/// Why a file did not become a ride. The import records the token, and every
+/// screen words it in the athlete's language.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, uniffi::Enum,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiImportReason {
+    /// A FIT whose file type is not an activity: a course, a workout, a
+    /// monitoring file.
+    NotActivity,
+    /// A GPX or TCX with no timed recording: a planned route or a course.
+    Route,
+    /// The file's bytes are not the ones its scan read.
+    ChangedSinceScan,
+    /// Reading the file ended the app twice, so it is not read again.
+    LeftOut,
+    /// The file's bytes could not be read out of the collection.
+    Unreadable,
+    /// The file was read and did not decode.
+    DidNotDecode,
+    /// The file decoded and the library would not store it.
+    NotStored,
+    /// The file is in an archive under a password the import cannot take.
+    Encrypted,
+    /// The file, or the archive holding it, is past what the import reads.
+    TooLarge,
+    /// The archive stores the file in a way the import does not read.
+    UnsupportedFormat,
+}
+
+impl FfiImportReason {
+    pub const ALL: [Self; 10] = [
+        Self::NotActivity,
+        Self::Route,
+        Self::ChangedSinceScan,
+        Self::LeftOut,
+        Self::Unreadable,
+        Self::DidNotDecode,
+        Self::NotStored,
+        Self::Encrypted,
+        Self::TooLarge,
+        Self::UnsupportedFormat,
+    ];
+
+    /// The stored token.
+    pub fn token(self) -> &'static str {
+        match self {
+            Self::NotActivity => "not_activity",
+            Self::Route => "route",
+            Self::ChangedSinceScan => "changed_since_scan",
+            Self::LeftOut => "left_out",
+            Self::Unreadable => "unreadable",
+            Self::DidNotDecode => "did_not_decode",
+            Self::NotStored => "not_stored",
+            Self::Encrypted => "encrypted",
+            Self::TooLarge => "too_large",
+            Self::UnsupportedFormat => "unsupported_format",
+        }
+    }
+
+    pub fn from_token(token: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|reason| reason.token() == token)
+    }
+}
+
+/// Why one file was refused: its reason, and what the failure itself said
+/// when it said more than the reason does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    pub reason: FfiImportReason,
+    /// The failure's own words, kept for a report and never shown as the
+    /// reason.
+    pub detail: Option<String>,
+}
+
+impl Refusal {
+    /// A refusal the reason says all of.
+    pub fn of(reason: FfiImportReason) -> Self {
+        Self {
+            reason,
+            detail: None,
+        }
+    }
+
+    /// The refusal for a file the walk could not read: its cause as the
+    /// reason, and the failure's words kept as detail only when the cause says
+    /// less than they do.
+    pub fn of_failure(failure: veloq_import::walk::Failure) -> Self {
+        use veloq_import::walk::Cause;
+        match failure.cause {
+            Cause::Encrypted => Self::of(FfiImportReason::Encrypted),
+            Cause::TooLarge => Self::of(FfiImportReason::TooLarge),
+            Cause::UnsupportedFormat => {
+                Self::with(FfiImportReason::UnsupportedFormat, failure.detail)
+            }
+            Cause::Other => Self::with(FfiImportReason::Unreadable, failure.detail),
+        }
+    }
+
+    /// A refusal with the failure's own words.
+    pub fn with(reason: FfiImportReason, detail: impl Into<String>) -> Self {
+        Self {
+            reason,
+            detail: Some(detail.into()),
+        }
+    }
+
+    /// The refusal a row holds as its `reason_kind` and `reason` columns. A
+    /// token this build does not know, or a detail with no token, reads as
+    /// unreadable, so no refused file is listed with no reason.
+    pub(crate) fn from_columns(kind: Option<String>, detail: Option<String>) -> Option<Self> {
+        match kind.as_deref().map(FfiImportReason::from_token) {
+            Some(Some(reason)) => Some(Self { reason, detail }),
+            Some(None) => Some(Self {
+                reason: FfiImportReason::Unreadable,
+                detail,
+            }),
+            None => detail.map(|detail| Self::with(FfiImportReason::Unreadable, detail)),
+        }
+    }
+
+    /// The `reason_kind` column of `refusal`.
+    fn kind_of(refusal: Option<&Self>) -> Option<&'static str> {
+        refusal.map(|refusal| refusal.reason.token())
+    }
+
+    /// The `reason` column of `refusal`.
+    fn detail_of(refusal: Option<&Self>) -> Option<&str> {
+        refusal.and_then(|refusal| refusal.detail.as_deref())
+    }
+}
+
 /// A run's count of entries per outcome. Each entry is counted once.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Counts {
@@ -157,6 +289,9 @@ pub struct Counts {
     pub not_activity: u32,
     pub unsupported: u32,
     pub unreadable: u32,
+    /// Entries whose bytes an earlier entry of the run held, which have no
+    /// outcome of their own.
+    pub copies: u32,
 }
 
 impl Counts {
@@ -169,6 +304,7 @@ impl Counts {
             + self.not_activity
             + self.unsupported
             + self.unreadable
+            + self.copies
     }
 }
 
@@ -194,9 +330,13 @@ pub struct Run {
     pub counts: Counts,
     pub started_at: i64,
     pub ended_at: Option<i64>,
-    /// The days of wellness the collection's export files hold, as its scan
-    /// counted them or its import stored them.
+    /// The days of wellness the run stored from the collection's export files.
     pub wellness_days: u32,
+    /// The days of wellness the collection's export files held when the run
+    /// last read them, by its scan or its import.
+    pub wellness_found: u32,
+    /// Whether that read stopped before the end of the export files.
+    pub wellness_unread: bool,
 }
 
 /// What a file said about its ride, kept beside its digest.
@@ -226,10 +366,13 @@ pub struct EntryRecord {
     pub outcome: Outcome,
     /// The row it stored or linked to.
     pub activity_id: Option<String>,
-    pub reason: Option<String>,
+    pub reason: Option<Refusal>,
     pub facts: FileFacts,
     /// The held rows a ride stored beside them could also be.
     pub rivals: Vec<String>,
+    /// The entry of the run that first held the same bytes, when this one is
+    /// a copy of it. A copy is recorded with no outcome and counted as a copy.
+    pub copy_of: Option<u64>,
 }
 
 /// An entry of a run as a list of them reads it.
@@ -240,7 +383,7 @@ pub struct ListedEntry {
     pub sha256: Option<String>,
     pub outcome: Option<Outcome>,
     pub activity_id: Option<String>,
-    pub reason: Option<String>,
+    pub reason: Option<Refusal>,
 }
 
 /// A file the library has read, by its digest.
@@ -249,7 +392,7 @@ pub struct Seen {
     pub sha256: String,
     pub outcome: String,
     pub activity_id: Option<String>,
-    pub reason: Option<String>,
+    pub reason: Option<Refusal>,
     pub facts: FileFacts,
     pub run_id: Option<i64>,
     pub seen_at: i64,
@@ -261,7 +404,12 @@ fn count(value: i64) -> u32 {
 
 const RUN_COLUMNS: &str = "id, origin, label, collection_digest, state, halt_reason, \
      total_entries, next_entry, stored, ambiguous, linked, held, not_activity, unsupported, \
-     unreadable, started_at, ended_at, path, scanned_at IS NOT NULL, wellness_days";
+     unreadable, started_at, ended_at, path, scanned_at IS NOT NULL, wellness_days, \
+     wellness_found, wellness_unread, copies";
+
+/// The columns `RUN_COLUMNS` names, so a read that selects more after them
+/// finds its own.
+const RUN_COLUMN_COUNT: usize = 23;
 
 fn run_of(row: &rusqlite::Row<'_>) -> SqlResult<Run> {
     let state: String = row.get(4)?;
@@ -282,12 +430,15 @@ fn run_of(row: &rusqlite::Row<'_>) -> SqlResult<Run> {
             not_activity: count(row.get(12)?),
             unsupported: count(row.get(13)?),
             unreadable: count(row.get(14)?),
+            copies: count(row.get(22)?),
         },
         started_at: row.get(15)?,
         ended_at: row.get(16)?,
         path: row.get(17)?,
         scanned: row.get(18)?,
         wellness_days: count(row.get(19)?),
+        wellness_found: count(row.get(20)?),
+        wellness_unread: row.get(21)?,
     })
 }
 
@@ -344,13 +495,15 @@ pub fn record_entry(
     now: i64,
 ) -> SqlResult<()> {
     // An entry a scan recorded keeps its class and what the scan read of it.
+    let outcome = entry.copy_of.is_none().then(|| entry.outcome.token());
     conn.prepare_cached(
         "INSERT INTO import_entries
-             (run_id, idx, path, size, sha256, outcome, reason, rivals)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             (run_id, idx, path, size, sha256, outcome, reason_kind, reason, rivals, copy_of)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
          ON CONFLICT (run_id, idx) DO UPDATE SET
              path = excluded.path, size = excluded.size, sha256 = excluded.sha256,
-             outcome = excluded.outcome, reason = excluded.reason,
+             outcome = excluded.outcome, reason_kind = excluded.reason_kind,
+             reason = excluded.reason, copy_of = excluded.copy_of,
              rivals = CASE WHEN excluded.outcome IN ('stored', 'ambiguous')
                            THEN excluded.rivals ELSE import_entries.rivals END",
     )?
@@ -360,15 +513,20 @@ pub fn record_entry(
         entry.path,
         entry.size.map(signed),
         entry.sha256,
-        entry.outcome.token(),
-        entry.reason,
+        outcome,
+        Refusal::kind_of(entry.reason.as_ref()),
+        Refusal::detail_of(entry.reason.as_ref()),
         joined(&entry.rivals),
+        entry.copy_of.map(signed),
     ])?;
-    if let Some(sha256) = &entry.sha256 {
+    if let Some(sha256) = &entry.sha256
+        && entry.copy_of.is_none()
+    {
         note_seen(conn, run_id, sha256, entry, now)?;
     }
-    // The column is the outcome's own token, one of a fixed set.
-    let column = entry.outcome.token();
+    // The column is the outcome's own token, one of a fixed set, or the
+    // run's count of copies.
+    let column = outcome.unwrap_or("copies");
     conn.execute(
         &format!(
             "UPDATE import_runs SET {column} = {column} + 1, next_entry = ?2,
@@ -406,6 +564,7 @@ fn note_seen(
          elapsed_s = coalesce(excluded.elapsed_s, elapsed_s),
          device_serial = coalesce(excluded.device_serial, device_serial),
          created_unix = coalesce(excluded.created_unix, created_unix),
+         reason_kind = excluded.reason_kind,
          reason = excluded.reason,
          run_id = excluded.run_id,
          seen_at = excluded.seen_at"
@@ -413,8 +572,8 @@ fn note_seen(
     conn.prepare_cached(&format!(
         "INSERT INTO import_seen
              (sha256, outcome, activity_id, file_type, start_utc, start_local, sport,
-              elapsed_s, device_serial, created_unix, reason, run_id, seen_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+              elapsed_s, device_serial, created_unix, reason_kind, reason, run_id, seen_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
          ON CONFLICT (sha256) DO UPDATE SET {refresh}"
     ))?
     .execute(params![
@@ -428,7 +587,8 @@ fn note_seen(
         facts.elapsed_s,
         facts.device_serial.map(signed),
         facts.created_unix,
-        entry.reason,
+        Refusal::kind_of(entry.reason.as_ref()),
+        Refusal::detail_of(entry.reason.as_ref()),
         run_id,
         now,
     ])?;
@@ -555,14 +715,28 @@ pub fn left_running(conn: &Connection) -> SqlResult<Option<(Run, Origin)>> {
     Ok(run.and_then(|run| Origin::from_token(&run.origin).map(|origin| (run, origin))))
 }
 
-/// The digests of the files run `run_id`'s scan has read, so a resumed scan
-/// still classes a repeated file as held.
-pub fn scanned_digests(conn: &Connection, run_id: i64) -> SqlResult<HashSet<String>> {
+/// The entry of run `run_id` that first held each file it has read, with the
+/// class a scan gave it, so a resumed walk still counts the same bytes again
+/// as a copy of that entry.
+pub fn first_copies(
+    conn: &Connection,
+    run_id: i64,
+) -> SqlResult<HashMap<String, (u64, Option<Class>)>> {
     let mut stmt = conn.prepare_cached(
-        "SELECT sha256 FROM import_entries WHERE run_id = ?1 AND sha256 IS NOT NULL",
+        "SELECT sha256, idx, class FROM import_entries
+         WHERE run_id = ?1 AND sha256 IS NOT NULL AND copy_of IS NULL",
     )?;
-    stmt.query_map([run_id], |row| row.get::<_, String>(0))?
-        .collect()
+    stmt.query_map([run_id], |row| {
+        let class: Option<String> = row.get(2)?;
+        Ok((
+            row.get::<_, String>(0)?,
+            (
+                u64::try_from(row.get::<_, i64>(1)?.max(0)).unwrap_or(0),
+                class.as_deref().and_then(Class::from_token),
+            ),
+        ))
+    })?
+    .collect()
 }
 
 /// The run started last, `None` when no import has run.
@@ -583,7 +757,7 @@ fn listed_of(row: &rusqlite::Row<'_>) -> SqlResult<ListedEntry> {
         sha256: row.get(2)?,
         outcome: outcome.as_deref().and_then(Outcome::from_token),
         activity_id: row.get(4)?,
-        reason: row.get(5)?,
+        reason: Refusal::from_columns(row.get(6)?, row.get(5)?),
     })
 }
 
@@ -601,7 +775,7 @@ pub fn entries_with(
     limit: usize,
 ) -> SqlResult<Vec<ListedEntry>> {
     let mut stmt = conn.prepare_cached(
-        "SELECT e.idx, e.path, e.sha256, e.outcome, s.activity_id, e.reason
+        "SELECT e.idx, e.path, e.sha256, e.outcome, s.activity_id, e.reason, e.reason_kind
          FROM import_entries e INDEXED BY import_entries_by_outcome
          LEFT JOIN import_seen s ON s.sha256 = e.sha256
          WHERE e.run_id = ?1 AND e.outcome = ?2
@@ -623,7 +797,7 @@ pub fn entries_with(
 /// The entry of run `run_id` recorded last, `None` before its first.
 pub fn last_entry(conn: &Connection, run_id: i64) -> SqlResult<Option<ListedEntry>> {
     conn.query_row(
-        "SELECT e.idx, e.path, e.sha256, e.outcome, s.activity_id, e.reason
+        "SELECT e.idx, e.path, e.sha256, e.outcome, s.activity_id, e.reason, e.reason_kind
          FROM import_entries e LEFT JOIN import_seen s ON s.sha256 = e.sha256
          WHERE e.run_id = ?1 ORDER BY e.idx DESC LIMIT 1",
         [run_id],
@@ -637,7 +811,7 @@ pub fn last_entry(conn: &Connection, run_id: i64) -> SqlResult<Option<ListedEntr
 pub fn seen(conn: &Connection, sha256: &str) -> SqlResult<Option<Seen>> {
     conn.query_row(
         "SELECT sha256, outcome, activity_id, reason, file_type, start_utc, start_local,
-                sport, elapsed_s, device_serial, created_unix, run_id, seen_at
+                sport, elapsed_s, device_serial, created_unix, run_id, seen_at, reason_kind
          FROM import_seen WHERE sha256 = ?1",
         [sha256],
         |row| {
@@ -645,7 +819,7 @@ pub fn seen(conn: &Connection, sha256: &str) -> SqlResult<Option<Seen>> {
                 sha256: row.get(0)?,
                 outcome: row.get(1)?,
                 activity_id: row.get(2)?,
-                reason: row.get(3)?,
+                reason: Refusal::from_columns(row.get(13)?, row.get(3)?),
                 facts: FileFacts {
                     file_type: row.get(4)?,
                     start_utc: row.get(5)?,
@@ -730,6 +904,9 @@ pub struct ClassCounts {
     pub not_activity: u32,
     pub unsupported: u32,
     pub unreadable: u32,
+    /// Entries whose bytes an earlier entry of the run held. Each carries its
+    /// first copy's class and is counted here alone.
+    pub copies: u32,
 }
 
 impl ClassCounts {
@@ -748,6 +925,15 @@ impl ClassCounts {
         *self.slot(class) += 1;
     }
 
+    /// Count one scanned entry: a copy as a copy, any other in its class.
+    pub fn note(&mut self, entry: &ScannedEntry) {
+        if entry.copy_of.is_some() {
+            self.copies += 1;
+        } else {
+            self.add(entry.class);
+        }
+    }
+
     /// The count of `class`.
     pub fn of(&self, class: Class) -> u32 {
         let mut copy = *self;
@@ -761,6 +947,7 @@ impl ClassCounts {
             + self.not_activity
             + self.unsupported
             + self.unreadable
+            + self.copies
     }
 }
 
@@ -780,10 +967,14 @@ pub struct ScannedEntry {
     pub adds: Vec<String>,
     /// The held rows a file placed as new could also be.
     pub rivals: Vec<String>,
-    pub reason: Option<String>,
+    pub reason: Option<Refusal>,
     pub facts: FileFacts,
     /// The name the collection's index gives the ride, when it lists it.
     pub listed_name: Option<String>,
+    /// The entry of the run that first held the same bytes, when this one is
+    /// a copy of it. A copy carries that entry's class and is counted as a
+    /// copy alone.
+    pub copy_of: Option<u64>,
 }
 
 /// Activity ids as one comma-separated column, `None` for none.
@@ -823,8 +1014,9 @@ pub fn record_scanned(
     conn.prepare_cached(
         "INSERT OR REPLACE INTO import_entries
              (run_id, idx, path, size, sha256, class, activity_id, start_utc, sport, adds,
-              reason, start_local, elapsed_s, distance_m, rivals, listed_name)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+              reason, start_local, elapsed_s, distance_m, rivals, listed_name, reason_kind,
+              copy_of)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
     )?
     .execute(params![
         run_id,
@@ -837,12 +1029,14 @@ pub fn record_scanned(
         entry.facts.start_utc,
         entry.facts.sport,
         adds,
-        entry.reason,
+        Refusal::detail_of(entry.reason.as_ref()),
         entry.facts.start_local,
         entry.facts.elapsed_s,
         entry.facts.distance_m,
         rivals,
         entry.listed_name,
+        Refusal::kind_of(entry.reason.as_ref()),
+        entry.copy_of.map(signed),
     ])?;
     conn.prepare_cached(
         "UPDATE import_runs SET next_entry = ?2, walk_starts = 0, attempt_entry = NULL, attempts = 0
@@ -852,6 +1046,9 @@ pub fn record_scanned(
     let Some(sha256) = &entry.sha256 else {
         return Ok(());
     };
+    if entry.copy_of.is_some() {
+        return Ok(());
+    }
     let outcome = match entry.class {
         Class::NotActivity => Outcome::NotActivity,
         Class::Unreadable => Outcome::Unreadable,
@@ -868,6 +1065,7 @@ pub fn record_scanned(
         reason: entry.reason.clone(),
         facts: entry.facts.clone(),
         rivals: Vec::new(),
+        copy_of: None,
     };
     note_seen(conn, run_id, sha256, &record, now)
 }
@@ -883,7 +1081,22 @@ pub fn end_scan(conn: &Connection, run_id: i64, total: u64, now: i64) -> SqlResu
     Ok(())
 }
 
-/// Note on run `run_id` the days of wellness its collection holds.
+/// Note on run `run_id` the days of wellness its collection's export files
+/// held when it read them, and whether that read stopped early.
+pub fn set_wellness_found(
+    conn: &Connection,
+    run_id: i64,
+    days: u32,
+    unread: bool,
+) -> SqlResult<()> {
+    conn.execute(
+        "UPDATE import_runs SET wellness_found = ?2, wellness_unread = ?3 WHERE id = ?1",
+        params![run_id, days, unread],
+    )?;
+    Ok(())
+}
+
+/// Note on run `run_id` the days of wellness it stored.
 pub fn set_wellness_days(conn: &Connection, run_id: i64, days: u32) -> SqlResult<()> {
     conn.execute(
         "UPDATE import_runs SET wellness_days = ?2 WHERE id = ?1",
@@ -892,19 +1105,25 @@ pub fn set_wellness_days(conn: &Connection, run_id: i64, days: u32) -> SqlResult
     Ok(())
 }
 
-/// Run `run_id`'s entries counted by class.
+/// Run `run_id`'s entries counted by class, and its copies apart.
 pub fn class_counts(conn: &Connection, run_id: i64) -> SqlResult<ClassCounts> {
     let mut counts = ClassCounts::default();
     let mut stmt = conn.prepare_cached(
-        "SELECT class, count(*) FROM import_entries
-         WHERE run_id = ?1 AND class IS NOT NULL GROUP BY class",
+        "SELECT class, copy_of IS NOT NULL, count(*) FROM import_entries
+         WHERE run_id = ?1 AND class IS NOT NULL GROUP BY 1, 2",
     )?;
     let rows = stmt.query_map([run_id], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, bool>(1)?,
+            row.get::<_, i64>(2)?,
+        ))
     })?;
     for row in rows {
-        let (token, n) = row?;
-        if let Some(class) = Class::from_token(&token) {
+        let (token, copy, n) = row?;
+        if copy {
+            counts.copies += count(n);
+        } else if let Some(class) = Class::from_token(&token) {
             *counts.slot(class) = count(n);
         }
     }
@@ -922,8 +1141,8 @@ pub fn scanned_page(
 ) -> SqlResult<Vec<ScannedEntry>> {
     let mut stmt = conn.prepare_cached(
         "SELECT idx, path, size, sha256, activity_id, start_utc, sport, adds, reason,
-                start_local, elapsed_s, distance_m, rivals, listed_name
-         FROM import_entries WHERE run_id = ?1 AND class = ?2
+                start_local, elapsed_s, distance_m, rivals, listed_name, reason_kind
+         FROM import_entries WHERE run_id = ?1 AND class = ?2 AND copy_of IS NULL
          ORDER BY idx LIMIT ?3 OFFSET ?4",
     )?;
     let rows = stmt.query_map(
@@ -946,7 +1165,7 @@ pub fn scanned_page(
                 rivals: rivals
                     .map(|rivals| rivals.split(',').map(str::to_owned).collect())
                     .unwrap_or_default(),
-                reason: row.get(8)?,
+                reason: Refusal::from_columns(row.get(14)?, row.get(8)?),
                 facts: FileFacts {
                     start_utc: row.get(5)?,
                     sport: row.get(6)?,
@@ -956,6 +1175,7 @@ pub fn scanned_page(
                     ..FileFacts::default()
                 },
                 listed_name: row.get(13)?,
+                copy_of: None,
             })
         },
     )?;
@@ -976,13 +1196,13 @@ pub struct ClassSpan {
 pub fn class_span(conn: &Connection, run_id: i64, class: Class) -> SqlResult<ClassSpan> {
     let (first_start, last_start) = conn.query_row(
         "SELECT min(start_utc), max(start_utc) FROM import_entries
-         WHERE run_id = ?1 AND class = ?2",
+         WHERE run_id = ?1 AND class = ?2 AND copy_of IS NULL",
         params![run_id, class.token()],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     let mut stmt = conn.prepare_cached(
         "SELECT sport, count(*) FROM import_entries
-         WHERE run_id = ?1 AND class = ?2 AND sport IS NOT NULL
+         WHERE run_id = ?1 AND class = ?2 AND copy_of IS NULL AND sport IS NOT NULL
          GROUP BY sport ORDER BY count(*) DESC, sport",
     )?;
     let sports = stmt
@@ -997,6 +1217,10 @@ pub fn class_span(conn: &Connection, run_id: i64, class: Class) -> SqlResult<Cla
     })
 }
 
+/// The reason a FIT file of wellness days is not an activity. The import
+/// reads its days, and a confirm finds the files to read by it.
+pub const WELLNESS_REASON: &str = "the file holds wellness days, not an activity";
+
 /// What confirming a scanned run walks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Confirmed {
@@ -1005,6 +1229,9 @@ pub struct Confirmed {
     /// The entries still to store or link, in walk order, each with the digest
     /// the scan read.
     pub pending: Vec<(u64, Option<String>)>,
+    /// The entries the scan found to be wellness files, in walk order, each
+    /// with its digest: read again for their days, never recorded again.
+    pub wellness: Vec<(u64, Option<String>)>,
 }
 
 /// Confirm scanned run `run_id`, or go on with one confirmed before: it runs,
@@ -1025,13 +1252,18 @@ pub fn confirm_run(conn: &Connection, run_id: i64, now: i64) -> SqlResult<Option
         return Ok(Some(Confirmed {
             path,
             pending: Vec::new(),
+            wellness: Vec::new(),
         }));
     }
+    // Until the walk stores the days the run holds none, so a refused write
+    // leaves zero stored beside the days found. A run scanned before the two
+    // were kept apart holds its scanned count here.
+    set_wellness_days(conn, run_id, 0)?;
     for class in Class::ALL {
         if let Some(outcome) = class.settled_outcome() {
             conn.execute(
                 "UPDATE import_entries SET outcome = ?3
-                 WHERE run_id = ?1 AND class = ?2 AND outcome IS NULL",
+                 WHERE run_id = ?1 AND class = ?2 AND outcome IS NULL AND copy_of IS NULL",
                 params![run_id, class.token(), outcome.token()],
             )?;
         }
@@ -1045,6 +1277,11 @@ pub fn confirm_run(conn: &Connection, run_id: i64, now: i64) -> SqlResult<Option
                             WHERE run_id = ?1 AND outcome = '{token}')"
             )
         })
+        .chain(std::iter::once(
+            "copies = (SELECT count(*) FROM import_entries
+                       WHERE run_id = ?1 AND copy_of IS NOT NULL)"
+                .to_string(),
+        ))
         .collect();
     conn.execute(
         &format!(
@@ -1058,17 +1295,31 @@ pub fn confirm_run(conn: &Connection, run_id: i64, now: i64) -> SqlResult<Option
     let mut stmt = conn.prepare_cached(
         "SELECT idx, sha256 FROM import_entries
          WHERE run_id = ?1 AND class IN ('new', 'enhances') AND outcome IS NULL
+           AND copy_of IS NULL
          ORDER BY idx",
     )?;
+    let entry = |row: &rusqlite::Row<'_>| {
+        Ok((
+            u64::try_from(row.get::<_, i64>(0)?.max(0)).unwrap_or(0),
+            row.get(1)?,
+        ))
+    };
     let pending = stmt
-        .query_map([run_id], |row| {
-            Ok((
-                u64::try_from(row.get::<_, i64>(0)?.max(0)).unwrap_or(0),
-                row.get(1)?,
-            ))
-        })?
+        .query_map([run_id], entry)?
         .collect::<SqlResult<Vec<_>>>()?;
-    Ok(Some(Confirmed { path, pending }))
+    let wellness = conn
+        .prepare_cached(
+            "SELECT idx, sha256 FROM import_entries
+             WHERE run_id = ?1 AND class = 'not_activity' AND reason = ?2
+             ORDER BY idx",
+        )?
+        .query_map(params![run_id, WELLNESS_REASON], entry)?
+        .collect::<SqlResult<Vec<_>>>()?;
+    Ok(Some(Confirmed {
+        path,
+        pending,
+        wellness,
+    }))
 }
 
 /// One past run as the import screen lists it.
@@ -1091,7 +1342,7 @@ pub fn history(conn: &Connection, limit: u32) -> SqlResult<Vec<HistoryRun>> {
     ))?;
     let rows = stmt
         .query_map([i64::from(limit)], |row| {
-            Ok((run_of(row)?, row.get::<_, bool>(20)?))
+            Ok((run_of(row)?, row.get::<_, bool>(RUN_COLUMN_COUNT)?))
         })?
         .collect::<SqlResult<Vec<_>>>()?;
     rows.into_iter()

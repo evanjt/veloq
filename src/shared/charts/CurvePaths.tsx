@@ -4,7 +4,7 @@ import { Path, Skia } from '@shopify/react-native-skia';
 import { areaFillsFromZero, areaWashOpacity } from './areaFill';
 import type { Domain } from './cartesian';
 import { LINE_CAP, LINE_JOIN, chartStroke } from './chartMarks';
-import { curveAreaSvg, curveLineSvg, type CurveKind } from './curvePath';
+import { DEFAULT_CURVE, curveAreaSvg, curveLineSvg, type CurveKind } from './curvePath';
 import type { XY } from './svgPath';
 
 interface CurveLineProps {
@@ -23,7 +23,7 @@ export function CurveLine({
   points,
   color,
   strokeWidth = chartStroke.series,
-  curve = 'natural',
+  curve = DEFAULT_CURVE,
   opacity = 1,
 }: CurveLineProps) {
   const path = useMemo(() => {
@@ -67,7 +67,7 @@ export function CurveArea({
   y0,
   color,
   isDark,
-  curve = 'natural',
+  curve = DEFAULT_CURVE,
 }: CurveAreaProps) {
   const fills = areaFillsFromZero(yDomain);
   const path = useMemo(() => {

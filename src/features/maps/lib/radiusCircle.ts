@@ -8,7 +8,7 @@ const EARTH_RADIUS_M = 6371000;
 const DEG_TO_RAD = Math.PI / 180;
 
 /** Vertices on the ring. Enough that 500 m reads as round at street zoom. */
-export const CIRCLE_STEPS = 64;
+const CIRCLE_STEPS = 64;
 
 /** The point `eastM` and `northM` metres from `centre`, flat-earth at this scale. */
 function offset(centre: LngLat, eastM: number, northM: number): LngLat {

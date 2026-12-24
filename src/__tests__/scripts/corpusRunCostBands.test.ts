@@ -6,13 +6,14 @@
  *
  * Expected behaviour: the corpus run invokes all three in release with the
  * corpus root set, reports each one's verdict, and exits non-zero when any
- * band fails, `--rebase` or not, since a rebase only ever rewrites a digest
- * golden.
+ * band fails or ran no test, `--rebase` or not, since a rebase only ever
+ * rewrites a digest golden.
  */
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileText } from '../__shared__/scriptFixture';
 
 const SCRIPT = join(__dirname, '../../../modules/veloqrs/rust/tracematch/scripts/corpus_run.sh');
 
@@ -40,6 +41,12 @@ if [ "$target" = "\${STUB_FAIL:-}" ]; then
   echo "cost regression against the recorded baseline:"
   exit 101
 fi
+if [ "$target" = "\${STUB_EMPTY:-}" ]; then
+  echo "running 0 tests"
+  echo "test result: ok. 0 passed; 0 failed; 0 ignored"
+  exit 0
+fi
+echo "running 1 test"
 echo "cost baselines within band: perf_stub_ms 1"
 exit 0
 `;
@@ -59,7 +66,7 @@ function fixture() {
   return { root, corpus, bin, golden, log: join(root, 'cargo.log') };
 }
 
-function run(fail = '', extra: string[] = []) {
+function run(fail = '', extra: string[] = [], empty = '') {
   const f = fixture();
   const result = spawnSync(
     'bash',
@@ -72,11 +79,12 @@ function run(fail = '', extra: string[] = []) {
         STUB_LOG: f.log,
         STUB_GOLDEN: f.golden,
         STUB_FAIL: fail,
+        STUB_EMPTY: empty,
         TRACEMATCH_CORPUS: '',
       },
     }
   );
-  const calls = readFileSync(f.log, 'utf8').trim().split('\n');
+  const calls = fileText(f.log).trim().split('\n');
   return { ...result, calls, corpus: f.corpus };
 }
 
@@ -88,3 +96,15 @@ it.each(['drip_budget', 'attach_cost_band', 'lifecycle_cost_band'])(
     expect(stdout).toMatch(new RegExp(`=== band: ${target}[\\s\\S]*?band FAILED`));
   }
 );
+
+it('passes every band that ran one test', () => {
+  const { status, stdout } = run();
+  expect(status).toBe(0);
+  expect(stdout).toMatch(/=== band: attach_cost_band[\s\S]*?band passed/);
+});
+
+it('fails the run when a band ran 0 tests, though cargo exited 0', () => {
+  const { status, stdout } = run('', [], 'attach_cost_band');
+  expect(status).not.toBe(0);
+  expect(stdout).toMatch(/=== band: attach_cost_band[\s\S]*?band FAILED/);
+});

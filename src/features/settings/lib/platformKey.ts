@@ -12,6 +12,7 @@
 
 import { getRandomBytes } from 'expo-crypto';
 
+import { isWrongSecretError } from '@/features/settings/lib/backup/restoreRefusal';
 import { debug } from '@/shared/debug/debug';
 import { fromHex, toHex } from '@/shared/format/hex';
 import { nativePlatformKeyStore, type PlatformKeyStore } from '@/shared/native/platformKey';
@@ -26,7 +27,10 @@ type EnsuredPlatformKey = { status: 'stored'; key: Uint8Array } | { status: 'rec
 
 /** The two ways a restore opens a sealed backup, tried in this order. */
 interface SealedOpeners<T> {
-  /** Open the backup with the held platform key. Throws when it opens nothing. */
+  /**
+   * Open the backup with the held platform key. Throws the wrong-secret refusal
+   * when it opens nothing; any other error is not a reason to ask again.
+   */
   withPlatformKey: (key: Uint8Array) => Promise<T>;
   /** Ask for the recovery key and open with it. */
   withRecoveryKey: () => Promise<T>;
@@ -83,7 +87,9 @@ export function createPlatformKeyOwner(
 
   /**
    * Open a sealed backup: the platform key first, silently, and the recovery
-   * key only when none is held or the held one opens nothing.
+   * key only when none is held or the held one opens nothing. The openers run
+   * the whole import, so any other refusal or failure, such as a library
+   * another writer holds or a storage error, is rethrown as it is.
    */
   async function openSealedBackup<T>(keyId: string, openers: SealedOpeners<T>): Promise<T> {
     const key = await readPlatformKey(keyId);
@@ -91,6 +97,7 @@ export function createPlatformKeyOwner(
       try {
         return await openers.withPlatformKey(key);
       } catch (e) {
+        if (!isWrongSecretError(e)) throw e;
         log.warn('the platform key did not open the backup:', e);
       }
     }

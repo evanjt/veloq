@@ -26,7 +26,7 @@ use super::full_backup_tests::{
     STORED_HERE, STRENGTH, SWIM, WIDE_RIDE, athlete_work, derive_now, every_kept_table_holds_a_row,
     files_read, keep_lap_means, road, row_differences, shown_numbers, wide_road,
 };
-use super::origin::rides_intervals_does_not_hold;
+use super::origin::rides_no_source_returns;
 
 // ---------------------------------------------------------------------------
 // What intervals.icu holds
@@ -431,6 +431,16 @@ fn library(server: &MockServer, dir: &Path) -> PathBuf {
     );
     with_engine(|engine| {
         engine.sign_in_for_test(ATHLETE).unwrap();
+        crate::persistence::library::sources::add(
+            &engine.db,
+            crate::persistence::SourceKind::Garmin,
+            Some(crate::persistence::library::sources::FfiSourceScheme::PersonalKey),
+            None,
+            100,
+        )
+        .unwrap();
+        crate::persistence::library::sources::add(&engine.db, PLATFORM_STORE, None, None, 100)
+            .unwrap();
         engine.set_setting("units", "imperial").unwrap();
         let mut config = engine.get_section_config();
         config.min_activities = 3;
@@ -542,13 +552,21 @@ fn restore(archive: &Path, server: &MockServer, dir: &Path) -> PathBuf {
     path
 }
 
+/// The health store this platform reads. A phone holds one of them, so the
+/// fixture never gives it both.
+const PLATFORM_STORE: crate::persistence::SourceKind = if cfg!(target_os = "ios") {
+    crate::persistence::SourceKind::AppleHealth
+} else {
+    crate::persistence::SourceKind::HealthConnect
+};
+
 /// What a health platform's read stores: a day's HRV with its method, resting
 /// heart rate and sleep. The app reads the platform again on a restored
 /// library, as it does on every launch.
 fn platform_read(engine: &mut PersistentEngine) {
     engine
         .upsert_health_platform_wellness(
-            crate::persistence::library_sources::FfiSourceKind::AppleHealth,
+            PLATFORM_STORE,
             &[super::wellness::HealthPlatformDay {
                 date: day(3).to_string(),
                 hrv: Some(58.5),
@@ -583,21 +601,21 @@ fn upstream_day(
     .unwrap();
 }
 
-/// The upstream days a source gives again to a restored library: Health
-/// Connect within its reach, and Garmin and Apple Health, which hold every day.
+/// The upstream days a source gives again to a restored library: Garmin, which
+/// holds every day, and the platform's store within its reach.
 fn refillable_wellness(engine: &PersistentEngine) {
-    use super::wellness_resolve::Source;
-    upstream_day(engine, Source::HEALTH_CONNECT, 10, 60.5);
-    upstream_day(engine, Source::GARMIN, 400, 62.5);
-    upstream_day(engine, Source::APPLE_HEALTH, 500, 63.5);
+    use super::source_kind::Origin;
+    upstream_day(engine, Origin::Source(PLATFORM_STORE), 10, 60.5);
+    upstream_day(engine, Origin::GARMIN, 400, 62.5);
 }
 
-/// The upstream days only this library holds: a Health Connect day past its
-/// reach and a day read from a file.
+/// The upstream days only this library holds: a Health Connect day, which
+/// this platform reads within its reach only on Android, and a day read from a
+/// file.
 fn unrefillable_wellness(engine: &PersistentEngine) {
-    use super::wellness_resolve::Source;
-    upstream_day(engine, Source::HEALTH_CONNECT, 40, 64.5);
-    upstream_day(engine, Source::FILES, 20, 65.5);
+    use super::source_kind::Origin;
+    upstream_day(engine, Origin::HEALTH_CONNECT, 40, 64.5);
+    upstream_day(engine, Origin::FILES, 20, 65.5);
 }
 
 /// The upstream wellness rows of `conn` by source, as date and source.
@@ -622,6 +640,9 @@ const READ_HERE: &str = "when this device read the row from its source: the read
     restore writes it again, and no reader orders or dates by it";
 const SOURCE_STATE: &str = "a source's last answer is this device's own and no backup \
     carries it; the sync after the restore stamps it";
+const GRANT_HERE: &str = "the phone's permission for a health source does not travel with the \
+    record: a connected one placed on the restoring phone waits for the athlete to allow it, \
+    and that writes this setting";
 const SIGNED_IN_HERE: &str = "how the athlete signs in is a fact of this device's own credential: \
     the sign-in that precedes a restore writes the scheme it used, and the record does not \
     overwrite it";
@@ -649,7 +670,6 @@ const ALLOWED: &[Allowed] = &[
     ("athlete_profile", "updated_at", SYNCED_HERE),
     ("sport_settings", "updated_at", SYNCED_HERE),
     ("wellness", "updated_at", SYNCED_HERE),
-    ("wellness_computed", "updated_at", SYNCED_HERE),
     ("wellness_intervals", "updated_at", SYNCED_HERE),
     ("wellness_upstream", "updated_at", READ_HERE),
     ("calendar_event_bodies", "updated_at", SYNCED_HERE),
@@ -659,6 +679,7 @@ const ALLOWED: &[Allowed] = &[
     ("settings", "updated_at", STORED_HERE),
     ("library_sources", "last_success_at", SOURCE_STATE),
     ("library_sources", "scheme", SIGNED_IN_HERE),
+    ("settings", ROWS, GRANT_HERE),
     ("kept_lap_means", ROWS, REFILLED_BY_SYNC),
     ("processed_activities", "processed_at", DETECTED_HERE),
     ("lap_backfill_owed", ROWS, LAPS_OWED_HERE),
@@ -675,7 +696,6 @@ const ALLOWED: &[Allowed] = &[
     ("remote_identity", ROWS, HANDSET),
     ("remote_spent", ROWS, HANDSET),
     ("strength_watch_link", ROWS, HANDSET),
-    ("lift_pairs", ROWS, HANDSET),
     ("link_wakes", ROWS, HANDSET),
 ];
 
@@ -712,7 +732,7 @@ fn round_trip(replayed: &[Upstream]) {
     let server = intervals(&upstream, &upstream);
     let source_path = library(&server, source_dir.path());
 
-    let lost = with_engine(|engine| rides_intervals_does_not_hold(&engine.db).unwrap());
+    let lost = with_engine(|engine| rides_no_source_returns(&engine.db).unwrap());
     let mut only_here = vec![imported_key(), recorded_key()];
     only_here.sort();
     assert_eq!(
@@ -721,12 +741,13 @@ fn round_trip(replayed: &[Upstream]) {
     );
     let screen =
         with_engine(|engine| crate::persistence::screens::backup_screen_data(&engine.db).unwrap());
-    assert_eq!(screen.rides_not_on_intervals, 2);
+    assert_eq!(screen.rides_no_source_returns, 2);
 
     let unprotected = with_engine(|engine| {
         super::wellness_unprotected::wellness_unprotected(
             &engine.db,
             chrono::Local::now().date_naive(),
+            cfg!(target_os = "ios"),
         )
         .unwrap()
     });
@@ -746,7 +767,7 @@ fn round_trip(replayed: &[Upstream]) {
     let restored = Connection::open(&restored_path).unwrap();
     every_kept_table_holds_a_row(&source);
     assert_eq!(
-        rides_intervals_does_not_hold(&restored).unwrap(),
+        rides_no_source_returns(&restored).unwrap(),
         Vec::<String>::new(),
         "a ride intervals.icu does not hold came back"
     );

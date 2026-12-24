@@ -520,7 +520,10 @@ fn preferring_the_auto_section_retires_the_restored_one_into_it() {
     let (mut engine, version) = restored_beside_a_recut(&dir, "prefer-auto.db");
     assert_eq!(superseded_by(&engine, "s_recut").as_deref(), Some("s_auto"));
 
-    engine.prefer_section("s_recut", "s_auto").expect("prefer");
+    assert!(
+        engine.prefer_section("s_recut", "s_auto").expect("prefer"),
+        "the first ask changes the catalogue"
+    );
 
     assert!(!is_live(&engine, "s_auto"), "the restored row leaves");
     assert!(is_live(&engine, "s_recut"));
@@ -544,11 +547,64 @@ fn preferring_the_auto_section_retires_the_restored_one_into_it() {
     assert_eq!(junctions, 0);
     let events = engine.section_history("s_auto").len();
 
-    engine
-        .prefer_section("s_recut", "s_auto")
-        .expect("prefer again");
+    assert!(
+        !engine
+            .prefer_section("s_recut", "s_auto")
+            .expect("prefer again"),
+        "asking again reports no change"
+    );
     assert_eq!(engine.section_history("s_auto").len(), events);
     assert_eq!(engine.retired_sections().len(), 1);
+}
+
+/// Scenario: the athlete prefers the restored section that already hides the
+/// auto one.
+/// Expected behaviour: nothing is written and the engine reports no change, so
+/// the caller has nothing to undo.
+#[test]
+fn preferring_the_section_that_already_hides_the_other_reports_no_change() {
+    let dir = TempDir::new().expect("tempdir");
+    let (mut engine, _version) = restored_beside_a_recut(&dir, "prefer-hidden.db");
+    let events = engine.section_history("s_recut").len();
+
+    assert!(
+        !engine.prefer_section("s_auto", "s_recut").expect("prefer"),
+        "the hide is already in place"
+    );
+
+    assert_eq!(superseded_by(&engine, "s_recut").as_deref(), Some("s_auto"));
+    assert!(is_live(&engine, "s_auto"));
+    assert_eq!(engine.section_history("s_recut").len(), events);
+}
+
+/// Scenario: the athlete prefers a retired section over the live auto section
+/// that the retirement's recut left on the same ground.
+/// Expected behaviour: the retired section comes back and hides the auto one,
+/// and the answer is `true` so the notice offers Undo. Preferring the auto one
+/// back returns the restored section to the retired list.
+#[test]
+fn preferring_a_retired_section_over_the_live_one_reports_the_change() {
+    let dir = TempDir::new().expect("tempdir");
+    let mut engine = library(&dir, "prefer-retired.db");
+    engine.archive_current_catalogue().expect("archive");
+    retire(&engine, "s_auto");
+    insert_auto_section(&engine, "s_recut", &ride(7.0)[0..12], ("a1", 0, 12));
+
+    assert!(
+        engine.prefer_section("s_auto", "s_recut").expect("prefer"),
+        "the restore changed the catalogue"
+    );
+    assert!(is_live(&engine, "s_auto"));
+    assert_eq!(superseded_by(&engine, "s_recut").as_deref(), Some("s_auto"));
+
+    assert!(
+        engine
+            .prefer_section("s_recut", "s_auto")
+            .expect("prefer back")
+    );
+    assert!(!is_live(&engine, "s_auto"));
+    assert!(retired_entry(&engine, "s_auto").is_some());
+    assert_eq!(superseded_by(&engine, "s_recut"), None);
 }
 
 /// Scenario: the athlete deletes a restored section while the auto section it

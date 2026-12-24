@@ -394,6 +394,36 @@ export function ownedElsewhereProblems(
 }
 
 /**
+ * The source of `ffiUsage.ts` with the named rows removed from one allow list. A row is its key
+ * line through the line that ends in a comma. The comment lines right above it go with it unless
+ * another row follows, which means the comment is shared.
+ */
+export function pruneAllowList(source: string, list: string, keys: string[]): string {
+  const lines = source.split('\n');
+  const open = lines.findIndex((l) => l.startsWith(`export const ${list}:`));
+  if (open === -1 || keys.length === 0) return source;
+  let close = open + 1;
+  while (close < lines.length && lines[close] !== '};') close++;
+  const isRow = (line: string) => /^ {2}(?:'[^']+'|[A-Za-z_$][\w$]*):/.test(line);
+  const rowKey = (line: string) =>
+    /^ {2}(?:'([^']+)'|([A-Za-z_$][\w$]*)):/.exec(line)?.slice(1).find(Boolean);
+  const drop = new Set<number>();
+  for (let i = open + 1; i < close; i++) {
+    const key = rowKey(lines[i] ?? '');
+    if (key === undefined || !keys.includes(key)) continue;
+    let end = i;
+    while (end < close && !(lines[end] ?? '').trimEnd().endsWith(',')) end++;
+    let start = i;
+    while (start - 1 > open && (lines[start - 1] ?? '').trim().startsWith('//')) start--;
+    const next = lines[end + 1] ?? '';
+    const sharedComment = start < i && isRow(next);
+    for (let k = sharedComment ? i : start; k <= end; k++) drop.add(k);
+    i = end;
+  }
+  return lines.filter((_, i) => !drop.has(i)).join('\n');
+}
+
+/**
  * Every method `EngineClient` declares, in source order.
  *
  * The class is the app's whole engine surface, and its methods do not share
@@ -426,6 +456,9 @@ export const CLIENT_UNREACHED_ALLOWED: Record<string, string> = {
   timed: 'a DelegateHost member, called by every delegate on the client it is handed',
   timedAsync: 'a DelegateHost member, called by the async delegates on the client',
   notifyAll: 'a DelegateHost member, called by the write delegates to announce several changes',
+  announce: 'a DelegateHost member, called by the write delegates to announce one change',
+  initWithPath:
+    'the synchronous open the class itself falls back to when the off-thread open cannot start',
 
   // The backup key lifecycle makes and wraps the platform key when it seals; the
   // restore path reads the key only.

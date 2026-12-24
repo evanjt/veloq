@@ -233,6 +233,7 @@ fn store_a_strength_session(engine: &crate::persistence::PersistentEngine) {
                 duration_secs: None,
                 start_time: None,
                 corrected_from: None,
+                side: None,
             },
         )
         .collect();
@@ -258,13 +259,11 @@ fn overlay(conn: &Connection) {
         .collect::<Result<Vec<_>, _>>()
         .expect("steps")
     {
-        let mut body = serde_json::json!({
+        let body = serde_json::json!({
             "id": id,
             "type": "Ride",
             "icu_ftp": eftp + BODY_EFTP_OFFSET,
         });
-        body[crate::persistence::fitness::ride_metrics::FTP_BASIS_KEY] =
-            serde_json::Value::from(crate::persistence::fitness::ride_metrics::FTP_BASIS_ESTIMATE);
         conn.execute(
             "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, ?2, ?3)",
             params![id, date, body.to_string()],
@@ -594,9 +593,18 @@ fn screen_section_standings(
         else {
             continue;
         };
+        let dated: Vec<crate::stats::trend::DatedTime> = encounter
+            .history_times
+            .iter()
+            .zip(&encounter.history_dates)
+            .map(|(&time, &date)| crate::stats::trend::DatedTime {
+                date: date as i64,
+                time,
+            })
+            .collect();
         let standing = crate::stats::trend::gap_to_usual(
-            &encounter.history_times[..mine],
-            encounter.history_times[mine],
+            &dated[..mine],
+            dated[mine],
             crate::persistence::sections::ranking::TREND_DEADBAND,
         )
         .and_then(|gap| {

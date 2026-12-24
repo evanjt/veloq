@@ -145,6 +145,22 @@ fn a_manual_entry_is_the_next_pending_upload_like_any_other() {
         .insert_recording(&manual_entry(MANUAL_ID))
         .expect("insert");
 
+    assert!(
+        engine
+            .next_pending_recording(1_757_502_800_000)
+            .expect("read")
+            .is_none(),
+        "an entry whose ride has no stored row is held back"
+    );
+
+    Connection::open(&db)
+        .expect("second connection")
+        .execute(
+            "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, 0, '{}')",
+            params![format!("local-recording-{MANUAL_ID}")],
+        )
+        .expect("store the ride's row");
+
     let next = engine
         .next_pending_recording(1_757_502_800_000)
         .expect("read")

@@ -68,10 +68,21 @@ async function bucketSize(read: () => number | null | Promise<number | null>): P
   }
 }
 
-/** Bytes in the files directly inside `dir`, which holds a handful and no subdirectory. */
-async function flatDirectorySize(dir: string): Promise<number> {
+/**
+ * Bytes in the files under `dir`, counting into each folder in it. A share export is written into
+ * a folder of its own, and a folder reports no size of its own.
+ */
+async function directorySize(dir: string): Promise<number> {
   const names = await FileSystem.readDirectoryAsync(dir).catch(() => [] as string[]);
-  const sizes = await Promise.all(names.map((name) => getFileSize(`${dir}${name}`)));
+  const sizes = await Promise.all(
+    names.map(async (name) => {
+      const path = `${dir}${name}`;
+      const info = await FileSystem.getInfoAsync(path).catch(() => null);
+      if (!info?.exists) return 0;
+      if (info.isDirectory) return directorySize(`${path}/`);
+      return info.size || 0;
+    })
+  );
   return sizes.reduce((total, size) => total + size, 0);
 }
 
@@ -97,23 +108,20 @@ async function ownedFilesSize(cacheDir: string | null): Promise<number> {
  * The copies of the library and the backups kept beside it: the quarantined
  * and displaced databases with their sidecars, the backup directory older
  * builds wrote, the recordings, and the share, restore, read-back and snapshot
- * files in the cache. Each directory is small and flat, unlike the tile trees.
+ * files in the cache. Each directory is small, unlike the tile trees.
  */
 async function athleteFilesSize(): Promise<number> {
   const documents = FileSystem.documentDirectory;
   const cache = FileSystem.cacheDirectory;
   const reads: Promise<number>[] = [ownedFilesSize(cache ?? null)];
   if (documents) {
-    reads.push(
-      flatDirectorySize(`${documents}backups/`),
-      flatDirectorySize(`${documents}recordings/`)
-    );
+    reads.push(directorySize(`${documents}backups/`), directorySize(`${documents}recordings/`));
   }
   if (cache) {
     reads.push(
-      flatDirectorySize(`${cache}${EXPORTS_DIR}`),
-      flatDirectorySize(`${cache}${RESTORES_DIR}`),
-      flatDirectorySize(`${cache}${READ_BACKS_DIR}`)
+      directorySize(`${cache}${EXPORTS_DIR}`),
+      directorySize(`${cache}${RESTORES_DIR}`),
+      directorySize(`${cache}${READ_BACKS_DIR}`)
     );
   }
   return sum(await Promise.all(reads));

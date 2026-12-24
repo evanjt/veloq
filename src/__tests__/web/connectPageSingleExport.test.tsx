@@ -20,7 +20,10 @@ jest.mock('@mantine/notifications', () => ({
 }));
 jest.mock('react-i18next', () => ({
   ...jest.requireActual('react-i18next'),
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en-GB' } }),
+  useTranslation: () => ({
+    t: (key: string, values?: object) => (values ? `${key}:${JSON.stringify(values)}` : key),
+    i18n: { language: 'en-GB' },
+  }),
 }));
 
 const ACTIVITY = {
@@ -170,6 +173,51 @@ describe('a single export pressed in the preview', () => {
     expect(toasts(root)).toHaveLength(1);
     expect(exportTrigger(root).props['aria-busy']).toBeUndefined();
     root.unmount();
+  });
+
+  it('says under the FIT item what the file is, the kept original or a rebuilt one', async () => {
+    const { root } = await mount(async () => ({ outcome: 'noFile', file: null }), {
+      hasSamples: true,
+      fitSource: 'rebuilt',
+    });
+    await openExport(root);
+    const fit = hostsWhere(
+      root.root,
+      (node) =>
+        node.props.role === 'menuitem' && textIn(node).startsWith('connectPage.export.fitActivity')
+    )[0]!;
+    expect(textIn(fit)).toContain('export.fitSourceRebuilt');
+    expect(textIn(fit)).not.toContain('export.fitSourceKept');
+    root.unmount();
+  });
+
+  it('names the account a kept FIT file came from, and calls an imported one the original', async () => {
+    const fitItem = async (fitKeptFrom: string | null) => {
+      const { root } = await mount(async () => ({ outcome: 'noFile', file: null }), {
+        hasSamples: true,
+        fitSource: 'kept',
+        fitKeptFrom,
+      });
+      await openExport(root);
+      const fit = hostsWhere(
+        root.root,
+        (node) =>
+          node.props.role === 'menuitem' &&
+          textIn(node).startsWith('connectPage.export.fitActivity')
+      )[0]!;
+      const text = textIn(fit);
+      root.unmount();
+      return text;
+    };
+
+    expect(await fitItem('garmin')).toContain(
+      'export.fitSourceKept:{"source":"connectPage.sourcesTable.names.garmin"}'
+    );
+    for (const source of ['files', 'phone', null]) {
+      const text = await fitItem(source);
+      expect(text).toContain('export.fitSourceOriginal');
+      expect(text).not.toContain('export.fitSourceKept');
+    }
   });
 
   it('offers the Export menu button and sends the FIT export when FIT is chosen', async () => {

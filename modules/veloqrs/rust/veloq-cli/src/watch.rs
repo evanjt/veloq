@@ -405,7 +405,7 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scan::Packed;
+    use crate::scan::Sent;
     use std::io::Write;
 
     #[derive(Default)]
@@ -682,10 +682,10 @@ mod tests {
     impl Phone for Refusing {
         fn deliver(&mut self, found: &Scan, _: &mut dyn Report) -> Result<Delivery, String> {
             let bad = digest_of(b"<gpx>");
-            let sent: Vec<Packed> = found
+            let sent: Vec<Sent> = found
                 .files
                 .iter()
-                .map(|file| Packed {
+                .map(|file| Sent {
                     sha256: file.sha256.clone(),
                     name: if file.sha256 == bad {
                         "bad.gpx/bad.gpx".into()

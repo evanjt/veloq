@@ -1,9 +1,8 @@
 //! Suite #2, arrival order & re-ingest idempotency.
 //!
 //! Invariant 4: the catalogue is a pure function of the activity SET, never of
-//! arrival order or how many times a member was ingested. `order_free_cold_batch`
-//! (suite2_battery) already covers the single cold BATCH; this file isolates the
-//! two dimensions it does not:
+//! arrival order or how many times a member was ingested. This file covers two
+//! dimensions of it:
 //!   1. one-at-a-time DRIP order (forward vs reversed vs a fixed shuffle),
 //!   2. RE-INGEST of an already-seen activity (same id same track, same id new
 //!      track, remove-then-re-add, and a duplicate id inside one batch).

@@ -9,7 +9,7 @@ import { ExportFormSheet } from '@/features/settings';
 function ExportFormSheetContent() {
   const { input, resolve } = useSheetRequest<'sheets/export-form'>();
   if (input === undefined) return null;
-  return <ExportFormSheet onExport={resolve} onCancel={() => goBack()} />;
+  return <ExportFormSheet keySaved={input.keySaved} onExport={resolve} onCancel={() => goBack()} />;
 }
 
 export default withScreenBoundary(ExportFormSheetContent, 'Export form');

@@ -45,10 +45,6 @@ export function syncIndicator(
   return runningMs >= SYNC_PILL_GRACE_MS ? 'ring' : 'none';
 }
 
-export function syncPillVisible(status: PillStatus | null, runningMs: number): boolean {
-  return syncIndicator(status, runningMs) === 'notice';
-}
-
 /**
  * The phase of a status notice: how far it has branched out of the jobs mark,
  * how long it stays open, and how it folds back into it.

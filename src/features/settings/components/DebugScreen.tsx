@@ -1,9 +1,16 @@
 import { addLocalDays, formatLocalDate } from '@/shared/time/localDay';
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { View, StyleSheet, Platform, Pressable, type ViewInstance } from 'react-native';
+import { View, StyleSheet, Platform, type ViewInstance } from 'react-native';
 import { ScreenRefreshControl } from '@/shared/ui/ScreenRefreshControl';
 import Constants from 'expo-constants';
-import { Button, CollapsibleSection, Divider, ScreenScrollView, Stack } from '@/shared/ui';
+import {
+  Button,
+  CollapsibleSection,
+  Divider,
+  PressTarget,
+  ScreenScrollView,
+  Stack,
+} from '@/shared/ui';
 import { Txt } from '@/shared/ui/Txt';
 import { SwitchRow } from '@/shared/ui/SwitchRow';
 import { shareText } from '@/features/settings/light';
@@ -338,6 +345,21 @@ type PushRun = FfiDashboardData['pushRuns'][number];
 
 type DashboardRead = EngineReadResult<FfiDashboardData | undefined>;
 
+/** How long each phase of a push run took, leaving out the phases it never reached. */
+function pushRunPhases(run: PushRun): string | null {
+  const phases: [string, number | undefined][] = [
+    ['fetch', run.fetchMs],
+    ['index', run.indexMs],
+    ['regroup', run.regroupMs],
+    ['sections', run.sectionsMs],
+    ['ladder', run.ladderMs],
+  ];
+  const reached = phases.flatMap(([name, ms]) =>
+    ms == null ? [] : [`${name} ${Math.round(ms)} ms`]
+  );
+  return reached.length > 0 ? reached.join(' · ') : null;
+}
+
 /** The entry a push run posted and the claim it made, as the engine recorded them. */
 function PushRunEntry({ run, color }: { run: PushRun; color: string }) {
   const { claim } = run;
@@ -414,9 +436,10 @@ function BackgroundNotificationsDebug({
           const key = `${run.ts}-${run.activityId}-${run.outcome}`;
           const hasEntry = run.postedTitle != null || run.claim != null;
           const expanded = hasEntry && openRun === key;
+          const phases = pushRunPhases(run);
           return (
             <React.Fragment key={key}>
-              <Pressable
+              <PressTarget
                 testID={`debug-push-run-${run.activityId}`}
                 accessibilityRole={hasEntry ? 'button' : undefined}
                 accessibilityState={hasEntry ? { expanded } : undefined}
@@ -433,8 +456,11 @@ function BackgroundNotificationsDebug({
                 <Txt style={[styles.taskRunDetail, { color: mutedColor }]} numberOfLines={2}>
                   {[run.activityId, run.detail].filter(Boolean).join(' · ')}
                 </Txt>
+                {phases ? (
+                  <Txt style={[styles.taskRunDetail, { color: mutedColor }]}>{phases}</Txt>
+                ) : null}
                 {expanded ? <PushRunEntry run={run} color={mutedColor} /> : null}
-              </Pressable>
+              </PressTarget>
               <Divider />
             </React.Fragment>
           );
@@ -670,13 +696,13 @@ function RequestBudgetDebug({
                 testID="debug-backfill-cap-switch"
               />
               <Txt style={[styles.emptyText, { color: mutedColor }]}>{CAP_WARNING}</Txt>
-              {lifted && (
+              {lifted ? (
                 <Button
                   testID="debug-download-every-original"
                   label="Download every original now"
                   onPress={downloadAll}
                 />
-              )}
+              ) : null}
               {capError != null && (
                 <Txt
                   style={[styles.emptyText, { color: mutedColor }]}

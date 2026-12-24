@@ -287,12 +287,14 @@ export const icloudBackend: BackupCarrier = {
 
   /**
    * An older build kept whole-database snapshots and their sidecars in the
-   * module's default app data scope, which `listBackups` does not read. Those
-   * whose sidecar names this athlete are deleted. A snapshot with no readable
-   * sidecar cannot be shown to be this library's and stays. The scope is read
+   * module's default app data scope, which `listBackups` does not read. Only
+   * those in `own` whose sidecar names this athlete are deleted: a snapshot
+   * this install did not write or restore stays. One with no readable sidecar
+   * cannot be shown to be this library's and stays too. The scope is read
    * once: the switch is set when the listing has been read to its end.
    */
-  async removeOlderBuildCopies(athleteId: string): Promise<void> {
+  async removeOlderBuildCopies(athleteId: string, own: readonly string[]): Promise<void> {
+    if (own.length === 0) return;
     if (settings.getSetting(SETTING_ICLOUD_APP_DATA_CHECKED) === '1') return;
     const api = cloudStorage();
     if (!api) return;
@@ -305,7 +307,7 @@ export const icloudBackend: BackupCarrier = {
       return;
     }
     const names = await attempt(operation, () => cs.readdir(REMOTE_DIR, appData));
-    for (const name of names.filter(isLegacyDatabaseName)) {
+    for (const name of names.filter((name) => isLegacyDatabaseName(name) && own.includes(name))) {
       const path = remotePath(name);
       try {
         const sidecar = backupEntryFromSidecar(

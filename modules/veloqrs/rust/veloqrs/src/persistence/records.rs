@@ -204,26 +204,142 @@ pub fn rival_of(
     }
 }
 
-/// The best time among `laps`, given as `(activity, time)`, of any activity
-/// but `activity_id`.
+/// One activity's place on the clock, what decides whether two rows are one
+/// outing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutingSpan {
+    pub activity_id: String,
+    /// The sport family, so a ride and a run that overlap stay two outings.
+    pub family: String,
+    /// The start as a Unix instant in seconds.
+    pub start: i64,
+    /// The seconds the activity lasted on the clock.
+    pub elapsed: i64,
+}
+
+/// Which activities are one outing for a record judgement.
+///
+/// Two activities of one sport family whose clock spans run at once for at
+/// least half of the shorter are two copies of one outing, as two laps of one
+/// activity already are. Each outing is named by the least id among its
+/// copies, so [`Outings::key`] gives every copy the same key and a record
+/// judgement that compares keys never takes a copy for a rival.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Outings {
+    key_of: std::collections::HashMap<String, String>,
+}
+
+impl Outings {
+    /// Every activity its own outing: the rule for rows with no span known.
+    pub fn none() -> Self {
+        Self::default()
+    }
+
+    pub fn from_spans(spans: &[OutingSpan]) -> Self {
+        let mut spans: Vec<&OutingSpan> = spans.iter().filter(|s| s.elapsed > 0).collect();
+        spans.sort_by(|a, b| (&a.family, a.start).cmp(&(&b.family, b.start)));
+        let mut parent: Vec<usize> = (0..spans.len()).collect();
+        fn root(parent: &mut [usize], mut i: usize) -> usize {
+            while parent[i] != i {
+                parent[i] = parent[parent[i]];
+                i = parent[i];
+            }
+            i
+        }
+        for i in 0..spans.len() {
+            for j in (i + 1)..spans.len() {
+                let (a, b) = (spans[i], spans[j]);
+                // Sorted by start within a family: nothing later reaches `a`.
+                if a.family != b.family || b.start >= a.start + a.elapsed {
+                    break;
+                }
+                let overlap = (a.start + a.elapsed).min(b.start + b.elapsed) - b.start;
+                if overlap * 2 >= a.elapsed.min(b.elapsed) {
+                    let (ra, rb) = (root(&mut parent, i), root(&mut parent, j));
+                    parent[ra.max(rb)] = ra.min(rb);
+                }
+            }
+        }
+        let mut least: std::collections::HashMap<usize, &str> = std::collections::HashMap::new();
+        for (i, span) in spans.iter().enumerate() {
+            let r = root(&mut parent, i);
+            let id = span.activity_id.as_str();
+            least
+                .entry(r)
+                .and_modify(|held| {
+                    if id < *held {
+                        *held = id;
+                    }
+                })
+                .or_insert(id);
+        }
+        let mut key_of = std::collections::HashMap::new();
+        for (i, span) in spans.iter().enumerate() {
+            let r = root(&mut parent, i);
+            let key = least[&r];
+            if key != span.activity_id {
+                key_of.insert(span.activity_id.clone(), key.to_string());
+            }
+        }
+        Self { key_of }
+    }
+
+    /// The outings a section result names.
+    pub fn of_result(result: &crate::SectionPerformanceResult) -> Self {
+        Self {
+            key_of: result
+                .outing_copies
+                .iter()
+                .map(|c| (c.activity_id.clone(), c.outing_id.clone()))
+                .collect(),
+        }
+    }
+
+    /// The copies, in the shape a result carries them, ordered by activity.
+    pub fn copies(&self) -> Vec<crate::OutingCopy> {
+        let mut copies: Vec<crate::OutingCopy> = self
+            .key_of
+            .iter()
+            .map(|(activity_id, outing_id)| crate::OutingCopy {
+                activity_id: activity_id.clone(),
+                outing_id: outing_id.clone(),
+            })
+            .collect();
+        copies.sort_by(|a, b| a.activity_id.cmp(&b.activity_id));
+        copies
+    }
+
+    /// The key of the outing `activity_id` belongs to.
+    pub fn key<'a>(&'a self, activity_id: &'a str) -> &'a str {
+        self.key_of
+            .get(activity_id)
+            .map_or(activity_id, String::as_str)
+    }
+}
+
+/// The best time among `laps`, given as `(activity, time)`, of any outing but
+/// the one `activity_id` belongs to.
 ///
 /// A second lap of the same outing is not a rival: the record is the
 /// athlete's best outing over the ground, so a lapped session cannot hold it
 /// against itself, and two tied laps of one session against slower outings
-/// elsewhere are that session's record.
+/// elsewhere are that session's record. A copy of the same outing is no rival
+/// either, however its row reached the library.
 pub fn best_of_other_activities<'a>(
     laps: impl IntoIterator<Item = (&'a str, f64)>,
     activity_id: &str,
+    outings: &Outings,
 ) -> Option<f64> {
+    let own = outings.key(activity_id);
     laps.into_iter()
-        .filter(|(activity, time)| *activity != activity_id && time.is_finite() && *time > 0.0)
+        .filter(|(activity, time)| outings.key(activity) != own && time.is_finite() && *time > 0.0)
         .map(|(_, time)| time)
         .reduce(f64::min)
 }
 
 /// The one section record judgement: a lap of `activity_id` taking `time_secs`
 /// holds the record when it strictly beats the best of `laps`, the eligible
-/// laps of its section, sport and direction, from any other activity.
+/// laps of its section, sport and direction, from any other outing.
 ///
 /// Every surface that marks a section record asks this: the scatter's ring,
 /// the stats row's and the calendar's trophy, the lap list, the activity's
@@ -232,8 +348,12 @@ pub fn holds_section_record<'a>(
     time_secs: f64,
     activity_id: &str,
     laps: impl IntoIterator<Item = (&'a str, f64)>,
+    outings: &Outings,
 ) -> bool {
-    is_personal_record(time_secs, best_of_other_activities(laps, activity_id))
+    is_personal_record(
+        time_secs,
+        best_of_other_activities(laps, activity_id, outings),
+    )
 }
 
 /// The laps of a result that can hold its record in one direction: timed,
@@ -291,6 +411,54 @@ pub(crate) fn charted_laps_in(
         .collect()
 }
 
+/// One outing's best counted lap in a record's direction, oldest outing
+/// first: the points a record's chart draws, so its fastest point is the
+/// record and an outing with no counted lap is absent rather than zero.
+///
+/// It reads [`record_eligible_laps_in`], so the other direction, laps short
+/// of the coverage rule and estimated laps beside a timed one never reach it.
+pub(crate) fn record_direction_efforts(
+    records: &[crate::SectionPerformanceRecord],
+    reverse: bool,
+) -> Vec<(&crate::SectionPerformanceRecord, f64)> {
+    let mut efforts: Vec<(&crate::SectionPerformanceRecord, f64)> = Vec::new();
+    for (record, lap) in record_eligible_laps_in(records, reverse) {
+        match efforts
+            .iter_mut()
+            .find(|(held, _)| held.activity_id == record.activity_id)
+        {
+            Some((_, time)) => *time = time.min(lap.time),
+            None => efforts.push((record, lap.time)),
+        }
+    }
+    efforts.sort_by_key(|(record, _)| record.activity_date);
+    efforts
+}
+
+/// The chart series of a record already standing: the counted laps of the
+/// direction the record was set in, oldest outing first, cut to the last
+/// `limit` points. The direction is the one whose record lap is
+/// `activity_id` at `time`; with no such lap the section has no series, so
+/// the chart never draws the other direction's laps against this record.
+pub(crate) fn standing_record_efforts(
+    result: &crate::SectionPerformanceResult,
+    activity_id: &str,
+    time: f64,
+    limit: u32,
+) -> Vec<crate::FfiSeriesPoint> {
+    let Some(reverse) = [false, true].into_iter().find(|&reverse| {
+        section_record_lap(result, reverse)
+            .is_some_and(|(holder, lap)| holder.activity_id == activity_id && lap.time == time)
+    }) else {
+        return Vec::new();
+    };
+    crate::persistence::screens::activity_series_tail(
+        record_direction_efforts(&result.records, reverse),
+        limit,
+        |(r, time)| (time, r.activity_date.0 as f64, Some(r.activity_id.clone())),
+    )
+}
+
 /// One pass of a section that may stand for its figures.
 pub(crate) struct RecordPass {
     pub(crate) time: f64,
@@ -308,6 +476,19 @@ pub(crate) fn record_eligible_passes(
     conn: &rusqlite::Connection,
     section_id: &str,
 ) -> Vec<RecordPass> {
+    directed_record_passes(conn, section_id, None)
+        .into_iter()
+        .map(|(pass, _)| pass)
+        .collect()
+}
+
+/// [`record_eligible_passes`] with the direction each pass ran, `true` for
+/// reverse.
+fn directed_record_passes(
+    conn: &rusqlite::Connection,
+    section_id: &str,
+    sport: Option<&str>,
+) -> Vec<(RecordPass, bool)> {
     let sql = format!(
         "SELECT sa.lap_time, m.date, sa.activity_id, sa.start_index, sa.end_index,
                 sa.direction, sa.projected_m
@@ -315,6 +496,7 @@ pub(crate) fn record_eligible_passes(
          JOIN activity_metrics m ON m.activity_id = sa.activity_id
          JOIN sections s ON s.id = sa.section_id
          WHERE sa.section_id = ?1 AND sa.excluded = 0 AND sa.lap_time > 0
+           AND (?2 IS NULL OR m.sport_type = ?2)
            AND sa.direction IN ('same', 'reverse') AND ({})
          ORDER BY m.date",
         complete_traversal_sql_for("sa", "s")
@@ -323,7 +505,7 @@ pub(crate) fn record_eligible_passes(
         return Vec::new();
     };
     let rows: Vec<(RecordPass, bool, bool)> = stmt
-        .query_map([section_id], |row| {
+        .query_map(rusqlite::params![section_id, sport], |row| {
             let projected: Option<f64> = row.get(6)?;
             Ok((
                 RecordPass {
@@ -339,7 +521,7 @@ pub(crate) fn record_eligible_passes(
         })
         .map(|rows| rows.filter_map(Result::ok).collect())
         .unwrap_or_default();
-    let mut passes = Vec::new();
+    let mut passes: Vec<(RecordPass, bool)> = Vec::new();
     for reverse in [false, true] {
         let direction: Vec<_> = rows.iter().filter(|r| r.1 == reverse).collect();
         let timed_on_ground = direction.iter().any(|r| !r.2);
@@ -349,28 +531,58 @@ pub(crate) fn record_eligible_passes(
                 .filter(|r| !timed_on_ground || !r.2)
                 .map(|r| {
                     (
-                        r.0.date,
-                        r.0.time,
-                        r.0.activity_id.clone(),
-                        r.0.start_index,
-                        r.0.end_index,
+                        RecordPass {
+                            time: r.0.time,
+                            date: r.0.date,
+                            activity_id: r.0.activity_id.clone(),
+                            start_index: r.0.start_index,
+                            end_index: r.0.end_index,
+                        },
+                        reverse,
                     )
                 }),
         );
     }
-    passes.sort_by_key(|p| p.0);
+    passes.sort_by_key(|(pass, _)| pass.date);
     passes
-        .into_iter()
-        .map(
-            |(date, time, activity_id, start_index, end_index)| RecordPass {
-                time,
-                date,
-                activity_id,
-                start_index,
-                end_index,
-            },
-        )
-        .collect()
+}
+
+/// One outing's best time in the direction a section's record was set in,
+/// oldest first: the points a record's small chart draws, the minimum of
+/// which is the record. Read from the same passes as
+/// [`record_eligible_passes`], so the other direction, laps short of the
+/// coverage rule and estimated laps beside a timed one never reach it.
+/// Only `sport`'s passes are read. Empty when the section has none eligible.
+pub(crate) fn record_direction_series(
+    conn: &rusqlite::Connection,
+    section_id: &str,
+    sport: &str,
+) -> Vec<RecordPass> {
+    let passes = directed_record_passes(conn, section_id, Some(sport));
+    let Some(reverse) = passes
+        .iter()
+        .min_by(|a, b| a.0.time.total_cmp(&b.0.time))
+        .map(|(_, reverse)| *reverse)
+    else {
+        return Vec::new();
+    };
+    let mut outings: Vec<RecordPass> = Vec::new();
+    for (pass, _) in passes.into_iter().filter(|(_, r)| *r == reverse) {
+        match outings
+            .iter_mut()
+            .find(|held| held.activity_id == pass.activity_id)
+        {
+            Some(held) if pass.time < held.time => *held = pass,
+            Some(_) => {}
+            None => outings.push(pass),
+        }
+    }
+    outings.sort_by(|a, b| {
+        a.date
+            .cmp(&b.date)
+            .then_with(|| a.activity_id.cmp(&b.activity_id))
+    });
+    outings
 }
 
 /// The part of `candidates` that may stand for a record: those timed on the
@@ -400,7 +612,13 @@ pub fn section_record_lap(
     let (record, lap) =
         record_eligible_laps(result, reverse).min_by(|(_, a), (_, b)| a.time.total_cmp(&b.time))?;
     let laps = record_eligible_laps(result, reverse).map(|(r, l)| (r.activity_id.as_str(), l.time));
-    holds_section_record(lap.time, &record.activity_id, laps).then_some((record, lap))
+    holds_section_record(
+        lap.time,
+        &record.activity_id,
+        laps,
+        &Outings::of_result(result),
+    )
+    .then_some((record, lap))
 }
 
 /// A direction's record progression, oldest step first: each eligible lap
@@ -492,9 +710,12 @@ fn record_and_rival(
     &crate::SectionLap,
 )> {
     let (holder, record_lap) = section_record_lap(result, reverse)?;
+    let outings = Outings::of_result(result);
     let (rival_record, rival) = record_eligible_laps(result, reverse)
         .filter(|(record, lap)| {
-            record.activity_id != holder.activity_id && lap.time.is_finite() && lap.time > 0.0
+            outings.key(&record.activity_id) != outings.key(&holder.activity_id)
+                && lap.time.is_finite()
+                && lap.time > 0.0
         })
         .min_by(|(_, a), (_, b)| a.time.total_cmp(&b.time))?;
     Some((holder, record_lap, rival_record, rival))
@@ -550,6 +771,7 @@ pub fn section_record_rival(
         record_eligible_laps(result, record.direction == "reverse")
             .map(|(r, lap)| (r.activity_id.as_str(), lap.time)),
         &record.activity_id,
+        &Outings::of_result(result),
     )
 }
 
@@ -678,6 +900,271 @@ pub fn complete_traversal_sql_for(sa: &str, s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    fn effort_lap(
+        activity: &str,
+        time: f64,
+        direction: &str,
+        estimated: bool,
+        coverage: f64,
+    ) -> crate::SectionLap {
+        crate::SectionLap {
+            id: format!("{activity}-{time}"),
+            activity_id: activity.to_string(),
+            time,
+            pace: 1000.0 / time,
+            distance: 1000.0 * coverage,
+            direction: direction.to_string(),
+            start_index: 0,
+            end_index: 10,
+            avg_hr: None,
+            avg_power: None,
+            coverage: Some(coverage),
+            excluded: false,
+            outside_distance_band: false,
+            match_percentage: None,
+            is_record: false,
+            estimated,
+            vam_m_per_h: None,
+            vertical_w_per_kg: None,
+        }
+    }
+
+    fn effort_outing(
+        activity: &str,
+        day: i64,
+        laps: Vec<crate::SectionLap>,
+    ) -> crate::SectionPerformanceRecord {
+        crate::SectionPerformanceRecord {
+            activity_id: activity.to_string(),
+            activity_name: activity.to_string(),
+            activity_date: crate::WholeNumber(day * 86_400),
+            lap_count: laps.len() as u32,
+            best_time: laps.first().map_or(0.0, |l| l.time),
+            best_pace: 0.0,
+            best_pace_text: None,
+            best_forward_time: None,
+            best_reverse_time: None,
+            best_estimated: false,
+            avg_time: 0.0,
+            avg_pace: 0.0,
+            avg_pace_text: None,
+            direction: "same".to_string(),
+            section_distance: 1000.0,
+            laps,
+        }
+    }
+
+    fn span(id: &str, family: &str, start: i64, elapsed: i64) -> OutingSpan {
+        OutingSpan {
+            activity_id: id.to_string(),
+            family: family.to_string(),
+            start,
+            elapsed,
+        }
+    }
+
+    fn outings_result(
+        efforts: &[(&str, i64, f64)],
+        copies: &Outings,
+    ) -> crate::SectionPerformanceResult {
+        crate::SectionPerformanceResult {
+            records: efforts
+                .iter()
+                .map(|(id, day, time)| {
+                    effort_outing(id, *day, vec![effort_lap(id, *time, "same", false, 1.0)])
+                })
+                .collect(),
+            outing_copies: copies.copies(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn two_copies_of_one_outing_each_hold_the_record_over_an_older_outing() {
+        let copies = Outings::from_spans(&[
+            span("copy_a", "Run", 100_000, 3000),
+            span("copy_b", "Run", 100_000, 3000),
+            span("older", "Run", 10_000, 3000),
+        ]);
+        let result = outings_result(
+            &[
+                ("older", 1, 320.0),
+                ("copy_a", 5, 300.0),
+                ("copy_b", 5, 300.0),
+            ],
+            &copies,
+        );
+        let (holder, lap) = section_record_lap(&result, false).expect("a record");
+        assert_eq!(lap.time, 300.0);
+        assert!(holder.activity_id.starts_with("copy_"));
+        let comparison = section_record_comparison(&result, false).expect("a rival");
+        assert_eq!(comparison.rival_activity_id, "older");
+        assert_eq!(comparison.standing().gain, 20.0);
+        for copy in ["copy_a", "copy_b"] {
+            assert!(holds_section_record(
+                300.0,
+                copy,
+                [("older", 320.0), ("copy_a", 300.0), ("copy_b", 300.0)],
+                &copies
+            ));
+        }
+    }
+
+    #[test]
+    fn a_copy_with_a_second_longer_time_is_a_record_over_the_older_outing_only() {
+        let copies = Outings::from_spans(&[
+            span("copy_a", "Run", 100_000, 3000),
+            span("copy_b", "Run", 100_001, 3000),
+            span("older", "Run", 10_000, 3000),
+        ]);
+        let result = outings_result(
+            &[
+                ("older", 1, 320.0),
+                ("copy_a", 5, 300.0),
+                ("copy_b", 5, 301.0),
+            ],
+            &copies,
+        );
+        let comparison = section_record_comparison(&result, false).expect("a record");
+        assert_eq!(comparison.rival_activity_id, "older");
+        assert_eq!(comparison.standing().gain, 20.0);
+    }
+
+    #[test]
+    fn two_tied_outings_that_do_not_overlap_stay_a_tie_with_no_record() {
+        let copies = Outings::from_spans(&[
+            span("morning", "Run", 100_000, 3000),
+            span("evening", "Run", 140_000, 3000),
+        ]);
+        let result = outings_result(&[("morning", 5, 300.0), ("evening", 5, 300.0)], &copies);
+        assert!(section_record_lap(&result, false).is_none());
+    }
+
+    #[test]
+    fn overlapping_rows_of_two_sports_or_with_no_span_stay_two_outings() {
+        let copies = Outings::from_spans(&[
+            span("ride", "Ride", 100_000, 3000),
+            span("run", "Run", 100_000, 3000),
+        ]);
+        assert_ne!(copies.key("ride"), copies.key("run"));
+        assert_eq!(Outings::from_spans(&[span("a", "Run", 1, 0)]).key("a"), "a");
+        let nothing = Outings::none();
+        assert!(!holds_section_record(
+            300.0,
+            "a",
+            [("a", 300.0), ("b", 300.0)],
+            &nothing
+        ));
+    }
+
+    #[test]
+    fn overlap_below_half_of_the_shorter_is_two_outings() {
+        let two = Outings::from_spans(&[span("a", "Run", 0, 1000), span("b", "Run", 900, 1000)]);
+        assert_ne!(two.key("a"), two.key("b"));
+        let one = Outings::from_spans(&[span("a", "Run", 0, 1000), span("b", "Run", 500, 1000)]);
+        assert_eq!(one.key("a"), one.key("b"));
+    }
+
+    #[test]
+    fn two_tied_laps_of_one_activity_are_still_one_record() {
+        let result = crate::SectionPerformanceResult {
+            records: vec![
+                effort_outing(
+                    "older",
+                    1,
+                    vec![effort_lap("older", 320.0, "same", false, 1.0)],
+                ),
+                effort_outing(
+                    "twice",
+                    5,
+                    vec![
+                        effort_lap("twice", 300.0, "same", false, 1.0),
+                        effort_lap("twice", 300.0, "same", false, 1.0),
+                    ],
+                ),
+            ],
+            ..Default::default()
+        };
+        assert!(section_record_lap(&result, false).is_some());
+    }
+
+    #[test]
+    fn a_records_efforts_hold_only_its_direction_and_counted_laps() {
+        let records = vec![
+            effort_outing("a", 1, vec![effort_lap("a", 100.0, "same", false, 1.0)]),
+            effort_outing("b", 2, vec![effort_lap("b", 95.0, "same", false, 1.0)]),
+            effort_outing("c", 3, vec![effort_lap("c", 60.0, "reverse", false, 1.0)]),
+            effort_outing("d", 4, vec![effort_lap("d", 50.0, "same", false, 0.5)]),
+            effort_outing("e", 5, vec![effort_lap("e", 80.0, "same", true, 1.0)]),
+            effort_outing("f", 6, vec![effort_lap("f", 90.0, "same", false, 1.0)]),
+        ];
+        let efforts = record_direction_efforts(&records, false);
+        let times: Vec<f64> = efforts.iter().map(|(_, t)| *t).collect();
+        assert_eq!(times, vec![100.0, 95.0, 90.0]);
+        let (record, best) = efforts
+            .iter()
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .expect("an effort");
+        assert_eq!(record.activity_id, "f");
+        assert_eq!(*best, 90.0);
+    }
+
+    #[test]
+    fn an_outing_with_two_directions_gives_each_its_own_best() {
+        let records = vec![effort_outing(
+            "a",
+            1,
+            vec![
+                effort_lap("a", 450.0, "same", false, 1.0),
+                effort_lap("a", 400.0, "reverse", false, 1.0),
+            ],
+        )];
+        assert_eq!(record_direction_efforts(&records, true)[0].1, 400.0);
+        assert_eq!(record_direction_efforts(&records, false)[0].1, 450.0);
+    }
+
+    #[test]
+    fn an_outing_with_no_counted_lap_is_absent_and_two_laps_make_one_point() {
+        let records = vec![
+            effort_outing("a", 1, vec![effort_lap("a", 0.0, "same", false, 1.0)]),
+            effort_outing(
+                "b",
+                2,
+                vec![
+                    effort_lap("b", 99.0, "same", false, 1.0),
+                    effort_lap("b", 97.0, "same", false, 1.0),
+                ],
+            ),
+        ];
+        let efforts = record_direction_efforts(&records, false);
+        assert_eq!(efforts.len(), 1);
+        assert_eq!(efforts[0].1, 97.0);
+    }
+
+    #[test]
+    fn a_standing_records_series_holds_only_the_direction_it_was_set_in() {
+        let records = vec![
+            effort_outing("a", 1, vec![effort_lap("a", 100.0, "same", false, 1.0)]),
+            effort_outing("b", 2, vec![effort_lap("b", 60.0, "reverse", false, 1.0)]),
+            effort_outing("c", 3, vec![effort_lap("c", 90.0, "same", false, 1.0)]),
+            effort_outing("d", 4, vec![effort_lap("d", 70.0, "reverse", false, 1.0)]),
+        ];
+        let result = crate::SectionPerformanceResult {
+            records,
+            ..Default::default()
+        };
+        let forward = standing_record_efforts(&result, "c", 90.0, 20);
+        let values: Vec<f64> = forward.iter().map(|p| p.value).collect();
+        assert_eq!(values, vec![100.0, 90.0]);
+        let reverse = standing_record_efforts(&result, "b", 60.0, 20);
+        assert_eq!(
+            reverse.iter().map(|p| p.value).collect::<Vec<_>>(),
+            vec![60.0, 70.0]
+        );
+        assert!(standing_record_efforts(&result, "c", 91.0, 20).is_empty());
+        assert_eq!(standing_record_efforts(&result, "c", 90.0, 1).len(), 1);
+    }
+
     #[test]
     fn podium_places_follow_the_strictly_faster_count() {
         let others = [100.0, 110.0, 120.0, 130.0];

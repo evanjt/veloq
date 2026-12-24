@@ -1,4 +1,5 @@
 use super::*;
+use crate::net::live::LiveSource;
 
 /// Take the process-wide credential away again, the counterpart of
 /// [`set_credentials_from_native`] for a caller that reached Rust without
@@ -38,6 +39,11 @@ pub fn route_session_to(base: Option<&str>) {
     *SYNC_SERVICE.base_url.lock_recover() =
         base.map_or_else(|| crate::net::LIVE_BASE_URL.to_string(), str::to_string);
 }
+
+/// Where a development seed points the transport: the discard port on this
+/// device, which nothing listens on, so a request is refused before it
+/// leaves the phone.
+pub(crate) const SEED_UNREACHABLE_BASE: &str = "http://127.0.0.1:9";
 
 /// The method that names a session with no intervals.icu account. It carries no
 /// secret and no athlete.
@@ -327,6 +333,21 @@ pub(super) async fn activity_rpe_job(
         .map(|()| Some(intervals_id))
 }
 
+/// Set an activity's description. It names the activity the upload created,
+/// so a failure never sends the file again.
+pub(crate) async fn send_activity_description(
+    intervals_id: String,
+    description: String,
+) -> FfiCallOutcome {
+    run_write(move |session| async move {
+        session
+            .update_activity_description(&intervals_id, &description, Lane::Interactive.into())
+            .await
+            .map(|()| Some(intervals_id))
+    })
+    .await
+}
+
 /// Read the activity an upload created back off intervals.icu.
 ///
 /// A 200 from the upload says the server took the bytes, not that the ride
@@ -507,4 +528,40 @@ where
         result
     })
     .await
+}
+
+/// End the athlete's link between intervals.icu and this application with the
+/// OAuth token the session holds. Nothing is sent for any other credential. A
+/// 401 means the token is already dead, which is the outcome asked for, so it
+/// answers ended and does not park the session. The credential is left in
+/// place: the caller forgets it next.
+pub(crate) async fn disconnect_held_app() -> FfiDisconnectApp {
+    let transport = match SYNC_SERVICE.oauth_transport() {
+        None => return FfiDisconnectApp::NoOAuthToken,
+        Some(Err(failure)) => {
+            return FfiDisconnectApp::Failed {
+                reason: failure.reason,
+                message: failure.message,
+            };
+        }
+        Some(Ok(transport)) => transport,
+    };
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    crate::runtime::spawn(async move {
+        let _ = tx.send(LiveSource::disconnect_app(&transport, Lane::Interactive.into()).await);
+    });
+    match rx.await {
+        Ok(Ok(())) | Ok(Err(NetError::Unauthorized)) => FfiDisconnectApp::Ended,
+        Ok(Err(e)) => {
+            let failure = SyncFailure::from(&e);
+            FfiDisconnectApp::Failed {
+                reason: failure.reason,
+                message: failure.message,
+            }
+        }
+        Err(_) => FfiDisconnectApp::Failed {
+            reason: FfiSyncErrorReason::Internal,
+            message: "the request ended without reporting".into(),
+        },
+    }
 }

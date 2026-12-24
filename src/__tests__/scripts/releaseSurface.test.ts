@@ -206,6 +206,58 @@ describe('iOS release surface', () => {
     );
   });
 
+  it('masks the bundle id when it is a URL scheme', () => {
+    const found = ios.iosSurfaceOf({
+      info: { ...info, CFBundleURLTypes: [{ CFBundleURLSchemes: ['shipped', APP_ID] }] },
+      bundleId: APP_ID,
+      entitlements: {},
+    });
+    expect(found.urlSchemes).toEqual(['${bundleId}', 'shipped']);
+  });
+
+  describe('the tracked record', () => {
+    const root = path.join(__dirname, '..', '..', '..');
+    const record = JSON.parse(
+      fs.readFileSync(path.join(root, 'config', 'release-surface-ios.json'), 'utf8')
+    );
+    const BUNDLE = 'com.veloq.app';
+    const tracked = (file: string) =>
+      ios.parsePlist(fs.readFileSync(path.join(root, file), 'utf8'));
+    // What the react-native-cloud-storage plugin writes into the app's entitlements.
+    const cloud = {
+      'com.apple.developer.icloud-container-identifiers': [`iCloud.${BUNDLE}`],
+      'com.apple.developer.icloud-services': ['CloudDocuments'],
+      'com.apple.developer.icloud-container-environment': 'Production',
+      'com.apple.developer.ubiquity-container-identifiers': [`iCloud.${BUNDLE}`],
+    };
+    const appGroups = {
+      'com.apple.security.application-groups': [`group.${BUNDLE}`],
+    };
+    const surface = () =>
+      ios.iosSurfaceOf({
+        bundleId: BUNDLE,
+        info: {
+          CFBundleIdentifier: BUNDLE,
+          CFBundleURLTypes: [{ CFBundleURLSchemes: ['veloq', BUNDLE] }],
+        },
+        entitlements: {
+          app: { ...cloud, ...appGroups },
+          VeloqWidget: tracked('widget/ios/VeloqWidget/VeloqWidget.entitlements'),
+          VeloqPushExtension: tracked(
+            'push/ios/VeloqPushExtension/VeloqPushExtension.entitlements'
+          ),
+          'expo-sharing-extension': appGroups,
+        },
+      });
+
+    it('holds the iCloud, extension and bundle id scheme lines', () => {
+      const found = surface();
+      const problems: string[] = ios.iosSurfaceProblems(found, record);
+      expect(problems.filter((p) => /^added (entitlement|URL scheme)/.test(p))).toEqual([]);
+      expect(found.entitlements.filter((l: string) => /^(Veloq|expo)/.test(l))).toHaveLength(3);
+    });
+  });
+
   it('names an added background mode, URL scheme and purpose string', () => {
     const found = ios.iosSurfaceOf({
       info: {
@@ -243,6 +295,57 @@ describe('APK signing certificate', () => {
     expect(ios.signerProblems(output(other), release)).toEqual([
       `signed by certificate ${other}, the release certificate is ${release}`,
     ]);
+  });
+
+  describe('finding apksigner', () => {
+    const saved = {
+      home: process.env.ANDROID_HOME,
+      root: process.env.ANDROID_SDK_ROOT,
+      path: process.env.PATH,
+    };
+    const dirs: string[] = [];
+    const stub = (dir: string, text: string) => {
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, 'apksigner');
+      fs.writeFileSync(file, `#!/bin/sh\necho "${text}"\n`, { mode: 0o755 });
+    };
+    const temp = () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sdk-'));
+      dirs.push(dir);
+      return dir;
+    };
+    afterEach(() => {
+      process.env.PATH = saved.path;
+      for (const [key, value] of [
+        ['ANDROID_HOME', saved.home],
+        ['ANDROID_SDK_ROOT', saved.root],
+      ] as const) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      dirs.splice(0).forEach((d) => fs.rmSync(d, { recursive: true, force: true }));
+    });
+
+    it('uses the newest build-tools folder when it is not on PATH', () => {
+      const sdk = temp();
+      stub(path.join(sdk, 'build-tools', '9.0.0'), 'old');
+      stub(path.join(sdk, 'build-tools', '36.0.0'), 'new');
+      process.env.ANDROID_HOME = sdk;
+      delete process.env.ANDROID_SDK_ROOT;
+      process.env.PATH = '/nonexistent';
+      expect(ios.apkSignerOutput('/tmp/app.apk').trim()).toBe('new');
+    });
+
+    it('falls back to PATH and names an absent tool plainly', () => {
+      const bin = temp();
+      stub(bin, 'from-path');
+      process.env.ANDROID_HOME = temp();
+      delete process.env.ANDROID_SDK_ROOT;
+      process.env.PATH = bin;
+      expect(ios.apkSignerOutput('/tmp/app.apk').trim()).toBe('from-path');
+      process.env.PATH = '/nonexistent';
+      expect(() => ios.apkSignerOutput('/tmp/app.apk')).toThrow(/apksigner was not found/);
+    });
   });
 
   it('refuses a missing expected digest and an output with no signer', () => {

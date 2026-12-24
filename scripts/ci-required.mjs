@@ -44,6 +44,7 @@
 // CHANGES, NATIVE and one variable per job named in BUILD_RESULT_VARIABLES. Each writes `key=value`
 // lines to `$GITHUB_OUTPUT`, or to stdout when that is unset.
 
+import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,6 +66,7 @@ export const JOBS = {
   'rust-lint': ['rust', 'appJs'],
   'rust-advisories': ['rust'],
   'verify-bindings': ['rust', 'appJs', 'oauthProxy'],
+  'apple-crypto': ['appleCrypto'],
 };
 
 /** The environment variable `check` reads each job's result from. */
@@ -76,6 +78,7 @@ export const RESULT_VARIABLES = {
   'rust-lint': 'RUST_LINT',
   'rust-advisories': 'RUST_ADVISORIES',
   'verify-bindings': 'VERIFY_BINDINGS',
+  'apple-crypto': 'APPLE_CRYPTO',
 };
 
 /** Each Test job's displayed name, which its runs are listed under. */
@@ -87,6 +90,7 @@ export const JOB_NAMES = {
   'rust-lint': 'Rust Lint',
   'rust-advisories': 'rust-advisories',
   'verify-bindings': 'Verify Bindings',
+  'apple-crypto': 'Apple Crypto',
 };
 
 const PLANNED_AREAS = [...new Set(Object.values(JOBS).flat())];
@@ -145,8 +149,18 @@ export function jobsToRun(areas) {
  */
 export function plan({ event, author, updateType, paths = [], areas = {} }) {
   const narrow = scoped({ event, author, updateType }) && !paths.some(ownFile);
+  // The Apple runner is the costly one, so its area narrows on every event
+  // whose changed paths were read, and a change to this workflow runs it.
+  const appleKnown = Object.hasOwn(areas, 'appleCrypto') && !paths.some(ownFile);
   const planned = Object.fromEntries(
-    PLANNED_AREAS.map((area) => [area, narrow ? areas[area] === true : true])
+    PLANNED_AREAS.map((area) => [
+      area,
+      area === 'appleCrypto'
+        ? !appleKnown || areas.appleCrypto === true
+        : narrow
+          ? areas[area] === true
+          : true,
+    ])
   );
   const pureJs = narrow && areas.native === false;
   return { areas: planned, run: jobsToRun(planned), zones: pureJs ? ZONES.slice(0, 1) : ZONES };
@@ -265,11 +279,25 @@ function failure(job, result, message) {
   return { job, result: result || 'unset', message };
 }
 
-function changeAreas() {
-  // A pull request checks out its merge commit, whose first parent is the
-  // base it merges into.
+const ZERO_SHA = /^0+$/;
+
+/**
+ * The ref the change is read against. A pull request checks out its merge
+ * commit, whose first parent is the base it merges into. A push may carry
+ * several commits, so it is read from the sha the branch held before it, and
+ * a sha that is all zeros or absent from the clone throws, which leaves every
+ * area to run.
+ */
+function changeBase(root, event, before) {
+  if (event !== 'push') return 'HEAD^1';
+  if (!before || ZERO_SHA.test(before)) throw new Error('the push has no earlier sha');
+  execFileSync('git', ['cat-file', '-e', `${before}^{commit}`], { cwd: root, stdio: 'ignore' });
+  return before;
+}
+
+function changeAreas(event, before) {
   const root = process.cwd();
-  const base = 'HEAD^1';
+  const base = changeBase(root, event, before);
   const paths = changedPaths(root, base);
   return {
     paths,
@@ -305,7 +333,12 @@ function main([command]) {
   if (command === 'scope') {
     write({ scoped: String(scoped(run)) });
   } else if (command === 'plan') {
-    if (scoped(run)) Object.assign(run, changeAreas());
+    // A diff that cannot be read leaves every area to run.
+    try {
+      Object.assign(run, changeAreas(env.EVENT, env.BEFORE));
+    } catch (error) {
+      console.error(`changed paths unread: ${error.message}`);
+    }
     const { areas, run: jobs, zones } = plan(run);
     console.error(`areas ${JSON.stringify(areas)} zones ${JSON.stringify(zones)}`);
     write({ areas, run: jobs, zones });

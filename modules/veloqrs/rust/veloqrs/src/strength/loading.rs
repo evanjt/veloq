@@ -218,18 +218,23 @@ fn side_sums(pool: &[(i64, u32)]) -> std::collections::BTreeMap<i64, SideLoad> {
     out
 }
 
-/// How to load `target_kg` for a lift on `equipment`, `ez_bar_lift` when the lift is named for the
-/// EZ bar. For a dumbbell lift the target is one
-/// dumbbell. A fixed piece makes its own weight with no plates: a two-handed dumbbell lift needs
-/// two of them, a one-sided or kettlebell lift one. `None` for equipment with neither bar nor
-/// fixed piece, and for a setup holding neither of the right kind in the count the lift needs.
-pub fn load(
+/// What a setup can make for one lift: the fixed pieces that fit, the bars that fit and every
+/// per-side plate sum.
+struct Kit {
+    fixed: Vec<FixedPiece>,
+    bars: Vec<Bar>,
+    sums: std::collections::BTreeMap<i64, SideLoad>,
+}
+
+/// The pieces, bars and plate sums `setup` offers a lift on `equipment`. `None` for equipment with
+/// neither bar nor fixed piece, and for a setup holding neither of the right kind in the count the
+/// lift needs.
+fn kit(
     setup: &EquipmentSetup,
     equipment: Equipment,
     one_sided: bool,
     ez_bar_lift: bool,
-    target_kg: f64,
-) -> Option<Loading> {
+) -> Option<Kit> {
     let kinds = bar_kinds(equipment, ez_bar_lift).unwrap_or(&[]);
     let fixed_needed = if equipment == Equipment::Dumbbell && !one_sided {
         2
@@ -278,7 +283,51 @@ pub fn load(
         .collect();
     pool.sort_by_key(|p| std::cmp::Reverse(p.0));
     let sums = side_sums(&pool);
+    Some(Kit { fixed, bars, sums })
+}
 
+/// Up to `each_side` weights below and `each_side` above `target_kg` that the setup can make, and
+/// the target itself when it can, lightest first, in kilograms. `None` when [`load`] would be.
+pub fn loadable_near(
+    setup: &EquipmentSetup,
+    equipment: Equipment,
+    one_sided: bool,
+    ez_bar_lift: bool,
+    target_kg: f64,
+    each_side: usize,
+) -> Option<Vec<f64>> {
+    let Kit { fixed, bars, sums } = kit(setup, equipment, one_sided, ez_bar_lift)?;
+    let mut totals: Vec<i64> = fixed.iter().map(|f| micrograms(f.weight_kg)).collect();
+    for bar in &bars {
+        let bar_ug = micrograms(bar.weight_kg);
+        totals.extend(sums.keys().map(|side| bar_ug + 2 * side));
+    }
+    totals.sort_unstable();
+    totals.dedup_by(|b, a| (*b - *a).abs() <= ROUNDING);
+    let target = micrograms(target_kg);
+    let below = totals.iter().filter(|&&t| t < target - ROUNDING).count();
+    let at = totals
+        .iter()
+        .filter(|&&t| (t - target).abs() <= ROUNDING)
+        .count();
+    let from = below.saturating_sub(each_side);
+    let to = (below + at + each_side).min(totals.len());
+    Some(totals[from..to].iter().map(|&t| kg(t)).collect())
+}
+
+/// How to load `target_kg` for a lift on `equipment`, `ez_bar_lift` when the lift is named for the
+/// EZ bar. For a dumbbell lift the target is one
+/// dumbbell. A fixed piece makes its own weight with no plates: a two-handed dumbbell lift needs
+/// two of them, a one-sided or kettlebell lift one. `None` for equipment with neither bar nor
+/// fixed piece, and for a setup holding neither of the right kind in the count the lift needs.
+pub fn load(
+    setup: &EquipmentSetup,
+    equipment: Equipment,
+    one_sided: bool,
+    ez_bar_lift: bool,
+    target_kg: f64,
+) -> Option<Loading> {
+    let Kit { fixed, bars, sums } = kit(setup, equipment, one_sided, ez_bar_lift)?;
     let target = micrograms(target_kg);
     let (mut below, mut above): (Option<i64>, Option<i64>) = (None, None);
     for piece in &fixed {

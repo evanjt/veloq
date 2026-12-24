@@ -220,6 +220,7 @@ fn file_rows(conn: &Connection, activity_id: &str) -> SqlResult<Vec<SetRow>> {
                 weight_kg: set.weight_kg,
                 duration_secs: set.duration_secs,
                 start: set.start_time,
+                side: set.side.map(|side| side.stored().to_string()),
                 ..work_row(SetType::Active, of)
             }
         })
@@ -910,6 +911,8 @@ mod tests {
                 current_set: None,
                 rest_started_at: None,
                 rest_target_secs: None,
+                paired_event_id: None,
+                line_id: None,
                 heart_rate: vec![],
                 notes: vec![],
             })
@@ -966,5 +969,57 @@ mod tests {
         );
         assert_eq!(from_json.exercises[1].sets[0].duration_secs, Some(45.0));
         assert_eq!(from_json.exercises[2].sets[0].side.as_deref(), Some("left"));
+    }
+
+    /// Scenario: a watch's file named a left and a right set of a one-arm row and no side
+    /// for the third, and the stored session is written as JSON and read back.
+    ///
+    /// Expected behaviour: each set keeps the side its file named, and the third none.
+    #[test]
+    fn a_watch_sets_side_is_written_to_the_json() {
+        let engine = PersistentEngine::in_memory().unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_metrics
+                 (activity_id, name, date, distance, moving_time, elapsed_time, elevation_gain,
+                  sport_type)
+                 VALUES ('watch-lift', 'Rows', ?1, 0, 300, 300, 0, 'WeightTraining')",
+                [START],
+            )
+            .unwrap();
+        let set = |order: u32, side| crate::fit::FitExerciseSet {
+            set_order: order,
+            exercise_category: 23,
+            exercise_name: Some(24),
+            set_type: crate::fit::STORED_ACTIVE,
+            repetitions: Some(8),
+            weight_kg: Some(22.5),
+            duration_secs: Some(30.0),
+            start_time: Some(START + 60 * i64::from(order)),
+            corrected_from: None,
+            side,
+        };
+        engine
+            .store_exercise_sets(
+                "watch-lift",
+                &[
+                    set(0, Some(crate::fit::SetSide::Left)),
+                    set(1, Some(crate::fit::SetSide::Right)),
+                    set(2, None),
+                ],
+            )
+            .unwrap();
+
+        let json = strength_session_json(&engine.db, "watch-lift")
+            .unwrap()
+            .unwrap();
+        let read = read_strength_document(json.content.as_bytes(), "Rows.json").unwrap();
+        let sides: Vec<_> = read.exercises[0]
+            .sets
+            .iter()
+            .map(|set| set.side.as_deref())
+            .collect();
+        assert_eq!(sides, [Some("left"), Some("right"), None]);
     }
 }

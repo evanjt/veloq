@@ -82,9 +82,15 @@ const EDITS: [Edit, string, object][] = [
     { activityId: 's1', setOrders: [3] },
   ],
   [
-    { kind: 'activityEdit', activityId: 'a1', edit: { name: 'Gravel loop' }, was: {} },
+    {
+      kind: 'activityEdit',
+      activityId: 'a1',
+      edit: { name: 'Gravel loop' },
+      was: {},
+      changed: ['name'],
+    },
     'activity.setEdit',
-    { activityId: 'a1', edit: { name: 'Gravel loop' } },
+    { activityId: 'a1', edit: { name: 'Gravel loop' }, changed: ['name'] },
   ],
 ];
 
@@ -327,9 +333,21 @@ describe('undoOf', () => {
       { kind: 'setReference', id: 'r1', activityId: 'a1', was: 'a2' },
     ],
     [
-      { kind: 'activityEdit', activityId: 'a1', edit: { name: 'Gravel loop' }, was: { rpe: 4 } },
+      {
+        kind: 'activityEdit',
+        activityId: 'a1',
+        edit: { name: 'Gravel loop' },
+        was: { rpe: 4 },
+        changed: ['name'],
+      },
       'connectPage.undo.activityEdited',
-      { kind: 'activityEdit', activityId: 'a1', edit: { rpe: 4 }, was: { name: 'Gravel loop' } },
+      {
+        kind: 'activityEdit',
+        activityId: 'a1',
+        edit: { rpe: 4 },
+        was: { name: 'Gravel loop' },
+        changed: ['name'],
+      },
     ],
     [
       { kind: 'resetReference', id: 'r1', was: 'a1' },

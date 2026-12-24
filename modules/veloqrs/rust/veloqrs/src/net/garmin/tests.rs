@@ -133,6 +133,13 @@ fn a_download_yields_the_fit_inside_the_zip() {
     download.assert_calls(1);
 }
 
+#[test]
+fn a_fit_entry_that_inflates_past_the_import_cap_is_refused() {
+    let inflated = vec![0u8; veloq_import::walk::MAX_ENTRY_BYTES as usize + 1];
+    let archive = zip_of(&[("4242_ACTIVITY.fit", &inflated)]);
+    assert!(endpoints::unzip_fit(&archive).is_err());
+}
+
 const SUMMARIES_PATH: &str = "/usersummary-service/v2/dailysummaries";
 const SLEEP_SUMMARIES_PATH: &str = "/sleep-service/sleep/dailySleepSummariesByDate";
 

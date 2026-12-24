@@ -18,17 +18,17 @@ afterEach(() => {
 
 describe('useHasWellnessSource', () => {
   it('is false for a library whose engine reports no wellness source', () => {
-    read.mockReturnValue({ available: false, selfReport: false });
+    read.mockReturnValue({ available: false, selfReport: false, fitnessHeld: false });
     expect(renderHook(() => useHasWellnessSource()).result.current).toBe(false);
   });
 
   it('is true when the engine reports a wellness source', () => {
-    read.mockReturnValue({ available: true, kind: 1, selfReport: true });
+    read.mockReturnValue({ available: true, kind: 1, selfReport: true, fitnessHeld: false });
     expect(renderHook(() => useHasWellnessSource()).result.current).toBe(true);
   });
 
   it('is true in demo, which holds wellness without a source row', () => {
-    read.mockReturnValue({ available: false, selfReport: false });
+    read.mockReturnValue({ available: false, selfReport: false, fitnessHeld: false });
     useAuthStore.setState({ isDemoMode: true });
     expect(renderHook(() => useHasWellnessSource()).result.current).toBe(true);
   });

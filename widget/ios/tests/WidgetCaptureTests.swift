@@ -113,22 +113,22 @@ final class WidgetCaptureTests: XCTestCase {
     _ widget: String, _ family: WidgetFamily, _ screen: String, _ fixture: String
   ) -> [String] {
     if fixture == "empty" { return ["empty title"] }
-    if widget.hasPrefix("summary"), family != .systemSmall {
+    if widget.hasPrefix("summary") {
       var texts: [String] = []
-      // At Large a training load hero, the fixtures' form or the placed fitness, names the other
-      // two readings on its line; the no-wellness fixture leads with HRV, which carries none.
-      if family == .systemLarge, widget == "summary-fitness" || fixture != "no-wellness" {
-        texts += ["load label", "load value"]
+      // The snapshot with plots carries the change in words, which the hero draws beside its
+      // number or under it.
+      if fixture == "demo-plots" { texts.append("hero change") }
+      if family == .systemSmall { return texts }
+      // A fitness hero moves form onto the list, which names its zone under its value, and Large
+      // always draws form's row. The no-wellness fixture carries no zone, so form has no caption.
+      if fixture != "no-wellness", widget == "summary-fitness" || family == .systemLarge {
+        texts.append("metric caption")
       }
-      // A fitness hero moves form onto the row, or at Large onto its line, which then names its
-      // zone. The no-wellness fixture carries no zone, so form has no caption to draw.
-      if widget == "summary-fitness", fixture != "no-wellness" { texts.append("metric caption") }
-      // The fitness chart names its two lines and the days they span; the large form chart
-      // names its zone and labels the bounds between zones.
-      if fixture == "demo" || fixture == "demo-own" || fixture == "long-text" {
-        texts += ["chart series", "chart span"]
-        if family == .systemLarge { texts += ["form chart zone", "zone bound"] }
-      }
+      // A snapshot with no change words prints the days near the plot, and the large form chart
+      // spans its own days and labels the bounds between zones.
+      let sample = ["demo", "demo-own", "long-text", "demo-plots", "demo-stale"].contains(fixture)
+      if sample, family == .systemLarge || fixture != "demo-plots" { texts.append("chart span") }
+      if sample, family == .systemLarge { texts.append("zone bound") }
       return texts
     }
     // An athlete's own form line has room under the comparison on the larger medium box. The
@@ -142,7 +142,9 @@ final class WidgetCaptureTests: XCTestCase {
   func testEveryWidgetDrawsEveryTextWholeAtEveryFamily() throws {
     let out = try capturesDirectory()
     var failures: [String] = []
-    for fixture in ["demo", "demo-own", "long-text", "empty", "no-wellness"] {
+    for fixture in [
+      "demo", "demo-own", "long-text", "empty", "no-wellness", "demo-plots", "demo-stale",
+    ] {
       let snapshot = try self.snapshot(fixture)
       for widget in widgets {
         for family in widget.families {
@@ -179,6 +181,10 @@ final class WidgetCaptureTests: XCTestCase {
     "empty window", "activity name", "detail", "section records",
   ]
 
+  /// The texts drawn at one size whatever the reader picks: the Summary headline's number, which
+  /// the size rule lays out around at 32 points.
+  private let fixedTexts: Set<String> = ["hero value"]
+
   /// Scenario: the reader picks the smallest text size in Settings, then the default, then the
   /// largest standard size, then one of the accessibility sizes past it.
   ///
@@ -210,7 +216,7 @@ final class WidgetCaptureTests: XCTestCase {
         // drawn at both sizes are compared.
         let both = smallest.filter { largest[$0.key] != nil }
         if both.isEmpty { failures.append("\(name): no text was measured at both sizes") }
-        for (text, height) in both.sorted(by: { $0.key < $1.key }) {
+        for (text, height) in both.sorted(by: { $0.key < $1.key }) where !fixedTexts.contains(text) {
           let grown = largest[text] ?? 0
           if grown <= height {
             failures.append("\(name): the \(text) is \(height) pt at the smallest size, \(grown) at the largest")
@@ -423,6 +429,8 @@ final class WidgetCaptureTests: XCTestCase {
   /// it, with no demo line. It is built from `demo.json` so the two cannot drift apart.
   private func snapshot(_ fixture: String) throws -> WidgetSnapshot {
     if fixture == "demo-own" { return try withoutTheDemoLine("demo") }
+    if fixture == "demo-plots" { return try withPlots("demo") }
+    if fixture == "demo-stale" { return try stale("demo") }
     let url = try XCTUnwrap(
       Bundle.module.url(forResource: fixture, withExtension: "json", subdirectory: "fixtures"),
       "no fixture \(fixture).json")
@@ -441,6 +449,45 @@ final class WidgetCaptureTests: XCTestCase {
     json["display"] = display
     return try JSONDecoder().decode(
       WidgetSnapshot.self, from: JSONSerialization.data(withJSONObject: json))
+  }
+
+  /// The fixture with the plots the engine writes, each carrying its change in words, and the
+  /// card on its month: the snapshot the redrawn layouts read their change from.
+  private func withPlots(_ fixture: String) throws -> WidgetSnapshot {
+    try edited(fixture) { json in
+      func window(_ low: Int, _ high: Int, _ change: String) -> [String: Any] {
+        let words: [String: Any] = [
+          "short": change, "words": "\(change) in 30 days", "spoken": "\(change) over 30 days",
+        ]
+        return ["days": 30, "scale": ["low": low, "high": high], "change": words]
+      }
+      let fitness: [String: Any] = [
+        "line": (0..<30).map { 30.2 + Double($0) * 0.2 },
+        "periods": ["1m": window(27, 37, "+6")],
+      ]
+      let fatigue: [String: Any] = [
+        "line": (0..<30).map { 17 + Double($0) * 1.5 },
+        "periods": ["1m": ["days": 30, "scale": ["low": 17, "high": 61]]],
+      ]
+      let form: [String: Any] = ["periods": ["1m": window(-30, 10, "-19")]]
+      let plots: [String: Any] = ["fitness": fitness, "fatigue": fatigue, "form": form]
+      json["plots"] = plots
+      json["summaryPeriod"] = "1m"
+      var display = json["display"] as? [String: Any] ?? [:]
+      let labels: [[String: Any]] = [["id": "1m", "short": "1M", "long": "30 days"]]
+      display["periodLabels"] = labels
+      json["display"] = display
+    }
+  }
+
+  /// The athlete's own snapshot, written three days ago: its age line is amber and names the time.
+  private func stale(_ fixture: String) throws -> WidgetSnapshot {
+    try edited(fixture) { json in
+      var display = json["display"] as? [String: Any] ?? [:]
+      display.removeValue(forKey: "demoLabel")
+      json["display"] = display
+      json["generatedAt"] = Date().timeIntervalSince1970 - 3 * 86_400
+    }
   }
 
   private func capturesDirectory() throws -> URL {
@@ -570,11 +617,11 @@ final class WidgetCaptureTests: XCTestCase {
         draw: { AnyView(WidgetCaptureTests.summary($0, SummaryPlacement())) }),
       PrivacyCase(
         name: "summary with weight chosen", snapshot: weighed,
-        redacted: ["metric value#1"],
+        redacted: ["metric value#2"],
         draw: { AnyView(WidgetCaptureTests.summary($0, weightRow)) }),
       PrivacyCase(
         name: "HRV metric", snapshot: demo,
-        redacted: ["hero value#0", "axis value#0", "axis value#1"], chartRedacted: true,
+        redacted: ["hero value#0"], redactedNames: ["axis value"], chartRedacted: true,
         draw: { AnyView(WidgetCaptureTests.summary($0, hrvHero)) }),
       PrivacyCase(
         name: "latest activity", snapshot: demo,
@@ -602,9 +649,10 @@ final class WidgetCaptureTests: XCTestCase {
         let key = "\(fit.name)#\(index)"
         measured.insert(key)
         let isRedacted = changed(plain, hidden, in: fit.frame)
-        if isRedacted, !widget.redacted.contains(key) {
+        let isPrivate = widget.redacted.contains(key) || widget.redactedNames.contains(fit.name)
+        if isRedacted, !isPrivate {
           failures.append("\(widget.name): \(key) is redacted, and it is not private")
-        } else if !isRedacted, widget.redacted.contains(key) {
+        } else if !isRedacted, isPrivate {
           failures.append("\(widget.name): \(key) is drawn whole, and it is private")
         }
       }
@@ -616,17 +664,18 @@ final class WidgetCaptureTests: XCTestCase {
         failures.append("\(widget.name): the route is drawn whole, and it is private")
       }
       if widget.chartRedacted {
-        // The chart is drawn between the hero's value and the span that captions it.
-        let hero = plain.fits.first { $0.name == "hero value" }?.frame
-        let span = plain.fits.first { $0.name == "chart span" }?.frame
-        if let hero, let span {
+        // The chart's line is drawn right of the axis values, over the height they span.
+        let axis = plain.fits.filter { $0.name == "axis value" }.map(\.frame)
+        if let top = axis.map(\.minY).min(), let bottom = axis.map(\.maxY).max(),
+          let gutter = axis.map(\.maxX).max()
+        {
           let plot = CGRect(
-            x: hero.minX, y: hero.maxY, width: span.maxX - hero.minX, height: span.minY - hero.maxY)
+            x: gutter + 2, y: top, width: medium.width / 4, height: bottom - top)
           if !changed(plain, hidden, in: plot) {
             failures.append("\(widget.name): the chart line is drawn whole, and it is private")
           }
         } else {
-          failures.append("\(widget.name): the probe measures no chart between hero and span")
+          failures.append("\(widget.name): the probe measures no axis values")
         }
       }
     }
@@ -641,6 +690,8 @@ final class WidgetCaptureTests: XCTestCase {
     let snapshot: WidgetSnapshot
     /// What the probe measures, as "name#occurrence", that the redaction hides.
     var redacted: Set<String>
+    /// Every text of these names is redacted, however many the plot's height gives it.
+    var redactedNames: Set<String> = []
     /// Whether the route beside the lines is hidden too, which the probe does not measure.
     var routeRedacted = false
     /// Whether the chart between the hero and its span is hidden, which the probe does not measure.

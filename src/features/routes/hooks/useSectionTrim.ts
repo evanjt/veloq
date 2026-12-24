@@ -24,12 +24,16 @@ import { shortCoordsFromNative } from '@/shared/ffi/shortPoints';
 
 /** What the slider ranges over while the tool is open. */
 interface EditSpan {
+  /** The representative activity the track was read from, which a save names. */
+  activityId: string;
   points: RoutePoint[];
   /** Stored bounds within `points`; absent when the span is the stored line itself. */
   storedStart: number | undefined;
   storedEnd: number | undefined;
   /** Whether `points` is the representative activity's track rather than the stored line. */
   isTrack: boolean;
+  /** The version of the stored line the span was read from, when the span is that line. */
+  lineVersion: number | undefined;
 }
 
 interface UseSectionTrimResult {
@@ -116,7 +120,22 @@ export function useSectionTrim(
   const startTrim = useCallback(() => {
     if (!section?.polyline) return;
     const fallBack = () => {
-      setSpan(null);
+      // A read that fails leaves no version, so the engine has nothing to compare and the cut is
+      // sent as before rather than refused for good.
+      let lineVersion: number | undefined;
+      try {
+        lineVersion = section.id ? sections.getLineVersion(section.id) : undefined;
+      } catch {
+        lineVersion = undefined;
+      }
+      setSpan({
+        activityId: '',
+        points: section.polyline,
+        storedStart: undefined,
+        storedEnd: undefined,
+        isTrack: false,
+        lineVersion,
+      });
       setTrimStart(0);
       setTrimEnd(section.polyline.length - 1);
       setIsTrimming(true);
@@ -139,7 +158,14 @@ export function useSectionTrim(
       // Both handles start on the stored bounds and can reach either end of the track.
       const storedStart = result.sectionStartIdx;
       const storedEnd = result.sectionEndIdx;
-      setSpan({ points: track, storedStart, storedEnd, isTrack: true });
+      setSpan({
+        activityId: result.activityId,
+        points: track,
+        storedStart,
+        storedEnd,
+        isTrack: true,
+        lineVersion: undefined,
+      });
       setTrimStart(storedStart);
       setTrimEnd(storedEnd);
       setIsTrimming(true);
@@ -217,28 +243,41 @@ export function useSectionTrim(
       // The span is the representative track, so a shrink and a grow alike
       // address that track. The stored line can be a consensus line matched to
       // the track over a different span, so track offsets are never indices
-      // into it.
-      const activityId = section.representativeActivityId;
-      if (!activityId) {
-        inform({
-          title: t('sections.trimFailedTitle'),
-          message: t('sections.trimFailed', 'Failed to trim section bounds'),
-        });
-        return;
-      }
+      // into it. The span names the activity the track was read from, since a
+      // detection can give the section another representative while the edit is open.
       edit = {
         kind: 'expand',
         sectionId: section.id,
-        activityId,
+        activityId: span.activityId,
         startIndex: trimStart,
         endIndex: trimEnd,
       };
     } else {
-      edit = { kind: 'trim', sectionId: section.id, startIndex: trimStart, endIndex: trimEnd };
+      // The indices address the stored line as read when the edit opened. A detection can
+      // replace that line since, so the edit is refused when the line's version has moved on.
+      if (
+        span?.lineVersion !== undefined &&
+        sections.getLineVersion(section.id) !== span.lineVersion
+      ) {
+        inform({
+          title: t('sections.trimFailedTitle'),
+          message: t('sections.trimLineChanged'),
+        });
+        cancelTrim();
+        onRefresh();
+        return;
+      }
+      edit = {
+        kind: 'trim',
+        sectionId: section.id,
+        startIndex: trimStart,
+        endIndex: trimEnd,
+        ...(span?.lineVersion === undefined ? {} : { lineVersion: span.lineVersion }),
+      };
     }
 
     await runBoundsEdit(edit);
-  }, [section, trimStart, trimEnd, span, runBoundsEdit, t]);
+  }, [section, trimStart, trimEnd, span, runBoundsEdit, cancelTrim, onRefresh, t]);
 
   const resetBounds = useCallback(() => {
     if (!section?.id || editInFlight.current) return;

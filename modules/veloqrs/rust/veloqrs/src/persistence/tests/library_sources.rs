@@ -6,8 +6,9 @@
 //! adding it back is the same row connected again.
 
 use super::{
-    FfiSourceAdd, FfiSourceKind, FfiSourceScheme, add, cursor_delete, cursor_get, cursor_set, get,
-    is_enabled, list, remove, remove_source, stamp_error, stamp_success,
+    FfiSourceAdd, FfiSourceKind, FfiSourceScheme, add, connect_account, cursor_delete, cursor_get,
+    cursor_set, get, is_enabled, list, name_blank_account, remove, remove_source, stamp_error,
+    stamp_success, unmatched_overlap,
 };
 use crate::net::sync::FfiSyncErrorReason;
 use crate::persistence::PersistentEngine;
@@ -225,6 +226,42 @@ fn intervals_gives_a_library_wellness_and_files_and_rides_do_not() {
     assert!(
         !super::wellness_source(db).unwrap().available,
         "a removed source stops serving wellness"
+    );
+}
+
+#[test]
+fn served_fitness_days_outlive_their_source_and_other_wellness_does_not_count() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    assert!(!super::wellness_source(db).unwrap().fitness_held);
+
+    add(
+        db,
+        FfiSourceKind::Intervals,
+        Some(FfiSourceScheme::ApiKey),
+        Some("i4242"),
+        100,
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO wellness_intervals (date, steps, updated_at) VALUES ('2025-03-03', 8000, 1)",
+        [],
+    )
+    .unwrap();
+    assert!(
+        !super::wellness_source(db).unwrap().fitness_held,
+        "a day with no served ctl or atl holds no fitness"
+    );
+
+    db.execute(
+        "INSERT INTO wellness_intervals (date, ctl, atl, updated_at) VALUES ('2025-03-04', 55.0, 61.0, 1)",
+        [],
+    )
+    .unwrap();
+    remove(db, FfiSourceKind::Intervals, 200).unwrap();
+    assert!(
+        super::wellness_source(db).unwrap().fitness_held,
+        "removing the source leaves its served fitness days held"
     );
 }
 
@@ -552,4 +589,968 @@ fn removing_a_source_answers_what_it_left_unheld_and_deletes_nothing() {
     assert_eq!(answer.still_connected, vec![FfiSourceKind::Files]);
     assert_eq!(activities(&engine.db), 4);
     assert!(!is_enabled(&engine.db, FfiSourceKind::Intervals).unwrap());
+}
+
+/// A Garmin row naming `account` (or none) with a finished backfill and a ride.
+fn garmin_library_with_checkpoints(account: Option<&str>) -> PersistentEngine {
+    use crate::persistence::ride_sources::record;
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    add(
+        db,
+        FfiSourceKind::Garmin,
+        Some(FfiSourceScheme::PersonalKey),
+        account,
+        100,
+    )
+    .unwrap();
+    store_ride(db, "g1");
+    record(
+        db,
+        "g1",
+        FfiSourceKind::Garmin,
+        account.unwrap_or(""),
+        "g1",
+        100,
+    )
+    .unwrap();
+    cursor_set(db, FfiSourceKind::Garmin, "backfill-done", "1", 100).unwrap();
+    cursor_set(db, FfiSourceKind::Garmin, "watermark", "2026-12-01", 100).unwrap();
+    engine
+}
+
+#[test]
+fn connecting_a_key_of_another_garmin_account_clears_the_checkpoints_and_departs_the_first_account()
+{
+    let engine = garmin_library_with_checkpoints(Some("a1"));
+    let db = &engine.db;
+
+    let answer = connect_account(
+        db,
+        FfiSourceKind::Garmin,
+        FfiSourceScheme::PersonalKey,
+        Some("a2"),
+        200,
+    )
+    .unwrap();
+
+    assert_eq!(
+        answer,
+        FfiSourceAdd::Replaced {
+            previous_account: "a1".to_string(),
+            rides_kept: 1
+        }
+    );
+    let source = get(db, FfiSourceKind::Garmin).unwrap().unwrap();
+    assert_eq!(source.account_ref.as_deref(), Some("a2"));
+    assert_eq!(
+        cursor_get(db, FfiSourceKind::Garmin, "backfill-done").unwrap(),
+        None
+    );
+    assert_eq!(
+        cursor_get(db, FfiSourceKind::Garmin, "watermark").unwrap(),
+        None
+    );
+    assert_eq!(holder_of(db, "g1"), ("a1".to_string(), Some(200), false));
+}
+
+#[test]
+fn connecting_the_same_garmin_account_again_keeps_its_checkpoints() {
+    let engine = garmin_library_with_checkpoints(Some("a1"));
+    let db = &engine.db;
+    remove(db, FfiSourceKind::Garmin, 150).unwrap();
+
+    connect_account(
+        db,
+        FfiSourceKind::Garmin,
+        FfiSourceScheme::PersonalKey,
+        Some("a1"),
+        200,
+    )
+    .unwrap();
+
+    assert_eq!(
+        cursor_get(db, FfiSourceKind::Garmin, "watermark")
+            .unwrap()
+            .as_deref(),
+        Some("2026-12-01")
+    );
+    assert_eq!(holder_of(db, "g1"), ("a1".to_string(), None, true));
+}
+
+#[test]
+fn a_garmin_row_with_no_account_loses_its_checkpoints_when_a_key_names_one() {
+    let engine = garmin_library_with_checkpoints(None);
+    let db = &engine.db;
+    remove(db, FfiSourceKind::Garmin, 150).unwrap();
+
+    connect_account(
+        db,
+        FfiSourceKind::Garmin,
+        FfiSourceScheme::PersonalKey,
+        Some("a2"),
+        200,
+    )
+    .unwrap();
+
+    let source = get(db, FfiSourceKind::Garmin).unwrap().unwrap();
+    assert_eq!(source.account_ref.as_deref(), Some("a2"));
+    assert_eq!(
+        cursor_get(db, FfiSourceKind::Garmin, "watermark").unwrap(),
+        None
+    );
+    assert_eq!(activities(db), 1);
+}
+
+#[test]
+fn a_garmin_row_with_no_account_loses_its_checkpoints_when_the_key_names_none() {
+    let engine = garmin_library_with_checkpoints(None);
+    let db = &engine.db;
+    remove(db, FfiSourceKind::Garmin, 150).unwrap();
+
+    connect_account(
+        db,
+        FfiSourceKind::Garmin,
+        FfiSourceScheme::PersonalKey,
+        None,
+        200,
+    )
+    .unwrap();
+
+    assert_eq!(
+        cursor_get(db, FfiSourceKind::Garmin, "watermark").unwrap(),
+        None
+    );
+}
+
+#[test]
+fn connecting_another_account_leaves_the_first_accounts_wellness_unheld() {
+    use crate::persistence::wellness::{WellnessRow, pooled::dates_between};
+
+    let mut engine = library_with_first_account();
+    let row = |date: &str| WellnessRow {
+        date: date.to_string(),
+        ctl: Some(50.0),
+        atl: Some(55.0),
+        ramp_rate: None,
+        hrv: None,
+        resting_hr: None,
+        weight: None,
+        sleep_secs: None,
+        sleep_score: None,
+        soreness: None,
+        fatigue: None,
+        stress: None,
+        mood: None,
+        motivation: None,
+        raw: None,
+    };
+    engine
+        .upsert_wellness(&[row("2025-03-01"), row("2025-03-02")])
+        .unwrap();
+    assert_eq!(
+        dates_between(&engine.db, "2025-03-01", "2025-03-31")
+            .unwrap()
+            .len(),
+        2
+    );
+
+    connect_intervals(&engine.db, "a2", 200);
+
+    assert!(
+        dates_between(&engine.db, "2025-03-01", "2025-03-31")
+            .unwrap()
+            .is_empty(),
+        "the first account's days are not days the connected one served"
+    );
+    let kept: i64 = engine
+        .db
+        .query_row("SELECT count(*) FROM wellness_intervals", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(kept, 2, "nothing is deleted");
+
+    engine.upsert_wellness(&[row("2025-03-02")]).unwrap();
+    assert_eq!(
+        dates_between(&engine.db, "2025-03-01", "2025-03-31").unwrap(),
+        vec!["2025-03-02".to_string()],
+        "a day the new account serves is held again"
+    );
+}
+
+/// Scenario: the first intervals.icu account served two days, one of which a
+/// Garmin key also holds, and the athlete connects another account before it
+/// has served either.
+///
+/// Expected behaviour: connecting resolves the departed days at once. The day
+/// Garmin holds shows Garmin's figure above the departed row's, the figures
+/// only the departed account has stay, and neither label names intervals.icu,
+/// since that source is the second account's now.
+#[test]
+fn connecting_another_account_resolves_its_predecessors_days_below_every_source() {
+    use crate::persistence::wellness::WellnessRow;
+    use crate::persistence::wellness_resolve::Source;
+    use crate::persistence::wellness_store::{UpstreamDay, write_upstream_days};
+
+    let mut engine = library_with_first_account();
+    let day = |date: &str, hrv: f64, ctl: f64| WellnessRow {
+        date: date.to_string(),
+        ctl: Some(ctl),
+        atl: Some(ctl - 10.0),
+        ramp_rate: None,
+        hrv: Some(hrv),
+        resting_hr: None,
+        weight: None,
+        sleep_secs: None,
+        sleep_score: None,
+        soreness: None,
+        fatigue: None,
+        stress: None,
+        mood: None,
+        motivation: None,
+        raw: None,
+    };
+    engine
+        .upsert_wellness(&[day("2025-03-01", 40.0, 60.0), day("2025-03-02", 41.0, 61.0)])
+        .unwrap();
+    write_upstream_days(
+        &engine.db,
+        Source::GARMIN,
+        &[UpstreamDay {
+            date: "2025-03-01".to_string(),
+            hrv: Some(55.0),
+            ..UpstreamDay::default()
+        }],
+    )
+    .unwrap();
+    let shown = |date: &str| -> (Option<f64>, Option<String>, Option<f64>, Option<String>) {
+        engine
+            .db
+            .query_row(
+                "SELECT hrv, hrv_from, ctl, load_from FROM wellness WHERE date = ?1",
+                [date],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap()
+    };
+    assert_eq!(
+        shown("2025-03-01"),
+        (
+            Some(40.0),
+            Some("intervals".into()),
+            Some(60.0),
+            Some("intervals".into())
+        ),
+        "the connected account's own row leads while it is the connected one"
+    );
+
+    connect_intervals(&engine.db, "a2", 200);
+
+    assert_eq!(
+        shown("2025-03-01"),
+        (Some(55.0), Some("garmin".into()), Some(60.0), None),
+        "Garmin's figure leads and the departed load stays, named for no source"
+    );
+    assert_eq!(
+        shown("2025-03-02"),
+        (Some(41.0), None, Some(61.0), None),
+        "a day only the first account holds keeps its figures and names no source"
+    );
+}
+
+/// A library whose intervals.icu body gives FTP 250 and weight 70 kg, whose
+/// file gave FTP 270 on a later day, and whose wellness holds 72 kg.
+fn library_with_a_stale_intervals_body_and_newer_figures() -> PersistentEngine {
+    use crate::persistence::fitness::sport_settings::{ThresholdField, record_source_threshold};
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    connect_intervals(db, "a1", 100);
+    add(db, FfiSourceKind::Files, None, None, 100).unwrap();
+    engine
+        .set_athlete_profile(r#"{"id":"a1","name":"Old Name","weight":70.0}"#)
+        .unwrap();
+    engine
+        .set_sport_settings(r#"[{"types":["Ride"],"ftp":250}]"#)
+        .unwrap();
+    record_source_threshold(
+        db,
+        FfiSourceKind::Files,
+        "Ride",
+        ThresholdField::Ftp,
+        270.0,
+        1_700_000_000,
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO wellness (date, weight) VALUES ('2026-01-10', 72.0)",
+        [],
+    )
+    .unwrap();
+    engine
+}
+
+#[test]
+fn a_removed_intervals_source_answers_after_every_connected_source_and_the_wellness_days() {
+    use crate::persistence::fitness::sport_settings::thresholds_for;
+    let engine = library_with_a_stale_intervals_body_and_newer_figures();
+    let db = &engine.db;
+    let when = 1_790_000_000;
+
+    let connected = thresholds_for(db, "Ride", when);
+    assert_eq!(connected.ftp.map(|f| f.value), Some(250.0));
+    // The resolved wellness day is read before the connected source's own figure.
+    assert_eq!(connected.weight_kg.map(|f| f.value), Some(72.0));
+
+    remove_source(db, FfiSourceKind::Intervals, 200).unwrap();
+
+    let removed = thresholds_for(db, "Ride", when);
+    assert_eq!(removed.ftp.map(|f| f.value), Some(270.0));
+    assert_eq!(removed.weight_kg.map(|f| f.value), Some(72.0));
+
+    add(
+        db,
+        FfiSourceKind::Intervals,
+        Some(FfiSourceScheme::ApiKey),
+        Some("a1"),
+        300,
+    )
+    .unwrap();
+    let back = thresholds_for(db, "Ride", when);
+    assert_eq!(back.ftp.map(|f| f.value), Some(250.0));
+    assert_eq!(back.weight_kg.map(|f| f.value), Some(72.0));
+}
+
+#[test]
+fn a_removed_intervals_source_still_answers_what_nothing_else_gives() {
+    use crate::persistence::fitness::sport_settings::thresholds_for;
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    connect_intervals(db, "a1", 100);
+    engine
+        .set_athlete_profile(r#"{"id":"a1","weight":70.0}"#)
+        .unwrap();
+    engine
+        .set_sport_settings(r#"[{"types":["Ride"],"ftp":250}]"#)
+        .unwrap();
+
+    remove_source(db, FfiSourceKind::Intervals, 200).unwrap();
+
+    let held = thresholds_for(db, "Ride", 1_790_000_000);
+    assert_eq!(held.ftp.map(|f| f.value), Some(250.0));
+    assert_eq!(held.weight_kg.map(|f| f.value), Some(70.0));
+}
+
+#[test]
+fn a_removed_intervals_source_names_the_athlete_after_a_connected_source_does() {
+    use crate::persistence::profile::profile_fields;
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    connect_intervals(db, "a1", 100);
+    engine
+        .set_athlete_profile(r#"{"id":"a1","name":"Old Name"}"#)
+        .unwrap();
+    db.execute(
+        "INSERT INTO profile_values (source, field, value, seen_at)
+         VALUES ('garmin', 'name', 'New Name', 150)",
+        [],
+    )
+    .unwrap();
+    let name = |db: &Connection| {
+        profile_fields(db)
+            .into_iter()
+            .find(|entry| entry.field == crate::persistence::profile::FfiProfileField::Name)
+            .and_then(|entry| entry.value)
+    };
+    assert_eq!(name(db).as_deref(), Some("Old Name"));
+
+    remove_source(db, FfiSourceKind::Intervals, 200).unwrap();
+
+    assert_eq!(name(db).as_deref(), Some("New Name"));
+}
+
+/// Scenario: wellness comes from Garmin alone, and the Garmin key is removed.
+///
+/// Expected behaviour: the choice is cleared and every day resolves again, so
+/// a day only intervals.icu holds shows intervals.icu's figure.
+#[test]
+fn removing_the_only_chosen_wellness_source_clears_the_choice_and_resolves_every_day() {
+    use crate::persistence::wellness_order::{connectors, set_connectors};
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    connect_intervals(db, "a1", 100);
+    add(
+        db,
+        FfiSourceKind::Garmin,
+        Some(FfiSourceScheme::PersonalKey),
+        None,
+        100,
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO wellness_intervals (date, steps, updated_at) VALUES ('2025-03-04', 8000, 1)",
+        [],
+    )
+    .unwrap();
+    set_connectors(
+        db,
+        &[FfiSourceKind::Intervals, FfiSourceKind::Garmin],
+        Some(FfiSourceKind::Garmin),
+    )
+    .unwrap();
+    let steps = || -> Option<f64> {
+        db.query_row(
+            "SELECT steps FROM wellness WHERE date = '2025-03-04'",
+            [],
+            |r| r.get(0),
+        )
+        .ok()
+        .flatten()
+    };
+    assert_eq!(steps(), None);
+
+    remove_source(db, FfiSourceKind::Garmin, 200).unwrap();
+
+    assert_eq!(steps(), Some(8000.0));
+    assert_eq!(connectors(db).unwrap().exclusive, None);
+    let held: i64 = db
+        .query_row(
+            "SELECT count(*) FROM settings WHERE key = '__wellness_exclusive'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(held, 0);
+}
+
+/// One ride of each fate: held by intervals.icu, by Garmin alone, recorded on
+/// the phone, and by an imported file alone.
+fn library_with_one_ride_of_each_fate() -> PersistentEngine {
+    use crate::persistence::ride_sources::record;
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    connect_intervals(db, "a1", 100);
+    add(
+        db,
+        FfiSourceKind::Garmin,
+        Some(FfiSourceScheme::PersonalKey),
+        None,
+        100,
+    )
+    .unwrap();
+    add(db, FfiSourceKind::Files, None, None, 100).unwrap();
+    add(db, FfiSourceKind::Phone, None, None, 100).unwrap();
+    for id in ["i1", "g1", "p1", "f1"] {
+        store_ride(db, id);
+        db.execute(
+            "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, 0, '{}')",
+            [id],
+        )
+        .expect("store body");
+    }
+    record(db, "i1", FfiSourceKind::Intervals, "a1", "i1", 100).unwrap();
+    record(db, "g1", FfiSourceKind::Garmin, "", "g1", 100).unwrap();
+    record(db, "p1", FfiSourceKind::Phone, "", "p1", 100).unwrap();
+    record(db, "f1", FfiSourceKind::Files, "", "h1", 100).unwrap();
+    keep_recording(db, "r1", "p1", "/recordings/r1.fit");
+    engine
+}
+
+/// A recordings row naming the ride `key`, with `fit_path` as its file.
+fn keep_recording(db: &rusqlite::Connection, id: &str, key: &str, fit_path: &str) {
+    db.execute(
+        "INSERT INTO recordings (id, fit_path, activity_type, name, start_time,
+             duration_seconds, distance_meters, created_at, engine_activity_id)
+         VALUES (?1, ?3, 'Ride', 'r', 100, 3600, 20000.0, 100, ?2)",
+        rusqlite::params![id, key, fit_path],
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_phone_ride_whose_recording_is_gone_falls_through_to_its_other_holders() {
+    use crate::persistence::ride_sources::record;
+    let engine = library_with_one_ride_of_each_fate();
+    let db = &engine.db;
+
+    // The recording is deleted: the phone's source row stays, nothing rebuilds it.
+    db.execute("DELETE FROM recordings WHERE id = 'r1'", [])
+        .unwrap();
+    let fates = super::ride_fates(db).unwrap();
+    assert_eq!(fates.recorded, 0, "no recording row, so nothing keeps it");
+    assert_eq!(fates.for_good, 2, "the file's ride and this one");
+
+    // A recording row with no FIT path rebuilds nothing either.
+    keep_recording(db, "r2", "p1", "");
+    assert_eq!(super::ride_fates(db).unwrap().recorded, 0);
+
+    // intervals.icu also holds it: it returns, and is named under that heading.
+    record(db, "p1", FfiSourceKind::Intervals, "a1", "p1", 100).unwrap();
+    let fates = super::ride_fates(db).unwrap();
+    assert_eq!(fates.recorded, 0);
+    assert_eq!(fates.returning, 2);
+    assert_eq!(fates.for_good, 1);
+}
+
+#[test]
+fn a_wipe_counts_each_fate_of_a_ride_apart_and_removing_garmin_moves_its_count() {
+    let engine = library_with_one_ride_of_each_fate();
+    let db = &engine.db;
+
+    let fates = super::ride_fates(db).unwrap();
+    assert_eq!(fates.returning, 1, "intervals.icu");
+    assert_eq!(fates.from_garmin, 1, "Garmin");
+    assert_eq!(fates.recorded, 1, "recorded here, kept");
+    assert_eq!(
+        fates.for_good, 1,
+        "the file's ride, held by nothing that returns it"
+    );
+    assert_eq!(fates.imported, 1);
+
+    remove(db, FfiSourceKind::Garmin, 200).unwrap();
+    let fates = super::ride_fates(db).unwrap();
+    assert_eq!(fates.from_garmin, 0);
+    assert_eq!(
+        fates.for_good, 2,
+        "the Garmin ride has no connected holder now"
+    );
+    assert_eq!(fates.returning, 1);
+    assert_eq!(fates.recorded, 1);
+}
+
+#[test]
+fn a_ride_a_connected_garmin_key_holds_is_not_one_no_source_returns() {
+    let engine = library_with_one_ride_of_each_fate();
+    let db = &engine.db;
+    assert_eq!(
+        crate::persistence::origin::count_rides_no_source_returns(db).unwrap(),
+        2,
+        "the recording and the file's ride"
+    );
+
+    remove(db, FfiSourceKind::Intervals, 200).unwrap();
+    assert_eq!(
+        crate::persistence::origin::count_rides_no_source_returns(db).unwrap(),
+        3,
+        "the intervals.icu ride has no connected holder now"
+    );
+}
+
+/// Scenario: Health Connect and Apple Health each hold one ride no other
+/// source holds, and neither was recorded here.
+///
+/// Expected behaviour: a wipe counts them as coming back from the health
+/// store, never as deleted for good, and the backup screen does not list them
+/// as rides no source returns; removing a health source moves its ride to
+/// deleted for good and back onto that list.
+#[test]
+fn a_ride_a_connected_health_store_holds_comes_back_and_is_not_deleted_for_good() {
+    use crate::persistence::ride_sources::record;
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    add(db, FfiSourceKind::HealthConnect, None, None, 100).unwrap();
+    add(db, FfiSourceKind::AppleHealth, None, None, 100).unwrap();
+    for id in ["h1", "h2"] {
+        store_ride(db, id);
+        db.execute(
+            "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, 0, '{}')",
+            [id],
+        )
+        .expect("store body");
+    }
+    record(db, "h1", FfiSourceKind::HealthConnect, "", "h1", 100).unwrap();
+    record(db, "h2", FfiSourceKind::AppleHealth, "", "h2", 100).unwrap();
+
+    let fates = super::ride_fates(db).unwrap();
+    assert_eq!(fates.for_good, 0, "a health store sends both again");
+    assert_eq!(fates.from_health_store, 2);
+    assert_eq!(
+        (fates.returning, fates.from_garmin, fates.recorded),
+        (0, 0, 0)
+    );
+    assert_eq!(
+        crate::persistence::origin::count_rides_no_source_returns(db).unwrap(),
+        0
+    );
+
+    remove(db, FfiSourceKind::HealthConnect, 200).unwrap();
+    let fates = super::ride_fates(db).unwrap();
+    assert_eq!(fates.from_health_store, 1);
+    assert_eq!(
+        fates.for_good, 1,
+        "the Health Connect ride has no holder now"
+    );
+    assert_eq!(
+        crate::persistence::origin::count_rides_no_source_returns(db).unwrap(),
+        1
+    );
+}
+
+#[test]
+fn an_enabled_intervals_row_with_no_credential_is_failed() {
+    use crate::persistence::library::capabilities::{HeldCredentials, apply_credentials};
+    use crate::persistence::library_sources::FfiSourceFailure;
+
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    add(db, FfiSourceKind::Intervals, None, Some("i1"), 100).unwrap();
+    add(db, FfiSourceKind::Garmin, None, Some("g1"), 100).unwrap();
+
+    let mut sources = list(db).unwrap();
+    apply_credentials(
+        &mut sources,
+        HeldCredentials {
+            intervals: false,
+            garmin: true,
+        },
+    );
+    let state = super::library_state(&sources, true);
+    assert_eq!(
+        state.failed,
+        vec![FfiSourceFailure {
+            kind: FfiSourceKind::Intervals,
+            reason: FfiSyncErrorReason::Unauthorized,
+            last_success_at: None,
+        }]
+    );
+
+    apply_credentials(
+        &mut sources,
+        HeldCredentials {
+            intervals: true,
+            garmin: true,
+        },
+    );
+    assert!(super::library_state(&sources, true).failed.is_empty());
+}
+
+#[test]
+fn a_failed_source_carries_its_own_last_success_and_not_the_librarys_newest() {
+    use crate::persistence::library_sources::FfiSourceFailure;
+
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    add(db, FfiSourceKind::Intervals, None, Some("i1"), 100).unwrap();
+    add(db, FfiSourceKind::Garmin, None, Some("g1"), 100).unwrap();
+
+    stamp_success(db, FfiSourceKind::Garmin, 100).unwrap();
+    stamp_error(db, FfiSourceKind::Garmin, FfiSyncErrorReason::Unauthorized).unwrap();
+    stamp_success(db, FfiSourceKind::Intervals, 500).unwrap();
+
+    let state = super::library_state(&list(db).unwrap(), true);
+    assert_eq!(
+        state.failed,
+        vec![FfiSourceFailure {
+            kind: FfiSourceKind::Garmin,
+            reason: FfiSyncErrorReason::Unauthorized,
+            last_success_at: Some(100.0),
+        }]
+    );
+    assert_eq!(state.last_success_at, Some(500.0));
+}
+
+#[test]
+fn a_failed_source_with_no_success_carries_none_beside_a_healthy_one() {
+    use crate::persistence::library_sources::FfiSourceFailure;
+
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    add(db, FfiSourceKind::Intervals, None, Some("i1"), 100).unwrap();
+    add(db, FfiSourceKind::Garmin, None, Some("g1"), 100).unwrap();
+
+    stamp_success(db, FfiSourceKind::Intervals, 500).unwrap();
+    stamp_error(db, FfiSourceKind::Garmin, FfiSyncErrorReason::Network).unwrap();
+
+    let state = super::library_state(&list(db).unwrap(), true);
+    assert_eq!(
+        state.failed,
+        vec![FfiSourceFailure {
+            kind: FfiSourceKind::Garmin,
+            reason: FfiSyncErrorReason::Network,
+            last_success_at: None,
+        }]
+    );
+}
+
+#[test]
+fn rides_no_credentialed_source_sends_again_are_counted_as_kept_not_returning() {
+    use crate::persistence::library_sources::FfiRideFates;
+
+    let fates = FfiRideFates {
+        returning: 4,
+        from_garmin: 3,
+        from_health_store: 2,
+        recorded: 6,
+        for_good: 1,
+        imported: 2,
+    };
+    assert_eq!(
+        fates.without_refill(),
+        FfiRideFates {
+            returning: 0,
+            from_garmin: 3,
+            from_health_store: 2,
+            recorded: 6,
+            for_good: 5,
+            imported: 2,
+        }
+    );
+}
+
+/// A planned ride the intervals.icu calendar supplied for one day.
+fn store_planned_ride(engine: &mut PersistentEngine) {
+    let body = serde_json::json!({
+        "id": 7001, "name": "Lantern hill repeats", "category": "WORKOUT",
+        "start_date_local": "2026-01-02T00:00:00", "type": "Ride", "moving_time": 840
+    });
+    engine
+        .replace_calendar_events(
+            1_767_312_000,
+            1_767_312_000 + 86_399,
+            &[("7001".to_string(), 1_767_312_000, body.to_string())],
+        )
+        .unwrap();
+}
+
+fn planned_count(db: &Connection) -> usize {
+    crate::persistence::calendar::pooled::planned_events(db, 1_767_312_000, 1_767_312_000 + 86_399)
+        .unwrap()
+        .len()
+}
+
+/// Scenario: a library holds an intervals.icu account and a file source, with
+/// the account's thresholds and planned ride. The account is removed, added
+/// back, and then another account takes the source.
+#[test]
+fn thresholds_and_planned_rides_follow_the_account_through_remove_add_and_replace() {
+    use crate::persistence::fitness::sport_settings::thresholds_for;
+    let mut engine = library_with_a_stale_intervals_body_and_newer_figures();
+    store_planned_ride(&mut engine);
+    let when = 1_790_000_000;
+    let ftp = |db: &Connection| thresholds_for(db, "Ride", when).ftp.map(|f| f.value);
+
+    assert_eq!(ftp(&engine.db), Some(250.0));
+    assert_eq!(planned_count(&engine.db), 1);
+
+    remove_source(&engine.db, FfiSourceKind::Intervals, 200).unwrap();
+    assert_eq!(ftp(&engine.db), Some(270.0), "the file's figure answers");
+    assert_eq!(
+        planned_count(&engine.db),
+        0,
+        "a removed calendar is not offered"
+    );
+
+    add(
+        &engine.db,
+        FfiSourceKind::Intervals,
+        Some(FfiSourceScheme::ApiKey),
+        Some("a1"),
+        300,
+    )
+    .unwrap();
+    assert_eq!(ftp(&engine.db), Some(250.0));
+    assert_eq!(
+        planned_count(&engine.db),
+        1,
+        "the same account shows its plan again"
+    );
+
+    connect_intervals(&engine.db, "a2", 400);
+    // Nothing is deleted when another account takes the source: its figures and
+    // plan stay until the new account's first sync writes over them.
+    assert_eq!(ftp(&engine.db), Some(250.0));
+    assert_eq!(planned_count(&engine.db), 1);
+}
+
+#[test]
+fn a_connected_garmin_row_with_no_account_takes_the_name_of_its_kept_key() {
+    let engine = garmin_library_with_checkpoints(None);
+    let db = &engine.db;
+
+    assert!(name_blank_account(db, FfiSourceKind::Garmin, Some("a2"), 200).unwrap());
+
+    let source = get(db, FfiSourceKind::Garmin).unwrap().unwrap();
+    assert_eq!(source.account_ref.as_deref(), Some("a2"));
+    assert!(source.enabled);
+    assert_eq!(
+        cursor_get(db, FfiSourceKind::Garmin, "watermark").unwrap(),
+        None,
+        "checkpoints no account vouched for are not kept"
+    );
+    assert_eq!(activities(db), 1);
+}
+
+#[test]
+fn naming_from_a_kept_key_leaves_a_named_row_a_removed_row_and_an_unnamed_key_alone() {
+    let named = garmin_library_with_checkpoints(Some("a1"));
+    assert!(!name_blank_account(&named.db, FfiSourceKind::Garmin, Some("a2"), 200).unwrap());
+    let source = get(&named.db, FfiSourceKind::Garmin).unwrap().unwrap();
+    assert_eq!(source.account_ref.as_deref(), Some("a1"));
+    assert_eq!(
+        cursor_get(&named.db, FfiSourceKind::Garmin, "watermark")
+            .unwrap()
+            .as_deref(),
+        Some("2026-12-01")
+    );
+
+    let removed = garmin_library_with_checkpoints(None);
+    remove(&removed.db, FfiSourceKind::Garmin, 150).unwrap();
+    assert!(!name_blank_account(&removed.db, FfiSourceKind::Garmin, Some("a2"), 200).unwrap());
+    let source = get(&removed.db, FfiSourceKind::Garmin).unwrap().unwrap();
+    assert!(!source.enabled);
+    assert_eq!(source.account_ref, None);
+
+    let unnamed = garmin_library_with_checkpoints(None);
+    assert!(!name_blank_account(&unnamed.db, FfiSourceKind::Garmin, None, 200).unwrap());
+    assert_eq!(
+        cursor_get(&unnamed.db, FfiSourceKind::Garmin, "watermark")
+            .unwrap()
+            .as_deref(),
+        Some("2026-12-01")
+    );
+
+    let absent = PersistentEngine::in_memory().expect("engine");
+    assert!(!name_blank_account(&absent.db, FfiSourceKind::Garmin, Some("a2"), 200).unwrap());
+    assert!(get(&absent.db, FfiSourceKind::Garmin).unwrap().is_none());
+}
+
+/// One ride on `day` (days since the epoch), held by `kind` under `upstream`.
+fn ride_on_day(db: &Connection, id: &str, day: i64, kind: FfiSourceKind, upstream: &str) {
+    use crate::persistence::ride_sources::record;
+    store_ride(db, id);
+    db.execute(
+        "INSERT INTO ride_identity (activity_id, start_local) VALUES (?1, ?2)",
+        rusqlite::params![id, day * 86_400 + 3_600],
+    )
+    .expect("identity");
+    record(db, id, kind, "a1", upstream, 100).unwrap();
+}
+
+fn library_with_both_kinds() -> PersistentEngine {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    connect_intervals(&engine.db, "a1", 100);
+    add(
+        &engine.db,
+        FfiSourceKind::Garmin,
+        Some(FfiSourceScheme::PersonalKey),
+        Some("a1"),
+        100,
+    )
+    .unwrap();
+    engine
+}
+
+#[test]
+fn two_kinds_riding_the_same_days_with_no_shared_ride_read_as_unmatched() {
+    let engine = library_with_both_kinds();
+    let db = &engine.db;
+    for day in 0..6 {
+        ride_on_day(
+            db,
+            &format!("i{day}"),
+            day,
+            FfiSourceKind::Intervals,
+            &format!("x{day}"),
+        );
+        ride_on_day(
+            db,
+            &format!("g{day}"),
+            day,
+            FfiSourceKind::Garmin,
+            &format!("y{day}"),
+        );
+    }
+
+    let overlap = unmatched_overlap(db).unwrap().expect("unmatched");
+
+    assert_eq!(overlap.shared_days, 6);
+    assert_eq!(overlap.shared_rides, 0);
+}
+
+#[test]
+fn two_kinds_holding_the_same_rides_are_matched() {
+    use crate::persistence::ride_sources::record;
+    let engine = library_with_both_kinds();
+    let db = &engine.db;
+    for day in 0..6 {
+        let id = format!("i{day}");
+        ride_on_day(db, &id, day, FfiSourceKind::Intervals, &format!("x{day}"));
+        record(
+            db,
+            &id,
+            FfiSourceKind::Garmin,
+            "a1",
+            &format!("y{day}"),
+            100,
+        )
+        .unwrap();
+    }
+
+    assert_eq!(unmatched_overlap(db).unwrap(), None);
+}
+
+#[test]
+fn kinds_on_different_days_have_no_overlap_to_report() {
+    let engine = library_with_both_kinds();
+    let db = &engine.db;
+    for day in 0..4 {
+        ride_on_day(
+            db,
+            &format!("i{day}"),
+            day,
+            FfiSourceKind::Intervals,
+            &format!("x{day}"),
+        );
+        ride_on_day(
+            db,
+            &format!("g{day}"),
+            day + 100,
+            FfiSourceKind::Garmin,
+            &format!("y{day}"),
+        );
+    }
+
+    assert_eq!(unmatched_overlap(db).unwrap(), None);
+}
+
+#[test]
+fn a_disconnected_kind_or_a_single_kind_reports_nothing() {
+    let engine = library_with_both_kinds();
+    let db = &engine.db;
+    for day in 0..4 {
+        ride_on_day(
+            db,
+            &format!("i{day}"),
+            day,
+            FfiSourceKind::Intervals,
+            &format!("x{day}"),
+        );
+        ride_on_day(
+            db,
+            &format!("g{day}"),
+            day,
+            FfiSourceKind::Garmin,
+            &format!("y{day}"),
+        );
+    }
+    remove(db, FfiSourceKind::Garmin, 200).unwrap();
+
+    assert_eq!(unmatched_overlap(db).unwrap(), None);
+    assert_eq!(
+        unmatched_overlap(&PersistentEngine::in_memory().unwrap().db).unwrap(),
+        None
+    );
+}
+
+#[test]
+fn a_few_unmatched_rides_beside_many_shared_ones_are_not_reported() {
+    use crate::persistence::ride_sources::record;
+    let engine = library_with_both_kinds();
+    let db = &engine.db;
+    for day in 0..10 {
+        let id = format!("i{day}");
+        ride_on_day(db, &id, day, FfiSourceKind::Intervals, "x");
+        record(db, &id, FfiSourceKind::Garmin, "a1", "y", 100).unwrap();
+    }
+    ride_on_day(db, "g-extra", 3, FfiSourceKind::Garmin, "z");
+
+    assert_eq!(unmatched_overlap(db).unwrap(), None);
 }

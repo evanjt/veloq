@@ -8,12 +8,9 @@
 import { useQuery, type QueryClient } from '@tanstack/react-query';
 import { activities } from 'veloqrs';
 
-import { useEngineChannel } from '@/shared/native/useEngineChannel';
 import { queryKeys } from '@/shared/query/queryKeys';
 
 export function useLibraryLabels() {
-  useEngineChannel('activities', queryKeys.activities.libraryLabels);
-
   return useQuery({
     queryKey: queryKeys.activities.libraryLabels,
     queryFn: () => activities.getLibraryLabels(),

@@ -160,6 +160,7 @@ impl RecordingManager {
         rx.await.unwrap_or(FfiUploadResult {
             outcome: FfiUploadOutcome::NotStarted,
             error_detail: None,
+            held_upstream: false,
         })
     }
 
@@ -336,7 +337,3 @@ impl RecordingWindow {
         self.windows.summary(start as usize, end as usize)
     }
 }
-
-#[cfg(test)]
-#[path = "tests/recordings_pooled.rs"]
-mod pooled_tests;

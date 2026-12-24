@@ -61,3 +61,109 @@ fn a_post_for_another_athlete_is_refused_before_it_is_sent() {
     any.assert_calls(0);
     restore_service();
 }
+
+fn held_link_answer(server: &MockServer, kind: AuthKind) -> FfiDisconnectApp {
+    *SYNC_SERVICE.base_url.lock_recover() = server.base_url();
+    SYNC_SERVICE.set_credentials(kind, "tok".into(), "i1".into());
+    futures::executor::block_on(disconnect_held_app())
+}
+
+/// Expected behaviour: an OAuth session sends the one DELETE and answers
+/// ended, and the credential is still held for the caller to forget.
+#[test]
+fn an_oauth_session_ends_the_link() {
+    let _guard = serial_global_state();
+    let server = MockServer::start();
+    let mock = server.mock(|when, then| {
+        when.method(DELETE)
+            .path("/disconnect-app")
+            .header("Authorization", "Bearer tok");
+        then.status(200);
+    });
+
+    let answer = held_link_answer(&server, AuthKind::OAuth);
+
+    assert_eq!(answer, FfiDisconnectApp::Ended);
+    mock.assert_calls(1);
+    assert_eq!(SYNC_SERVICE.held_kind(), Some(AuthKind::OAuth));
+    restore_service();
+}
+
+/// Expected behaviour: an API key is the athlete's own key, so nothing is sent.
+#[test]
+fn an_api_key_session_sends_nothing() {
+    let _guard = serial_global_state();
+    let server = MockServer::start();
+    let any = server.mock(|when, then| {
+        when.any_request();
+        then.status(200);
+    });
+
+    let answer = held_link_answer(&server, AuthKind::ApiKey);
+
+    assert_eq!(answer, FfiDisconnectApp::NoOAuthToken);
+    any.assert_calls(0);
+    restore_service();
+}
+
+/// Expected behaviour: with no credential at all nothing is sent either.
+#[test]
+fn a_session_with_no_credential_sends_nothing() {
+    let _guard = serial_global_state();
+    let server = MockServer::start();
+    let any = server.mock(|when, then| {
+        when.any_request();
+        then.status(200);
+    });
+    *SYNC_SERVICE.base_url.lock_recover() = server.base_url();
+    SYNC_SERVICE.clear_credentials();
+
+    let answer = futures::executor::block_on(disconnect_held_app());
+
+    assert_eq!(answer, FfiDisconnectApp::NoOAuthToken);
+    any.assert_calls(0);
+    restore_service();
+}
+
+/// Expected behaviour: a 401 means the token is already dead, so the link is
+/// ended and the session is not parked as signed out.
+#[test]
+fn a_dead_token_counts_as_ended_and_parks_nothing() {
+    let _guard = serial_global_state();
+    let server = MockServer::start();
+    server.mock(|when, then| {
+        when.method(DELETE).path("/disconnect-app");
+        then.status(401);
+    });
+
+    let answer = held_link_answer(&server, AuthKind::OAuth);
+
+    assert_eq!(answer, FfiDisconnectApp::Ended);
+    assert!(!SYNC_SERVICE.is_parked());
+    assert_eq!(SYNC_SERVICE.held_kind(), Some(AuthKind::OAuth));
+    restore_service();
+}
+
+/// Expected behaviour: a refused connection is a failure and the held
+/// credential is unchanged.
+#[test]
+fn an_unreachable_server_fails_and_keeps_the_credential() {
+    let _guard = serial_global_state();
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", closed.local_addr().unwrap());
+    drop(closed);
+    *SYNC_SERVICE.base_url.lock_recover() = base;
+    SYNC_SERVICE.set_credentials(AuthKind::OAuth, "tok".into(), "i1".into());
+
+    let answer = futures::executor::block_on(disconnect_held_app());
+
+    assert!(matches!(
+        answer,
+        FfiDisconnectApp::Failed {
+            reason: FfiSyncErrorReason::Network,
+            ..
+        }
+    ));
+    assert_eq!(SYNC_SERVICE.held_kind(), Some(AuthKind::OAuth));
+    restore_service();
+}

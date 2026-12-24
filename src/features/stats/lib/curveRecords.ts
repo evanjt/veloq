@@ -34,6 +34,7 @@ export function powerCurveOf(row: PowerCurveRow): PowerCurve {
     endDate: row.endDate,
     days: row.days,
     source: row.source,
+    localPoints: row.localPoints,
   };
 }
 
@@ -55,5 +56,19 @@ export function paceCurveOf(row: PaceCurveRow): PaceCurve {
     endDate: row.endDate,
     days: row.days,
     source: row.source,
+    localPoints: row.localPoints,
   };
+}
+
+/**
+ * The note a curve chart prints for the points the phone worked out: `whole` for a
+ * curve the phone worked out entirely, `some` for a server curve holding points it
+ * worked out from rides the server does not serve, and null when every point is the
+ * server's.
+ */
+export function phoneWorkedNote(
+  curve: Pick<PowerCurve, 'source' | 'localPoints'> | undefined
+): 'whole' | 'some' | null {
+  if (curve?.source === 'veloq') return 'whole';
+  return (curve?.localPoints ?? 0) > 0 ? 'some' : null;
 }

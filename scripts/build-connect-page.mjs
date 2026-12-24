@@ -134,8 +134,11 @@ const RELAY_ORIGIN = /^https?:\/\/[A-Za-z0-9.-]+(?::\d+)?$/;
 /** The service worker's source, written beside the page as `sw.js` under a name that never changes. */
 const WORKER = { source: 'sw.ts', name: 'sw.js' };
 const NAMESPACES = 'namespaces.json';
+const DEFERRED_NAMESPACES = 'deferredNamespaces.json';
 const LOCALES = 'src/i18n/locales';
 const MANIFEST = /<script type="application\/json" id="locale-chunks">\s*<\/script>/;
+const DEFERRED_MANIFEST =
+  /<script type="application\/json" id="deferred-locale-chunks">\s*<\/script>/;
 
 function argument(argv, name) {
   const at = argv.indexOf(name);
@@ -412,26 +415,40 @@ function merge(base, over) {
   return result;
 }
 
-/** One chunk per supported locale: file name to bytes, and tag to chunk path. */
+/**
+ * Two chunks per supported locale: the namespaces the first open reads, and the ones a page reads
+ * once it draws (`deferredNamespaces.json`). Each is file name to bytes and tag to chunk path.
+ */
 async function localeChunks(root) {
   const { SUPPORTED_LOCALES, LOCALE_FALLBACKS } = await localeTables(root);
-  const namespaces = JSON.parse(readFileSync(join(root, SOURCE, NAMESPACES), 'utf8'));
+  const read = (name) => JSON.parse(readFileSync(join(root, SOURCE, name), 'utf8'));
+  const carried = read(NAMESPACES);
+  const deferredNames = read(DEFERRED_NAMESPACES);
+  const stray = deferredNames.filter((name) => !carried.includes(name));
+  if (stray.length)
+    throw new Error(`${DEFERRED_NAMESPACES} names ${stray.join(', ')} not in ${NAMESPACES}`);
+  const first = carried.filter((name) => !deferredNames.includes(name));
   const bundle = (tag) => JSON.parse(readFileSync(join(root, LOCALES, `${tag}.json`), 'utf8'));
   const files = new Map();
   const manifest = {};
+  const deferred = {};
   for (const tag of SUPPORTED_LOCALES) {
     const chain = LOCALE_FALLBACKS[tag] ?? [tag, 'en-GB'];
     const resolved = chain.reduceRight((held, each) => merge(held, bundle(each)), {});
-    const chunk = Object.fromEntries(namespaces.map((name) => [name, resolved[name]]));
-    const missing = namespaces.filter((name) => chunk[name] === undefined);
+    const missing = carried.filter((name) => resolved[name] === undefined);
     if (missing.length) throw new Error(`${tag} has no ${missing.join(', ')} to put in its chunk`);
-    const bytes = JSON.stringify(chunk);
-    const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 10);
-    const name = `${tag}-${hash}.json`;
-    files.set(name, bytes);
-    manifest[tag] = `locales/${name}`;
+    for (const [names, into, suffix] of [
+      [first, manifest, ''],
+      [deferredNames, deferred, '.deferred'],
+    ]) {
+      const bytes = JSON.stringify(Object.fromEntries(names.map((name) => [name, resolved[name]])));
+      const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 10);
+      const name = `${tag}${suffix}-${hash}.json`;
+      files.set(name, bytes);
+      into[tag] = `locales/${name}`;
+    }
   }
-  return { files, manifest };
+  return { files, manifest, deferred };
 }
 
 /** Builds the page into `out`; returns the built entry names and esbuild's metafile. */
@@ -538,6 +555,8 @@ export async function buildConnectPage({ root, out, plain = false, relay }) {
 
   const names = builtNames(result.metafile, root);
   if (!MANIFEST.test(template)) throw new Error(`${TEMPLATE} has no locale-chunks block`);
+  if (!DEFERRED_MANIFEST.test(template))
+    throw new Error(`${TEMPLATE} has no deferred-locale-chunks block`);
   const locales = await localeChunks(root);
   const page = withSheetNames(
     withRendererNames(
@@ -545,11 +564,17 @@ export async function buildConnectPage({ root, out, plain = false, relay }) {
       renderer
     ),
     sheets
-  ).replace(
-    MANIFEST,
-    () =>
-      `<script type="application/json" id="locale-chunks">${JSON.stringify(locales.manifest)}</script>`
-  );
+  )
+    .replace(
+      MANIFEST,
+      () =>
+        `<script type="application/json" id="locale-chunks">${JSON.stringify(locales.manifest)}</script>`
+    )
+    .replace(
+      DEFERRED_MANIFEST,
+      () =>
+        `<script type="application/json" id="deferred-locale-chunks">${JSON.stringify(locales.deferred)}</script>`
+    );
 
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
@@ -572,6 +597,7 @@ export async function buildConnectPage({ root, out, plain = false, relay }) {
       .map((file) => relative(out, file.path).split('\\').join('/'))
       .filter((name) => !/\.map$/.test(name)),
     ...Object.values(locales.manifest),
+    ...Object.values(locales.deferred),
     ...renderer.filter((file) => file.key).map((file) => file.name),
   ];
   writeFileSync(join(out, WORKER.name), await serviceWorker({ root, files: precached }));

@@ -13,13 +13,6 @@ export interface DirectionBests {
   reverseIsPr: boolean;
 }
 
-export const NO_BESTS: DirectionBests = {
-  forward: null,
-  reverse: null,
-  forwardIsPr: false,
-  reverseIsPr: false,
-};
-
 /** The record the engine judges a PR, the most recently set when both directions hold one. */
 function prRecordOf(bests: DirectionBests): SectionPerformanceRecord | null {
   const prs = [

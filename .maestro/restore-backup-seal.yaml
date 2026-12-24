@@ -1,0 +1,122 @@
+# Restore a sealed backup with its activities, part 2 of 3: back up.
+# Starts after the driver has shared a few rides in. Saves the recovery key,
+# makes sure activities are on, sets up the WebDAV server and backs up. The key is
+# logged for the driver as `recovery key <groups>`, since the third part types
+# it on a library that no longer holds it.
+# Env: WEBDAV_URL, WEBDAV_USER, WEBDAV_PASS.
+# Precondition: a phone with no screen lock, since the key screen asks the
+# device lock and a flow cannot answer it.
+
+appId: ${APP_ID}
+tags:
+  - tier5
+  - pack-settings
+---
+- runFlow:
+    file: helpers/dismiss-first-run-dialogs.yaml
+
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://backup-settings"
+      TARGET: "backup-settings-screen"
+
+# The summary leads with one of two controls until the key is saved.
+- extendedWaitUntil:
+    visible:
+      id: "backup-save-key-button|backup-recovery-key"
+    timeout: 15000
+- runFlow:
+    when:
+      visible:
+        id: "backup-save-key-button"
+    commands:
+      - tapOn:
+          id: "backup-save-key-button"
+- runFlow:
+    when:
+      visible:
+        id: "backup-recovery-key"
+    commands:
+      - tapOn:
+          id: "backup-recovery-key"
+
+- runFlow:
+    file: helpers/save-recovery-key.yaml
+
+- extendedWaitUntil:
+    visible:
+      id: "backup-settings-screen"
+    timeout: 10000
+
+# A backup carries names and settings only while activities are off, which is the restore that
+# came back with no rides. Android starts with the scope on and iOS off, so the switch is tapped
+# only when it reads off, and the flow asserts it is on before it backs up.
+- scrollUntilVisible:
+    element:
+      id: "backup-scope-activity"
+    direction: DOWN
+    centerElement: true
+- runFlow:
+    when:
+      notVisible:
+        id: "backup-scope-activity"
+        checked: true
+    commands:
+      - tapOn:
+          id: "backup-scope-activity"
+- assertVisible:
+    id: "backup-scope-activity"
+    checked: true
+
+- scrollUntilVisible:
+    element:
+      id: "backup-webdav-setup"
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: "backup-webdav-setup"
+
+- extendedWaitUntil:
+    visible:
+      id: "backup-webdav-url"
+    timeout: 10000
+- tapOn:
+    id: "backup-webdav-url"
+- inputText: ${WEBDAV_URL}
+- tapOn:
+    id: "backup-webdav-username"
+- inputText: ${WEBDAV_USER}
+- tapOn:
+    id: "backup-webdav-password"
+- inputText: ${WEBDAV_PASS}
+- runFlow:
+    file: helpers/dismiss-keyboard.yaml
+- tapOn:
+    id: "backup-webdav-done"
+- runFlow:
+    when:
+      visible:
+        id: "backup-webdav-url"
+    commands:
+      - runFlow:
+          file: helpers/go-back.yaml
+
+- extendedWaitUntil:
+    visible:
+      id: "backup-settings-screen"
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "backup-now-button"
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: "backup-now-button"
+
+- extendedWaitUntil:
+    visible:
+      id: "backup-success-message"
+    timeout: 120000
+- assertNotVisible:
+    id: "backup-error-message"

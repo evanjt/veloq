@@ -636,8 +636,6 @@ mod rederive {
             vec![
                 (Part::Track, derivation::TRACK),
                 (Part::Series, derivation::SERIES),
-                (Part::Figures, derivation::FIGURES),
-                (Part::Zones, derivation::ZONES),
             ]
         );
         let after = raw_of(&engine, &ride.key);
@@ -647,12 +645,15 @@ mod rederive {
         assert!(below_current(&engine.db, "", 10).unwrap().is_empty());
     }
 
-    /// The figures and zones Veloq scored, owed alone: the scoring gives what
-    /// is stored, so the ride's body is not written and the figures take the
+    /// The zone times Veloq binned, owed alone: the binning gives what is
+    /// stored, so the ride's body is not written and the zones take the
     /// current version.
     #[test]
-    fn figures_the_current_scoring_gives_again_take_the_current_version() {
+    fn zones_the_current_binning_gives_again_take_the_current_version() {
         let mut engine = PersistentEngine::in_memory().unwrap();
+        engine
+            .set_sport_settings(r#"[{"types":["Ride"],"hr_zones":[114,133,152,171,190]}]"#)
+            .unwrap();
         let ride = store(&mut engine, outdoor_ride().to_fit());
         crate::net::garmin::ingest::finish_batch(&mut engine, std::slice::from_ref(&ride.key));
         let body = raw_of(&engine, &ride.key);
@@ -660,7 +661,7 @@ mod rederive {
             .db
             .execute(
                 "UPDATE ride_parts SET derivation = 0
-                 WHERE activity_id = ?1 AND part IN ('figures', 'zones')",
+                 WHERE activity_id = ?1 AND part = 'zones'",
                 [&ride.key],
             )
             .unwrap();
@@ -674,7 +675,6 @@ mod rederive {
             vec![
                 (Part::Track, derivation::TRACK),
                 (Part::Series, derivation::SERIES),
-                (Part::Figures, derivation::FIGURES),
                 (Part::Zones, derivation::ZONES),
             ]
         );
@@ -1562,5 +1562,241 @@ mod rederive {
             assert!(pass.changed.contains(&key), "{pass:?}");
             assert_measured(&engine, &key);
         }
+    }
+}
+
+/// Scenario: phone recordings saved by a build that stored a recording's
+/// track and no series, whose FIT files are still on the phone.
+///
+/// Expected behaviour: a ride that holds a track and no series gains the
+/// series and clock its FIT holds, stamped as the phone's, on the track it
+/// already has; a ride with any series, a file whose track has another number
+/// of points and a file that cannot be read change nothing; every ride is
+/// read once.
+mod phone_series {
+    use super::*;
+    use crate::net::import::rebuild::phone_series::phone_series_all;
+    use crate::persistence::Origin;
+    use crate::persistence::ride_parts::{Part, origin_of};
+    use rusqlite::OptionalExtension;
+
+    const KEY: &str = "local-recording-a";
+    const FILE: &str = "recordings/ride.fit";
+
+    /// A library holding what the earlier save stored for a recording of
+    /// `fit` under `KEY`: the body and the file's track as points, with
+    /// `drop_points` points left off its end, and the recording that names
+    /// the file at `FILE` under `root`.
+    fn saved_before_the_series(
+        root: &std::path::Path,
+        fit: &[u8],
+        drop_points: usize,
+    ) -> PersistentEngine {
+        std::fs::create_dir_all(root.join("recordings")).unwrap();
+        std::fs::write(root.join(FILE), fit).unwrap();
+        crate::net::upload_recording::set_files_root(root.to_str().unwrap());
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        let recording = crate::fit::parse::parse_fit_recording(fit).unwrap();
+        let kept = recording.track.len() - drop_points;
+        let points: Vec<crate::GpsPoint> = recording.track[..kept]
+            .iter()
+            .map(|p| crate::GpsPoint::new(p.latitude, p.longitude))
+            .collect();
+        let body = prepare_file(KEY, fit).unwrap().body;
+        engine
+            .save_provisional_activity(KEY, points, &body)
+            .unwrap();
+        engine
+            .insert_recording(&recording_for(KEY, FILE, "Commute"))
+            .unwrap();
+        engine
+    }
+
+    fn series_of(engine: &PersistentEngine, kind: &str) -> Option<Vec<Option<f64>>> {
+        engine
+            .load_activity_streams(KEY)
+            .unwrap()
+            .into_iter()
+            .find(|s| s.kind == kind)
+            .map(|s| s.data)
+    }
+
+    fn clock_points(engine: &PersistentEngine) -> Option<i64> {
+        engine
+            .db
+            .query_row(
+                "SELECT point_count FROM time_streams WHERE activity_id = ?1",
+                [KEY],
+                |r| r.get(0),
+            )
+            .optional()
+            .unwrap()
+    }
+
+    /// The heart rate a ride stores when it is saved from `fit` with its
+    /// series, as an import stores a file.
+    fn decoded_heart_rate(fit: &[u8]) -> Vec<Option<f64>> {
+        let prepared = prepare_file(KEY, fit).unwrap();
+        let mut reference = PersistentEngine::in_memory().unwrap();
+        reference
+            .save_file_activity(
+                KEY,
+                &prepared.coords,
+                &prepared.body,
+                &crate::persistence::activities::FileSeries {
+                    streams: &prepared.streams,
+                    clock: &prepared.clock,
+                    origin: Origin::PHONE,
+                },
+            )
+            .unwrap();
+        series_of(&reference, "heartrate").expect("the file holds heart rate")
+    }
+
+    #[test]
+    fn a_recording_saved_with_no_series_gains_the_series_and_clock_its_fit_holds() {
+        let dir = tempfile::tempdir().unwrap();
+        let fit = outdoor_ride().to_fit();
+        let mut engine = saved_before_the_series(dir.path(), &fit, 0);
+        let track = format!("{:?}", engine.get_gps_track(KEY));
+        let points = engine.get_gps_track(KEY).unwrap().len();
+        assert!(engine.stored_stream_kinds(KEY).unwrap().is_empty());
+        assert_eq!(clock_points(&engine), None);
+
+        let pass = phone_series_all(&mut engine, 5);
+        crate::net::upload_recording::set_files_root("");
+
+        assert_eq!(pass.added, vec![KEY.to_string()]);
+        assert_eq!(
+            series_of(&engine, "heartrate"),
+            Some(decoded_heart_rate(&fit))
+        );
+        assert_eq!(clock_points(&engine), Some(points as i64));
+        assert_eq!(
+            origin_of(&engine.db, KEY, Part::Series).unwrap(),
+            Some(Origin::PHONE)
+        );
+        assert_eq!(format!("{:?}", engine.get_gps_track(KEY)), track);
+        let again = phone_series_all(&mut engine, 5);
+        assert_eq!(again.last, None, "each ride is read once");
+    }
+
+    #[test]
+    fn the_kept_original_stands_in_for_a_file_gone_from_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let fit = outdoor_ride().to_fit();
+        let mut engine = saved_before_the_series(dir.path(), &fit, 0);
+        std::fs::remove_file(dir.path().join(FILE)).unwrap();
+
+        let pass = phone_series_all(&mut engine, 5);
+        crate::net::upload_recording::set_files_root("");
+
+        assert_eq!(pass.added, vec![KEY.to_string()]);
+        assert_eq!(
+            series_of(&engine, "heartrate"),
+            Some(decoded_heart_rate(&fit))
+        );
+    }
+
+    #[test]
+    fn a_ride_holding_a_series_keeps_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let fit = outdoor_ride().to_fit();
+        let mut engine = saved_before_the_series(dir.path(), &fit, 0);
+        let points = engine.get_gps_track(KEY).unwrap().len();
+        let watts = crate::net::types::StreamDto {
+            kind: "watts".to_string(),
+            data: vec![Some(200.0); points],
+            data2: None,
+            lists: None,
+        };
+        engine.restore_stored_series(KEY, &watts).unwrap();
+
+        let pass = phone_series_all(&mut engine, 5);
+        crate::net::upload_recording::set_files_root("");
+
+        assert!(pass.added.is_empty());
+        assert_eq!(pass.decoded, 0);
+        assert_eq!(engine.stored_stream_kinds(KEY).unwrap(), vec!["watts"]);
+        assert_eq!(clock_points(&engine), None);
+    }
+
+    #[test]
+    fn a_track_another_source_gave_takes_no_series_from_the_phone() {
+        let dir = tempfile::tempdir().unwrap();
+        let fit = outdoor_ride().to_fit();
+        let mut engine = saved_before_the_series(dir.path(), &fit, 0);
+        crate::persistence::ride_parts::stamp_now(
+            &engine.db,
+            KEY,
+            Part::Track,
+            Origin::Source(SourceKind::Garmin),
+        )
+        .unwrap();
+
+        let pass = phone_series_all(&mut engine, 5);
+        crate::net::upload_recording::set_files_root("");
+
+        assert_eq!(pass.last, None);
+        assert!(engine.stored_stream_kinds(KEY).unwrap().is_empty());
+        assert_eq!(clock_points(&engine), None);
+    }
+
+    #[test]
+    fn a_file_whose_track_has_another_length_writes_nothing_and_is_read_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let fit = outdoor_ride().to_fit();
+        let mut engine = saved_before_the_series(dir.path(), &fit, 1);
+
+        let first = phone_series_all(&mut engine, 5);
+        let second = phone_series_all(&mut engine, 5);
+        crate::net::upload_recording::set_files_root("");
+
+        assert!(first.added.is_empty());
+        assert_eq!(first.decoded, 1);
+        assert!(engine.stored_stream_kinds(KEY).unwrap().is_empty());
+        assert_eq!(clock_points(&engine), None);
+        assert_eq!(second.last, None);
+    }
+
+    #[test]
+    fn a_ride_with_no_file_to_read_is_looked_at_once_and_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let fit = outdoor_ride().to_fit();
+        let mut engine = saved_before_the_series(dir.path(), &fit, 0);
+        std::fs::remove_file(dir.path().join(FILE)).unwrap();
+        engine
+            .db
+            .execute("DELETE FROM ride_originals WHERE activity_id = ?1", [KEY])
+            .unwrap();
+
+        let first = phone_series_all(&mut engine, 5);
+        let second = phone_series_all(&mut engine, 5);
+        crate::net::upload_recording::set_files_root("");
+
+        assert!(first.added.is_empty());
+        assert_eq!(first.last.as_deref(), Some(KEY));
+        assert!(engine.stored_stream_kinds(KEY).unwrap().is_empty());
+        assert_eq!(second.last, None);
+    }
+
+    #[test]
+    fn a_ride_whose_file_cannot_be_found_yet_is_owed_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let fit = outdoor_ride().to_fit();
+        let mut engine = saved_before_the_series(dir.path(), &fit, 0);
+        engine
+            .db
+            .execute("DELETE FROM ride_originals WHERE activity_id = ?1", [KEY])
+            .unwrap();
+        crate::net::upload_recording::set_files_root("");
+
+        let first = phone_series_all(&mut engine, 5);
+        crate::net::upload_recording::set_files_root(dir.path().to_str().unwrap());
+        let second = phone_series_all(&mut engine, 5);
+        crate::net::upload_recording::set_files_root("");
+
+        assert!(first.added.is_empty());
+        assert_eq!(second.added, vec![KEY.to_string()]);
     }
 }

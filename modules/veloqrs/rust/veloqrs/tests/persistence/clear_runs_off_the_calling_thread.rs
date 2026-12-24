@@ -82,8 +82,12 @@ fn the_derived_clear_runs_on_its_own_thread_and_reports_what_went() {
     let _tmp = seeded_engine();
     assert_eq!(activity_count(), 8, "seed must land");
 
+    // Without a credential the activities could not be fetched again, so the
+    // derived clear keeps them.
+    veloqrs::net::sync::set_credentials_from_native("api_key", "test-secret", "athlete-1").unwrap();
     let handle = clear_derived_background();
     let cleared = settle(|| handle.poll_state());
+    veloqrs::net::sync::clear_credentials_from_native();
 
     assert_eq!(cleared.activities_removed, 8);
     assert_eq!(cleared.activities_kept, 0);

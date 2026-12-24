@@ -57,27 +57,15 @@ pub(crate) fn fitness_days_on(events_json: &str, date: chrono::NaiveDate) -> (u3
     )
 }
 
-/// The fitness and fatigue days each date is folded at: the athlete's own
-/// while intervals.icu is not connected, else the stored
-/// fitness model events, else the defaults. Read once, so a fold over many
-/// days asks the database nothing per day.
+/// The fitness and fatigue days in effect on each date: the stored fitness
+/// model events, else the defaults. Read once, so a reader over many days asks
+/// the database nothing per day. The days an earlier build let the athlete set
+/// are not read.
 pub(crate) struct FitnessDaysModel {
     events: String,
-    /// The athlete's figures as (first second held from, fitness days, days),
-    /// oldest first; empty when intervals.icu is a source.
-    athlete: Vec<(i64, bool, u32)>,
 }
 
 impl FitnessDaysModel {
-    /// The model of the fitness model events alone, with no athlete figure.
-    #[cfg(test)]
-    pub(crate) fn from_events(events: &str) -> Self {
-        Self {
-            events: events.to_string(),
-            athlete: Vec::new(),
-        }
-    }
-
     pub(crate) fn read(conn: &rusqlite::Connection) -> Self {
         let events = crate::persistence::settings::setting_from(
             conn,
@@ -86,59 +74,13 @@ impl FitnessDaysModel {
         .ok()
         .flatten()
         .unwrap_or_default();
-        let athlete_applies = !crate::persistence::library_sources::is_enabled(
-            conn,
-            crate::persistence::library_sources::FfiSourceKind::Intervals,
-        )
-        .unwrap_or(true);
-        Self {
-            events,
-            athlete: if athlete_applies {
-                athlete_days(conn)
-            } else {
-                Vec::new()
-            },
-        }
+        Self { events }
     }
 
     /// The days in effect on `date`.
     pub(crate) fn on(&self, date: chrono::NaiveDate) -> (u32, u32) {
-        let (events_fitness, events_fatigue) = fitness_days_on(&self.events, date);
-        let at = date.and_time(chrono::NaiveTime::MIN).and_utc().timestamp();
-        let held = |fitness: bool| {
-            self.athlete
-                .iter()
-                .rev()
-                .find(|(from, is_fitness, _)| *is_fitness == fitness && *from <= at)
-                .map(|(_, _, days)| *days)
-        };
-        (
-            held(true).unwrap_or(events_fitness),
-            held(false).unwrap_or(events_fatigue),
-        )
+        fitness_days_on(&self.events, date)
     }
-}
-
-/// Every days figure the athlete set, a figure from the start of history
-/// sorted first.
-fn athlete_days(conn: &rusqlite::Connection) -> Vec<(i64, bool, u32)> {
-    let Ok(mut stmt) = conn.prepare(
-        "SELECT ifnull(effective_from, -9223372036854775808), field, value
-           FROM athlete_thresholds
-          WHERE source = 'athlete' AND sport_key = '__athlete'
-            AND field IN ('fitness_days', 'fatigue_days')
-            AND value >= 1
-          ORDER BY 1",
-    ) else {
-        return Vec::new();
-    };
-    stmt.query_map([], |row| {
-        let field: String = row.get(1)?;
-        let value: f64 = row.get(2)?;
-        Ok((row.get(0)?, field == "fitness_days", value as u32))
-    })
-    .map(|rows| rows.filter_map(Result::ok).collect())
-    .unwrap_or_default()
 }
 
 /// [`FitnessDaysModel::on`] for one date, read from the database.
@@ -147,6 +89,11 @@ pub(crate) fn stored_fitness_days_on(
     date: chrono::NaiveDate,
 ) -> (u32, u32) {
     FitnessDaysModel::read(conn).on(date)
+}
+
+/// The share of a day's load that enters an average over `days`.
+fn smoothing_weight(days: u32) -> f64 {
+    1.0 - (-1.0 / f64::from(days)).exp()
 }
 
 /// One activity's contribution to the fitness and fatigue load averages over
@@ -163,10 +110,8 @@ pub(super) fn activity_load_impact(
     } else {
         load
     };
-    let fitness =
-        fitness_load * crate::persistence::fitness::fitness_series::smoothing_weight(fitness_days);
-    let fatigue =
-        load * crate::persistence::fitness::fitness_series::smoothing_weight(fatigue_days);
+    let fitness = fitness_load * smoothing_weight(fitness_days);
+    let fatigue = load * smoothing_weight(fatigue_days);
     Some(crate::FfiActivityFitnessImpact {
         fitness,
         fatigue,
@@ -196,57 +141,42 @@ pub(super) fn hr_zone_number(
     sport_type: &str,
     bpm: f64,
 ) -> Option<u32> {
-    hr_zone_in(
-        &SportSettings::parse(sport_settings),
-        &[],
-        None,
-        sport_type,
-        bpm,
-    )
+    hr_zone_in(&SportSettings::parse(sport_settings), None, sport_type, bpm)
 }
 
 /// [`hr_zone_number`] over sport settings already parsed.
 ///
-/// `athlete` is the bpm edges the athlete set by hand for the sport, empty when
-/// none; they are read before the sport settings entry. `resolved_max_hr` is
-/// the max HR the thresholds hold for the sport on the day, read before the
-/// entry's own.
+/// `resolved_max_hr` is the max HR the thresholds hold for the sport on the
+/// day, read before the entry's own.
 pub(crate) fn hr_zone_in(
     settings: &SportSettings,
-    athlete: &[f64],
     resolved_max_hr: Option<f64>,
     sport_type: &str,
     bpm: f64,
 ) -> Option<u32> {
     let entry = settings.entry_for(sport_type);
-    let has_zones =
-        usable_zone_bounds(athlete) || entry.is_some_and(|e| usable_zone_bounds(&e.hr_zones));
+    let has_zones = entry.is_some_and(|e| usable_zone_bounds(&e.hr_zones));
     let max_hr = match positive(resolved_max_hr).or_else(|| positive(entry.and_then(|e| e.max_hr)))
     {
         Some(max_hr) => max_hr,
         None if has_zones => DEFAULT_MAX_HR,
         None => return None,
     };
-    hr_zone_index(&hr_zone_bounds(&[], athlete, entry, max_hr), bpm)
+    hr_zone_index(&hr_zone_bounds(&[], entry, max_hr), bpm)
 }
 
 /// The upper bpm edge of each heart rate zone, from the first source that has
-/// any: the activity's own zones, the athlete's hand-set zones, the sport
-/// settings entry's `hr_zones`, then
+/// any: the activity's own zones, the sport settings entry's `hr_zones`, then
 /// [`DEFAULT_HR_ZONE_UPPER_FRACTIONS`] of `max_hr`. A source holding a
 /// non-positive or non-numeric bound is skipped whole. Live recording and the
 /// saved activity chart both read their bands here.
 pub(super) fn hr_zone_bounds(
     own_zones: &[f64],
-    athlete_zones: &[f64],
     sport_entry: Option<&SportSettingsEntry>,
     max_hr: f64,
 ) -> Vec<f64> {
     if usable_zone_bounds(own_zones) {
         return own_zones.to_vec();
-    }
-    if usable_zone_bounds(athlete_zones) {
-        return athlete_zones.to_vec();
     }
     let sport_zones = sport_entry.map_or(&[][..], |e| e.hr_zones.as_slice());
     if usable_zone_bounds(sport_zones) {
@@ -272,7 +202,7 @@ pub(super) fn hr_zone_index(bounds: &[f64], bpm: f64) -> Option<u32> {
 }
 
 /// The max HR the athlete's thresholds hold for `sport_type` on `at` (epoch
-/// seconds): a hand-set figure, then the sport settings entry, then the files.
+/// seconds), as [`thresholds_for`] answers it from the sources.
 pub(crate) fn threshold_max_hr(
     conn: &rusqlite::Connection,
     sport_type: &str,
@@ -292,9 +222,8 @@ pub(crate) fn hr_zone_at(
     at: i64,
 ) -> Option<u32> {
     let settings = SportSettings::read(conn);
-    let athlete = crate::persistence::fitness::zone_settings::athlete_hr_bounds(conn, sport_type);
     let max_hr = threshold_max_hr(conn, sport_type, at);
-    hr_zone_in(&settings, &athlete, max_hr, sport_type, bpm)
+    hr_zone_in(&settings, max_hr, sport_type, bpm)
 }
 
 /// [`hr_zone_at`] for now, the live recording's classifier.
@@ -330,10 +259,10 @@ fn activity_threshold_max_hr(
 }
 
 /// The max HR for one activity and where it came from, from the places it can
-/// come from, in order: the top bound of the activity's own `icu_hr_zones`, the
-/// athlete's hand-set figure or the file's from `threshold`, the `max_hr` of the
-/// sport settings entry whose `types` holds the activity's `type`, Veloq's
-/// estimate from the sport's highest stored peak, then [`DEFAULT_MAX_HR`]. `threshold` is what [`thresholds_for`] answers for the
+/// come from, in order: the top bound of the activity's own `icu_hr_zones`, a
+/// file's or another connected source's figure from `threshold`, the `max_hr` of the
+/// sport settings entry whose `types` holds the activity's `type`, then
+/// [`DEFAULT_MAX_HR`]. `threshold` is what [`thresholds_for`] answers for the
 /// activity's sport and day. When that answer is the sport settings entry, the
 /// entry read below gives the same figure. Each source is raw JSON as stored,
 /// and one that does not parse, or carries 0, is skipped.
@@ -365,25 +294,20 @@ pub(super) fn max_hr_for(
         return (top, crate::FfiMaxHrSource::ActivityZones);
     }
 
-    let estimate = threshold
-        .filter(|figure| figure.source == ThresholdSource::Estimate)
-        .and_then(|figure| positive(Some(figure.value)));
-    let athlete_or_file = threshold.and_then(|figure| {
+    let file_or_connector = threshold.and_then(|figure| {
         let source = match figure.source {
-            ThresholdSource::Athlete => crate::FfiMaxHrSource::AthleteSet,
             ThresholdSource::File => crate::FfiMaxHrSource::File,
             ThresholdSource::Connector(_) => crate::FfiMaxHrSource::Connector,
             // The sport settings entry is read below. The athlete profile holds no max HR.
             ThresholdSource::SportSettings
             | ThresholdSource::Profile
-            | ThresholdSource::Wellness
-            | ThresholdSource::Estimate => {
+            | ThresholdSource::Wellness => {
                 return None;
             }
         };
         Some((positive(Some(figure.value))?, source))
     });
-    if let Some((value, source)) = athlete_or_file {
+    if let Some((value, source)) = file_or_connector {
         return (value, source);
     }
 
@@ -393,10 +317,6 @@ pub(super) fn max_hr_for(
         .and_then(|sport_type| sport_settings.entry_for(sport_type)?.max_hr);
     if let Some(sport) = positive(sport) {
         return (sport, crate::FfiMaxHrSource::SportSettings);
-    }
-
-    if let Some(estimate) = estimate {
-        return (estimate, crate::FfiMaxHrSource::Estimate);
     }
 
     (DEFAULT_MAX_HR, crate::FfiMaxHrSource::Default)
@@ -427,7 +347,6 @@ pub(super) fn activity_max_hr(
 pub(super) fn activity_hr_zones(
     body: Option<&str>,
     sport_settings: Option<&str>,
-    athlete_zones: &[f64],
     threshold: Option<Sourced>,
     heartrate: Option<&[Option<f64>]>,
     times: Option<&[u32]>,
@@ -447,7 +366,7 @@ pub(super) fn activity_hr_zones(
     let settings = SportSettings::parse(sport_settings);
     let entry = sport_type.and_then(|t| settings.entry_for(t));
     let (max_hr, _) = max_hr_for(body_json.as_ref(), &settings, threshold);
-    let bounds = hr_zone_bounds(&numbers("icu_hr_zones"), athlete_zones, entry, max_hr);
+    let bounds = hr_zone_bounds(&numbers("icu_hr_zones"), entry, max_hr);
 
     let own_times = numbers("icu_hr_zone_times");
     let mut seconds = vec![0.0; bounds.len()];
@@ -501,10 +420,6 @@ pub(crate) fn activity_hr_zones_from(
         .flatten();
     let sport_settings = crate::persistence::fitness::sport_settings_from(conn);
     let sport_type = body_sport(body.as_deref());
-    let athlete_zones = sport_type
-        .as_deref()
-        .map(|t| crate::persistence::fitness::zone_settings::athlete_hr_bounds(conn, t))
-        .unwrap_or_default();
     let threshold = sport_type
         .as_deref()
         .and_then(|sport| activity_threshold_max_hr(conn, activity_id, sport));
@@ -537,7 +452,6 @@ pub(crate) fn activity_hr_zones_from(
     activity_hr_zones(
         body.as_deref(),
         sport_settings.as_deref(),
-        &athlete_zones,
         threshold,
         heartrate.as_deref(),
         times.as_deref(),
@@ -592,18 +506,6 @@ pub(super) fn activity_summary(
             .map(|cadence| crate::sport::cadence_per_minute(sport, cadence)),
         cadence_unit: crate::sport::cadence_unit(sport),
     }
-}
-
-/// The FTP Veloq estimated, when that estimate judged the ride the body holds.
-/// The scorer marks a body whose `icu_ftp` it took from an estimate, so a body
-/// without the mark, or with no positive figure, answers `None`.
-pub(crate) fn estimated_ftp(body: Option<&str>) -> Option<f64> {
-    use crate::persistence::fitness::ride_metrics::{FTP_BASIS_ESTIMATE, FTP_BASIS_KEY};
-    let body: serde_json::Value = serde_json::from_str(body?).ok()?;
-    if body.get(FTP_BASIS_KEY)?.as_str()? != FTP_BASIS_ESTIMATE {
-        return None;
-    }
-    positive(body.get("icu_ftp")?.as_f64())
 }
 
 /// The saved activity's power zone bands in watts and the time spent in each,

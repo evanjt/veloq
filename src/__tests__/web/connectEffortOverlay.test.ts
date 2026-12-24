@@ -40,7 +40,8 @@ const answered = (
   activityId: string,
   startIndex: number,
   streams: Partial<Record<'speed' | 'heartRate' | 'power' | 'cadence' | 'timeGap', number[]>>,
-  direction = 'same'
+  direction = 'same',
+  cadenceUnit: Read['laps'][number]['cadenceUnit'] = 'rpm'
 ): Read['laps'][number] => ({
   activityId,
   startIndex,
@@ -49,6 +50,7 @@ const answered = (
   heartRate: streams.heartRate ? singles(streams.heartRate) : null,
   power: streams.power ? singles(streams.power) : null,
   cadence: streams.cadence ? singles(streams.cadence) : null,
+  cadenceUnit,
   timeGap: streams.timeGap ? singles(streams.timeGap) : null,
 });
 
@@ -108,6 +110,23 @@ describe('the effort overlay ask', () => {
 });
 
 describe('the effort overlay chart input', () => {
+  it('names the cadence unit each lap carries, one label when they agree and both when a run and a ride share the read', () => {
+    const read: Read = {
+      ...READ,
+      laps: [
+        answered('run-a', 0, { cadence: [170, 172, 174] }, 'same', 'stepsPerMinute'),
+        answered('run-b', 0, { cadence: [168, 170, 171] }, 'same', 'stepsPerMinute'),
+        answered('ride-a', 0, { cadence: [85, 88, 90] }),
+      ],
+      missing: [],
+    };
+    const chosen = ['run-a', 'run-b', 'ride-a'].map((id) => lap(id));
+    expect(overlayOf(read, overlayLaps(chosen.slice(0, 2)), 'cadence').cadenceUnit).toBe('spm');
+    expect(overlayOf(read, overlayLaps(chosen.slice(2)), 'cadence').cadenceUnit).toBe('rpm');
+    expect(overlayOf(read, overlayLaps(chosen), 'cadence').cadenceUnit).toBe('rpm / spm');
+    expect(overlayOf(read, overlayLaps([]), 'cadence').cadenceUnit).toBeNull();
+  });
+
   it('holds a line for each answered lap in the colour the table gives its activity, and the missing lap with its reason', () => {
     const laps = overlayLaps(CHOSEN);
     const overlay = overlayOf(READ, laps, 'speed');

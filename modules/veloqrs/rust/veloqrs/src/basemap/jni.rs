@@ -199,3 +199,25 @@ pub extern "system" fn Java_com_veloq_TileBridge_nativeGeo<'local>(
         }
     })
 }
+
+/// `com.veloq.TileBridge.nativeListenerFingerprint`. The SHA-256 of the
+/// certificate the tile listener serves, in lowercase hex, which the WebView
+/// client pins. Null when the certificate could not be drawn.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_veloq_TileBridge_nativeListenerFingerprint<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+) -> jni::sys::jstring {
+    crate::ffi_refuse_on_panic("tile listener fingerprint", std::ptr::null_mut(), || {
+        match super::listener::fingerprint() {
+            Ok(fingerprint) => env
+                .new_string(fingerprint)
+                .map(|s| s.into_raw())
+                .unwrap_or(std::ptr::null_mut()),
+            Err(e) => {
+                log::warn!("[basemap] {}", e);
+                std::ptr::null_mut()
+            }
+        }
+    })
+}

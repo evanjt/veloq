@@ -49,6 +49,23 @@ pub struct RestoreRecordResult {
     /// The record left out the export privacy home, so it is unset and the
     /// athlete has to set it again.
     pub export_home_left_out: bool,
+    /// Scopes the record's library backed up that this install's choice does
+    /// not send. The choice itself is left as it was.
+    pub wider_scopes: Vec<crate::persistence::tables::BackupScope>,
+}
+
+/// The scopes `record` names that `chosen` lacks, metadata excluded, in the
+/// order a backup writes them. A name this build does not know is ignored.
+pub(crate) fn scopes_wider_than(
+    record: &[String],
+    chosen: &[crate::persistence::tables::BackupScope],
+) -> Vec<crate::persistence::tables::BackupScope> {
+    use crate::persistence::tables::BackupScope;
+    BackupScope::ALL
+        .into_iter()
+        .filter(|scope| *scope != BackupScope::Metadata)
+        .filter(|scope| record.iter().any(|name| name == scope.name()) && !chosen.contains(scope))
+        .collect()
 }
 
 #[cfg(test)]
@@ -220,6 +237,14 @@ impl PersistentEngine {
                     left_out,
                     shown_sections: payload.shown_sections.or(paused.shown_sections),
                     library_rows: Vec::new(),
+                    backup_scopes: {
+                        let mut scopes = paused.backup_scopes;
+                        scopes.extend(payload.backup_scopes);
+                        scopes.sort();
+                        scopes.dedup();
+                        scopes
+                    },
+                    device_name: payload.device_name,
                 }
             }
             None => payload,
@@ -234,6 +259,41 @@ impl PersistentEngine {
         // wellness days that were already here, so every day shows by it.
         super::wellness_store::resolve_all(&self.db).map_err(|e| e.to_string())?;
         Ok(result)
+    }
+
+    /// A record written before libraries listed their sources carries no source
+    /// row, and names the intervals.icu account only as its athlete id. Connect
+    /// that source for the account, as opening a library holding the athlete id
+    /// does. A library that already holds the row keeps it.
+    fn seed_intervals_source(&self, payload: &RecordPayload) -> Result<(), String> {
+        use super::library_sources::{FfiSourceKind, PlacedSource};
+        if payload
+            .entries
+            .iter()
+            .any(|row| row.table == "library_sources")
+        {
+            return Ok(());
+        }
+        let Some(account) = payload
+            .athlete_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty() && *id != "demo" && !id.starts_with("garmin:"))
+        else {
+            return Ok(());
+        };
+        super::library_sources::place(
+            &self.db,
+            &PlacedSource {
+                kind: FfiSourceKind::Intervals,
+                scheme: None,
+                account_ref: Some(account),
+                enabled: true,
+                added_at: chrono::Utc::now().timestamp(),
+                removed_at: None,
+            },
+        )
+        .map_err(|e| e.to_string())
     }
 
     /// Every record and the removal of the paused import commit
@@ -262,7 +322,11 @@ impl PersistentEngine {
             .and_then(|carried| self.section_registry_from_backup(carried, &recorded));
         let replayed = seeded.as_ref().map(|seeded| seeded.rides().clone());
         let mut replaced = false;
+        let record_scopes = payload.backup_scopes.clone();
         let result = self.place_in_txn(|engine| {
+            // Inside the transaction, so a failed import leaves no account
+            // connected that the library did not hold before.
+            engine.seed_intervals_source(&payload)?;
             if seeded.is_some() {
                 replaced = numbers::replace_detected_sections(engine)?;
             }
@@ -296,6 +360,10 @@ impl PersistentEngine {
                 && !EXPORT_HOME
                     .iter()
                     .all(|key| engine.get_setting(key).ok().flatten().is_some());
+            let chosen =
+                super::seal::scope_choice::chosen_scopes(&engine.db, cfg!(target_os = "ios"))
+                    .map_err(|e| e.to_string())?;
+            result.wider_scopes = scopes_wider_than(&record_scopes, &chosen);
             engine
                 .delete_setting(PAUSED_IMPORT_KEY)
                 .map_err(|e| e.to_string())?;
@@ -521,9 +589,7 @@ impl PersistentEngine {
             let mut owed = id_set_from_conn(&self.db, OWED_KEY)?;
             let mut unavailable = id_set_from_conn(&self.db, UNAVAILABLE_KEY)?;
             for (from, to) in &moves {
-                let upstream = ride_sources::intervals_ref_of(&self.db, to);
-                ride_rows::move_athlete_rows(self, from, to, upstream.as_deref())
-                    .map_err(|e| e.to_string())?;
+                ride_rows::move_athlete_rows(self, from, to).map_err(|e| e.to_string())?;
                 if replay.remove(from) {
                     replay.insert(to.clone());
                 }
@@ -1186,6 +1252,7 @@ impl PersistentEngine {
                     &edit,
                     &source,
                     integer(&row.values, "edited_at").unwrap_or(0),
+                    integer(&row.values, "joined").is_some_and(|joined| joined != 0),
                 )
                 .map_err(|e| e.to_string())?;
                 Ok(true)
@@ -1350,6 +1417,19 @@ impl PersistentEngine {
                 Ok(true)
             }
             "recordings" => self.place_recording_words(row),
+            "lift_pairs" => {
+                let Some(recording) = string(&row.values, "recording_id") else {
+                    return Ok(false);
+                };
+                super::lift_pairing::place(
+                    &self.db,
+                    recording,
+                    integer(&row.values, "parted_at"),
+                    string(&row.values, "partner_sets"),
+                )
+                .map_err(|e| e.to_string())?;
+                Ok(true)
+            }
             "section_forced_matches" => self.place_forced_match(row),
             "section_history"
                 if integer(&row.values, super::record_backup::DEPARTED) == Some(1) =>
@@ -1513,14 +1593,20 @@ impl PersistentEngine {
         let figure = |key: &str| row.values.get(key).and_then(Value::as_f64);
         let (fit_path, streams_path) = self.restored_files(id, kind, &ride);
         let holds_values = kind == "manual" && self.restore_manual_values(id, &ride, start, row)?;
-        let owes_upload = upstream.is_none()
-            && (fit_path.is_some() || streams_path.is_some() || holds_values)
+        let sendable =
+            upstream.is_none() && (fit_path.is_some() || streams_path.is_some() || holds_values);
+        let owes_upload = sendable
             && matches!(
                 recorded_state,
-                Some("pending" | "uploading" | "failed" | "permissionBlocked")
+                Some("pending" | "uploading" | "permissionBlocked")
             );
+        // An upload that had stopped for good stays stopped, with its file kept, so only the
+        // athlete's Upload now sends it: the ride may have been deleted upstream on purpose.
+        let parked = sendable && recorded_state == Some("failed");
         let status = if upstream.is_some() {
             "uploaded"
+        } else if parked {
+            "failed"
         } else if owes_upload {
             "pending"
         } else {
@@ -1565,12 +1651,21 @@ impl PersistentEngine {
             super::ride_uploads::INTERVALS,
             athlete.unwrap_or_default(),
         );
+        // The backup does not carry the doubt mark, and an attempt on the phone that
+        // made it may have created the activity, so an owed upload is in doubt and
+        // its next attempt looks for the activity before it posts.
         super::ride_uploads::open(
             &self.db,
             &super::ride_uploads::RideUpload {
                 upstream_ref: upstream.map(str::to_owned),
                 linked: reconciled,
-                effort_sent: !(owes_upload && rpe.is_some()),
+                // A record from before the column reads as not held.
+                held: upstream.is_some() && integer(&row.values, "held").is_some_and(|v| v != 0),
+                in_doubt: owes_upload || parked,
+                effort_sent: !((owes_upload || parked) && rpe.is_some()),
+                last_error: parked
+                    .then(|| string(&row.values, "last_error").map(str::to_owned))
+                    .flatten(),
                 ..super::ride_uploads::RideUpload::new(&key, status)
             },
         )

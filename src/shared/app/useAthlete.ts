@@ -11,7 +11,6 @@ import { useEffect } from 'react';
 
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useUnitPreference } from '@/shared/app/UnitPreferenceStore';
-import { useEngineChannel } from '@/shared/native/useEngineChannel';
 import { queryKeys } from '@/shared/query/queryKeys';
 import type { Athlete } from '@/types';
 import { TIME } from '@/shared/app/time';
@@ -26,7 +25,6 @@ export function useAthlete() {
   // previous athlete's name and photo.
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const refreshResolved = useUnitPreference((state) => state.refreshResolved);
-  useEngineChannel('activities', queryKeys.profile.athlete);
 
   const query = useQuery({
     queryKey: queryKeys.profile.athlete,

@@ -17,12 +17,10 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { activities } from 'veloqrs';
 
-import { useEngineChannel } from '@/shared/native/useEngineChannel';
 import { feedSportGroup, type FeedGroup } from '@/features/activity/lib/feedActivityGroups';
 import { queryKeys } from '@/shared/query/queryKeys';
 
 export function useFeedFilterBounds(groups?: ReadonlySet<FeedGroup>, enabled = true) {
-  useEngineChannel('activities', queryKeys.activities.filterBounds);
   const families = useMemo(() => [...(groups ?? [])].map(feedSportGroup).sort(), [groups]);
 
   return useQuery({

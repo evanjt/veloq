@@ -14,13 +14,17 @@ claims:
     proof: modules/veloqrs/rust/veloq-link-client/src/tools.rs#MAX_ACTIVITIES
   - says: The daily_load tool takes 1 to 365 days.
     proof: modules/veloqrs/rust/veloq-link-client/src/tools.rs
-  - says: The command names itself to the phone as veloq-link-example.
-    proof: modules/veloqrs/rust/veloq-link-client/src/lib.rs
+  - says: The agent asks the phone to let it read alone, and it refuses to serve a pairing that holds more.
+    proof: modules/veloqrs/rust/veloq-cli/src/link.rs#load_agent
+  - says: The agent names itself to the phone as veloq agent on this computer.
+    proof: modules/veloqrs/rust/veloq-cli/src/link.rs#AGENT_PRODUCT
+  - says: The agent keeps its pairing in agent-pairing.json, beside the command's pairing.
+    proof: modules/veloqrs/rust/veloq-cli/src/link.rs#agent_path
 ---
 
 `veloq agent` serves your library to an AI agent as a Model Context Protocol server. The agent starts it as a subprocess and talks to it over standard input and output. The server asks your phone for each answer, and it only reads.
 
-Pair first with `veloq pair`, as [the command's page](../the-veloq-command/) describes. The server uses that pairing, and the phone has to be open for it to answer.
+Pair the agent first with `veloq agent --pair`. It shows a QR code, as `veloq pair` does, and asks the phone for reading alone. The agent's pairing is kept apart from the command's, so the phone lists them separately. The server uses that pairing, and the phone has to be open for it to answer.
 
 ## What it offers
 
@@ -37,8 +41,14 @@ Pair first with `veloq pair`, as [the command's page](../the-veloq-command/) des
 
 The server speaks protocol version 2024-11-05. It has no tool that changes the library, so an agent cannot edit, import or delete through it.
 
+## What limits it
+
+The phone is the limit. It grants the agent reading alone, so it refuses any write that comes from the agent's pairing. The server also refuses to start on a pairing that holds more than reading.
+
+An agent that can run commands can run `veloq` with another pairing kept on the same computer. The phone sees those requests as coming from that pairing, not from the agent. Give an agent a shell only on a computer where every pairing kept there is one you trust it to use.
+
 ## Where the answers go
 
 Whatever the agent reads goes wherever that agent sends it. If the agent runs on a service, what it reads from your library is sent to that service. The phone cannot see what happens to an answer after it has left. Link an agent with that in mind, and remove the link under **{{label remoteLink.title}}** when you are done.
 
-The phone lists the agent under that name as `veloq-link-example`, since it uses the same client as the command.
+The phone lists the agent as veloq agent on this computer, apart from the command. Under **{{label remoteLink.title}}** you can remove it alone.

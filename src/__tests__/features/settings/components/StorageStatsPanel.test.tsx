@@ -11,8 +11,14 @@ import { ROUTES_LIST_ROUTE, SECTIONS_LIST_ROUTE } from '@/features/settings/lib/
 import { navigateTo } from '@/shared/app/navigation';
 import { answerSheet } from '@/__tests__/__shared__/answerSheet';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+import { getEnrolledLevelAsync } from 'expo-local-authentication';
 
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub'));
+
+jest.mock('expo-local-authentication', () => ({
+  ...jest.requireActual('expo-local-authentication'),
+  getEnrolledLevelAsync: jest.fn(),
+}));
 
 jest.mock('react-i18next', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('react-i18next', [
@@ -632,6 +638,37 @@ describe('StorageStatsPanel', () => {
         expect(line).toContain(`capacity=${formatFileSize(capacity)}|`);
         expect(line).toContain(`share=${formatPercent((app / capacity) * 100, 2)}|`);
         expect(line).toContain(`free=${formatFileSize(4_000_000_000)}`);
+      });
+    });
+
+    describe('the screen lock line', () => {
+      beforeAll(() => {
+        useVariant('react-i18next', 1);
+      });
+
+      it('says the phone has no screen lock when its enrolled level is none', async () => {
+        const { SecurityLevel } = jest.requireActual('expo-local-authentication');
+        jest.mocked(getEnrolledLevelAsync).mockResolvedValue(SecurityLevel.NONE);
+        const { findByText } = render(<StorageStatsPanel {...baseProps} />);
+        expect(await findByText('settings.storageDeviceNoLock')).toBeTruthy();
+      });
+
+      it('says the screen lock protects the library when one is set', async () => {
+        const { SecurityLevel } = jest.requireActual('expo-local-authentication');
+        jest.mocked(getEnrolledLevelAsync).mockResolvedValue(SecurityLevel.SECRET);
+        const { findByText, queryByText } = render(<StorageStatsPanel {...baseProps} />);
+        expect(await findByText('settings.storageDeviceLock')).toBeTruthy();
+        expect(queryByText('settings.storageDeviceNoLock')).toBeNull();
+      });
+
+      it('shows neither line when the lock cannot be read', async () => {
+        jest.mocked(getEnrolledLevelAsync).mockClear();
+        jest.mocked(getEnrolledLevelAsync).mockRejectedValue(new Error('probe failed'));
+        const { queryByText } = render(<StorageStatsPanel {...baseProps} />);
+        await act(async () => {});
+        expect(getEnrolledLevelAsync).toHaveBeenCalledTimes(1);
+        expect(queryByText('settings.storageDeviceLock')).toBeNull();
+        expect(queryByText('settings.storageDeviceNoLock')).toBeNull();
       });
     });
 

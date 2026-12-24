@@ -18,7 +18,7 @@ import {
   pickBackupFolder,
   getBackupFolderName,
   forgetBackupFolder,
-  isSharedBackupFolder,
+  isBackupFolderOnPhone,
   stopBackupFolder,
   isIcloudSupported,
   isIcloudSwitchOn,
@@ -29,6 +29,7 @@ import {
   type BackupRunResult,
   getRidePackProgress,
   subscribeRidePackProgress,
+  destinationHoldsObjects,
 } from '@/features/settings/lib/autobackup';
 import {
   cancelRecordBackup,
@@ -36,6 +37,7 @@ import {
   discardUnplacedRecords,
   resumeRecordImport,
 } from '@/features/settings/lib/backup/backup';
+import { runSettingCommand } from '@/shared/storage/settingsStorage';
 import { engineErrorTag } from '@/shared/native/engineError';
 import { setBackupScope } from '@/features/settings/lib/autobackup/backupScopes';
 import { setCatchUpFaster } from '@/features/settings/lib/backfillCap';
@@ -226,7 +228,7 @@ export function useBackupDestinations(backingUp: boolean, carriedMonths = 0) {
   const webdav = useWebdavConfigState();
   const webdavSet = webdav.config !== null;
   const [folderName, setFolderName] = useState(() => getBackupFolderName());
-  const [sharedFolder, setSharedFolder] = useState(() => isSharedBackupFolder());
+  const [sharedFolder, setSharedFolder] = useState(() => isBackupFolderOnPhone());
   const driveSupported = isGoogleDriveSupported();
   const [driveAccount, setDriveAccount] = useState(() =>
     driveSupported ? getGoogleDriveAccount() : null
@@ -239,6 +241,24 @@ export function useBackupDestinations(backingUp: boolean, carriedMonths = 0) {
   // Moves when a sign-in clears a carrier's failure or pays a copy it was owed,
   // which no backup on this screen did.
   const [carrierGeneration, setCarrierGeneration] = useState(0);
+  // Whether a set-up destination holds the activities and wellness. Until the read lands, any set-up
+  // folder, server or account is taken to hold them; the read then clears an iCloud Drive folder,
+  // which takes the record alone. It is read again when a destination is set up or removed.
+  const webdavUrl = webdav.config?.url ?? null;
+  const [objectsHeld, setObjectsHeld] = useState(
+    () => folderName !== null || webdavSet || driveAccount !== null
+  );
+  useEffect(() => {
+    let active = true;
+    destinationHoldsObjects()
+      .then((held) => {
+        if (active) setObjectsHeld(held);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [webdavSet, webdavUrl, folderName, driveAccount, carrierGeneration]);
   // A backup on this screen, a sign-in that clears a failure or pays an owed
   // copy, or a carrier set up or removed (which changes which stamps apply) is
   // the only thing that moves either value, so those are the keys both reads
@@ -280,7 +300,7 @@ export function useBackupDestinations(backingUp: boolean, carriedMonths = 0) {
       const picked = await pickBackupFolder();
       if (picked !== null) {
         setFolderName(picked);
-        setSharedFolder(false);
+        setSharedFolder(isBackupFolderOnPhone());
         void askHealthBackupNotice(t);
       }
     } catch (error) {
@@ -370,8 +390,10 @@ export function useBackupDestinations(backingUp: boolean, carriedMonths = 0) {
   );
   const origin = useLibraryOrigin();
   const hasWellnessSource = useHasWellnessSource();
-  // A scope that is on stays listed, so it can be turned off whatever the source says.
-  const wellnessListed = hasWellnessSource || scopes.wellness;
+  // A scope that is on stays listed, so it can be turned off whatever the source says. The engine
+  // also lists it while a file or a profile value holds wellness a backup would carry.
+  const wellnessListed =
+    hasWellnessSource || scopes.wellness || (backupStatus?.wellnessHeld ?? false);
   const icloudListed = isIcloudSupported();
   const metadataOnly = !scopes.activity && !scopes.wellness;
 
@@ -386,7 +408,7 @@ export function useBackupDestinations(backingUp: boolean, carriedMonths = 0) {
   const handleScopeChange = useCallback(
     (scope: 'activity' | 'wellness', on: boolean) => {
       const save = () => {
-        setBackupScope(scope, on);
+        if (!runSettingCommand(() => setBackupScope(scope, on))) return;
         setScopeGeneration((generation) => generation + 1);
         // A scope turned on can be what first sends health data to a destination.
         if (on) void askHealthBackupNotice(t);
@@ -395,15 +417,19 @@ export function useBackupDestinations(backingUp: boolean, carriedMonths = 0) {
         save();
         return;
       }
+      // With no folder or server holding objects, nothing else takes the scope once iCloud stops.
+      const message = objectsHeld
+        ? t('backup.scopeIcloudStopsMessage')
+        : t('backup.scopeIcloudStopsMessageNothing');
       confirmAction({
         title: t('backup.scopeIcloudStopsTitle'),
-        message: t('backup.scopeIcloudStopsMessage'),
+        message,
         confirmLabel: t('backup.scopeTurnOn'),
         cancelLabel: t('common.cancel'),
         onConfirm: save,
       });
     },
-    [icloudListed, icloudOn, t]
+    [icloudListed, icloudOn, objectsHeld, t]
   );
 
   const handleIcloudChange = useCallback((on: boolean) => {
@@ -417,6 +443,7 @@ export function useBackupDestinations(backingUp: boolean, carriedMonths = 0) {
     folderName,
     sharedFolder,
     scopes,
+    objectsHeld,
     origin,
     metadataOnly,
     wellnessListed,

@@ -77,6 +77,14 @@ jest.mock('expo-router/react-navigation', () => ({
   usePreventRemove: () => undefined,
 }));
 
+// The object API builds its classes from a native module that jest-expo leaves undefined, so
+// loading it fails with a class-extends error. A suite that reads files mocks them itself.
+jest.mock('expo-file-system', () => ({
+  File: class {},
+  Directory: class {},
+  Paths: {},
+}));
+
 // The native module behind this answers `undefined` under jest-expo, and the
 // real directories are `null`, so a path built from them reads "null/...".
 // Nothing exists until a suite says it does.

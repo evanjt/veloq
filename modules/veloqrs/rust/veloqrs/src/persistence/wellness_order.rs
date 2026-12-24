@@ -102,7 +102,10 @@ const THRESHOLD_DEFAULT: [FfiSourceKind; 6] = [
 
 /// The sources in the order a threshold is taken from them: the athlete's
 /// connector order, then every kind it leaves out in the default order. A
-/// removed source keeps its place, since its figures went with it. A failed
+/// removed source keeps its place; one that holds figures after removal,
+/// intervals.icu, is read last by the caller. On a day before the earliest
+/// ride intervals.icu scored, the caller reads it after the figures the others
+/// gave in force on that day. A failed
 /// read answers the default order.
 pub(crate) fn threshold_order(conn: &Connection) -> Vec<FfiSourceKind> {
     let stored = stored_order(conn).unwrap_or_else(|e| {
@@ -173,17 +176,44 @@ fn write(conn: &Connection, key: &str, value: &str) -> SqlResult<()> {
 
 /// Store the athlete's order and choice, and resolve every wellness day
 /// again. A kind that serves no wellness is left out, and a choice that is
-/// not connected is cleared.
+/// not connected is cleared. Answers the days the write changed, none when
+/// the same order decides the same figures.
 pub fn set_connectors(
     conn: &Connection,
     order: &[FfiSourceKind],
     exclusive: Option<FfiSourceKind>,
-) -> SqlResult<()> {
-    let words: Vec<&str> = order
+) -> SqlResult<Vec<String>> {
+    let mut kept: Vec<FfiSourceKind> = order
         .iter()
-        .filter(|kind| connector(**kind).is_some())
-        .map(|kind| kind.as_str())
+        .copied()
+        .filter(|kind| connector(*kind).is_some())
         .collect();
+    // A source missing from the list is one that was removed, and it keeps
+    // its place among the others so the days its rows still serve keep
+    // their order.
+    // The previous order is the stored list filled out with the default
+    // order, since an athlete who never reordered has none stored. A kind the
+    // list does not hold is kept only when it was removed.
+    let stored = stored_order(conn)?;
+    let previous: Vec<Source> = stored
+        .iter()
+        .chain(DEFAULT_CONNECTORS.iter())
+        .copied()
+        .fold(Vec::new(), |mut all, source| {
+            if !all.contains(&source) {
+                all.push(source);
+            }
+            all
+        });
+    for (place, source) in previous.into_iter().enumerate() {
+        if let Some(kind) = kind_of(source)
+            && !kept.contains(&kind)
+            && (stored.contains(&source) || sources::is_removed(conn, kind)?)
+        {
+            kept.insert(place.min(kept.len()), kind);
+        }
+    }
+    let words: Vec<&str> = kept.iter().map(|kind| kind.as_str()).collect();
     let json = serde_json::to_string(&words)
         .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
     let exclusive = match exclusive {
@@ -198,7 +228,23 @@ pub fn set_connectors(
                 conn.execute("DELETE FROM settings WHERE key = ?1", [EXCLUSIVE_KEY])?;
             }
         }
-        resolve_all(conn).map(|_| ())
+        resolve_all(conn)
+    })
+}
+
+/// Clear the choice of `kind` as the one connector wellness comes from, and
+/// resolve every day again so the days its removal leaves to the others show
+/// them. Does nothing when `kind` was not the choice.
+pub(crate) fn forget_source(conn: &Connection, kind: FfiSourceKind) -> SqlResult<Vec<String>> {
+    let chosen = setting_from(conn, EXCLUSIVE_KEY)?
+        .as_deref()
+        .and_then(FfiSourceKind::parse);
+    if chosen != Some(kind) {
+        return Ok(Vec::new());
+    }
+    in_savepoint(conn, "wellness_forget_source", |conn| {
+        conn.execute("DELETE FROM settings WHERE key = ?1", [EXCLUSIVE_KEY])?;
+        resolve_all(conn)
     })
 }
 

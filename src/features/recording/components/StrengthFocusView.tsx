@@ -1,5 +1,7 @@
 import { useMemo } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { ButtonRow } from '@/shared/ui/ButtonRow';
+import { PressTarget } from '@/shared/ui/PressTarget';
 import type { ExtendedBodyPart } from 'react-native-body-highlighter';
 import { Text } from 'react-native-paper';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -15,7 +17,7 @@ import { StepperControl } from '@/shared/ui/Stepper';
 import { FitText } from '@/shared/ui/FitText';
 import { Stack } from '@/shared/ui/Stack';
 import { Button } from '@/shared/ui/Button';
-import { pressable, pressRipple } from '@/shared/ui/pressFeedback';
+import { IconButton } from '@/shared/ui/IconButton';
 import { useGestureCallback } from '@/shared/ui/useGestureCallback';
 import { useBottomClearance } from '@/shared/ui/tabBarClearance';
 import { formatDecimalTrimmed } from '@/shared/format/number';
@@ -64,13 +66,17 @@ interface StrengthFocusViewProps {
   onStep: (field: FocusStepField, direction: 1 | -1) => void;
   /** Lengthen (1) or shorten (-1) the running timed rest. */
   onAdjustRest: (direction: 1 | -1) => void;
+  /** The set in hand is done, so the main action reopens it rather than ending it. */
+  setDone?: boolean;
+  /** Go back to the set before the one in hand, marking nothing done. */
+  onPreviousSet: () => void;
   /** Skip to the next set still to do, marking nothing done. */
   onNextSet: () => void;
   /** Skip to the next exercise with a set still to do, marking nothing done. */
   onNextExercise: () => void;
   onFinish: () => void;
   onAddExercise: () => void;
-  /** Back was pressed: show the list again. */
+  /** Back, or the collapse button, was pressed: show the full lift again. */
   onClose: () => void;
 }
 
@@ -104,7 +110,7 @@ function Neighbour({
  * its values, the rest counting down where it can be read from a distance, and the exercises either
  * side small. A swipe to the left moves on, as does the button, which is the way for anyone who
  * cannot swipe. With no set left it offers the finish, and with none listed the first exercise.
- * Back returns to the list.
+ * Back, and the collapse button at the bottom corner, return to the full lift.
  */
 export function StrengthFocusView({
   focus,
@@ -118,6 +124,8 @@ export function StrengthFocusView({
   onStep,
   onAdjustRest,
   onNextSet,
+  onPreviousSet,
+  setDone = false,
   onNextExercise,
   onFinish,
   onAddExercise,
@@ -193,7 +201,11 @@ export function StrengthFocusView({
       : { testID: 'strength-focus-finish', label: t('strength.recorder.finish'), onPress: onFinish }
     : {
         testID: 'strength-focus-advance',
-        label: resting ? t('strength.nowBar.startSet') : t('strength.nowBar.endSet'),
+        label: resting
+          ? t('strength.nowBar.startSet')
+          : setDone
+            ? t('strength.nowBar.reopenSet')
+            : t('strength.nowBar.endSet'),
         onPress: onAdvance,
       };
 
@@ -333,55 +345,79 @@ export function StrengthFocusView({
             });
             const text = `${row.name} · ${progress}`;
             return (
-              <Pressable
+              <PressTarget
                 key={row.exercise}
                 testID={`strength-focus-list-row-${row.exercise}`}
                 accessibilityRole="button"
                 accessibilityLabel={text}
                 accessibilityState={{ selected: row.current }}
                 onPress={() => onFocusSet(row.exercise, row.set)}
-                android_ripple={pressRipple}
-                style={pressable(styles.listRow)}
+                style={styles.listRow}
               >
-                <Text
-                  numberOfLines={1}
+                <FitText
                   style={[
                     row.current ? styles.listCurrent : styles.listText,
                     { color: row.current ? palette.textPrimary : palette.textSecondary },
                   ]}
                 >
                   {text}
-                </Text>
-              </Pressable>
+                </FitText>
+              </PressTarget>
             );
           })}
         </ScrollView>
       ) : null}
 
       <View style={{ paddingBottom: bottomClearance, gap: spacing.sm }}>
-        {set && (focus.canNextSet || focus.canNextExercise) ? (
-          <Stack row gap="sm">
-            {focus.canNextSet ? (
-              <Button
-                testID="strength-focus-next-set"
-                label={t('strength.focus.moveNextSet')}
-                variant="secondary"
-                onPress={onNextSet}
-                style={styles.skip}
-              />
-            ) : null}
-            {focus.canNextExercise ? (
-              <Button
-                testID="strength-focus-next-exercise"
-                label={t('strength.focus.moveNextExercise')}
-                variant="secondary"
-                onPress={onNextExercise}
-                style={styles.skip}
-              />
-            ) : null}
-          </Stack>
+        {set && (focus.canPreviousSet || focus.canNextSet || focus.canNextExercise) ? (
+          <ButtonRow
+            actions={[
+              ...(focus.canPreviousSet
+                ? [
+                    {
+                      testID: 'strength-focus-previous-set',
+                      label: t('strength.focus.movePreviousSet'),
+                      variant: 'secondary' as const,
+                      onPress: onPreviousSet,
+                    },
+                  ]
+                : []),
+              ...(focus.canNextSet
+                ? [
+                    {
+                      testID: 'strength-focus-next-set',
+                      label: t('strength.focus.moveNextSet'),
+                      variant: 'secondary' as const,
+                      onPress: onNextSet,
+                    },
+                  ]
+                : []),
+              ...(focus.canNextExercise
+                ? [
+                    {
+                      testID: 'strength-focus-next-exercise',
+                      label: t('strength.focus.moveNextExercise'),
+                      variant: 'secondary' as const,
+                      onPress: onNextExercise,
+                    },
+                  ]
+                : []),
+            ]}
+          />
         ) : null}
-        <Button {...action} style={styles.action} />
+        {/* Where the bar's expand button sits: the same corner opens and closes the view. */}
+        <Stack row gap="sm">
+          <IconButton
+            testID="strength-focus-collapse"
+            accessibilityLabel={t('strength.focus.close')}
+            onPress={onClose}
+          >
+            <IconButton.Glyph name="arrow-collapse" />
+          </IconButton>
+          <View style={styles.fill}>
+            <Button {...action} style={styles.action} />
+          </View>
+        </Stack>
       </View>
     </View>
   );
@@ -406,5 +442,4 @@ const styles = StyleSheet.create({
   listCurrent: { ...typography.bodySmallBold },
   stepper: { alignItems: 'center', gap: spacing.xs },
   action: { minHeight: layout.largeControl },
-  skip: { flex: 1 },
 });

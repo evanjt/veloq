@@ -723,6 +723,16 @@ pub(crate) fn chosen_representative(conn: &Connection, group_id: &str) -> Option
     })
 }
 
+/// The group as a screen carries it, with the athlete's choice of
+/// representative read from its row, which the group itself does not hold.
+pub(crate) fn ffi_group(conn: &Connection, group: RouteGroup) -> crate::FfiRouteGroup {
+    let representative_chosen = chosen_representative(conn, &group.group_id).is_some();
+    crate::FfiRouteGroup {
+        representative_chosen,
+        ..crate::FfiRouteGroup::from(group)
+    }
+}
+
 /// The name every route is shown under, keyed by group: the one the
 /// athlete typed, otherwise its number behind the current route word.
 pub(crate) fn all_route_names(conn: &Connection) -> HashMap<String, String> {

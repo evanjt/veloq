@@ -224,10 +224,13 @@ impl RemoteManager {
             .map(Into::into)
     }
 
-    /// Where the direct listener is open now, none when it is closed: the
-    /// address that routes to the internet when the phone has several.
-    fn direct_address(&self) -> Option<crate::remote::protocol::FfiLinkDirect> {
-        crate::remote::service::direct_address().map(Into::into)
+    /// Every address the direct listener is open on now, none when it is closed,
+    /// the first being the one that routes to the internet.
+    fn direct_addresses(&self) -> Vec<crate::remote::protocol::FfiLinkDirect> {
+        crate::remote::service::direct_addresses()
+            .into_iter()
+            .map(Into::into)
+            .collect()
     }
 
     /// The DNS-SD service the phone announces while the direct listener is
@@ -380,6 +383,12 @@ impl RemoteManager {
         crate::remote::service::connected_clients()
     }
 
+    /// The rooms of `linked_rooms` whose own device is connected to the
+    /// listener now, which the phone leaves while that connection lasts.
+    fn rooms_connected_directly(&self) -> Result<Vec<String>, VeloqError> {
+        crate::remote::service::rooms_connected_directly().map_err(VeloqError::database)
+    }
+
     /// Whether a linked device's import or export is under way, kept for a
     /// grace period after its link drops.
     fn transfer_under_way(&self) -> bool {
@@ -422,6 +431,13 @@ impl RemoteManager {
         crate::remote::service::confirm_pairing_once(&granted).map_err(VeloqError::database)
     }
 
+    /// Accept the proved client as a new device beside the one it would renew,
+    /// granting the rights in `granted` that it asked. Returns whether a client
+    /// was linked.
+    fn confirm_pairing_as_new(&self, granted: Vec<String>) -> Result<bool, VeloqError> {
+        crate::remote::service::confirm_pairing_as_new(&granted).map_err(VeloqError::database)
+    }
+
     /// The next request from a linked browser that waits for this app, or none.
     /// Each request is shown once.
     fn phone_request(&self) -> Option<crate::remote::phone_ask::FfiPhoneAsk> {
@@ -431,6 +447,12 @@ impl RemoteManager {
     /// The Garmin key a waiting request carries. It is given once.
     fn phone_secret(&self, id: u32) -> Option<String> {
         crate::remote::phone_ask::take_secret(id)
+    }
+
+    /// Whether a request is still waiting for an answer. False once it has
+    /// ended, so the app takes down what it asked the athlete.
+    fn phone_open(&self, id: u32) -> bool {
+        crate::remote::phone_ask::is_open(id)
     }
 
     /// The app's answer to a waiting request. False when it has ended.

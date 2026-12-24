@@ -1,5 +1,5 @@
-//! Power and pace curves, best efforts and a critical-power eFTP worked out on
-//! the phone from a ride's own streams.
+//! Power and pace curves and best efforts worked out on the phone from a
+//! ride's own streams.
 //!
 //! A library with an intervals.icu account takes all of these from the server
 //! (`persistence/curves.rs` parses them). A library read from Garmin files has
@@ -7,21 +7,16 @@
 //! it: a per-activity curve at the standard durations and distances, the
 //! library curve over each window the charts offer as the best of the
 //! activities in it, written as a `curve_bodies` row in the server body's
-//! shape with `source = 'veloq'`, and the daily eFTP written to the wellness
-//! body's `sportInfo` shape.
+//! shape with `source = 'veloq'`. No model is fitted here: a critical power,
+//! critical speed or eFTP is one a source served, or none, and so is a day's
+//! threshold pace.
 //!
 //! Every library keeps each activity's figures as its streams are stored. A
 //! library curve is written here for each key no server body is stored for,
 //! and a body the server sent is never replaced by one written here: a stored
 //! server body is read against the clock instead, its points whose rides left
 //! the window giving way to the rides still in it. A window that closed before
-//! today is worked out from the rides' figures alone. Only a library that
-//! holds nothing from intervals.icu writes an eFTP from them.
-//!
-//! The model is a linear critical-power fit: work (or distance) against time
-//! over the 3 to 20 minute points, whose slope is critical power (or speed)
-//! and whose intercept is W' (or D'). It is a two-parameter fit of the athlete's
-//! own bests and says so on the chart; it is not the server's model.
+//! today is worked out from the rides' figures alone.
 
 use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 use serde_json::{Value, json};
@@ -33,18 +28,16 @@ use crate::persistence::curves::{
 };
 use crate::persistence::{bodies::CurveKind, codec};
 
-use super::fitness_series::stored_ride_sql;
 use super::hr_curve;
+use super::ride_metrics::hold_by_own_spacing;
 use crate::clock::Clock;
+use crate::persistence::ride_sources::stored_ride_sql;
 
 /// The `source` of a body worked out here.
 pub(crate) const SOURCE_LOCAL: &str = "veloq";
 
 /// The key that marks a `sportInfo` entry of a wellness day as Veloq's.
 pub(crate) const ENTRY_MARK: &str = "source";
-
-/// The model name the fit is written under.
-pub(crate) const MODEL_KIND: &str = "CP_LINEAR";
 
 /// The durations a ride's power is summarised at, in seconds. The best-efforts
 /// checkpoints (5 s to 2 h) are all in it.
@@ -63,17 +56,7 @@ pub(crate) const PACE_DISTANCES: [u32; 20] = [
     15000, 21098, 30000, 42195,
 ];
 
-/// The points of the fit, in seconds.
-const FIT_FROM_S: f64 = 180.0;
-const FIT_TO_S: f64 = 1200.0;
-
-/// The trailing window the daily eFTP is fitted over.
-const EFTP_WINDOW_DAYS: i64 = 90;
 const DAY_S: i64 = 86_400;
-
-/// The share of the 20 minute best taken as threshold when no fit is supported.
-const EFTP_FRACTION: f64 = 0.95;
-const EFTP_BEST_S: f64 = 1200.0;
 
 /// A ride longer than this is not summarised: its stream is a recording left
 /// running, and 24 hours of one-second samples is the most worth holding.
@@ -105,6 +88,54 @@ pub(crate) fn resample_1hz(time: Option<&[f64]>, values: &[Option<f64>]) -> Vec<
         out[at] = v.filter(|v| v.is_finite()).unwrap_or(0.0).max(0.0);
     }
     out
+}
+
+/// A channel's readings as one value per second from the first stamp, the one
+/// reading of the power curve, the heart rate curve and the scorer's holds: a
+/// reading stands for the seconds up to the next one on its own channel's
+/// usual spacing, and a longer gap is a dropout that stays nought.
+pub(crate) fn held_per_second(time: Option<&[f64]>, values: &[Option<f64>]) -> Vec<f64> {
+    let Some(clock) = time else {
+        return resample_1hz(None, values);
+    };
+    let held = hold_by_own_spacing(clock, values);
+    let mut per_second = resample_1hz(Some(clock), &held);
+    hold_across_cadence(clock, &mut per_second);
+    per_second
+}
+
+/// A sensor that reads every few seconds holds each reading until the next
+/// one: a stream whose usual spacing is `n` seconds has each reading stand for
+/// the `n` seconds it opens, so a steady ten-second stream is unbroken. A gap
+/// longer than the usual spacing is still a dropout and stays nought.
+fn hold_across_cadence(clock: &[f64], per_second: &mut [f64]) {
+    let first = clock.first().copied().unwrap_or(0.0);
+    let seconds: Vec<Option<usize>> = clock
+        .iter()
+        .map(|t| {
+            let at = (t - first).round();
+            (at >= 0.0 && (at as usize) < per_second.len()).then_some(at as usize)
+        })
+        .collect();
+    let mut steps: Vec<usize> = seconds
+        .windows(2)
+        .filter_map(|pair| pair[1]?.checked_sub(pair[0]?))
+        .filter(|step| *step > 0)
+        .collect();
+    if steps.is_empty() {
+        return;
+    }
+    steps.sort_unstable();
+    let cadence = steps[steps.len() / 2];
+    for pair in seconds.windows(2) {
+        let (Some(from), Some(to)) = (pair[0], pair[1]) else {
+            continue;
+        };
+        if to > from + 1 && to - from <= cadence {
+            let held = per_second[from];
+            per_second[from + 1..to].fill(held);
+        }
+    }
 }
 
 /// The best mean of `per_second` over each of `durations`, nought where the
@@ -183,57 +214,6 @@ pub(crate) fn best_times(time: &[f64], distance: &[f64], distances: &[u32]) -> V
         .collect()
 }
 
-/// The result of a critical-power or critical-speed fit.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct CriticalFit {
-    /// Watts or metres a second.
-    pub critical: f64,
-    /// Joules or metres above critical.
-    pub prime: f64,
-    pub r2: f64,
-}
-
-/// The least-squares line through `(time, amount)` points, the amount being
-/// work in joules or distance in metres: its slope is critical power or speed
-/// and its intercept is W' or D'. Unsupported, so `None`, with fewer than three
-/// points, a slope that is not positive or an intercept below nought.
-pub(crate) fn critical_fit(points: &[(f64, f64)]) -> Option<CriticalFit> {
-    if points.len() < 3 {
-        return None;
-    }
-    let n = points.len() as f64;
-    let (st, sa) = points
-        .iter()
-        .fold((0.0, 0.0), |(st, sa), (t, a)| (st + t, sa + a));
-    let (mt, ma) = (st / n, sa / n);
-    let sxx: f64 = points.iter().map(|(t, _)| (t - mt).powi(2)).sum();
-    let sxy: f64 = points.iter().map(|(t, a)| (t - mt) * (a - ma)).sum();
-    if sxx <= 0.0 {
-        return None;
-    }
-    let slope = sxy / sxx;
-    let intercept = ma - slope * mt;
-    // A rounding error either side of nought is a fit that is exactly on it.
-    if !(slope.is_finite() && intercept.is_finite()) || slope <= 0.0 || intercept < -1e-6 {
-        return None;
-    }
-    let ss_tot: f64 = points.iter().map(|(_, a)| (a - ma).powi(2)).sum();
-    let ss_res: f64 = points
-        .iter()
-        .map(|(t, a)| (a - (slope * t + intercept)).powi(2))
-        .sum();
-    let r2 = if ss_tot > 0.0 {
-        1.0 - ss_res / ss_tot
-    } else {
-        1.0
-    };
-    Some(CriticalFit {
-        critical: slope,
-        prime: intercept.max(0.0),
-        r2,
-    })
-}
-
 /// What `best` holds at each width of a library curve and which activity it
 /// came from.
 pub(crate) struct Best {
@@ -284,54 +264,6 @@ pub(crate) fn best_of(rides: &[&RideCurve], width: usize, sense: Sense) -> Best 
         }
     }
     Best { values, owner }
-}
-
-/// The eFTP a power curve supports: the critical power of the fit when one is
-/// supported, else 95 % of the 20 minute best. `None` when the curve reaches
-/// neither.
-pub(crate) fn eftp_of(best: &Best) -> Option<f64> {
-    let fit = power_fit(best);
-    if let Some(fit) = fit {
-        return Some(fit.critical);
-    }
-    POWER_DURATIONS
-        .iter()
-        .position(|&d| f64::from(d) == EFTP_BEST_S)
-        .map(|slot| best.values[slot])
-        .filter(|w| *w > 0.0)
-        .map(|w| w * EFTP_FRACTION)
-}
-
-fn power_fit(best: &Best) -> Option<CriticalFit> {
-    let points: Vec<(f64, f64)> = POWER_DURATIONS
-        .iter()
-        .zip(&best.values)
-        .filter(|(d, w)| (FIT_FROM_S..=FIT_TO_S).contains(&f64::from(**d)) && **w > 0.0)
-        .map(|(d, w)| (f64::from(*d), w * f64::from(*d)))
-        .collect();
-    critical_fit(&points)
-}
-
-fn pace_fit(best: &Best) -> Option<CriticalFit> {
-    let points: Vec<(f64, f64)> = PACE_DISTANCES
-        .iter()
-        .zip(&best.values)
-        .filter(|(_, t)| (FIT_FROM_S..=FIT_TO_S).contains(*t))
-        .map(|(d, t)| (*t, f64::from(*d)))
-        .collect();
-    critical_fit(&points)
-}
-
-/// The ids of the rides holding the points [`pace_fit`] is drawn through,
-/// `best` being the best of `rides`.
-fn pace_fit_holders(best: &Best, rides: &[&RideCurve]) -> Vec<String> {
-    PACE_DISTANCES
-        .iter()
-        .zip(best.values.iter().zip(&best.owner))
-        .filter(|(_, (t, _))| (FIT_FROM_S..=FIT_TO_S).contains(*t))
-        .filter_map(|(_, (_, owner))| owner.and_then(|index| rides.get(index)))
-        .map(|ride| ride.id.clone())
-        .collect()
 }
 
 /// The local `YYYY-MM-DDTHH:MM:SS` of a wall-clock epoch.
@@ -436,20 +368,6 @@ pub(crate) fn power_body(
         );
         list.insert("wkg_activity_id".into(), json!(ids));
     }
-    if let (Some(fit), Some(eftp)) = (power_fit(&best), eftp_of(&best)) {
-        let mut model = json!({
-            "type": MODEL_KIND,
-            "criticalPower": fit.critical,
-            "wPrime": fit.prime,
-            "ftp": eftp,
-        });
-        if let Some(five) = POWER_DURATIONS.iter().position(|&d| d == 5)
-            && best.values[five] > 0.0
-        {
-            model["pMax"] = json!(best.values[five]);
-        }
-        list.insert("powerModels".into(), json!([model]));
-    }
     let used = used_rides(&best.owner);
     Some(
         json!({
@@ -489,17 +407,6 @@ pub(crate) fn pace_body(rides: &[&RideCurve], window: Window) -> Option<String> 
                 .collect::<Vec<_>>()
         ),
     );
-    if let Some(fit) = pace_fit(&best) {
-        list.insert(
-            "paceModels".into(),
-            json!([{
-                "type": "CS",
-                "criticalSpeed": fit.critical,
-                "dPrime": fit.prime,
-                "r2": fit.r2,
-            }]),
-        );
-    }
     let used = used_rides(&best.owner);
     Some(
         json!({
@@ -514,25 +421,6 @@ pub(crate) fn pace_body(rides: &[&RideCurve], window: Window) -> Option<String> 
 // ============================================================================
 // Storage
 // ============================================================================
-
-/// The imported rides no figures cover: the rides no connected intervals.icu
-/// holder names that carry no load from anyone. Zero wherever the scorer has
-/// run. A recording waiting for its upload and a `demo-` row, which is sample
-/// data, are not.
-pub(crate) fn imports_outside_server_figures(conn: &Connection) -> SqlResult<u32> {
-    conn.query_row(
-        &format!(
-            "SELECT COUNT(*)
-           FROM (SELECT id FROM activities UNION SELECT activity_id FROM activity_bodies) a
-          WHERE {}
-            AND NOT EXISTS (SELECT 1 FROM activity_metrics m
-                            WHERE m.activity_id = a.id AND m.training_load IS NOT NULL)",
-            crate::persistence::ride_sources::unserved_sql!("a.id"),
-        ),
-        [],
-        |row| row.get(0),
-    )
-}
 
 /// Whether intervals.icu is a connected source of the library.
 pub(crate) fn intervals_connected(conn: &Connection) -> SqlResult<bool> {
@@ -586,7 +474,7 @@ fn ride_curves(
         let points = match kind {
             "power" => stream_values(&streams, "watts")
                 .map(|watts| {
-                    let per_second = resample_1hz(time_ok.as_deref(), &watts);
+                    let per_second = held_per_second(time_ok.as_deref(), &watts);
                     if per_second.is_empty() {
                         Vec::new()
                     } else {
@@ -757,17 +645,21 @@ fn axis_of(kind: CurveKind) -> Axis {
 
 /// Where the ride a body names by `id` stands in the library: whether it is
 /// stored, through its intervals.icu holder or by its own key, and the
-/// wall-clock second its figures row says it began at.
-fn ride_named(conn: &Connection, id: &str) -> SqlResult<(bool, Option<i64>)> {
+/// wall-clock second its figures row says it began at, and the sport that row
+/// holds, which carries the athlete's edit.
+fn ride_named(conn: &Connection, id: &str) -> SqlResult<(bool, Option<i64>, Option<String>)> {
     conn.prepare_cached(concat!(
         "SELECT ",
         stored_ride_sql!("k.key"),
-        ", (SELECT m.date FROM activity_metrics m WHERE m.activity_id = k.key)
+        ", (SELECT m.date FROM activity_metrics m WHERE m.activity_id = k.key),
+           (SELECT m.sport_type FROM activity_metrics m WHERE m.activity_id = k.key)
            FROM (SELECT COALESCE(",
         crate::persistence::ride_sources::intervals_holder_sql!("?1"),
         ", ?1) AS key) k"
     ))?
-    .query_row(params![id], |row| Ok((row.get(0)?, row.get(1)?)))
+    .query_row(params![id], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+    })
 }
 
 /// The census row of `id` under any of `athletes`: whether intervals.icu holds
@@ -805,13 +697,14 @@ fn wall_seconds_of(stamp: &str) -> Option<i64> {
 /// does not store may simply not have been fetched.
 struct PointJudge {
     from: Option<i64>,
+    family: Vec<String>,
     dated: std::collections::HashMap<String, i64>,
     athletes: Vec<String>,
     seen: std::collections::HashMap<String, bool>,
 }
 
 impl PointJudge {
-    fn new(conn: &Connection, body: &Value, from: Option<i64>) -> SqlResult<Self> {
+    fn new(conn: &Connection, body: &Value, from: Option<i64>, sport: &str) -> SqlResult<Self> {
         let dated = body
             .get("activities")
             .and_then(Value::as_object)
@@ -831,6 +724,10 @@ impl PointJudge {
             .collect::<SqlResult<_>>()?;
         Ok(Self {
             from,
+            family: crate::sport::family_of(sport)
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
             dated,
             athletes,
             seen: std::collections::HashMap::new(),
@@ -838,8 +735,10 @@ impl PointJudge {
     }
 
     /// Whether the point a body names `id` for still stands. It does not when
-    /// its ride began before the window's start, or when the library no longer
-    /// stores it: not stored here and gone from what intervals.icu holds. A
+    /// its ride began before the window's start, when the athlete has since
+    /// edited its sport out of the curve's family, or when the library no
+    /// longer stores it: not stored here and gone from what intervals.icu
+    /// holds. A
     /// ride intervals.icu holds that was never fetched stands on the body's
     /// own figure, and so does a point that names no ride.
     fn stands(&mut self, conn: &Connection, id: &str) -> SqlResult<bool> {
@@ -849,7 +748,7 @@ impl PointJudge {
         if let Some(&stands) = self.seen.get(id) {
             return Ok(stands);
         }
-        let (stored, metrics_date) = ride_named(conn, id)?;
+        let (stored, metrics_date, held_sport) = ride_named(conn, id)?;
         let census = if stored {
             None
         } else {
@@ -861,7 +760,11 @@ impl PointJudge {
             .or_else(|| self.dated.get(id).copied())
             .or_else(|| census.flatten().as_deref().and_then(wall_seconds_of));
         let left = matches!((self.from, began), (Some(from), Some(began)) if began < from);
-        let stands = !(gone || left);
+        let retyped = stored
+            && held_sport
+                .as_deref()
+                .is_some_and(|held| !self.family.iter().any(|sport| sport == held));
+        let stands = !(gone || left || retyped);
         self.seen.insert(id.to_string(), stands);
         Ok(stands)
     }
@@ -991,70 +894,6 @@ fn lay_rides_over(
     (points, owned)
 }
 
-/// The points of `window` at the standard durations or distances, for a fit.
-fn best_in(window: &serde_json::Map<String, Value>, axis: &Axis) -> Best {
-    let held = number_array(window, axis.key);
-    let values = number_array(window, "values");
-    let values = axis
-        .points
-        .iter()
-        .map(|at| {
-            held.iter()
-                .position(|x| (*x - at).abs() < 1e-9)
-                .and_then(|p| values.get(p).copied())
-                .filter(|v| *v > 0.0)
-                .unwrap_or(0.0)
-        })
-        .collect::<Vec<_>>();
-    Best {
-        owner: vec![None; values.len()],
-        values,
-    }
-}
-
-/// Replace the models of `window` with the fit of its own points, marked as
-/// Veloq's, or take them out when the points support none.
-fn refit_models(window: &mut serde_json::Map<String, Value>, axis: &Axis) {
-    let best = best_in(window, axis);
-    let model = match axis.name {
-        "power" => match (power_fit(&best), eftp_of(&best)) {
-            (Some(fit), Some(eftp)) => {
-                let mut model = json!({
-                    "type": MODEL_KIND,
-                    "criticalPower": fit.critical,
-                    "wPrime": fit.prime,
-                    "ftp": eftp,
-                    "source": SOURCE_LOCAL,
-                });
-                if let Some(five) = POWER_DURATIONS.iter().position(|&d| d == 5)
-                    && best.values[five] > 0.0
-                {
-                    model["pMax"] = json!(best.values[five]);
-                }
-                Some(model)
-            }
-            _ => None,
-        },
-        _ => pace_fit(&best).map(|fit| {
-            json!({
-                "type": "CS",
-                "criticalSpeed": fit.critical,
-                "dPrime": fit.prime,
-                "r2": fit.r2,
-                "source": SOURCE_LOCAL,
-            })
-        }),
-    };
-    match model {
-        Some(model) => {
-            window.insert(axis.models.into(), json!([model]));
-        }
-        None => {
-            window.remove(axis.models);
-        }
-    }
-}
-
 /// The one reader of a stored server curve body, read against `clock`.
 ///
 /// - Each point whose ride began before the window's start, or that the
@@ -1067,10 +906,10 @@ fn refit_models(window: &mut serde_json::Map<String, Value>, axis: &Axis) {
 ///   stored figures once a point was taken out or intervals.icu is not
 ///   connected. The grade adjusted pace curve has no such figures, so nothing
 ///   is laid over it.
-/// - When a point moved and intervals.icu is not connected, the model is
-///   fitted on the phone from the points that stand and marked as Veloq's.
-///   While it is connected the served model stays, since the next sync
-///   replaces the body.
+/// - When a point moved and intervals.icu is not connected, the served model
+///   is taken out: it described points that no longer stand, and none is
+///   fitted in its place. While it is connected the served model stays, since
+///   the next sync replaces the body.
 ///
 /// The rides laid over are marked as Veloq's and the body counts the points
 /// they own. A body no point moved in comes back as it was, byte for byte, and
@@ -1096,7 +935,7 @@ pub(crate) fn read_served_body(
         conn,
         crate::persistence::library_sources::FfiSourceKind::Intervals,
     )?;
-    let mut judge = PointJudge::new(conn, &body, from)?;
+    let mut judge = PointJudge::new(conn, &body, from, sport)?;
     let Some(window) = body
         .get_mut("list")
         .and_then(|list| list.get_mut(0))
@@ -1121,7 +960,7 @@ pub(crate) fn read_served_body(
         return Ok(raw.to_string());
     }
     if !connected {
-        refit_models(window, &axis);
+        window.remove(axis.models);
     }
     let named: std::collections::HashSet<String> = ["activity_id", "wkg_activity_id"]
         .iter()
@@ -1450,16 +1289,17 @@ pub(crate) fn summarise_streamed(conn: &Connection, id: &str) -> SqlResult<bool>
 
 /// Bring the curves up to date with the activities stored: the library curve
 /// of every key no server body is stored for, and in a library that holds
-/// nothing from intervals.icu the figures of the rides stored without them
-/// and the daily eFTP.
+/// nothing from intervals.icu the figures of the rides stored without them.
+/// A daily eFTP, a critical speed or a model an earlier build fitted is
+/// cleared.
 pub(crate) fn refresh(conn: &Connection, now: i64) -> SqlResult<()> {
     refresh_with(conn, now, false)
 }
 
-/// Fit the daily eFTP and pace history from the curves the rides stored so
-/// far, at the wall clock. A pass that stores rides' curves ends with this,
-/// so a library whose curves came back, from a restore above all, shows its
-/// eFTP the same day and not at the next fold.
+/// Fold the curves the rides stored so far into the library curves, at the
+/// wall clock. A pass that stores rides' curves ends with this, so a library
+/// whose curves came back, from a restore above all, shows its figures the same
+/// day and not at the next fold.
 pub(crate) fn fold_stored_result(conn: &Connection) -> SqlResult<()> {
     refresh(conn, crate::persistence::streams::wall_now_seconds())
 }
@@ -1469,39 +1309,34 @@ pub(crate) fn fold_stored_result(conn: &Connection) -> SqlResult<()> {
 /// repeats it.
 pub(crate) fn fold_stored(conn: &Connection) {
     if let Err(e) = fold_stored_result(conn) {
-        log::warn!("[Curves] daily eFTP not fitted after the rides' curves were stored: {e}");
+        log::warn!("[Curves] figures not folded after the rides' curves were stored: {e}");
     }
 }
 
 /// Work out, after a restore has placed rides, the figures a library with no
-/// account builds from them: the curves of the rides not yet summarised, the
-/// library curves and daily eFTP they move, and the fitness series. A restore
-/// carries the rides and their streams but none of these, and the fold that
-/// would make them runs only on a Garmin ingest or a new day, so the restored
-/// library shows none until one of those. A library that holds anything from
-/// intervals.icu gets the rides' figures and the library curves of keys with
-/// no server body: a curve the backup carried is worked out again from them,
-/// so they come first.
+/// account builds from them: the curves of the rides not yet summarised and
+/// the library curves they move. A restore carries the rides and their
+/// streams but none of these, and the build that would make them runs only on
+/// a Garmin ingest or a new day, so the restored library shows none until one
+/// of those. A library that holds anything from intervals.icu gets the rides'
+/// figures and the library curves of keys with no server body: a curve the
+/// backup carried is worked out again from them, so they come first.
 pub(crate) fn fold_restored(conn: &Connection, now: i64) -> SqlResult<()> {
     super::curve_backfill::summarise_owed(conn)?;
-    refresh(conn, now)?;
-    let today = local_stamp(now)[..10].to_string();
-    super::fitness_series::refresh(conn, &today)?;
-    Ok(())
+    refresh(conn, now)
 }
 
 /// The local build. Its library curves run per key, wherever no server body
 /// is stored for it. A library that holds anything from intervals.icu leaves
-/// the rides stored without figures to the backfill's own thread, and its
-/// daily eFTP to the server.
+/// the rides stored without figures to the backfill's own thread.
 fn refresh_with(conn: &Connection, now: i64, aged: bool) -> SqlResult<()> {
     let local_library = !intervals_connected(conn)?;
     if local_library {
         super::curve_backfill::summarise_owed(conn)?;
     }
+    clear_fitted_figures(conn)?;
     let wrote = rebuild_library_curves(conn, now, aged)?;
-    rebuild_daily_eftp(conn)?;
-    rebuild_pace_history(conn)?;
+    clear_fitted_eftp(conn)?;
     if !local_library {
         return Ok(());
     }
@@ -1518,43 +1353,36 @@ fn refresh_with(conn: &Connection, now: i64, aged: bool) -> SqlResult<()> {
     )
 }
 
-/// Whether a day has passed since the library was last folded: the newest day
-/// the shown series holds a load for is before `today`, or a window curve was
-/// built on an earlier day and so may hold a best from a ride that has since
-/// left it. One read, no fold.
-fn day_is_owed(conn: &Connection, now: i64, today: &str) -> SqlResult<bool> {
+/// Whether a day has passed since a window curve worked out here was built,
+/// so it may hold a best from a ride that has since left the window. One
+/// read, no build.
+fn day_is_owed(conn: &Connection, now: i64) -> SqlResult<bool> {
     conn.query_row(
-        "SELECT COALESCE((SELECT MAX(date) FROM wellness
-                           WHERE ctl IS NOT NULL OR atl IS NOT NULL) < ?5, 0)
-             OR EXISTS(SELECT 1 FROM curve_bodies
+        "SELECT EXISTS(SELECT 1 FROM curve_bodies
                         WHERE source = ?1 AND gap = 0 AND days != ?2
                           AND updated_at / ?3 < ?4 / ?3)",
-        params![SOURCE_LOCAL, ALL_TIME_CURVE_DAYS, DAY_S, now, today],
+        params![SOURCE_LOCAL, ALL_TIME_CURVE_DAYS, DAY_S, now],
         |row| row.get(0),
     )
 }
 
 /// Roll a library over to the day `now` (wall-clock epoch seconds) names:
-/// refold the fitness series from its last day through today, whoever served
-/// the days before, and rebuild against today the window curves worked out
-/// here for keys no server body is stored for. `true` when it had a day to
+/// rebuild against today the window curves worked out here for keys no server
+/// body is stored for. Writes no wellness day. `true` when it had a day to
 /// roll, so a second call on the same day does nothing.
 pub(crate) fn settle_day(conn: &Connection, now: i64) -> SqlResult<bool> {
-    let today = local_stamp(now)[..10].to_string();
-    if !day_is_owed(conn, now, &today)? {
+    if !day_is_owed(conn, now)? {
         return Ok(false);
     }
     refresh_with(conn, now, true)?;
-    super::fitness_series::refresh(conn, &today)?;
     Ok(true)
 }
 
 mod daily;
 pub(crate) use daily::{
-    EFTP_FIT_STATE_KEY, PACE_FIT_STATE_PREFIX, body_with_local_eftp,
-    critical_speed_of_trailing_days, highest_eftp_of_year,
+    FITTED_EFTP_STATE_KEY, FITTED_FIGURES_CLEARED_KEY, PACE_FIT_STATE_PREFIX, body_with_local_eftp,
 };
-use daily::{rebuild_daily_eftp, rebuild_pace_history};
+use daily::{clear_fitted_eftp, clear_fitted_figures};
 
 #[cfg(test)]
 #[path = "tests/curves_local.rs"]

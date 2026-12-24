@@ -203,7 +203,12 @@ const DAYSWellnessSourceLine: WellnessData[] = [41, 44, 43, 46].map((hrv, i) => 
   sleepSecs: 7 * 3600 + i * 600,
 }));
 
-const GARMIN = { available: true, kind: FfiSourceKind.Garmin, selfReport: false };
+const GARMIN = {
+  available: true,
+  kind: FfiSourceKind.Garmin,
+  selfReport: false,
+  fitnessHeld: false,
+};
 
 afterAll(settleVariants);
 

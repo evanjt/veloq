@@ -6,11 +6,12 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 import { gitFreeEnv, runGit } from '../__shared__/gitFixture';
+import { fileText } from '../__shared__/scriptFixture';
 
 const ROOT = resolve(__dirname, '../../..');
 const ENGINE = 'modules/veloqrs/rust/tracematch';
@@ -43,7 +44,7 @@ function trees(mainHoldsEngine: boolean): { tree: string; pin: string } {
     ? runGit(['rev-parse', 'HEAD'], engine).trim()
     : '1234567890123456789012345678901234567890';
   for (const script of ['gate-tracematch.sh', 'provision-landing-tree.sh']) {
-    write(main, `scripts/${script}`, readFileSync(join(ROOT, 'scripts', script), 'utf8'), 0o755);
+    write(main, `scripts/${script}`, fileText(join(ROOT, 'scripts', script)), 0o755);
   }
   write(
     main,
@@ -76,7 +77,7 @@ describe('gate gives the tree the engine submodule before its lanes', () => {
     const result = run(tree);
     expect(result.status).toBe(0);
     expect(runGit(['rev-parse', 'HEAD'], join(tree, ENGINE)).trim()).toBe(pin);
-    expect(readFileSync(join(tree, ENGINE, 'Cargo.toml'), 'utf8')).toContain('[workspace]');
+    expect(fileText(join(tree, ENGINE, 'Cargo.toml'))).toContain('[workspace]');
   });
 
   it('exits 75 naming the submodule when no clone holds the pin', () => {
@@ -120,8 +121,8 @@ describe('gate gives the tree the engine submodule before its lanes', () => {
     write(sub, 'new.rs', 'fn fresh() {}\n');
 
     expect(run(tree, true).status).toBe(0);
-    expect(readFileSync(join(sub, 'Cargo.toml'), 'utf8')).toBe('[workspace]\n# edited\n');
-    expect(readFileSync(join(sub, 'new.rs'), 'utf8')).toBe('fn fresh() {}\n');
+    expect(fileText(join(sub, 'Cargo.toml'))).toBe('[workspace]\n# edited\n');
+    expect(fileText(join(sub, 'new.rs'))).toBe('fn fresh() {}\n');
   });
 
   it('in a job still fills an empty engine directory at the pin', () => {

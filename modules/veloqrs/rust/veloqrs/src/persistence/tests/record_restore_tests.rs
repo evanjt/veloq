@@ -1354,6 +1354,7 @@ fn watch_sets() -> Vec<crate::fit::FitExerciseSet> {
             duration_secs: None,
             start_time: None,
             corrected_from: None,
+            side: None,
         })
         .collect()
 }
@@ -1853,6 +1854,8 @@ fn test_payload_read_from_a_zip_places_a_route_name_by_its_members() {
         left_out: Vec::new(),
         shown_sections: None,
         library_rows: Vec::new(),
+        backup_scopes: Vec::new(),
+        device_name: None,
         athlete_id: None,
         entries: vec![RecordRow {
             table: "route_names".to_string(),
@@ -2440,6 +2443,48 @@ fn test_restore_of_a_record_that_left_the_home_out_unsets_it_and_says_so() {
             .as_deref(),
         Some("250")
     );
+}
+
+/// Scenario: a record written by a library that backed up activities and
+/// wellness is restored on a phone whose own choice for both is off.
+///
+/// Expected behaviour: the result names the scopes the record had that this
+/// phone does not send, and the phone's choice is left as it was.
+#[test]
+fn test_restore_reports_the_scopes_the_old_library_backed_up_and_this_phone_does_not() {
+    use crate::persistence::seal::scope_choice::{ACTIVITY_SCOPE_KEY, WELLNESS_SCOPE_KEY};
+    use crate::persistence::tables::BackupScope;
+    let dir = TempDir::new().unwrap();
+    let mut engine = PersistentEngine::new(dir.path().join("scopes.db").to_str().unwrap()).unwrap();
+    engine.set_setting(ACTIVITY_SCOPE_KEY, "0").unwrap();
+    engine.set_setting(WELLNESS_SCOPE_KEY, "0").unwrap();
+    let wide = json!({"version": 1, "backup_scopes": ["activity", "wellness"], "entries": []});
+
+    let result = engine.restore_record_json(&wide.to_string()).unwrap();
+
+    assert_eq!(
+        result.wider_scopes,
+        vec![BackupScope::Activity, BackupScope::Wellness]
+    );
+    assert_eq!(
+        engine.get_setting(ACTIVITY_SCOPE_KEY).unwrap().as_deref(),
+        Some("0")
+    );
+    assert_eq!(
+        engine.get_setting(WELLNESS_SCOPE_KEY).unwrap().as_deref(),
+        Some("0")
+    );
+
+    engine.set_setting(ACTIVITY_SCOPE_KEY, "1").unwrap();
+    let result = engine.restore_record_json(&wide.to_string()).unwrap();
+    assert_eq!(result.wider_scopes, vec![BackupScope::Wellness]);
+
+    let narrow = json!({"version": 1, "backup_scopes": [], "entries": []});
+    let result = engine.restore_record_json(&narrow.to_string()).unwrap();
+    assert!(result.wider_scopes.is_empty());
+    let older = json!({"version": 1, "entries": []});
+    let result = engine.restore_record_json(&older.to_string()).unwrap();
+    assert!(result.wider_scopes.is_empty());
 }
 
 /// Scenario: the same phone restores a record that carries its home, and
@@ -3116,14 +3161,25 @@ fn strength_library(dir: &TempDir) -> PersistentEngine {
                  VALUES ('plan', 0, 0, 12);",
         )
         .unwrap();
-    use crate::persistence::fitness::sport_settings::{ThresholdField, set_threshold_override};
-    set_threshold_override(&engine.db, "Ride", ThresholdField::Ftp, Some(265.0), None).unwrap();
-    set_threshold_override(
+    use crate::persistence::fitness::sport_settings::place_threshold_row;
+    place_threshold_row(
         &engine.db,
+        "athlete",
         "Ride",
-        ThresholdField::WeightKg,
-        Some(71.5),
+        "ftp",
+        265.0,
         None,
+        1_700_000_000,
+    )
+    .unwrap();
+    place_threshold_row(
+        &engine.db,
+        "athlete",
+        "__athlete",
+        "weight_kg",
+        71.5,
+        None,
+        1_700_000_000,
     )
     .unwrap();
     engine

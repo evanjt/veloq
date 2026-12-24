@@ -12,7 +12,7 @@ const steps = () => {
     wipe: jest.fn(async () => {
       order.push('wipe');
     }),
-    reopen: jest.fn(() => {
+    reopen: jest.fn(async () => {
       order.push('reopen');
       return true;
     }),
@@ -154,7 +154,7 @@ describe('launchIdentity.engineInitRetryCancels', () => {
       (proceed: () => void) => async (): Promise<EngineInitAttempt> => {
         const settled = await completeLaunchIdentity('wipe-then-proceed', {
           wipe: () => Promise.reject(new Error('Engine wipe stopped without finishing (idle)')),
-          reopen: () => true,
+          reopen: async () => true,
           proceed,
         });
         return settled ? 'settled' : 'failed';
@@ -258,7 +258,7 @@ describe('launchIdentity.launchIdentityGate', () => {
 
     it('does not proceed on a wipe whose re-open failed', async () => {
       const s = steps();
-      s.reopen.mockReturnValue(false);
+      s.reopen.mockResolvedValue(false);
 
       await expect(completeLaunchIdentity('wipe-then-proceed', s)).resolves.toBe(false);
 

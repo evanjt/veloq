@@ -1,4 +1,9 @@
 {
+  "healthData": {
+    "title": "Datos de salud",
+    "dataUse": "Veloq lee datos de salud de Health Connect. Veloq lee estos valores en el teléfono, los guarda en tu biblioteca del teléfono y los muestra allí. Cuando actives una copia de seguridad que contenga estas salidas y aceptes el aviso que muestra Veloq, las copias cifradas se envían al almacenamiento que hayas elegido, y solo se pueden leer con la clave de la copia de seguridad. Un navegador o un ordenador que vincules al teléfono recibe estos valores directamente desde el teléfono, de extremo a extremo, y una exportación que inicies incluye estas salidas. Nada se envía a intervals.icu ni al servidor del desarrollador, y los datos no se venden. Veloq lee en primer plano, cuando se abre la aplicación y cuando tiras para actualizar, y no lee en segundo plano.",
+    "policy": "Veloq es una aplicación de fitness y entrenamiento. Los datos de Health Connect solo se usan para mostrar tus propios entrenamientos y tus cifras diarias de bienestar en la aplicación."
+  },
   "phaseNames": {
     "loading": "Cargando recorridos",
     "analysing": "Analizando actividades",
@@ -44,10 +49,28 @@
     "provenance": {
       "garminOnPhone": "Completada con tu archivo de Garmin",
       "fileOnPhone": "Importada de un archivo en este teléfono",
-      "veloqNumbers": "Calculado por Veloq en este teléfono.",
       "phone": "Grabada en este teléfono",
       "healthConnect": "De Health Connect",
-      "appleHealth": "De Apple Health"
+      "healthConnectWriter": "De Health Connect, escrito por {{app}}",
+      "appleHealth": "De Apple Health",
+      "partFrom": "{{part}} de {{source}}.",
+      "part": {
+        "track": "Mapa",
+        "series": "Gráficos",
+        "laps": "Vueltas",
+        "figures": "Carga",
+        "zones": "Zonas",
+        "strength": "Series",
+        "body": "Nombre y notas"
+      },
+      "from": {
+        "intervals": "intervals.icu",
+        "garmin": "Garmin",
+        "files": "un archivo importado",
+        "phone": "este teléfono",
+        "healthConnect": "Health Connect",
+        "appleHealth": "Apple Health"
+      }
     },
     "notificationClaim": {
       "title": "¿Por qué recibí esta notificación?",
@@ -78,12 +101,10 @@
       "activityEftp": "El eFTP es la estimación del modelo de potencia de intervals.icu para esta actividad.",
       "power": "Potencia media en vatios.",
       "trainingLoad": "intervals.icu calcula la carga de entrenamiento a partir de la potencia, la frecuencia cardíaca o el ritmo, según los datos de la actividad y tus ajustes de deporte. Pondera la duración por la intensidad relativa a tu umbral.",
-      "trainingLoadVeloq": "Veloq calcula la carga de entrenamiento en el teléfono a partir de la potencia, la frecuencia cardíaca o el ritmo, según los datos de la actividad. Pondera la duración por la intensidad relativa a tu umbral.",
-      "loadJudgedByEstimate": "Esta carga se juzgó con una FTP de {{ftp}} W que Veloq estimó a partir de tus salidas.",
       "yourForm": "Tu Forma (TSB) en este día. Es un valor diario basado en tu entrenamiento general, no específico de esta actividad. TSB = Forma física (CTL) menos Fatiga (ATL).",
-      "speed": "Velocidad media y máxima tal como intervals.icu las guardó para esta actividad.",
-      "pace": "Ritmo medio y más rápido tal como intervals.icu los guardó para esta actividad.",
-      "cadence": "Cadencia media. Pedaladas por minuto en bici, brazadas por minuto en el agua. A pie son pasos por minuto, así que el valor es el doble de los pasos que muestra intervals.icu."
+      "speed": "La velocidad media es la distancia dividida entre el tiempo en movimiento. La velocidad máxima es la más alta que registró la actividad.",
+      "pace": "El ritmo medio es la distancia dividida entre el tiempo en movimiento. El ritmo más rápido es el más veloz que registró la actividad.",
+      "cadence": "Cadencia media. Pedaladas por minuto en bici, brazadas por minuto en el agua. A pie son pasos por minuto, contando ambos pies."
     },
     "ftp": "Ajuste de FTP: {{value}}",
     "heartRate": "Frecuencia cardíaca",
@@ -147,7 +168,7 @@
       "movingTime": "Tiempo en movimiento",
       "elapsedTime": "Tiempo total",
       "needsIntervals": "Requiere intervals.icu",
-      "intervalsAddsTitle": "Lo que añade intervals.icu",
+      "intervalsAddsTitle": "Añadido por intervals.icu",
       "intervalsAddsBody": "intervals.icu calcula estos datos en las actividades que comparte con otras apps. No los garantiza en las actividades de Garmin.",
       "intervalsAddsAction": "Añadir intervals.icu"
     },
@@ -169,10 +190,16 @@
     "zoneMaxFromActivity": "Máx. de zonas {{value}} lpm, esta actividad",
     "zoneMaxFromSettings": "Máx. de zonas {{value}} lpm, ajustes del deporte",
     "zoneMaxDefault": "Sin FC máx. definida, las zonas suponen {{value}} lpm",
-    "zoneMaxDefaultHint": "Define tu FC máx. en los ajustes de umbrales de Veloq",
+    "zoneMaxDefaultHint": "Tus fuentes no dan FC máx. Añádela allí para reemplazar esto.",
     "prBadge": "MP",
     "chartAverage": "media",
     "gainStat": "↑ {{value}}",
+    "gainRecordedStat": "↑ {{value}} registrado",
+    "gainRecordedLabel": "Desnivel positivo registrado por el dispositivo: {{value}}",
+    "gainRecordedSentLabel": "Desnivel positivo registrado por el dispositivo: {{value}}. intervals.icu envió {{sent}}",
+    "gainRecordedSentStat": "↑ {{value}} registrado, intervals.icu envió {{sent}}",
+    "gainSentNoneRecordedStat": "↑ {{sent}} de intervals.icu, nada registrado",
+    "gainSentNoneRecordedLabel": "Desnivel positivo: intervals.icu envió {{sent}}. El dispositivo no registró ninguno",
     "averagePower": "Potencia media",
     "averageHeartRate": "Frecuencia cardíaca media",
     "trainingLoad": "Carga de entrenamiento",
@@ -216,6 +243,7 @@
       "signedOut": "intervals.icu cerró tu sesión. Inicia sesión de nuevo para volver a intentarlo.",
       "notEligible": "Esta actividad no es una importación de Garmin, así que no se sustituye su archivo.",
       "mismatch": "intervals.icu tiene un archivo distinto del enviado. Deshacer restaura el anterior.",
+      "inDoubt": "Se cortó la conexión, así que el cambio puede haberse aplicado o no. Deshacer vuelve a poner el archivo anterior.",
       "garminUnavailable": "No se pudo obtener el archivo de Garmin. No se cambió nada.",
       "failed": "El cambio no se completó. No se cambió nada.",
       "undoFailed": "No se pudo restaurar el archivo anterior. Inténtalo de nuevo."
@@ -236,7 +264,10 @@
       "description": "Descripción",
       "rateEffort": "Valorar esfuerzo",
       "restore": "Restaurar original",
-      "kept": "Tus cambios se quedan en Veloq y una sincronización los conserva.",
+      "kept": "Tus cambios se quedan en Veloq. {{name}} conserva sus propios valores.",
+      "source": "{{name}}: {{value}}",
+      "useSource": "Usar",
+      "editedBadge": "Editado en Veloq",
       "failed": "No se pudo guardar el cambio. Inténtalo de nuevo."
     },
     "lineKeyActivity": "Esta actividad",
@@ -274,7 +305,8 @@
       "chart": "Gráfico",
       "stats": "Estadísticas"
     },
-    "noElevation": "No hay datos de altitud disponibles"
+    "noElevation": "No hay datos de altitud disponibles",
+    "elevationOwed": "Obteniendo datos de elevación"
   },
   "activitySummary": {
     "downloading": "Descargando esta actividad…",
@@ -342,7 +374,7 @@
   },
   "alerts": {
     "cacheCleared": "Caché vaciada",
-    "clearCacheMessage": "Esto borrará todos los datos de actividades en caché, trazas de actividades y datos de coincidencia de rutas, luego comenzará a recargar. Puede tardar unos minutos. El rango de datos locales vuelve a los últimos 90 días.",
+    "clearCacheMessage": "Esto borrará todos los datos de actividades en caché, trazas de actividades y datos de coincidencia de rutas, luego comenzará a recargar. Puede tardar unos minutos. Los datos locales volverán a incluir las actividades desde {{date}}.",
     "clearCacheOffline": "Estás sin conexión. La recarga necesita red, así que tus actividades, mapas y rutas quedarán vacíos hasta que vuelva.",
     "clearCacheTitle": "Borrar y recargar caché",
     "clearReload": "Borrar y recargar",
@@ -358,26 +390,40 @@
     "failedToClear": "Error al borrar la caché. Por favor, inténtalo de nuevo.",
     "failedToDisconnect": "Error al desconectar. Por favor, inténtalo de nuevo.",
     "accountChangeTitle": "Cuenta diferente detectada",
+    "demoLibraryTitle": "Tu biblioteca está en este teléfono",
     "unnamedLibraryMessage_one": "Este dispositivo guarda una biblioteca con {{count}} actividad que no indica ninguna cuenta. Si es tuya, consérvala y se sincronizará con esta cuenta. Si no, elimínala.",
     "unnamedLibraryMessage_other": "Este dispositivo guarda una biblioteca con {{count}} actividades que no indica ninguna cuenta. Si es tuya, consérvala y se sincronizará con esta cuenta. Si no, elimínala.",
     "unnamedLibraryMine": "Es mía",
     "unnamedLibraryDelete": "Eliminarla",
-    "accountChangeUnknownDemoMessage": "Este dispositivo tiene una biblioteca de otra cuenta. Continuar en modo demo la eliminará permanentemente. Para conservarla, vuelve atrás e inicia sesión con esa cuenta primero.",
+    "accountChangeUnknownDemoMessage": "El modo demo la elimina permanentemente. Para conservarla, vuelve atrás y ábrela primero.",
     "accountChangeContinue": "Continuar y eliminar",
     "disconnectAndClearTitle": "¿Eliminar la biblioteca?",
     "disconnectAndClearMessage": "Esto cierra tu sesión y elimina tu biblioteca de este teléfono. Esta acción no se puede deshacer.",
     "disconnectAndClearSources": "Fuentes que se quitan: {{names}}",
     "disconnectAndClearConfirm": "Eliminar biblioteca",
     "clearFailedTitle": "Caché no borrada",
-    "disconnectFailedTitle": "Cuenta no desconectada",
+    "libraryNotDeletedTitle": "Biblioteca no eliminada",
+    "libraryNotDeletedMessage": "Puede que parte ya haya desaparecido. Sigues conectado. Inténtalo de nuevo.",
+    "notSignedOutTitle": "Sesión no cerrada",
+    "stillSignedInMessage": "Sigues conectado. Inténtalo de nuevo.",
+    "libraryDeletedMessage": "Tu biblioteca se ha eliminado. Inténtalo de nuevo para terminar de cerrar la sesión.",
     "disconnectAndClearBackUpFirst": "Hacer copia antes",
     "disconnectAndClearShowKey": "Mostrar clave de recuperación",
     "wipeList": {
       "returns": "Vuelve cuando inicies sesión de nuevo:",
       "deleted": "Se elimina para siempre:",
       "kept": "Se queda en este teléfono:",
+      "keptElsewhere": "No se borra, se queda donde lo guardaste:",
+      "savedWebdav": "Copias de seguridad ya guardadas en tu servidor WebDAV",
+      "savedFolder": "Copias de seguridad ya guardadas en la carpeta que elegiste",
+      "savedGoogleDrive": "Copias de seguridad ya guardadas en Google Drive",
+      "savedIcloud": "Copias de seguridad ya guardadas en iCloud Drive",
       "activitiesReturn_one": "{{count}} actividad de intervals.icu y su traza GPS",
       "activitiesReturn_other": "{{count}} actividades de intervals.icu y sus trazas GPS",
+      "activitiesFromGarmin_one": "{{count}} actividad de Garmin y su traza GPS, mientras tu clave de Garmin siga conectada",
+      "activitiesFromGarmin_other": "{{count}} actividades de Garmin y sus trazas GPS, mientras tu clave de Garmin siga conectada",
+      "activitiesRecorded_one": "{{count}} actividad grabada en este teléfono, sin las ediciones y etiquetas que le pusiste",
+      "activitiesRecorded_other": "{{count}} actividades grabadas en este teléfono, sin las ediciones y etiquetas que les pusiste",
       "activitiesDeleted_one": "{{count}} actividad y su traza GPS, que ninguna fuente conectada conserva",
       "activitiesDeleted_other": "{{count}} actividades y sus trazas GPS, que ninguna fuente conectada conserva",
       "importedActivities": "Actividades importadas desde archivos",
@@ -389,7 +435,7 @@
       "names": "Nombres y números que diste a secciones y rutas",
       "sectionEdits": "Secciones que creaste, recortaste, fijaste o asociaste a mano",
       "activityEdits": "Cambios que hiciste en actividades y datos que escribiste para ellas",
-      "thresholds": "Umbrales, zonas de entrenamiento y datos de perfil que configuraste",
+      "thresholds": "Umbrales, zonas de entrenamiento y datos de perfil de tus fuentes",
       "heatmapHidden": "Actividades ocultas en el mapa de calor",
       "savedViews": "Páginas guardadas y su orden",
       "weekPlan": "Las líneas de tu plan semanal",
@@ -401,11 +447,15 @@
       "exportPrivacy": "Ubicación de casa fijada para la privacidad de exportación",
       "notificationChoices": "Preferencias de notificaciones",
       "mapChoices": "Ajustes de mapa guardados para actividades concretas",
-      "recordings": "Actividades grabadas en este teléfono"
+      "recordings": "Actividades grabadas en este teléfono",
+      "activitiesFromHealthStore_one": "{{count}} actividad de Health Connect o Apple Health y su traza GPS, solo hasta donde tu teléfono deja que Veloq la lea: 30 días en Health Connect sin el permiso del historial",
+      "activitiesFromHealthStore_other": "{{count}} actividades de Health Connect o Apple Health y sus trazas GPS, solo hasta donde tu teléfono deja que Veloq las lea: 30 días en Health Connect sin el permiso del historial"
     },
     "accountReplacedTitle": "Biblioteca conservada de otra cuenta",
     "accountReplacedMessage_one": "La biblioteca conservó {{count}} actividad de la otra cuenta. Se queda en este teléfono y ya no se actualiza desde intervals.icu. Puedes borrar la biblioteca en Ajustes.",
-    "accountReplacedMessage_other": "La biblioteca conservó {{count}} actividades de la otra cuenta. Se quedan en este teléfono y ya no se actualizan desde intervals.icu. Puedes borrar la biblioteca en Ajustes."
+    "accountReplacedMessage_other": "La biblioteca conservó {{count}} actividades de la otra cuenta. Se quedan en este teléfono y ya no se actualizan desde intervals.icu. Puedes borrar la biblioteca en Ajustes.",
+    "garminAccountReplacedMessage_one": "La biblioteca conservó {{count}} actividad de la otra cuenta de Garmin. Se queda en este teléfono y ya no se actualiza desde Garmin. Puedes borrar la biblioteca en Ajustes.",
+    "garminAccountReplacedMessage_other": "La biblioteca conservó {{count}} actividades de la otra cuenta de Garmin. Se quedan en este teléfono y ya no se actualizan desde Garmin. Puedes borrar la biblioteca en Ajustes."
   },
   "appLock": {
     "lockedTitle": "Veloq está bloqueado",
@@ -436,6 +486,15 @@
     "recordedWith": "Grabado con {{device}}"
   },
   "backup": {
+    "checkedDatabaseCopy": "Este archivo es una copia de una base de datos de Veloq anterior. Esta restauración no trae sus actividades. Conserva este archivo.",
+    "databaseCopyActivities": "Las actividades de este archivo no se importan. Se descargan de nuevo desde intervals.icu. Guarda este archivo hasta que vuelvan.",
+    "databaseCopyNoActivities": "Las actividades no se importaron. Guarda el archivo.",
+    "keyReminder": {
+      "body": "Guarda tu clave de recuperación para iniciarlas.",
+      "channelDescription": "Un recordatorio mientras las copias esperan la clave de recuperación",
+      "channelName": "Recordatorios de copia de seguridad",
+      "title": "Las copias de seguridad no se están haciendo"
+    },
     "exportBackup": "Exportar copia de seguridad",
     "exportError": "Error al exportar la copia de seguridad.",
     "exportUnreadable_one": "Originales que no se pudieron leer y quedaron fuera del archivo: {{count}}. Los datos guardados de cada salida se siguen exportando. Salidas: {{activities}}",
@@ -450,12 +509,15 @@
     "exportDecryptedDetail": "Los archivos están abiertos y sin protección.",
     "exportDecryptedWarning": "Guardar los archivos descifrados de forma segura depende de ti. Quien los tenga puede leer tu entrenamiento.",
     "exportOpenGuide": "Cómo abrir una exportación en un ordenador",
+    "exportEncryptedAfterKey": "Se ofrece una exportación cifrada cuando la clave de recuperación esté guardada.",
     "exportConfirm": "Exportar",
     "importBackup": "Importar copia de seguridad",
     "legacyImportMessage": "Importar reemplaza tu tema, tus unidades, los ajustes del mapa y los nombres de tus secciones y rutas. Los valores reemplazados no se conservan.",
     "replaceSettings": "Reemplazar ajustes",
     "checkedWritten": "Escrita el {{date}}",
     "checkedUndated": "Esta copia de seguridad no indica cuándo se escribió",
+    "checkedDevice": "Escrita en {{device}}",
+    "checkedThisPhone": "Escrita en este teléfono",
     "checkedAccount": "Escrita para esta cuenta",
     "checkedNoAccount": "No indica ninguna cuenta",
     "checkedNames": "Nombres: {{value}}",
@@ -472,7 +534,7 @@
     "lastBackup": "Última copia: {{date}}",
     "lastBackupNever": "Nunca respaldado",
     "onPhoneOnly": "Solo en este teléfono",
-    "wellnessUnprotected": "Los días de bienestar de {{sources}} anteriores al {{date}} no se pueden volver a leer allí y no están respaldados.",
+    "wellnessUnprotected": "Los días de bienestar de {{sources}}, los más antiguos del {{date}}, solo están en este teléfono y no tienen copia de seguridad.",
     "wellnessSourceFiles": "Archivos importados",
     "pausedForKey": "Los respaldos están en pausa hasta que guardes tu clave de recuperación",
     "pausedForKeyAction": "Guardar clave de recuperación",
@@ -486,7 +548,6 @@
     "catchUpDays_one": "Queda aproximadamente {{count}} día a este ritmo",
     "catchUpDays_other": "Quedan aproximadamente {{count}} días a este ritmo",
     "catchUpFaster": "Ponerse al día más rápido",
-    "exportSaveKeyFirst": "Guarda primero la clave de recuperación",
     "statusBackedUp": "Copia hecha el {{date}} en {{destinations}}",
     "statusBehind": "{{destination}} respondió por última vez el {{date}}",
     "statusEncrypted": "cifrada",
@@ -506,7 +567,7 @@
     "carrierGoogleDriveSignIn": "Iniciar sesión",
     "carrierGoogleDriveSignOut": "Cerrar sesión",
     "carrierGoogleDriveSignInFailed": "No se pudo iniciar sesión en Google. Comprueba la conexión e inténtalo de nuevo.",
-    "carrierGoogleDriveDescription": "Se guarda en una carpeta oculta de tu Google Drive que solo Veloq puede abrir. Al cerrar sesión, las copias se quedan allí.",
+    "carrierGoogleDriveDescription": "Se guarda en una carpeta oculta de tu Google Drive que solo Veloq puede abrir. Al cerrar sesión, las copias se quedan allí. Solo se restauran en Android, así que añade también una carpeta o un servidor si es posible que cambies de teléfono.",
     "carrierOlderOnDevice": "Copias anteriores en este dispositivo",
     "serverUrl": "URL del servidor",
     "username": "Nombre de usuario",
@@ -547,10 +608,11 @@
     "scopeActivity": "Datos de actividad",
     "scopeActivityCaption": "Archivos de salidas, flujos y las cifras calculadas a partir de ellos.",
     "scopeWellness": "Bienestar",
-    "scopeWellnessCaption": "Sueño, frecuencia cardíaca en reposo, VFC y peso.",
+    "scopeWellnessCaption": "Sueño, frecuencia cardíaca en reposo, VFC y peso, y nombre, sexo y fecha de nacimiento.",
     "icloudReason": "iCloud Drive solo admite nombres, secciones y ajustes. Apple no permite datos de salud y ejercicio en iCloud.",
     "scopeIcloudStopsTitle": "Las copias de iCloud se detienen",
     "scopeIcloudStopsMessage": "iCloud Drive solo admite nombres, secciones y ajustes. Activarlo detiene las copias en iCloud Drive.",
+    "scopeIcloudStopsMessageNothing": "iCloud Drive solo admite nombres, secciones y ajustes. Activarlo detiene las copias en iCloud Drive. Elige también una carpeta o un servidor, o nada sale de este teléfono.",
     "scopeTurnOn": "Activar",
     "recordSavedLocal": "Copia guardada en este teléfono. Si desinstalas Veloq, se borra.",
     "recordSavedWebdav": "Archivo de datos guardado en {{destination}}.",
@@ -563,9 +625,18 @@
     "history": "Historial",
     "entryEncrypted": "Cifrado",
     "entryNotEncrypted": "Sin cifrar",
+    "deleteDatedBackup": "Eliminar la copia del {{date}}",
+    "deleteEntryTitle": "¿Eliminar esta copia?",
+    "deleteEntryMessage": "No consta que esta copia pertenezca a la biblioteca de este teléfono. Al eliminarla se borra de {{place}} y no se puede deshacer.",
+    "deletePlainEntryMessage": "Esta copia no está cifrada, así que cualquiera con acceso a {{place}} puede leerla. Al eliminarla se borra de {{place}} y no se puede deshacer.",
+    "plainCopiesHere_one": "{{count}} copia de seguridad aquí no está cifrada",
+    "plainCopiesHere_other": "{{count}} copias de seguridad aquí no están cifradas",
+    "deleteEntryConfirm": "Eliminar copia",
+    "deleteEntryFailedTitle": "No eliminada",
     "noBackupsAtDestination": "No hay copias en este destino.",
     "noBrowsableDestination": "La copia de seguridad del dispositivo solo vuelve en un teléfono nuevo, así que no aparece aquí. Para restaurar en este teléfono, añade WebDAV o una carpeta abajo, o importa un archivo.",
-    "sharedFolderRestoreHint": "Las copias que guardó una instalación anterior de Veloq siguen en Documents/Veloq, pero no aparecen aquí. Abre una con Importar copia de seguridad.",
+    "sharedFolderRestoreHint": "Una instalación anterior dejó copias en Documents/Veloq. Elige esa carpeta para listarlas, con sus actividades y datos de bienestar.",
+    "sharedFolderLossHint": "Si pierdes este teléfono, pierdes también esta copia. Añade un servidor, Google Drive u otra carpeta.",
     "restorePromptTitle": "Restaurar tu biblioteca",
     "restoreOfferFoundDevice": "Se encontró una copia en la copia de seguridad del dispositivo de este teléfono.",
     "restoreOfferFoundWebdav": "Se encontró una copia en tu servidor WebDAV.",
@@ -578,6 +649,7 @@
     "entryActivities_other": "{{count}} actividades",
     "entryDateNotRecorded": "Fecha no registrada",
     "entryAppVersion": "Versión {{version}}",
+    "entryThisPhone": "Este teléfono",
     "restoreFromFile": "Restaurar desde un archivo",
     "restoreFromWebdav": "Restaurar desde WebDAV",
     "restoreFromGoogleDrive": "Restaurar desde Google Drive",
@@ -649,12 +721,15 @@
     "webdavTestUnauthorised": "Falló la autenticación",
     "webdavTestMethodNotAllowed": "Revisa el formato de tu dirección WebDAV. El servidor no acepta PROPFIND en esta ruta",
     "webdavTestStatus": "El servidor respondió {{code}}",
+    "webdavTestCertificate": "Este teléfono no confía en el certificado del servidor. Instala su autoridad de certificación en el teléfono o usa un certificado de una autoridad pública.",
+    "webdavCertificateGuide": "Confiar en el certificado de un servidor en casa",
     "sectionStatus": "Estado",
     "sectionDestinations": "Destinos",
     "sectionExport": "Exportar",
     "sectionRecoveryKey": "Clave de recuperación",
     "sectionRestore": "Restaurar",
     "recoveryKeyNotSaved": "Sin guardar",
+    "recoveryKeyNoScreenLock": "Este teléfono no tiene bloqueo de pantalla, así que cualquiera que lo tenga en la mano puede ver esta clave.",
     "recoveryKeySavedOn": "Guardada el {{date}}",
     "recoveryKeyChange": "Cambiar",
     "recoveryKeyNotShownMessage": "La clave se muestra cuando este dispositivo confirma que eres tú.",
@@ -674,6 +749,7 @@
     "noDestinationSetUp": "No hay ningún destino configurado desde el que restaurar. Añade uno abajo o importa un archivo de copia.",
     "restoreOfferFoundOnPhone": "Se encontró una copia en este teléfono.",
     "recoveryKeyNeeded": "Esta copia de seguridad está cifrada y se abre con su clave de recuperación.",
+    "restoreBusy": "Un import o la descarga de Garmin está escribiendo en tu biblioteca. Inténtalo de nuevo cuando termine.",
     "recoveryKeyPromptTitle": "Introduce tu clave de recuperación",
     "recoveryKeyPromptBody": "Esta copia de seguridad está cifrada. Escribe la clave de recuperación que guardaste, con o sin espacios.",
     "recoveryKeyLabel": "Clave de recuperación",
@@ -686,6 +762,7 @@
     "recoveryKeyPurpose": "Esta clave abre tu copia de seguridad en un teléfono nuevo.",
     "recoveryKeyUnlock": "Desbloquear",
     "recoveryKeyUnreadableMessage": "Este teléfono ya no puede leer su clave de copia. Las copias anteriores se siguen abriendo con la clave de recuperación que guardaste. Inténtalo de nuevo o crea una clave nueva para continuar.",
+    "recoveryKeyLostMessage": "Este teléfono ha perdido su clave de copia, así que las copias nuevas están en pausa. Las copias anteriores se siguen abriendo con la clave de recuperación que guardaste. Crea una clave nueva y guárdala para continuar.",
     "recoveryKeyTryAgain": "Reintentar",
     "recoveryKeyMakeNew": "Crear una clave nueva",
     "recoveryKeyCopy": "Copiar",
@@ -708,13 +785,15 @@
     "recoveryKeySkip": "Omitir",
     "recoveryKeySkipNote": "Si pierdes este teléfono y esta clave a la vez, nadie puede abrir la copia de seguridad, ni nosotros. Tendrías que empezar de nuevo desde los servicios y archivos de los que procedían tus actividades.",
     "recoveryKeyFileBody": "Clave de recuperación de Veloq\n\n{{key}}\n\nEsta clave abre tu copia de seguridad de Veloq en un teléfono nuevo. Veloq no puede restablecer esta clave. Si pierdes tu teléfono y esta clave a la vez, nadie puede abrir la copia de seguridad.",
-    "recoveryKeyConsequence": "Las copias de seguridad y las exportaciones esperan hasta que guardes esta clave.",
+    "recoveryKeyConsequence": "Las copias de seguridad esperan hasta que guardes esta clave.",
     "recoveryKeyNoKey": "No tengo esta clave",
     "recoveryKeyLostSteps": "Abre Veloq en tu teléfono antiguo, si todavía lo tienes, y muestra o cambia la clave allí. Después busca en tu gestor de contraseñas y en el archivo con la clave guardada.",
     "recoveryKeyLostFinal": "Si la clave se pierde, nadie puede abrir las copias de seguridad que cifra, ni siquiera Veloq.",
     "recoveryKeyMadeOn": "Clave creada el {{date}}",
+    "recoveryKeyWrittenOn": "Escrita el {{date}}. Busca la clave de recuperación guardada ese día o antes.",
     "recoveryKeyCannotReset": "Veloq no puede restablecer ni recuperar esta clave. Mientras tengas este teléfono, siempre puedes crear una nueva. Si pierdes este teléfono y esta clave a la vez, nadie puede abrir la copia de seguridad, ni nosotros.",
     "autoBackupScopeRides": "Hace copia de tus salidas, los nombres de tus secciones, tus ediciones y tus ajustes, cada día tras la sincronización.",
+    "autoBackupScopeNone": "Tus actividades no tienen copia de seguridad. Añade una carpeta o un servidor para incluirlas.",
     "autoBackupScopeMetadataLeaves_one": "Hace copia de los nombres de tus secciones, tus ediciones y tus ajustes, cada día tras la sincronización. Se deja fuera {{count}} salida que ninguna fuente conectada devuelve. Activa los datos de actividad en Destinos para incluirla.",
     "autoBackupScopeMetadataLeaves_other": "Hace copia de los nombres de tus secciones, tus ediciones y tus ajustes, cada día tras la sincronización. Se dejan fuera {{count}} salidas que ninguna fuente conectada devuelve. Activa los datos de actividad en Destinos para incluirlas.",
     "scopeMetadataCaptionFrom": "Siempre se guardan. Las salidas vuelven desde {{source}} tras una restauración.",
@@ -735,7 +814,19 @@
     "retiredDeleteAnywayTitle": "¿Eliminar la copia anterior?",
     "retiredDeleteAnywayMessage": "Esto elimina la copia de la clave anterior en {{destination}}, incluidas las actividades que la copia nueva no tiene.",
     "retiredHoldFailed": "No se pudo leer la copia anterior",
-    "recoveryKeyRetiredDestinations": "La copia de una clave anterior sigue en {{destinations}}."
+    "recoveryKeyRetiredDestinations": "La copia de una clave anterior sigue en {{destinations}}.",
+    "checkedUnmatched": "Escrita para una cuenta de {{source}} que no está conectada aquí. Restáurala solo si es tuya.",
+    "widerScopesBoth": "Tu teléfono anterior también guardó copia de actividades y bienestar. Este todavía no.",
+    "widerScopesActivity": "Tu teléfono anterior también guardó copia de actividades. Este todavía no.",
+    "widerScopesWellness": "Tu teléfono anterior también guardó copia de bienestar. Este todavía no.",
+    "packHeldTitle": "Actividades que solo tiene esta copia",
+    "packHeldBody": "Actividades: {{activities}} ({{size}}). Este teléfono ya no las tiene y la copia guarda la única versión. Ahora no las mantiene en la copia.",
+    "packHeldLetGo": "Dejarlas ir",
+    "packHeldLetGoTitle": "¿Dejar ir estas actividades?",
+    "packHeldLetGoMessage_one": "{{count}} actividad no se restaurará. La próxima copia reemplaza la que la contiene y no se podrá recuperar.",
+    "packHeldLetGoMessage_other": "{{count}} actividades no se restaurarán. La próxima copia reemplaza la que las contiene y no se podrán recuperar.",
+    "recoveryKeyNewUnlisted": "Este teléfono tiene una clave de recuperación nueva que aún no está guardada, porque ningún archivo indica un destino que demuestre que es la copia más reciente. Guárdala en la pantalla de copia de seguridad.",
+    "retiredGetBackFailed": "La clave anterior no se puede abrir en este teléfono, o {{destination}} no respondió. Inténtalo de nuevo cuando esté disponible."
   },
   "backupDestinations": {
     "device": "este dispositivo",
@@ -809,6 +900,7 @@
     "wbal": "W'bal"
   },
   "common": {
+    "sheetSize": "Tamaño de la hoja",
     "settingNotSaved": "No se pudo guardar el ajuste. No ha cambiado.",
     "newBest": "Nuevo mejor",
     "experimental": "Experimental",
@@ -936,42 +1028,24 @@
       "freeSpace": "Liberar espacio"
     },
     "quarantine": {
-      "title": "Tu biblioteca de actividades se ha reconstruido",
-      "resyncing": "Tus actividades se están descargando de nuevo.",
-      "dismiss": "Entendido",
       "separator": ", ",
-      "keptNothing": "Algunos datos no se pudieron leer, así que la biblioteca se reconstruyó. No se pudo conservar nada.",
-      "ridesLost_one": "No se pudo conservar {{count}} actividad leída de un archivo. Vuelve a importar el archivo para recuperarla.",
-      "ridesLost_many": "No se pudieron conservar {{count}} de actividades leídas de archivos. Vuelve a importar los archivos para recuperarlas.",
-      "ridesLost_other": "No se pudieron conservar {{count}} actividades leídas de archivos. Vuelve a importar los archivos para recuperarlas.",
-      "ridesLostBackup": "Una copia hecha antes de la reconstrucción puede recuperarlas.",
-      "settingsUnread": "No se pudieron leer tus opciones de exportación y copia de seguridad. Revisa Dejar la casa fuera y Copia de seguridad automática en Ajustes.",
-      "kept": {
-        "lead": "Algunos datos no se pudieron leer, así que la biblioteca se reconstruyó. Se conservó: {{kept}}.",
-        "ridesCarried_one": "{{count}} actividad de un archivo o de este teléfono",
-        "ridesCarried_many": "{{count}} de actividades de archivos o de este teléfono",
-        "ridesCarried_other": "{{count}} actividades de archivos o de este teléfono",
-        "sections_one": "{{count}} sección tuya",
-        "sections_many": "{{count}} de secciones tuyas",
-        "sections_other": "{{count}} secciones tuyas",
-        "history_one": "{{count}} evento de sección",
-        "history_many": "{{count}} de eventos de sección",
-        "history_other": "{{count}} eventos de sección",
-        "geometry_one": "{{count}} trazado de sección",
-        "geometry_many": "{{count}} de trazados de sección",
-        "geometry_other": "{{count}} trazados de sección",
-        "pins_one": "{{count}} trazado fijado",
-        "pins_many": "{{count}} de trazados fijados",
-        "pins_other": "{{count}} trazados fijados",
-        "intents_one": "{{count}} corredor eliminado",
-        "intents_many": "{{count}} de corredores eliminados",
-        "intents_other": "{{count}} corredores eliminados",
-        "recordings_one": "{{count}} grabación en este dispositivo",
-        "recordings_many": "{{count}} de grabaciones en este dispositivo",
-        "recordings_other": "{{count}} grabaciones en este dispositivo",
+      "warningTitle": "No se pudieron recuperar algunos de tus datos",
+      "warningBody": "La biblioteca se reconstruyó y no pudo leer {{lost}}. Una copia de seguridad hecha antes de la reconstrucción puede devolverlos.",
+      "lost": {
+        "ridesLost_one": "{{count}} actividad leída de un archivo",
+        "ridesLost_other": "{{count}} actividades leídas de archivos",
+        "recordings_one": "{{count}} grabación",
+        "recordings_other": "{{count}} grabaciones",
         "routeNames_one": "{{count}} ruta con nombre",
-        "routeNames_many": "{{count}} de rutas con nombre",
         "routeNames_other": "{{count}} rutas con nombre",
+        "sections_one": "{{count}} de tus propias secciones",
+        "sections_other": "{{count}} de tus propias secciones",
+        "history_one": "{{count}} evento de sección",
+        "history_other": "{{count}} eventos de sección",
+        "pins_one": "{{count}} forma fijada",
+        "pins_other": "{{count}} formas fijadas",
+        "intents_one": "{{count}} corredor eliminado",
+        "intents_other": "{{count}} corredores eliminados",
         "settings": "tus opciones de exportación y copia de seguridad"
       }
     }
@@ -1004,16 +1078,13 @@
     "keyNeeded": "Falta la clave",
     "keyNeededHint": "Pega de nuevo tu clave de Garmin para seguir importando tus salidas de Garmin.",
     "intro": "Algunas actividades de Garmin no llegan a través de intervals.icu. Añade tu clave de Garmin y Veloq las leerá directamente desde Garmin.",
-    "privacy": "Tu clave se queda en este teléfono y Veloq nunca la ve. Úsala según las condiciones de Garmin.",
+    "privacy": "Tu clave se queda en este teléfono y solo se envía a Garmin, nunca a nuestro servidor. Úsala según las condiciones de Garmin.",
     "readMore": "Más información",
     "getKey": "Obtener una clave en Garmin Connect",
-    "getKeyHint": "Elige un año para la clave de mayor duración.",
     "keyLabel": "Clave personal",
     "connect": "Conectar",
-    "removeKey": "La clave de Garmin se elimina de este teléfono y, para volver a conectar, hay que crear una nueva.",
+    "removeKey": "La clave de Garmin se elimina de este teléfono y, para volver a conectar, hay que crear una nueva. La clave sigue funcionando en Garmin hasta que la elimines allí.",
     "statusConnected": "Conectado",
-    "statusConnectedAs": "Conectado como {{name}}",
-    "accountFallback": "tu cuenta de Garmin",
     "statusRejected": "Garmin no aceptó esta clave. Comprueba que se copió entera y que no ha caducado ni se ha borrado.",
     "statusNoActivityAccess": "Garmin aceptó la clave, pero no puede leer tus actividades.",
     "statusMalformed": "Eso no parece una clave de Garmin.",
@@ -1086,6 +1157,9 @@
     "gpx": "Exportar GPX",
     "noTrack": "Esta actividad no tiene ruta GPS.",
     "noSamples": "Esta actividad no tiene muestras registradas.",
+    "fitSourceKept": "El archivo de {{source}}, tal como se registró. No incluye los cambios hechos en Veloq.",
+    "fitSourceOriginal": "El archivo original, tal como se registró. No incluye los cambios hechos en Veloq.",
+    "fitSourceRebuilt": "Creado por Veloq a partir de sus datos guardados.",
     "gpxTrimmedAway": "No hay nada que exportar. Recortar cerca de casa dejó muy poco del recorrido.",
     "privacyAskTitle": "¿Omitir el inicio y el final?",
     "privacyAskMessage": "Los archivos que compartes muestran dónde empiezas y terminas, a menudo tu puerta de casa. Omite los primeros y últimos 250 m de cada actividad o comparte el recorrido completo. Se pregunta una sola vez; Ajustes, Copia de seguridad, Omitir casa lo cambia.",
@@ -1192,11 +1266,7 @@
     "fitnessCTL": "Forma física (CTL)",
     "noData": "Sin datos de forma física",
     "noDataCause": "La forma física, la fatiga y la forma vienen de intervals.icu, que no tiene nada guardado para este periodo.",
-    "selectActivity": "Seleccionar actividad",
-    "noDataCauseOwnLoad": "La forma, la fatiga y la frescura necesitan la carga de entrenamiento, de la que Veloq no tiene nada para este periodo.",
-    "noDataCauseFiguresOff": "La forma física, la fatiga y la forma son aquí cifras propias de Veloq, y están desactivadas en Ajustes.",
-    "sourceChangeTitle": "La forma física ahora viene de intervals.icu",
-    "sourceChangeDetail": "Del {{first}} al {{last}} se pasó de las cifras propias de Veloq a las de intervals.icu."
+    "selectActivity": "Seleccionar actividad"
   },
   "fitnessScreen": {
     "clearDay": "Quitar el día seleccionado",
@@ -1220,15 +1290,9 @@
       "performance": "Rendimiento",
       "trends": "Tendencias"
     },
-    "provenanceVeloq": "Incluye salidas cuya carga ha calculado Veloq en este teléfono.",
-    "importsCounted_one": "La forma física, la fatiga y la forma incluyen {{count}} salida importada que intervals.icu no tiene, con su carga calculada en este teléfono.",
-    "importsCounted_other": "La forma física, la fatiga y la forma incluyen {{count}} salidas importadas que intervals.icu no tiene, con su carga calculada en este teléfono.",
-    "importsNotCounted_one": "{{count}} salida importada se muestra como salida, pero no cuenta en la forma física, la fatiga, la forma ni las curvas, que intervals.icu calcula con lo que tiene.",
-    "importsNotCounted_other": "{{count}} salidas importadas se muestran como salidas, pero no cuentan en la forma física, la fatiga, la forma ni las curvas, que intervals.icu calcula con lo que tiene.",
-    "methodVeloq": "Veloq calcula la carga de entrenamiento de cada salida en este teléfono, y la forma física, la fatiga y la forma se calculan a partir de esas cargas.",
     "methodIntervals": "intervals.icu calcula la carga de entrenamiento de cada salida, y la forma física, la fatiga y la forma se calculan a partir de esas cargas.",
-    "methodBoth": "intervals.icu calcula la carga de entrenamiento de las salidas que entrega, y Veloq la calcula en este teléfono para las salidas que intervals.icu no entrega. La forma física, la fatiga y la forma se calculan a partir de esas cargas.",
-    "veloqFiguresLegend": "Calculado por Veloq a partir de {{date}}"
+    "fromSourceTitle": "La carga, la forma física y la forma vienen de intervals.icu",
+    "fromSourceDetail": "Añade intervals.icu como fuente para verlas aquí."
   },
   "formZones": {
     "transition": "Transición",
@@ -1250,7 +1314,8 @@
       "improvement": {
         "label": "Cambio de rendimiento",
         "medianOfThree": "Mediana de los últimos tres esfuerzos comparada con la de los tres anteriores. Un valor positivo significa más rápido, y uno negativo, más lento.",
-        "firstToLast": "Último esfuerzo comparado con el primero. Un valor positivo significa más rápido, y uno negativo, más lento."
+        "firstToLast": "Último esfuerzo comparado con el primero. Un valor positivo significa más rápido, y uno negativo, más lento.",
+        "since": "{{basis}} El esfuerzo más antiguo comparado es de {{month}}."
       },
       "anomaly": {
         "label": "Singularidad",
@@ -1334,8 +1399,7 @@
       "prMetric": "{{metric}} en PR",
       "metricGain": "Ganancia de {{metric}}",
       "prTime": "Tiempo PR",
-      "methodology": "Se muestra para una sección que has hecho al menos {{visits}} veces y no en los últimos {{days}} días, cuando tu forma ahora supera en al menos un {{gain}} la del día en que marcaste el PR. Se muestran hasta {{max}}, las más visitadas primero. En ciclismo la forma es el eFTP, la estimación de intervals.icu a partir de tu curva de potencia. En carrera es la velocidad crítica y en natación el CSS, ambos a partir de tu curva de ritmo.",
-      "methodologyVeloq": "Se muestra para una sección que has hecho al menos {{visits}} veces y no en los últimos {{days}} días, cuando tu forma ahora supera en al menos un {{gain}} la del día en que marcaste el PR. Se muestran hasta {{max}}, las más visitadas primero. En ciclismo la forma es el eFTP, la estimación de Veloq a partir de tu curva de potencia. En carrera es la velocidad crítica y en natación el CSS, ambos a partir de tu curva de ritmo.",
+      "methodology": "Se muestra para una sección que has hecho al menos {{visits}} veces y no en los últimos {{days}} días, con un PR de como máximo {{age}} días, cuando tu forma ha subido en los últimos {{window}} días al menos un {{gain}} por encima de la del día en que marcaste el PR. Se muestran hasta {{max}}, las más visitadas primero. En ciclismo la forma es el eFTP, la estimación de intervals.icu a partir de tu curva de potencia. En carrera es la velocidad crítica y en natación el CSS, ambos a partir de tu curva de ritmo.",
       "metricCyclingEftp": "eFTP de ciclismo",
       "metricSwimCss": "CSS de natación",
       "metricRunningCriticalSpeed": "Velocidad crítica de carrera",
@@ -1362,7 +1426,7 @@
       "visitedOther_one": "Una vez",
       "visitedOther_many": "{{count}} veces",
       "visitedOther_other": "{{count}} veces",
-      "sheetSummary": "Lograste este PR el {{date}} con {{metric}} {{previous}}, {{gain}}.",
+      "sheetSummary": "Lograste este PR el {{date}} con {{metric}} {{previous}}. Tu forma ha subido un {{gain}} por encima de eso en los últimos {{window}} días.",
       "sheetEffortPower": "Potencia del PR {{power}}, {{share}} del eFTP ese día",
       "sheetEffortRun": "Ritmo del PR {{pace}}, {{share}} de la velocidad crítica ese día",
       "sheetEffortSwim": "Ritmo del PR {{pace}}, {{share}} del CSS ese día",
@@ -1376,16 +1440,16 @@
     "previous": "Anterior",
     "methodology": {
       "prDetection": "Compara tu último tiempo en un tramo con todos los esfuerzos anteriores para detectar récords personales.",
-      "sectionTrend": "Rastrea el rendimiento mediano en tramos visitados frecuentemente a lo largo del tiempo.",
+      "sectionTrend": "Rastrea el rendimiento mediano en tramos visitados frecuentemente: los últimos 3 esfuerzos frente a los 3 anteriores, sin contar ningún esfuerzo de más de unos dos años antes del último.",
       "periodComparison": "Compara métricas de entrenamiento entre semanas consecutivas para seguir la progresión.",
       "hrvDescription": "Los 7 días naturales que terminan hoy, con al menos cinco lecturas de VFC. La media de la mitad más antigua se compara con la de la mitad más reciente. Un cambio solo cuenta si su intervalo del 95 %, calculado a partir de la dispersión de tus lecturas, excluye el cero y es mayor que medio desvío estándar de esa dispersión y que el 2 % de la media más antigua. Lo que sea menor se lee como estable. Una ventana estable se lee aun así como en descenso si las dos últimas lecturas caen en días consecutivos, la segunda es menor, queda por debajo de la media de la ventana y el par supera la misma prueba frente a las lecturas anteriores.",
       "periodComparisonRestDay": "Compara la semana pasada con tu media de 4 semanas cuando la semana actual aún no tiene actividades.",
-      "ftpEstimation": "Compara tu eFTP diario más reciente con el valor de hace 30 días. El eFTP es la estimación de intervals.icu a partir de tu curva de potencia, no el ajuste de FTP de tu cuenta.",
-      "ftpEstimationVeloq": "Compara tu eFTP diario más reciente con el valor de hace 30 días. El eFTP es la estimación de Veloq a partir de tu curva de potencia, no el ajuste de FTP de tu cuenta.",
+      "ftpEstimation": "Compara tu eFTP diario más reciente con un valor de hace entre 30 y 112 días, y solo muestra el cambio mientras exista ese valor. El eFTP es la estimación de intervals.icu a partir de tu curva de potencia, no el ajuste de FTP de tu cuenta.",
       "criticalSpeedDescription": "Compara tu velocidad crítica más reciente, de la curva de ritmo de 42 días, con el valor más reciente de los últimos 90 días que difiera en más de 0,02 m/s. El cambio se muestra como ritmo.",
-      "efficiencyDescription": "Regresa la frecuencia cardiaca media de cada esfuerzo sobre el día y la velocidad a la vez (sobre la potencia en las salidas en bici cuyos esfuerzos la tienen), de modo que el cambio es la frecuencia cardiaca a un ritmo y no un cambio en lo rápidos que fueron los esfuerzos. Los esfuerzos de menos de 3 minutos se dejan fuera. Solo se muestra una dirección desde 8 esfuerzos, cuando el intervalo del 95 % excluye el cero y el cambio supera el 2 % de la frecuencia cardiaca media. El ajuste no conoce el clima, así que dentro de un año una estación puede leerse como un cambio. Una sección cruzada al principio de una actividad y al final de otra se lee con unos latidos de diferencia. Los trabajos publicados miden la frecuencia cardiaca a una carga fija en una prueba estándar, no en esfuerzos libres. Fuentes: Buchheit, Front Physiol 5:73 (2014); Lamberts y Lambert, J Strength Cond Res 23:1005 (2009); Shushan et al., Sports Med Open 9:21 (2023).",
-      "efficiencyFormula": "{{quantity}} ({{unit}}) = frecuencia cardiaca al ritmo igualado, de un ajuste por mínimos cuadrados de la frecuencia cardiaca media de los esfuerzos sobre día y velocidad",
-      "route": "Cuenta los intentos en una ruta, en un deporte y una dirección, que tienen tiempo, no están excluidos, no son parciales y están dentro de la banda de distancia de la ruta. Un récord es el más rápido de ellos, logrado recientemente. Una tendencia compara la mediana de los últimos tres con los tres anteriores, a partir de seis intentos.",
+      "efficiencyDescription": "Toma un esfuerzo por actividad, como mucho los 15 más recientes y ninguno de más de 760 días, y compara los últimos 5 con hasta 10 anteriores, menos con menos de 15 actividades. La frecuencia cardiaca media de cada esfuerzo se regresa sobre su bloque y sobre la velocidad a la vez (sobre la potencia en las salidas en bici cuyos esfuerzos la llevan), así que el cambio es la frecuencia cardiaca a un ritmo y no un cambio en lo rápidos que fueron los esfuerzos. Los esfuerzos de menos de 3 minutos se dejan fuera. Solo se muestra una dirección desde 8 actividades, cuando el cambio supera 1,25 veces su intervalo del 95 % y el 2 % de la frecuencia cardiaca media. El ajuste no conoce el clima, así que dentro de un año una estación puede leerse como un cambio. Una sección cruzada al principio de una actividad y al final de otra se lee con unos latidos de diferencia. Los trabajos publicados miden la frecuencia cardiaca a una carga fija en una prueba estándar, no en esfuerzos libres. Fuentes: Buchheit, Front Physiol 5:73 (2014); Lamberts y Lambert, J Strength Cond Res 23:1005 (2009); Shushan et al., Sports Med Open 9:21 (2023).",
+      "efficiencyFormula": "{{quantity}} ({{unit}}) = frecuencia cardiaca al ritmo igualado, de un ajuste por mínimos cuadrados de la frecuencia cardiaca media de los esfuerzos sobre el bloque reciente o anterior y la velocidad",
+      "route": "Cuenta los intentos en una ruta, en un deporte y una dirección, que tienen tiempo, no están excluidos, no son parciales y están dentro de la banda de distancia de la ruta. Un récord es el más rápido de ellos, logrado recientemente. Una tendencia compara la mediana de los últimos tres con los tres anteriores, a partir de seis intentos, sin contar ningún intento de más de unos dos años antes del último.",
+      "routeSince": "Esta tendencia compara los últimos 3 intentos con los 3 anteriores, desde {{month}}.",
       "hrvSourceGarmin": "La VFC es la media nocturna de Garmin, una lectura por noche.",
       "hrvSourceIntervals": "Las lecturas de VFC proceden de intervals.icu."
     },
@@ -1455,8 +1519,6 @@
       "sourcesLabel": "Fuentes",
       "sourcesActivities": "Los tiempos, la frecuencia cardíaca y la potencia salen de tus actividades.",
       "sourcesFiguresIntervals": "El eFTP y la velocidad crítica vienen de intervals.icu.",
-      "sourcesFiguresVeloq": "El eFTP y la velocidad crítica los calcula Veloq en el teléfono.",
-      "sourcesFiguresBoth": "El eFTP y la velocidad crítica vienen de intervals.icu, y Veloq los calcula en el teléfono a partir de las salidas que intervals.icu no entrega.",
       "sourcesHrvIntervals": "La VFC viene de intervals.icu.",
       "sourcesHrvGarmin": "La VFC es la media nocturna de Garmin.",
       "sourcesHrvHealth": "La VFC viene de {{source}}.",
@@ -1468,11 +1530,10 @@
       "seriesLabel": "{{quantity}}, del intento más antiguo al más reciente",
       "quantity": "Frecuencia cardiaca a un ritmo igualado",
       "title": "Frecuencia cardiaca a {{reference}} en {{name}}: {{hrChange}} bpm",
-      "subtitle_one": "{{count}} esfuerzo, intervalo del 95 % ±{{interval}} bpm",
-      "subtitle_other": "{{count}} esfuerzos, intervalo del 95 % ±{{interval}} bpm",
-      "body": "La frecuencia cardiaca de cada esfuerzo se lleva a {{reference}} con un ajuste según el día y el ritmo del esfuerzo (la potencia en las salidas en bici). El ajuste no conoce el clima.",
+      "compared": "Tus últimas {{recent}} actividades aquí frente a las {{baseline}} anteriores, desde {{since}}, intervalo del 95 % ±{{interval}} bpm",
+      "body": "La frecuencia cardiaca de cada esfuerzo se lleva a {{reference}} con un ajuste según el ritmo del esfuerzo (la potencia en las salidas en bici), y tus últimas actividades aquí se comparan con las anteriores. El ajuste no conoce el clima.",
       "sheetHeading": "Frecuencia cardiaca a un ritmo igualado",
-      "sheetBody": "Compara la frecuencia cardiaca al mismo ritmo, o a la misma potencia en bici, en esfuerzos repetidos de al menos 3 minutos en esta sección, a lo largo del tiempo.",
+      "sheetBody": "Compara la frecuencia cardiaca al mismo ritmo, o a la misma potencia en bici, en tus últimos esfuerzos de al menos 3 minutos en esta sección frente a los anteriores.",
       "sheetMeta": "Abre la sección para ver los esfuerzos."
     },
     "strengthBalance": {
@@ -1532,7 +1593,6 @@
     "milestoneSheet": {
       "powerHeading": "Sobre este cambio de eFTP",
       "powerSummary": "Tu eFTP diario es la estimación de intervals.icu a partir de tu curva de potencia, comparada con su valor en el día anterior que se muestra.",
-      "powerSummaryVeloq": "Tu eFTP diario es la estimación de Veloq a partir de tu curva de potencia, comparada con su valor en el día anterior que se muestra.",
       "runHeading": "Sobre este cambio de velocidad crítica",
       "runSummary": "La velocidad crítica sale de tu curva de ritmo de 42 días. El valor anterior es el más reciente dentro de 90 días que difiere en más de 0,02 m/s.",
       "swimHeading": "Sobre este cambio de velocidad crítica de natación",
@@ -1586,6 +1646,8 @@
       "lastWeekTime": "Semana pasada {{change}} sobre media de 4 semanas, {{current}} frente a {{previous}}",
       "sectionPr": "Nuevo mejor tiempo en {{name}}, {{time}}",
       "sectionPrFaster": "Nuevo mejor tiempo en {{name}}, {{time}}, {{delta}} más rápido",
+      "sectionPrFastestOf": ", la más rápida de {{count}}",
+      "sectionPrPreviousBest": ", anterior mejor marca {{month}}",
       "routeRecord": "Nuevo récord en {{name}}, {{time}}",
       "routeFaster": "Tiempos recientes más rápidos en {{name}}, mejor {{time}}",
       "routeSlower": "Tiempos recientes más lentos en {{name}}, mejor {{time}}",
@@ -1644,9 +1706,10 @@
     "getApiKey": "Obtener tu clave API",
     "invalidApiKey": "Clave API inválida. Por favor, verifica tu clave e inténtalo de nuevo.",
     "queuedOffline": "Sin conexión. Tu clave está guardada y te conectará cuando vuelvas a tener red.",
+    "upgradingLibrary": "Se está actualizando tu biblioteca para esta versión. Puede tardar unos segundos.",
     "apiKeyNoNotifications": "Las notificaciones push no están disponibles con inicio de sesión por clave API.",
     "loginWithIntervals": "Iniciar sesión con intervals.icu",
-    "otherWays": "Otras formas de iniciar sesión",
+    "otherWays": "Otras formas de entrar",
     "oauthFailed": "Error al iniciar sesión. Inténtalo de nuevo.",
     "oauthAccessDenied": "Se ha denegado el acceso. Autorízalo y vuelve a iniciar sesión.",
     "oauthCodeExchangeFailed": "El servicio de inicio de sesión no devolvió tu cuenta. Inténtalo de nuevo.",
@@ -1668,7 +1731,7 @@
     "sessionRestore": "Inicia sesión de nuevo para recuperarlos.",
     "sessionRestoreAthlete": "Inicia sesión de nuevo como {{athleteId}} para recuperarlos.",
     "sessionHeldRide": "Tu actividad de {{when}} se conserva y se abrirá cuando vuelvas a iniciar sesión.",
-    "subtitle": "Tus actividades, tramos y forma, en este teléfono.",
+    "subtitle": "Tu biblioteca de entrenamiento. Vive en este teléfono.",
     "termsOfService": "Términos de Servicio",
     "title": "Veloq",
     "demoCaption": "Salidas de ejemplo. No se guarda nada y la demo termina al cerrar la app.",
@@ -1679,7 +1742,7 @@
     "compareIntervalsTitle": "Con intervals.icu",
     "compareLocalTitle": "Solo en este teléfono",
     "startGarmin": "Añade tu clave de Garmin",
-    "startBoth": "Configurar ambos",
+    "startBoth": "Conectar ambos",
     "compareGarminTitle": "Con tu clave de Garmin",
     "compareStoreTitle": "Con {{store}}",
     "compareBrings": "Aporta: {{kinds}}",
@@ -1687,7 +1750,7 @@
     "compareNotifyOnOpen": "Avisa al abrir la app",
     "compareNotifyNone": "Sin avisos",
     "garminSheetStep1": "1. Abre la página de claves de Garmin e inicia sesión.",
-    "garminSheetStep2": "2. Crea una clave personal y cópiala.",
+    "garminSheetStep2": "2. Crea una clave personal, elige un año y cópiala.",
     "garminSheetStep3": "3. Vuelve y pégala aquí.",
     "garminSheetPaste": "Pegar del portapapeles",
     "garminSheetSkip": "Omitir por ahora",
@@ -1696,10 +1759,14 @@
     "compareKindCalendar": "tu calendario",
     "compareKindSelfReport": "cómo te sentiste",
     "compareKindActivityExtras": "clima y recuperación",
-    "compareKindWriteBack": "cambios devueltos",
+    "compareWriteBack": "Puede recibir las actividades que grabas en Veloq, si lo permites. Las ediciones se quedan en este teléfono.",
     "useGarminOnly": "Usar solo con Garmin",
     "garminOnlyDescription": "No hace falta una cuenta de intervals.icu. Veloq trae tus salidas desde Garmin con una clave de Garmin.",
-    "garminOnlyConnect": "Conectar con clave de Garmin"
+    "garminOnlyConnect": "Conectar con clave de Garmin",
+    "loginHeading": "Trae tus actividades",
+    "startStore": "Empezar con {{store}}",
+    "compareBothDescription": "intervals.icu y tu clave de Garmin juntos, de modo que cada uno aporta lo que le falta al otro.",
+    "noAccountCaption": "Veloq no tiene cuenta propia. Puedes añadir o quitar cualquiera de estas fuentes más tarde, y tu biblioteca se queda."
   },
   "mapScreen": {
     "loadingActivities": "Cargando actividades…",
@@ -1885,7 +1952,8 @@
     "settings": {
       "title": "Notificaciones",
       "enable": "Activar notificaciones",
-      "requiresOAuth": "Para activar las notificaciones, desconecta y vuelve a conectar usando el flujo de inicio de sesión OAuth en lugar de una clave API personal.",
+      "requiresOAuth": "Las alertas con Veloq cerrado necesitan la conexión completa con intervals.icu. Usas una clave API, que no puede enviarlas. Tu biblioteca sigue igual al cambiar.",
+      "switchConnection": "Cambiar conexión",
       "requiresIntervals": "Las notificaciones necesitan una cuenta de intervals.icu o una conexión con Garmin, y esta biblioteca no tiene ninguna conectada.",
       "requiresRideSource": "Los avisos llegan con una fuente que envía salidas, como una conexión de Garmin.",
       "requiresSignIn": "Las notificaciones necesitan iniciar sesión en intervals.icu.",
@@ -1921,7 +1989,9 @@
       "strengthRecordWeeksDescription": "Cuántas semanas atrás debe superar un récord de fuerza.",
       "weeksReading": "{{count}} sem.",
       "significanceDecrease": "Reducir",
-      "significanceIncrease": "Aumentar"
+      "significanceIncrease": "Aumentar",
+      "requiresGarminKey": "Se perdió tu clave de Garmin, así que no llegan alertas desde allí. Vuelve a introducir la clave en la pantalla Fuentes.",
+      "garminOnOpen": "Las alertas de Garmin llegan cuando se abre Veloq, porque la consulta se hace entonces."
     },
     "prompt": {
       "settingsHint": "Puedes activar las notificaciones en cualquier momento en Ajustes",
@@ -2072,6 +2142,7 @@
     "saveErrorNoSpace": "Este dispositivo casi no tiene espacio, así que no se pudo guardar la actividad. Libera espacio e inténtalo de nuevo.",
     "savedQueued": "Actividad guardada. Se subirá automáticamente cuando vuelvas a estar en línea.",
     "savedQueuedAuth": "Actividad guardada. Se subirá cuando vuelvas a iniciar sesión.",
+    "addedFromIntervals": "Añadido a la actividad de intervals.icu.",
     "settings": "Ajustes de grabación",
     "settingsAutoPause": "Pausa automática",
     "settingsAutoPauseThreshold": "Umbral de velocidad",
@@ -2132,7 +2203,7 @@
       "share": "Compartir archivo FIT",
       "delete": "Eliminar",
       "deleteConfirmTitle": "¿Eliminar la grabación?",
-      "deleteConfirmMessage": "{{sport}} · {{startTime}}: La grabación se eliminará permanentemente de este dispositivo.",
+      "deleteConfirmMessage": "{{sport}} · {{startTime}}: La actividad sigue en tu biblioteca. Esto elimina la grabación y su subida.",
       "deleteFailedTitle": "Grabación no eliminada",
       "deleteFailed": "No se pudo eliminar la grabación. Sigue en este dispositivo.",
       "pendingUploads_one": "{{count}} grabación sin subir",
@@ -2395,6 +2466,7 @@
     "progressMedianSlower": "Los últimos 3 esfuerzos {{change}} más lentos que los 3 anteriores",
     "progressFirstFaster": "El último esfuerzo {{change}} más rápido que el primero",
     "progressFirstSlower": "El último esfuerzo {{change}} más lento que el primero",
+    "progressSince": "{{comparison}}, desde {{month}}",
     "progressRecordFell_one": "El récord cayó una vez en este periodo, el {{date}}",
     "progressRecordFell_other": "El récord cayó {{count}} veces en este periodo, la última el {{date}}",
     "progressBoth": "{{improvement}}. {{falls}}",
@@ -2457,7 +2529,7 @@
     "aerobicEfficiencyDetailFlat": "Frecuencia cardiaca a {{reference}}: sin cambio claro en {{efforts}} esfuerzos, intervalo del 95 % ±{{interval}} bpm",
     "aerobicEfficiencyTooFew_one": "Muy pocos para saberlo, {{count}} esfuerzo más",
     "aerobicEfficiencyTooFew_other": "Muy pocos para saberlo, {{count}} esfuerzos más",
-    "aerobicEfficiencyCaption": "{{quantity}}, del intento más antiguo al más reciente",
+    "aerobicEfficiencyCaption": "{{quantity}}, {{dates}}",
     "aerobicEfficiencyInverted": "Lo más bajo se dibuja más arriba: menos pulso para el ritmo",
     "aerobicEfficiencySpoken": "{{title}}, {{efforts}} intentos comparables",
     "efficiencyVerdictFlat": "Sin cambio claro",
@@ -2509,6 +2581,7 @@
     "resetBoundsConfirm": "¿Restablecer el inicio y el final originales? Las coincidencias con tus actividades se recalculan.",
     "liftGround": "Remonte",
     "notLift": "No es un remonte",
+    "trimLineChanged": "La línea de la sección cambió mientras la editabas. Ábrela de nuevo para recortarla.",
     "trimFailed": "Error al recortar los límites de la sección",
     "rideLeft": "{{name}} del {{date}} ya no pasa por esta sección",
     "ridesLeftTitle": "Salidas eliminadas de esta sección",
@@ -2619,11 +2692,14 @@
   },
   "thresholds": {
     "title": "Umbrales y perfil",
-    "description": "Cada valor es el que se fija aquí; si no, el de los ajustes del deporte; si no, el más reciente de los archivos de actividad. Un valor fijado aquí rige desde el día que elijas, hoy por defecto, y las salidas anteriores conservan el valor con el que se evaluaron. Deja un campo vacío para usar esos.",
+    "sourceOrder": "Orden de las fuentes",
+    "readOnlyNote": "Estos valores vienen de tus fuentes y se cambian allí.",
+    "readOnlyNoteSources": "Estos valores vienen de tus fuentes y se cambian allí: {{sources}}.",
+    "explainer": "Responde por cada valor la primera fuente en el orden de tu biblioteca, y los valores de las demás fuentes aparecen al lado. Para cambiar un valor, cámbialo en su fuente: Veloq lo lee en la siguiente sincronización.",
+    "otherValue": "{{source}}: {{value}}",
     "cycling": "Ciclismo",
     "running": "Carrera",
     "swimming": "Natación",
-    "profile": "Perfil",
     "fields": {
       "ftp": "FTP",
       "runningPower": "Potencia umbral",
@@ -2638,47 +2714,21 @@
       "model": "Días de forma y fatiga"
     },
     "source": {
-      "athlete": "Fijado por ti",
-      "sportSettings": "De los ajustes del deporte",
-      "profile": "Del perfil",
-      "file": "De los archivos de actividad",
-      "athleteFrom": "Fijado por ti, desde {{day}}"
+      "file": "De los archivos de actividad"
     },
-    "notSet": "Sin fijar",
-    "inForce": "{{value}} {{unit}} · {{source}}",
     "loadFailed": "No se pudieron leer los valores.",
-    "invalid": "Introduce un número mayor que cero",
-    "zones": "Zonas de frecuencia cardíaca",
     "zoneDefaults": "Las zonas predeterminadas de Veloq, que se usan cuando los ajustes del deporte no incluyen ninguna, terminan en el {{percents}} por ciento de la frecuencia cardíaca máxima.",
-    "holdsFrom": "Rige desde",
-    "holdsFromHint": "Día como AAAA-MM-DD. Las salidas anteriores conservan su propio valor.",
-    "keepEstimate": "Conservar como propio",
-    "invalidPace": "Introduce minutos y segundos, como 4:30",
-    "invalidDay": "Introduce un día como AAAA-MM-DD",
     "zoneEdges": {
       "power": "Límites de las zonas de potencia",
       "pace": "Límites de las zonas de ritmo",
       "hr": "Límites de las zonas de frecuencia cardiaca"
     },
-    "zoneUnitPower": "% del FTP",
-    "zoneUnitPace": "% del ritmo umbral",
-    "intro": "Deja un campo vacío para usar los ajustes de tu deporte.",
     "explainerTitle": "Cómo se eligen las cifras",
     "zoneOpenTop": "Sin límite superior",
     "zoneSource": {
       "default": "Predeterminado de Veloq"
     },
-    "zonesInvalid": "Introduce el límite superior de cada zona, mayor que cero y que el anterior, separado por comas",
     "profileHeading": "Sobre ti",
-    "clear": "Borrar",
-    "invalidSex": "Introduce M o F",
-    "invalidBirthDate": "Introduce un día como AAAA-MM-DD que no sea futuro",
-    "invalidProfile": "No se pudo guardar el valor",
-    "invalidDays": "Introduce los días de forma y luego de fatiga, como enteros mayores que cero, por ejemplo 42, 7",
-    "sexHint": "M o F",
-    "birthDateHint": "Día como AAAA-MM-DD",
-    "days": "días",
-    "daysHint": "Días de forma, luego de fatiga",
     "profileSource": {
       "intervals": "De intervals.icu",
       "garmin": "De Garmin",
@@ -2686,8 +2736,7 @@
       "phone": "De este teléfono",
       "healthConnect": "De Health Connect",
       "appleHealth": "De Apple Salud",
-      "wellness": "De tus días de bienestar",
-      "estimate": "Estimación de Veloq a partir de tus salidas"
+      "wellness": "De tus días de bienestar"
     }
   },
   "settings": {
@@ -2761,6 +2810,7 @@
     "reanalyzeWarning": "Esto reemplazará todas las secciones detectadas automáticamente que no hayan sido aceptadas. Las secciones aceptadas (fijadas) se conservarán.",
     "rescanFailed": "No se pudo completar el reanálisis. Algunos recorridos no se pudieron leer.",
     "showSparkline": "Mostrar Sparkline",
+    "showFatigueLine": "Mostrar línea de fatiga",
     "subscribe": "Suscribirse",
     "summaryCard": "Tarjeta Resumen",
     "showSummaryCard": "Mostrar tarjeta resumen",
@@ -2793,11 +2843,7 @@
     "rangeActivitiesDownloaded": "{{completed}} de {{total}} actividades",
     "dailyLimitToday": "Hoy: {{used}} de {{limit}} solicitudes usadas",
     "dailyLimitResets": "Se restablece a las {{time}}",
-    "streamBackfillRefusedOffline": "Sin conexión. Inténtalo de nuevo cuando estés en línea.",
     "streamBackfillRefusedNotConfigured": "Inicia sesión para descargar.",
-    "streamBackfillRefusedNotReady": "El motor aún se está iniciando. Inténtalo de nuevo en un momento.",
-    "streamBackfillRefusedBusy": "Ya hay una descarga en curso.",
-    "streamBackfillRefusedFailed": "No se pudo iniciar la descarga.",
     "tileCacheLimit": "Límite de mosaicos de mapa",
     "tileCacheLimitHint": "Teselas del mapa guardadas para navegar sin conexión y en local. Un límite más alto guarda más.",
     "tileCacheKeepAreas": "Mantener mapas de mis zonas",
@@ -2820,6 +2866,8 @@
     "storageWorkingData": "Datos de trabajo",
     "storageMapCache": "Caché de mapas",
     "storageLayersNote": "Los archivos originales se conservan tal cual y se descargan una vez. Los datos de trabajo se reconstruyen a partir de ellos en este teléfono. La caché de mapas se puede borrar y se vuelve a descargar.",
+    "storageDeviceLock": "Tu biblioteca se guarda en el espacio propio de Veloq en este teléfono. Otras apps no pueden abrirla, y tu bloqueo de pantalla la protege.",
+    "storageDeviceNoLock": "Este teléfono no tiene bloqueo de pantalla, así que cualquiera que lo tenga en la mano puede abrir tu biblioteca. Puedes configurar uno en los ajustes del teléfono.",
     "storageHeatmap": "Mapa de calor",
     "storageVector": "Vectorial",
     "storageGround": "Fondo",
@@ -3003,8 +3051,6 @@
     "debugModeDescription": "Mostrar diagnósticos internos en las páginas de detalle",
     "developerDashboardDescription": "Estadísticas del motor, rendimiento FFI, memoria",
     "editProfile": "Editar perfil",
-    "computedFigures": "Cifras de forma física propias de Veloq",
-    "computedFiguresDescription": "Veloq calcula la forma física, la fatiga y la forma de las salidas que intervals.icu no tiene, y de una biblioteca sin cuenta de intervals.icu. Desactívalo para mostrar solo lo que proporciona intervals.icu.",
     "insightCategory": {
       "sports": "Deportes"
     }
@@ -3049,6 +3095,7 @@
     "powerZones": "Zonas de potencia",
     "rangeNotDownloaded": "Aun no descargado",
     "curveWorkedOutOnPhone": "Calculada en este teléfono a partir de tus propias actividades, con un ajuste lineal sobre tus mejores marcas de 3 a 20 minutos.",
+    "curveSomePointsOnPhone": "Algunos puntos se calculan en este teléfono a partir de actividades que intervals.icu no tiene.",
     "rangePartlyDownloaded": "Parte de este período aún no se ha descargado",
     "calendarOlderOwed_one": "{{count}} actividad anterior de este año no se ha descargado",
     "calendarOlderOwed_other": "{{count}} actividades anteriores de este año no se han descargado",
@@ -3086,7 +3133,7 @@
     "noEffortData": "No hay datos de mejores marcas",
     "curveFetched": "De la última sincronización, {{date}}",
     "curveNotDownloaded": "Aún no se ha descargado",
-    "thresholdInputsMissing": "No hay LTHR en los ajustes de umbrales de Veloq ni curva de ritmo todavía",
+    "thresholdInputsMissing": "No hay LTHR de tus fuentes ni curva de ritmo todavía",
     "paceCurve": "Curva de ritmo",
     "powerCurve": "Curva de potencia",
     "swimPaceCurve": "Curva de ritmo natación",
@@ -3284,7 +3331,10 @@
       "strengthBody": "Visualiza el volumen de grupos musculares con diagramas corporales. Sigue el equilibrio entre pares antagonistas y monitorea la progresión a lo largo del tiempo.",
       "backupTitle": "Copia de seguridad y restauración",
       "backupTip": "Toca Respaldar ahora para crear una copia, o activa la copia automática para tener siempre una al día.",
-      "backupBody": "Guarda lo que intervals.icu no guarda: los nombres de tus secciones, tus ediciones, tus ajustes, tus salidas y tu bienestar."
+      "backupBodyOn": "Guarda tus actividades, tu bienestar, los nombres de tus secciones, tus ediciones y tus ajustes.",
+      "backupBodyOff": "Guarda los nombres de tus secciones, tus ediciones y tus ajustes. Las actividades y el bienestar quedan fuera hasta que los actives en Copias de seguridad.",
+      "backupBodyActivities": "Guarda tus actividades, los nombres de tus secciones, tus ediciones y tus ajustes. El bienestar queda fuera hasta que lo actives en Copias de seguridad.",
+      "backupBodyWellness": "Guarda tu bienestar, los nombres de tus secciones, tus ediciones y tus ajustes. Las actividades quedan fuera hasta que las actives en Copias de seguridad."
     },
     "v040": {
       "diffTotals": "{{current}} tramos pasaron a ser {{proposed}}.",
@@ -3357,7 +3407,33 @@
       "courseBody": "Envía una ruta a un ciclocomputador como recorrido FIT, con los puntos de inicio y de llegada.",
       "backupKeyTitle": "Tus copias de seguridad ya están cifradas",
       "backupKeyBody": "Guarda tu clave de recuperación una vez y las copias diarias seguirán funcionando.",
-      "backupKeyTip": "Abre Clave de recuperación para guardarla."
+      "backupKeyTip": "Abre Clave de recuperación para guardarla.",
+      "sourcesTitle": "Tu biblioteca, desde más fuentes",
+      "sourcesBody": "intervals.icu funciona como antes. Junto a intervals.icu puedes añadir Garmin, los datos de salud del teléfono o tus propios archivos. Quitar una fuente conserva lo que trajo.",
+      "changesTitle": "Cambios en 0.5.0",
+      "changesBody": "Lo que cambió o desapareció con esta actualización.",
+      "changesBackupLabel": "Las copias esperan a una clave de recuperación",
+      "changesBackupCaption": "Las copias automáticas se detienen hasta que se guarda una clave de recuperación. La copia sin cifrar antigua de un iPhone ya no viaja en la copia del propio teléfono.",
+      "changesFilesLabel": "Se guarda cada serie y cada archivo",
+      "changesFilesCaption": "Veloq descarga y guarda las series y el archivo original de cada actividad. El ajuste del historial de series ya no existe.",
+      "changesElevationLabel": "Altitud del dispositivo",
+      "changesElevationCaption": "La altitud procede solo de lo que registró el dispositivo, así que los perfiles, las pendientes y los mejores ascensos pueden variar. Se completa durante los días posteriores a la actualización.",
+      "changesPassesLabel": "Los pasos se recuentan",
+      "changesPassesCaption": "El recuento de pasos se rehace en la primera apertura tras la actualización. En unas pocas secciones de cada diez puede haber menos pasos, algunas bastante menos, y un mejor tiempo puede cambiar con ellas.",
+      "changesNotificationsLabel": "Notificaciones de actividades",
+      "changesNotificationsCaption": "Dicen más, llegan en otro orden y omiten actividades de más de dos días.",
+      "changesCalendarLabel": "Color del calendario",
+      "changesCalendarCaption": "Los días se colorean según el tiempo total del día, con tramos nuevos, así que los meses pasados cambian de color.",
+      "changesFiguresLabel": "Cifras calculadas de otro modo",
+      "changesFiguresCaption": "Ritmo umbral, velocidad media, zona de potencia más alta y periodos recientes.",
+      "changesEfficiencyLabel": "Tendencias de eficiencia",
+      "changesEfficiencyCaption": "Salieron del interruptor experimental y usan un método nuevo.",
+      "changesGoneLabel": "Se van dos cosas",
+      "changesGoneCaption": "La exportación GPX o GeoJSON de todas las actividades y «Buscar coincidencias» en una actividad.",
+      "changesAccountLabel": "Iniciar sesión con otra cuenta",
+      "changesAccountCaption": "Otra cuenta de intervals.icu ahora conserva la primera biblioteca en lugar de preguntar y borrarla.",
+      "changesClimbLabel": "Desnivel registrado",
+      "changesClimbCaption": "En una actividad que intervals.icu corrigió con las alturas del mapa, el desnivel que registró tu dispositivo aparece junto al que envió intervals.icu. Cambia cuando llega el archivo de esa actividad, no en la actualización."
     },
     "tutorial": {
       "firstLoadLine": "La primera carga está en curso. Tu feed se va llenando a medida que llegan las actividades.",
@@ -3375,10 +3451,9 @@
       "notificationsExampleRide": "Salida matinal",
       "notificationsExampleRun": "Carrera vespertina",
       "backupWhere": "El registro sellado se copia cada día en la copia de seguridad de tu iPhone, una vez que hayas guardado la clave de recuperación. Añade WebDAV, una carpeta o una unidad en la nube en Ajustes.",
-      "backupWhereAndroid": "Hace copia cada día en los lugares que configures en Ajustes: WebDAV, una carpeta o Google Drive.",
+      "backupWhereAndroid": "Hace copia cada día en Documents/Veloq de este teléfono y en los lugares que configures en Ajustes: WebDAV, una carpeta o Google Drive.",
       "backupOn": "La copia de seguridad automática está activada. Puedes cambiarla en Ajustes.",
       "backupLater": "Puedes activar la copia de seguridad automática cuando quieras en Ajustes.",
-      "backupAwaitingKey": "Las copias de seguridad empiezan cuando guardes tu clave de recuperación.",
       "saveKey": "Guardar clave"
     }
   },
@@ -3458,6 +3533,9 @@
     "durationLabel": "Duración",
     "setsLabel": "Series",
     "setsNotDownloaded": "Series aun no descargadas",
+    "editsToIntervals": "Los cambios también actualizan esta actividad en intervals.icu",
+    "editsStayLocal": "Los cambios se quedan en Veloq",
+    "editsPending": "Actualización en intervals.icu pendiente",
     "totalLabel": "Total",
     "timeColumn": "Tiempo",
     "weightColumn": "Peso",
@@ -3553,10 +3631,12 @@
     },
     "focus": {
       "open": "Vista de enfoque",
+      "close": "Cerrar vista de enfoque",
       "previous": "Anterior",
       "next": "Siguiente",
       "rest": "Descanso",
       "upNext": "A continuación",
+      "movePreviousSet": "Serie anterior",
       "moveNextSet": "Siguiente serie",
       "moveNextExercise": "Siguiente ejercicio",
       "progress": "{{done}} de {{total}} hechas",
@@ -3615,6 +3695,9 @@
       "setTitle": "{{exercise}} · Serie {{n}}",
       "setRest": "Descanso {{time}}",
       "setLastTime": "La última vez {{value}}",
+      "setCarriedOne": "La serie {{first}} sigue",
+      "setCarriedPair": "Las series {{first}} y {{last}} siguen",
+      "setCarriedRange": "Las series {{first}} a {{last}} siguen",
       "setFieldWeight": "Peso",
       "setFieldReps": "Repeticiones",
       "setFieldTime": "Tiempo",
@@ -3678,6 +3761,10 @@
       "groupHeader": "{{name}} · Descanso de {{time}} tras cada ronda",
       "captionJoin": "{{last}} · {{rest}}",
       "keepGoing": "Continuar",
+      "pausedOnWatch": "Pausado en tu reloj",
+      "pausedOnWatchOffer": "Tu reloj se ha quedado en silencio. ¿Terminar el levantamiento en el momento en que se pausó?",
+      "finishPaused": "Terminar entrenamiento",
+      "resumePaused": "Reanudar en el teléfono",
       "untickedTitle": "¿Terminar con series sin hacer?",
       "untickedSet": "{{exercise}}, serie {{n}}",
       "untickedWarmUp": "{{exercise}}, calentamiento",
@@ -3692,7 +3779,8 @@
       "confirmSet": "Confirmar",
       "confirmSetCountdown": "Confirmar ({{seconds}})",
       "confirmSetCountdownAccessible_one": "Confirmar, se hace solo en {{count}} segundo",
-      "confirmSetCountdownAccessible_other": "Confirmar, se hace solo en {{count}} segundos"
+      "confirmSetCountdownAccessible_other": "Confirmar, se hace solo en {{count}} segundos",
+      "heartRateNotYet": "El reloj aún no ha enviado la frecuencia cardiaca"
     },
     "nowBar": {
       "setOf": "{{exercise}} · Serie {{n}} de {{total}}",
@@ -3707,22 +3795,67 @@
       "sets_many": "{{count}} series",
       "sets_other": "{{count}} series",
       "endSet": "Terminar serie",
+      "reopenSet": "Reabrir serie",
       "startSet": "Empezar serie"
     },
     "pairWithWatch": "Emparejar con una grabación del reloj",
-    "pairedWithWatch": "Emparejado con una grabación de este entrenamiento de otra fuente",
     "unpair": "Desemparejar",
     "pairFailed": "No se pudieron emparejar las grabaciones",
     "unpairFailed": "No se pudo desemparejar este entrenamiento",
     "watch": {
-      "connected": "Reloj conectado",
-      "waiting": "Esperando al reloj",
-      "notAnswering": "El reloj no responde",
       "undo": "Deshacer la última pulsación del reloj",
       "lockedTitle": "Mantener el reloj enlazado",
       "lockedMessage": "Permite dispositivos cercanos para que tu reloj llegue a Veloq con el teléfono bloqueado. Sin ello, el reloj sigue funcionando mientras Veloq está en pantalla.",
       "lockedAllow": "Permitir",
-      "lockedNotNow": "Ahora no"
+      "lockedNotNow": "Ahora no",
+      "sheet": {
+        "title": "Enlace del reloj",
+        "open": "Muestra el estado del enlace con el reloj",
+        "noWatch": "Sin reloj",
+        "heard": "Última señal",
+        "heardAgo": "hace {{elapsed}}",
+        "planLabel": "Plan",
+        "page": "Página del reloj Garmin",
+        "plan": {
+          "onWatch": "En el reloj",
+          "onItsWay": "En camino",
+          "notSent": "Sin enviar",
+          "noLift": "Aún sin entrenamiento"
+        },
+        "stage": {
+          "garminConnectMissing": "Garmin Connect no está instalado. Veloq llega al reloj a través de él.",
+          "garminConnectNotAnswering": "Garmin Connect no responde.",
+          "starting": "Buscando el reloj.",
+          "noWatch": "No hay reloj al alcance. Comprueba que esté encendido y cerca del teléfono.",
+          "fieldNotInstalled": "La pantalla de entrenamiento no está en el reloj.",
+          "fieldNotOpen": "Abre Fuerza en el reloj y ve a la pantalla de Veloq.",
+          "openNoLift": "La pantalla de entrenamiento está abierta. Empieza un entrenamiento para enviar el plan.",
+          "planOnItsWay": "El plan va camino del reloj.",
+          "planOnWatch": "El reloj tiene el plan.",
+          "watchGone": "El reloj se ha ido fuera de alcance."
+        },
+        "action": {
+          "sendPlanAgain": "Enviar el plan otra vez",
+          "tryAgain": "Reintentar",
+          "allowNearby": "Permitir dispositivos cercanos",
+          "howToAddScreens": "Añade las pantallas"
+        }
+      }
+    },
+    "editsParked": "intervals.icu rechazó la actualización: {{reason}}",
+    "pairExplain": "Pasan a ser una sola actividad. Se conservan tus series de este teléfono, junto con la grabación de {{source}}. Puedes separarlas más tarde.",
+    "pairConfirm": "Emparejar",
+    "pairedNote": "Grabada en este teléfono y por {{source}}. Las series son del teléfono. La frecuencia cardiaca es de {{source}}.",
+    "intervalsTwice": "intervals.icu tiene este entrenamiento dos veces. Veloq no elimina ninguna de las dos copias allí.",
+    "otherSource": "otra fuente",
+    "cannotUnpair": "Este par no se puede separar: la grabación que se unió no tiene un archivo propio que volver a guardar.",
+    "refusal": {
+      "notPhoneLift": "Este entrenamiento no se grabó en este teléfono, así que no se puede emparejar ni separar.",
+      "notPartner": "Estas dos grabaciones no se pueden emparejar.",
+      "notPaired": "Este entrenamiento no es un par.",
+      "noFile": "La grabación que se unió a este entrenamiento no tiene un archivo propio, así que no se puede separar.",
+      "notReady": "Veloq aún no está listo. Inténtalo de nuevo en un momento.",
+      "other": "Algo salió mal. No se cambió nada."
     }
   },
   "support": {
@@ -4032,13 +4165,15 @@
       "timeLeftDays_one": "aprox. {{count}} día restante",
       "timeLeftDays_many": "aprox. {{count}} de días restantes",
       "timeLeftDays_other": "aprox. {{count}} días restantes",
-      "limits": "Qué la limita",
+      "limits": "Límites",
       "share": "{{used}} de {{perDay}} solicitudes usadas hoy",
       "shareResets": "Se restablece {{time}}",
       "waitsBehind": "Espera a {{job}}",
       "runs": "Últimas ejecuciones",
       "runDuration": "Duró {{time}}",
-      "runUnderSecond": "Menos de un segundo"
+      "runUnderSecond": "Menos de un segundo",
+      "rebuildKept": "Biblioteca reconstruida, todo conservado",
+      "rebuildLost": "Biblioteca reconstruida, no se pudo leer: {{lost}}"
     },
     "errors": {
       "title": "Errores",
@@ -4105,12 +4240,12 @@
     "run": {
       "title": "Ejecución",
       "gone": "Esta ejecución ya no está en el historial.",
-      "why": "Por qué terminó",
-      "when": "Cuándo",
+      "why": "Motivo del final",
+      "when": "Momento",
       "started": "Inicio",
       "finished": "Fin",
       "duration": "Duración",
-      "counts": "Qué hizo",
+      "counts": "Trabajo realizado",
       "handled": "Asumidos",
       "added": "Añadidos",
       "changed": "Cambiados",
@@ -4178,10 +4313,20 @@
       }
     }
   },
+  "summaryCardPeriod": {
+    "hint": "Cambia el periodo"
+  },
   "summaryCardChange": {
     "window_one": "{{change}} en {{count}} día",
     "window_many": "{{change}} en {{count}} días",
     "window_other": "{{change}} en {{count}} días",
+    "period": {
+      "7d": "{{change}} en 1 semana",
+      "1m": "{{change}} en 1 mes",
+      "3m": "{{change}} en 3 meses",
+      "6m": "{{change}} en 6 meses",
+      "1y": "{{change}} en 1 año"
+    },
     "rule": "El cambio es el último valor de forma física del periodo menos el primero. Un punto marca cada día en que subió más de 1 punto respecto al día anterior.",
     "trend": {
       "improved": "mejora",
@@ -4300,8 +4445,12 @@
       "toneOpportunity": "Oportunidad",
       "toneNeutral": "Neutral",
       "lineChart": "{{metric}} de {{from}} a {{to}} en {{days}} días",
+      "plotLimits": "Gráfico de {{metric}} de {{low}} a {{high}}",
+      "periodButton": "{{period}}. Toca para cambiar el periodo",
       "twoLineChart": "{{first}} de {{firstFrom}} a {{firstTo}} y {{second}} de {{secondFrom}} a {{secondTo}} en {{days}} días",
       "formChart": "{{metric}} de {{from}} a {{to}} en {{days}} días, ahora {{zone}}",
+      "change": "{{metric}} {{change}} en {{days}}",
+      "changeIn": "{{metric}} {{words}}",
       "route": "Mapa de la ruta {{name}}",
       "setRecord": "Récord personal",
       "body": "Más entrenados: {{muscles}}",
@@ -4313,12 +4462,12 @@
     "locationWhenInUse": "Veloq usa tu ubicación para grabar actividades, mostrar dónde estás en el mapa y ordenar las rutas y secciones cercanas. Se queda en este teléfono salvo que subas una actividad.",
     "locationBackground": "Permite que Veloq grabe una actividad que inicias desde Siri, el Centro de control o un widget sin abrir antes la app.",
     "bluetooth": "Veloq usa Bluetooth para conectarse a sensores de frecuencia cardíaca, potencia y cadencia durante la grabación.",
-    "camera": "Veloq usa la cámara para escanear el código QR de una contraseña de aplicación de Nextcloud.",
+    "camera": "Veloq usa la cámara para leer un código QR: el de un ordenador que vinculas o el de una contraseña de aplicación de Nextcloud para una copia de seguridad WebDAV.",
     "microphone": "Veloq no graba sonido. La cámara solo se usa para escanear códigos QR.",
     "faceId": "Veloq pide Face ID antes de mostrar la clave de recuperación de tu copia de seguridad, vincular un dispositivo, dar más permisos a un dispositivo vinculado o exportar tu biblioteca sin cifrar. También pide Face ID para abrir Veloq si activas el bloqueo de la app.",
     "motion": "Veloq no lee datos de movimiento.",
     "localNetwork": "Veloq permite que un ordenador o navegador de la misma red encuentre este teléfono y se conecte a él para mostrar ahí tus actividades.",
-    "healthShare": "Veloq lee tus entrenamientos de Apple Salud, con sus rutas, frecuencia cardiaca, potencia, cadencia, velocidad y distancia, y los añade a tu biblioteca en este teléfono. Si activas Bienestar desde Apple Health, también lee cada día la frecuencia cardiaca en reposo, la VFC, el sueño y el peso corporal, y los muestra en este teléfono. Elige Todos los datos registrados para traer todo tu historial y no solo los últimos 30 días."
+    "healthShare": "Veloq lee tus entrenamientos de Apple Salud, con sus rutas, frecuencia cardiaca, potencia, cadencia, velocidad y distancia, y los añade a tu biblioteca en este teléfono. Si activas Bienestar desde Apple Health, también lee cada día la frecuencia cardiaca en reposo, la VFC, el sueño, el peso corporal y los pasos, y los muestra en este teléfono. Elige Todos los datos registrados para traer todo tu historial y no solo los últimos 30 días."
   },
   "permissionNotice": {
     "notificationsOff": "Las notificaciones están desactivadas para Veloq. Actívalas en Ajustes.",
@@ -4490,6 +4639,7 @@
     "renewTitle": "¿Renovar {{name}}?",
     "renewMessage": "Este navegador perdió su vínculo y se vincula de nuevo. Ocupa el lugar de {{name}} en tu lista y conserva su historial.",
     "renewMessageComputer": "Este ordenador perdió su vínculo y se vincula de nuevo. Ocupa el lugar de {{name}} en tu lista y conserva su historial.",
+    "linkAsNew": "Vincular como dispositivo nuevo",
     "confirm": "Vincular",
     "decline": "Rechazar",
     "expired": "El navegador no se conectó a tiempo. Genera un código nuevo en la página y vuelve a escanearlo.",
@@ -4507,8 +4657,10 @@
     "disconnectDevice": "Desconectar todo de {{name}}",
     "sheetTitle": "Dispositivos vinculados",
     "noChanges": "Todavía no hay cambios",
+    "removedTitle": "Eliminado",
+    "removedClear": "Borrar eliminados",
     "putBack": "Deshacer",
-    "putBackStatus": "Deshecho",
+    "putBackAt": "Deshecho {{when}}",
     "putBackDone": "Cambio deshecho",
     "putBackRefused": {
       "gone": "Este cambio ya no está en la lista",
@@ -4535,7 +4687,8 @@
     "watchScope": "Puede leer tu biblioteca. No puede cambiar nada.",
     "watchOwned": "El emparejamiento del reloj del teléfono es el dueño de este enlace. Para desemparejar el reloj, usa la app del reloj o los ajustes del sistema del teléfono.",
     "scopeRead": "Puede leer tu biblioteca.",
-    "scopeHealth": "Con el bienestar activado, también lee tu sueño, la variabilidad de la frecuencia cardiaca, la frecuencia cardiaca en reposo y tu peso desde Apple Health o Health Connect.",
+    "scopeHealth": "Con el bienestar activado, también lee tu sueño, la variabilidad de la frecuencia cardiaca, la frecuencia cardiaca en reposo, tu peso y tus pasos desde Apple Health.",
+    "scopeHealthAndroid": "Con el bienestar activado, también lee tu sueño, la variabilidad de la frecuencia cardiaca, la frecuencia cardiaca en reposo y tu peso desde Health Connect.",
     "scopeEdit": "Puede renombrar, excluir y cambiar ajustes y secciones.",
     "scopeImport": "Puede traer archivos de actividades.",
     "scopeDelete": "Puede quitar secciones, nombres de sección, etiquetas y entrenamientos de fuerza.",
@@ -4573,6 +4726,8 @@
     "wakeBody": "No ha podido actualizarse en un día.",
     "wakeChannelName": "Dispositivos vinculados",
     "wakeChannelDescription": "Un recordatorio para abrir Veloq cuando un dispositivo vinculado no ha podido actualizarse",
+    "noticeTitle": "{{name}} sigue vinculado a Veloq",
+    "noticeBody": "Lo vinculaste el {{date}}. Abre Veloq para ver lo que puede leer o para quitarlo.",
     "notifyAskTitle": "¿Permitir notificaciones?",
     "notifyAsk": "Un dispositivo vinculado puede pedir a este teléfono que muestre una notificación cuando no ha podido actualizarse en un día.",
     "notificationsOff": "Las notificaciones están desactivadas, así que un dispositivo vinculado no puede pedir a este teléfono que abra Veloq.",
@@ -4581,7 +4736,16 @@
     "onceDetail": "Vincular este ordenador solo para una sesión. Termina unos minutos después de cerrarse la conexión, o pasadas unas horas, y no guarda nada.",
     "localNetworkAskTitle": "¿Conectar en esta Wi-Fi?",
     "localNetworkAsk": "Un ordenador de esta Wi-Fi se conecta directamente a este teléfono. A continuación, tu iPhone preguntará si Veloq puede usar la red local.",
-    "localNetworkOff": "El acceso a la red local está desactivado para Veloq, así que los dispositivos vinculados se conectan mediante el servidor auxiliar. Actívalo en Ajustes."
+    "localNetworkOff": "El acceso a la red local está desactivado para Veloq, así que los dispositivos vinculados se conectan mediante el servidor auxiliar. Actívalo en Ajustes.",
+    "removedBy": {
+      "phone": "Eliminado en este teléfono",
+      "itself": "Eliminado por el ordenador",
+      "lapsed": "Caducado por falta de uso"
+    },
+    "removedNoChanges": "No hizo cambios",
+    "garminLapsedTitle": "Clave de Garmin no guardada",
+    "garminLapsedMessage": "El ordenador dejó de esperar antes de que lo permitieras, así que no se guardó nada. Envía la clave de nuevo desde el ordenador.",
+    "needsRelink": "Este teléfono perdió la clave con la que se crearon sus vínculos, así que se quitaron todos los ordenadores vinculados. Vincula cada uno de nuevo."
   },
   "connectPage": {
     "undo": {
@@ -4627,7 +4791,8 @@
       "lapsed": "Este vínculo no se usó durante 30 días, así que ha terminado. Escanea un código nuevo para vincular de nuevo.",
       "unreachable": "No se pudo llegar a tu teléfono desde aquí. Conecta ambos a la misma red Wi-Fi y escanea el código nuevo.",
       "phoneLocked": "Desbloquea tu teléfono y abre Veloq para hacer cambios",
-      "badId": "El teléfono no aceptó esa solicitud. Inténtalo de nuevo."
+      "badId": "El teléfono no aceptó esa solicitud. Inténtalo de nuevo.",
+      "phoneNoAnswer": "El teléfono no respondió a tiempo, así que no se guardó nada. Permítelo antes en el teléfono o pega la clave de nuevo."
     },
     "screens": {
       "fitness": "Forma física",
@@ -5044,12 +5209,10 @@
       "maxHr": "Frecuencia cardiaca máxima {{bpm}} ppm, de {{source}}",
       "maxHrSource": {
         "activityZones": "las zonas propias de esta actividad",
-        "athleteSet": "la cifra que indicaste",
         "sportSettings": "los ajustes del deporte",
         "file": "tus archivos de actividad",
         "default": "el valor por defecto",
-        "connector": "una fuente conectada",
-        "estimate": "la estimación de Veloq a partir de tu pulso más alto"
+        "connector": "una fuente conectada"
       },
       "provenance": {
         "intervals": "Sincronizada desde intervals.icu",
@@ -5057,7 +5220,25 @@
         "fileOnPhone": "Importada de un archivo en este teléfono",
         "phone": "Grabada en este teléfono",
         "healthConnect": "De Health Connect",
-        "appleHealth": "De Apple Health"
+        "appleHealth": "De Apple Health",
+        "partFrom": "{{part}} de {{source}}.",
+        "part": {
+          "track": "Mapa",
+          "series": "Gráficos",
+          "laps": "Vueltas",
+          "figures": "Carga",
+          "zones": "Zonas",
+          "strength": "Series",
+          "body": "Nombre y notas"
+        },
+        "from": {
+          "intervals": "intervals.icu",
+          "garmin": "Garmin",
+          "files": "un archivo importado",
+          "phone": "este teléfono",
+          "healthConnect": "Health Connect",
+          "appleHealth": "Apple Health"
+        }
       },
       "group": {
         "time": "Tiempo y distancia",
@@ -5117,6 +5298,8 @@
       "wellnessNotFetchedDetail": "Este rango nunca se solicitó, así que un gráfico vacío no significaría que no hay datos.",
       "wellnessLanes": "Bienestar",
       "hrv": "VFC",
+      "hrvSdnn": "VFC, método SDNN",
+      "hrvRmssd": "VFC, método RMSSD",
       "restingHr": "Frecuencia cardiaca en reposo",
       "sleep": "Sueño",
       "weight": "Peso",
@@ -5149,7 +5332,15 @@
       "started": "Inicio",
       "openActivityPage": "Abrir la página de la actividad",
       "close": "Cerrar",
-      "vsSamePointLastYear": "frente al mismo punto del año pasado"
+      "vsSamePointLastYear": "frente al mismo punto del año pasado",
+      "hrvSource": {
+        "intervals": "de intervals.icu",
+        "garmin": "de Garmin",
+        "files": "de archivos importados",
+        "phone": "de este teléfono",
+        "healthConnect": "de Health Connect",
+        "appleHealth": "de Apple Health"
+      }
     },
     "strength": {
       "heading": "Fuerza",
@@ -5186,6 +5377,7 @@
       "bodyFront": "Cuerpo, frente",
       "bodyBack": "Cuerpo, espalda",
       "changeExercise": "Cambiar ejercicio",
+      "recordedOnPhone": "Registrado en tu teléfono. Edita sus series allí.",
       "revertExercise": "Revertir",
       "pickExercise": "Buscar un ejercicio",
       "revertTitle": "¿Restaurar el ejercicio que registró el reloj?",
@@ -5246,8 +5438,7 @@
         },
         "held": {
           "current": "Al día",
-          "behind_one": "{{count}} mes pendiente",
-          "behind_other": "{{count}} meses pendientes",
+          "lagging": "Detrás de la copia más reciente",
           "running": "Copia en curso"
         },
         "startOnPhone": "Inicia, cambia y restaura las copias de seguridad en tu teléfono."
@@ -5312,7 +5503,7 @@
         "keyLabel": "Clave personal",
         "connect": "Conectar",
         "waiting": "Permítelo en tu teléfono.",
-        "disconnect": "Desconectar",
+        "remove": "Quitar Garmin",
         "connectedAs": "Conectado como {{account}}",
         "connected": "Conectado",
         "replaceKey": "Reemplazar clave",
@@ -5327,10 +5518,7 @@
           "noActivityAccess": "Garmin aceptó la clave, pero no le permite leer actividades, así que no se guardó.",
           "notKept": "El teléfono no pudo guardar la clave en su llavero.",
           "refused": "No se permitió en el teléfono, así que no se guardó nada."
-        },
-        "disconnectTitle": "¿Desconectar Garmin?",
-        "disconnectBody": "Esto quita la clave de Garmin del teléfono. Para conectar de nuevo, pega una clave nueva.",
-        "disconnectConfirm": "Desconectar"
+        }
       },
       "phoneOnly": {
         "sensors": {
@@ -5382,14 +5570,13 @@
       },
       "displayNote": "El tema, las unidades y el deporte principal se guardan en el teléfono. El idioma y el suavizado del bienestar se cambian en el teléfono.",
       "thresholds": {
-        "note": "Un valor que introduces se guarda en el teléfono y rige desde el día de al lado, hoy por defecto. Las actividades anteriores conservan el valor con el que se evaluaron, y se usa antes que el de intervals.icu o el de tus archivos de actividad.",
-        "invalid": "Introduce un número mayor que cero, o deja la celda en blanco para usar los archivos de actividad.",
-        "useFiles": "Usar otra fuente",
+        "note": "Los valores proceden de tus fuentes: intervals.icu, tus archivos de actividad y tus apps de salud. Se cambian allí, no aquí.",
         "otherSport": "Otro deporte",
         "profile": "Perfil",
         "sports": {
           "Ride": "Ciclismo",
-          "Run": "Running"
+          "Run": "Running",
+          "Swim": "Natación"
         },
         "fields": {
           "ftp": "FTP",
@@ -5400,7 +5587,6 @@
           "thresholdPace": "Ritmo umbral"
         },
         "source": {
-          "athlete": "Introducido aquí",
           "sportSettings": "Ajustes de deporte de intervals.icu",
           "profile": "Perfil de intervals.icu",
           "file": "Archivos de actividad",
@@ -5409,9 +5595,7 @@
           "healthConnect": "Health Connect",
           "appleHealth": "Apple Health",
           "default": "Valor por defecto de Veloq",
-          "athleteFrom": "Fijado aquí, desde {{day}}",
-          "wellness": "Días de bienestar",
-          "estimate": "Estimación de Veloq a partir de tus actividades"
+          "wellness": "Días de bienestar"
         },
         "zones": {
           "title": "Zonas de frecuencia cardiaca de {{sport}}",
@@ -5426,13 +5610,7 @@
           "percentOfPace": "{{percent}} del ritmo umbral",
           "openTop": "Sin límite superior",
           "name": "Zona {{n}}",
-          "note": "Un deporte cuyos ajustes de intervals.icu no tienen zonas muestra los límites por defecto.",
-          "editPower": "Límites superiores de las zonas de potencia, porcentaje del FTP",
-          "editPace": "Límites superiores de las zonas de ritmo, porcentaje del ritmo umbral",
-          "editHr": "Límites superiores de las zonas de frecuencia cardiaca, ppm",
-          "invalid": "Introduce el límite superior de cada zona, mayor que cero y que el anterior, separado por comas, o deja la celda vacía para usar los ajustes del deporte o los predeterminados.",
-          "clear": "Usar ajustes del deporte o predeterminados",
-          "ownFirst": "Los límites que introduces aquí se usan antes que los ajustes del deporte y los predeterminados, y los tiempos en zona de las actividades que calcula Veloq los siguen."
+          "note": "Un deporte cuyos ajustes de intervals.icu no tienen zonas muestra los límites por defecto."
         },
         "history": {
           "title": "A lo largo del tiempo",
@@ -5450,9 +5628,7 @@
           "activity": "Actividad",
           "open": "Abrir actividad"
         },
-        "holdsFrom": "Rige desde",
-        "invalidPace": "Introduce minutos y segundos, como 4:30",
-        "invalidDay": "Introduce un día como AAAA-MM-DD"
+        "otherSources": "Otras fuentes"
       },
       "saveLibraryLink": "Guardar la biblioteca en este ordenador",
       "preferences": {
@@ -6116,6 +6292,7 @@
       "classNotActivity": "Archivos sin actividad",
       "classUnsupported": "Otros archivos",
       "classUnreadable": "No se pudieron leer",
+      "copies": "Copias dentro de esta colección",
       "headline": "Actividades nuevas: {{count}}, del {{from}} al {{to}}, {{distance}} {{unit}}, {{time}}",
       "headlineNone": "Ninguna actividad nueva",
       "previewLoading": "Leyendo lo que encontró el teléfono",
@@ -6137,12 +6314,13 @@
       "stopped": "Importación detenida por el teléfono",
       "stoppedUnreadable": "Importación detenida: el teléfono no pudo leer los archivos",
       "stoppedUnstorable": "Importación detenida: el teléfono no pudo guardar las actividades",
+      "stoppedStorage": "Importación detenida: el teléfono se ha quedado sin almacenamiento",
       "failed": "La importación falló",
       "cancel": "Cancelar",
       "stored": "Guardadas",
       "alreadyStored": "Ya en la biblioteca",
       "failedCount": "Fallidas",
-      "refusedType": "Solo se pueden importar archivos .zip, .gz, .fit, .gpx y .tcx.",
+      "refusedType": "Solo se pueden importar archivos FIT, GPX y TCX, y archivos comprimidos que los contengan.",
       "sealed": "Una copia de seguridad de Veloq restaura toda la biblioteca, así que se abre en el teléfono, en Copia de seguridad y restauración.",
       "dropTitle": "Suelta para importar",
       "dropFiles_one": "{{count}} archivo",
@@ -6220,7 +6398,10 @@
         "unmatchedNames": "Ningún ejercicio coincide con: {{names}}. Importa este archivo en el teléfono para elegirlos."
       },
       "wellnessDays": "Días de bienestar: {{count}}",
-      "wellnessDaysAdded": "Días de bienestar añadidos: {{count}}"
+      "wellnessDaysAdded": "Días de bienestar añadidos: {{count}}",
+      "wellnessNotStored": "Días de bienestar no guardados: {{count}}. Importa el archivo de nuevo para añadirlos.",
+      "wellnessUnread": "Algunos archivos de bienestar no se pudieron leer hasta el final, así que pueden faltar días. Importa el archivo de nuevo para leerlos.",
+      "fillsInOnly": "Un archivo solo completa las partes que aporta. El resto de cada actividad queda como lo tiene la biblioteca."
     },
     "export": {
       "title": "Exportar la biblioteca",
@@ -6345,7 +6526,7 @@
         "confirmRemove": "¿Quitar {{name}} de tu plan?",
         "confirmRemoveBody": "La línea se quita de la semana. La actividad registrada a partir de ella permanece en la biblioteca.",
         "cancel": "Cancelar",
-        "text": "Qué hacer",
+        "text": "Siguiente paso",
         "sport": "Deporte",
         "add": "Añadir una línea",
         "added": "Línea añadida",
@@ -6512,10 +6693,13 @@
         "imported": "Importado",
         "unknown": "Desconocido",
         "removed": "Eliminado",
-        "needsAccess": "Necesita acceso en este teléfono"
+        "needsAccess": "Necesita acceso en este teléfono",
+        "notConnected": "No conectado"
       },
       "close": "Cerrar",
-      "signInOnPhone": "Iniciar y cerrar sesión en intervals.icu se hace en el teléfono.",
+      "signInOnPhone": "Iniciar y cerrar sesión, y quitar intervals.icu, se hace en el teléfono.",
+      "healthOnPhone": "Actívalo o desactívalo, y cambia su acceso, en el teléfono.",
+      "wellnessOrderOnPhone": "Qué fuente de bienestar va primero se configura en Ajustes en el teléfono.",
       "importMore": "Importar más archivos",
       "openRecordings": "Abrir grabaciones"
     },
@@ -6695,7 +6879,7 @@
       "openInActivities": "Abrir en Actividades",
       "noActivities": "No hay actividades en este intervalo.",
       "noneSet": "Este deporte no tiene zonas definidas.",
-      "noneSetDetail": "Define sus umbrales para ver el tiempo en cada zona.",
+      "noneSetDetail": "Las zonas necesitan un umbral de sus fuentes para ver el tiempo en cada zona.",
       "thresholds": "Abrir los ajustes de umbrales"
     },
     "volume": {
@@ -8370,19 +8554,24 @@
     "title": "Importar archivos de actividad",
     "intro": "Pon una colección de archivos de actividad en este teléfono. Los archivos que ya están en tu biblioteca se omiten.",
     "chooseFiles": "Elegir archivos",
-    "chooseArchive": "Elegir un archivo comprimido",
     "chooseFolder": "Elegir una carpeta",
     "importAgain": "Importar de nuevo desde {{name}}",
     "folderGone": "{{name}} no está disponible. Elígela de nuevo para importar desde ella.",
     "cancel": "Cancelar importación",
     "storedOfSeen": "{{stored}} de {{seen}} guardados",
     "alreadyStored": "Ya en la biblioteca",
+    "copies": "Copias dentro de esta colección",
     "recordPlaced": "Entradas del registro restauradas",
     "current": "Procesando",
     "failedHeading": "Archivos con error ({{failed}})",
     "refused": "Hay otra importación en curso. Inténtalo de nuevo cuando termine.",
-    "unreadable": "No se pudo leer la colección: {{reason}}",
+    "haltUnreadable": "No se pudo leer la colección.",
+    "haltChanged": "La colección cambió después del análisis, así que la importación se detuvo.",
+    "haltEndedTwice": "La app se cerró dos veces antes de leer un archivo, así que la importación se detuvo.",
+    "haltEndedUnexpectedly": "La importación terminó de forma inesperada.",
+    "haltNoScan": "Ninguna importación analizada coincide con esta. Analiza la colección de nuevo.",
     "unstorable": "Tu biblioteca no está lista. Inicia sesión e inténtalo de nuevo.",
+    "haltStorage": "El teléfono se ha quedado sin almacenamiento. Libera espacio e inténtalo de nuevo.",
     "doneTitle": "Importación terminada",
     "stoppedTitle": "Importación detenida",
     "channelName": "Importaciones",
@@ -8404,6 +8593,7 @@
     "classNew": "Nuevas",
     "classEnhances": "Coincide con una salida que ya tienes y completa lo que le falta",
     "classUnsupported": "No leídos",
+    "classNotActivity": "Archivos sin actividad",
     "range": "{{first}} a {{last}}",
     "importAction": "Importar",
     "discard": "Descartar",
@@ -8420,12 +8610,34 @@
     "wellnessDays_one": "Bienestar de {{count}} día",
     "wellnessDays_other": "Bienestar de {{count}} días",
     "resultWellnessDays_one": "Bienestar añadido de {{count}} día",
-    "resultWellnessDays_other": "Bienestar añadido de {{count}} días"
+    "resultWellnessDays_other": "Bienestar añadido de {{count}} días",
+    "resultWellnessNotStored": "Días de bienestar no guardados: {{count}}. Importa el archivo de nuevo para añadirlos.",
+    "resultWellnessUnread": "Algunos archivos de bienestar no se pudieron leer hasta el final, así que pueden faltar días. Importa el archivo de nuevo para leerlos.",
+    "wellnessAgain": "Importar de nuevo",
+    "guideTitle": "Obtén todo tu historial",
+    "guideIntro": "Una exportación de la cuenta trae todas las actividades y los días de bienestar en un solo archivo. Abre un tipo para ver cómo obtenerlo.",
+    "guideActivitiesTitle": "Una hoja de cálculo de actividades con archivos",
+    "guideActivitiesSteps": "Solicita una copia de tus datos desde la configuración o la página de privacidad de la cuenta. La exportación incluye una hoja de cálculo de actividades y una carpeta con los archivos de actividades.",
+    "guideDeviceTitle": "Una exportación de la cuenta del dispositivo",
+    "guideDeviceSteps": "Solicita la exportación de tus datos desde la página de privacidad o de gestión de datos de la cuenta. Incluye actividades y datos de bienestar diarios, como pasos, sueño y frecuencia cardíaca en reposo.",
+    "guideZip": "Llega como un correo electrónico con un zip. Guarda el zip en este teléfono y luego elígelo aquí. Se pueden elegir varios zips a la vez.",
+    "refusedByRestore": "Se está restaurando un registro. Inténtalo de nuevo cuando termine."
+  },
+  "importReasons": {
+    "notActivity": "No es un archivo de actividad, como un recorrido o un entrenamiento",
+    "route": "Una ruta planificada, no una actividad registrada",
+    "changedSinceScan": "El archivo cambió después de leerse",
+    "leftOut": "Leer este archivo cerró la app dos veces, así que se omitió",
+    "unreadable": "No se pudo leer el archivo",
+    "didNotDecode": "El archivo está dañado o en un formato que Veloq no lee",
+    "notStored": "No se pudo guardar la actividad",
+    "encrypted": "El archivo comprimido tiene contraseña y Veloq no lee contraseñas",
+    "tooLarge": "El archivo es más grande de lo que Veloq lee",
+    "unsupportedFormat": "El archivo comprimido guarda este archivo de una forma que Veloq no lee"
   },
   "filesSource": {
     "authLabel": "Solo archivos",
-    "linkBrowserButton": "Vincular un navegador",
-    "caption": "No hace falta cuenta."
+    "linkBrowserButton": "Vincular un navegador"
   },
   "layout": {
     "editTitle": "Editar esta pantalla",
@@ -8490,19 +8702,43 @@
     "stateLastAnswered": "{{state}} · última respuesta {{when}}",
     "linkIntervalsTitle": "intervals.icu no sincroniza actividades de Garmin",
     "linkIntervalsBody": "Las actividades nuevas de Garmin llegan a Veloq a través de intervals.icu solo mientras lo sincroniza. Activa Garmin en sus conexiones para que lleguen.",
+    "overlapTitle": "{{first}} y {{second}} pueden listar las mismas actividades",
+    "overlapBody": "Tienen actividades en los mismos días, pero casi ninguna coincide, así que cada actividad puede aparecer dos veces. Al quitar una fuente deja de añadir actividades; lo que trajo se queda.",
     "useOAuth": "Usar OAuth en su lugar",
     "useApiKey": "Usar una clave de API en su lugar",
     "remove": "Quitar esta fuente",
     "removeTitle": "¿Quitar {{name}}?",
-    "removeMessage": "Cada salida y cada dato que trajo se queda en la biblioteca. Deja de añadir nuevos.",
+    "removeMessage": "Cada actividad y cifra que aportó se queda en la biblioteca y sigue contando en tus secciones, récords y mapa de calor.",
+    "removeStops": "Esto se detiene: {{things}}.",
+    "removeHiddenPlanned_one": "{{count}} entrenamiento planificado queda oculto hasta que vuelvas a añadir intervals.icu",
+    "removeHiddenPlanned_other": "{{count}} entrenamientos planificados quedan ocultos hasta que vuelvas a añadir intervals.icu",
+    "removeWaitingUploads_one": "{{count}} grabación pendiente de subir se rechaza",
+    "removeWaitingUploads_other": "{{count}} grabaciones pendientes de subir se rechazan",
+    "stops": {
+      "calendar": "entrenamientos planificados",
+      "search": "búsqueda",
+      "writeBack": "subidas",
+      "remotePush": "alertas con Veloq cerrado",
+      "localNotify": "alertas",
+      "selfReport": "cómo te sentiste",
+      "activityExtras": "clima y otras cifras de la actividad"
+    },
+    "removeEndsAccess": "Esto termina el acceso de Veloq en intervals.icu. Otros teléfonos que usen esta cuenta de intervals.icu también pierden el acceso y sus notificaciones.",
+    "removeAccessNotEnded": "No se terminó el acceso de Veloq en intervals.icu. Puedes quitarlo en los ajustes de intervals.icu.",
     "removeShared_one": "{{count}} actividad también está en {{name}}",
     "removeShared_other": "{{count}} actividades también están en {{name}}",
     "removeOnlyHere_one": "{{count}} actividad no está en ninguna otra fuente y se queda en este teléfono",
     "removeOnlyHere_other": "{{count}} actividades no están en ninguna otra fuente y se quedan en este teléfono",
     "removeProfile": "Solo se eliminan los datos de perfil y los umbrales que aportó",
     "needsAccess": "Necesita acceso en este teléfono",
+    "keyNeededLine": "{{state}}. Añádela de nuevo para seguir sincronizando",
+    "accessNeededLine": "{{state}}. Vuelve a permitir el acceso para seguir sincronizando",
+    "removedKeeps": "Eliminada. Sus actividades se conservan",
+    "accessRefused": "No se concedió el acceso. Permite Veloq en los ajustes del teléfono para seguir sincronizando",
     "notOnThisPhone": "No se puede leer en este teléfono",
     "allowAccess": "Permitir acceso",
+    "historyLimit": "Health Connect comparte con Veloq los últimos 30 días. Permite el acceso a datos anteriores para traer el resto.",
+    "healthDeleteRemoves": "Al borrar un entrenamiento de la app de salud, se quita de Veloq, salvo que le hayas añadido algo.",
     "healthBackupTitle": "¿Hacer copia de los datos de {{name}}?",
     "healthBackupMessage": "Las copias selladas de tus datos de {{name}} van al almacenamiento de copias de seguridad que elegiste. Allí no se puede leer nada sin tu clave de copia de seguridad.",
     "healthBackupAccept": "Permitir",
@@ -8514,18 +8750,39 @@
       "appleHealth": "Actividades y bienestar de Apple Health en este teléfono"
     },
     "wellnessTitle": "Bienestar desde Apple Health",
-    "wellnessDescription": "Lee la frecuencia cardiaca en reposo, la VFC, el sueño y el peso corporal en tus días de bienestar.",
+    "wellnessDescription": "Lee la frecuencia cardiaca en reposo, la VFC, el sueño, el peso corporal y los pasos en tus días de bienestar.",
     "wellnessOrder": {
-      "title": "Orden del bienestar",
-      "rule": "Si dos conectores dan la misma cifra para un día, gana el que está más arriba.",
+      "title": "Orden de las fuentes",
+      "rule": "Cuando dos fuentes dan la misma cifra, se usa la que está más arriba. Esto cubre el bienestar diario y tus umbrales. Esto también cambia los días pasados. No se borra nada y puedes volver a cambiarlo.",
       "saving": "Actualizando todos los días de bienestar…",
       "failed": "No se pudo guardar el orden. Se muestra el orden guardado.",
-      "moveUp": "Subir",
-      "moveDown": "Bajar",
       "moveUpNamed": "Subir {{name}}",
       "moveDownNamed": "Bajar {{name}}",
-      "only": "Tomar el bienestar solo de este conector",
-      "intervalsPullsGarmin": "intervals.icu también recibe estos datos de Garmin. Su copia se muestra primero, y tu clave de Garmin completa los días que le falten."
+      "useFrom": "Usar bienestar de",
+      "all": "Todas las fuentes, en este orden",
+      "intervalsPullsGarmin": "intervals.icu también recibe estas cifras de Garmin, así que ambas fuentes pueden mostrar la misma cifra."
+    },
+    "addBrings": {
+      "calendar": "Trae tu calendario de entrenamiento.",
+      "push": "Avisa a este teléfono cuando llega una actividad nueva."
+    },
+    "addEffect": {
+      "intervals": "Aporta carga, forma física, fatiga y estado de forma, que sin ella quedan en blanco. Se usan sus zonas donde las tiene."
+    },
+    "accountLine": "{{account}} · {{line}}",
+    "whatItBrings": "Lo que aporta: {{things}}.",
+    "brings": {
+      "activities": "actividades",
+      "wellness": "bienestar",
+      "fitness": "forma física y forma",
+      "calendar": "el calendario de entrenamiento",
+      "profile": "perfil y zonas"
+    },
+    "updates": "Se actualiza {{when}}.",
+    "updateWhen": {
+      "push": "cuando se envía un cambio a Veloq",
+      "open": "cuando se abre Veloq",
+      "pull": "cuando Veloq la consulta, al abrir, al actualizar y en segundo plano"
     }
   },
   "strengthImport": {
@@ -8584,7 +8841,7 @@
     "needsPosition": "Permite tu ubicación para filtrar por distancia",
     "faster": "Más rápido",
     "slower": "Más lento",
-    "trendNote": "Los últimos 3 pasos frente a los 3 anteriores",
+    "trendNote": "Los últimos 3 pasos frente a los 3 anteriores, ninguno de más de unos dos años antes del último",
     "length": "Longitud",
     "usualTime": "Tiempo habitual",
     "months": "Meses",
@@ -8629,6 +8886,88 @@
     "fillAdd": "Añadir",
     "fillFrom": "Líneas del {{from}} al {{to}}",
     "fillFromActivities": "Actividades del {{from}} al {{to}}, porque esa semana no tenía lista",
-    "fillEmpty": "No hay nada que añadir de esa semana"
+    "fillEmpty": "No hay nada que añadir de esa semana",
+    "notSaved": "No se pudo cambiar el plan semanal: {{reason}}"
+  },
+  "garminWatch": {
+    "title": "Reloj Garmin",
+    "reading": "Leyendo el reloj",
+    "noGarminConnect": "Garmin Connect no está instalado",
+    "noGarminConnectHint": "Veloq habla con el reloj a través de Garmin Connect. Instálalo, empareja el reloj allí y vuelve.",
+    "garminConnectNotAnswering": "Garmin Connect no responde",
+    "needsUpdate": "Garmin Connect necesita una actualización para que Veloq hable con el reloj. Actualízalo y vuelve.",
+    "serviceFailed": "El servicio de Garmin Connect no pudo iniciarse. Abre Garmin Connect una vez e inténtalo de nuevo.",
+    "installedVersion": "Instalado, versión {{version}}",
+    "linkTitle": "Reloj",
+    "noWatch": "Ningún reloj al alcance",
+    "fieldsTitle": "Pantallas de fuerza",
+    "field": {
+      "lift": "Entrenamiento"
+    },
+    "installed": "Instalado",
+    "notInstalled": "No instalado",
+    "unknown": "Vincula el reloj para comprobarlo",
+    "openStore": "Obtener",
+    "notInStore": "Esta pantalla aún no está en la tienda",
+    "stepsTitle": "Añade las pantallas a Fuerza",
+    "steps": {
+      "one": "En el reloj, abre la actividad Fuerza y sus ajustes.",
+      "two": "Elige Pantallas de datos y añade una pantalla.",
+      "three": "Pon en ella un campo del entrenamiento de Veloq.",
+      "four": "Empieza un entrenamiento en Veloq. El reloj lo sigue."
+    },
+    "test": {
+      "send": "Enviar una prueba al reloj",
+      "answered": "El campo respondió en {{ms}} ms.",
+      "answeredVersion": "El campo respondió en {{ms}} ms, versión {{version}}.",
+      "silent": "El campo no responde. Abre Fuerza en el reloj, ve a la pantalla de Veloq y vuelve a intentarlo.",
+      "failed": "El reloj no respondió. Inicia la actividad Fuerza en él e inténtalo de nuevo.",
+      "noWatch": "No hay ningún reloj vinculado.",
+      "unavailable": "Garmin Connect no responde."
+    },
+    "plan": "Plan",
+    "planOnWatch": "En el reloj",
+    "planNotOnWatch": "Aún no está en el reloj",
+    "lastHeard": "Última señal",
+    "neverHeard": "Aún sin señal",
+    "testTitle": "Prueba",
+    "stage": {
+      "garminConnectMissing": "Garmin Connect no está instalado",
+      "garminConnectNotAnswering": "Garmin Connect no responde",
+      "starting": "Iniciando la conexión",
+      "noWatch": "No hay reloj al alcance",
+      "fieldNotInstalled": "La pantalla Entrenamiento no está en el reloj",
+      "fieldNotOpen": "La pantalla Entrenamiento no está abierta",
+      "openNoLift": "Abierta, sin entrenamiento iniciado",
+      "planOnItsWay": "El plan está en camino",
+      "planOnWatch": "El plan está en el reloj",
+      "watchGone": "El reloj se ha salido del alcance"
+    },
+    "action": {
+      "sendPlanAgain": "Enviar el plan de nuevo",
+      "tryAgain": "Intentar de nuevo",
+      "nearby": "Permitir dispositivos cercanos"
+    },
+    "historyTitle": "Actividad reciente",
+    "historyEmpty": "Nada todavía",
+    "history": {
+      "state": "Conexión: {{state}}",
+      "send": "Envío: {{result}}",
+      "heard": "Señal: {{kind}}",
+      "unknown": "desconocido",
+      "states": {
+        "unavailable": "no disponible",
+        "stopped": "detenida",
+        "starting": "iniciando",
+        "noWatch": "sin reloj",
+        "connected": "conectada"
+      },
+      "results": {
+        "sent": "enviado",
+        "failed": "fallido",
+        "noWatch": "sin reloj",
+        "unavailable": "no disponible"
+      }
+    }
   }
 }

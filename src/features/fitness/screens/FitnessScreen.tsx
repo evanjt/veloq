@@ -1,4 +1,5 @@
-import { FitnessSourceChangeNotice } from '../components/FitnessSourceChangeNotice';
+import { FitnessSourceNote } from '../components/FitnessSourceNote';
+import { useHasFitnessSource } from '../hooks/useHasFitnessSource';
 import { useTabFirstFrame } from '@/shared/debug/tabSwitchTiming';
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -224,6 +225,7 @@ function FitnessScreenContent() {
   useScrollToTopOnReselect('/fitness', frontPageRef);
 
   const hasWellnessSource = useHasWellnessSource();
+  const hasFitnessSource = useHasFitnessSource();
 
   // Gather all screen data via consolidated hook (wellness, load dots, zones, curves, bests)
   const {
@@ -232,11 +234,6 @@ function FitnessScreenContent() {
     wellnessCoverage,
     wellnessHeld,
     loadDots,
-    countedImports,
-    veloqScoredRides,
-    servedRides,
-    uncountedImports,
-    figuresWithheld,
     powerZones,
     hrZones,
     periodCoverage,
@@ -256,7 +253,6 @@ function FitnessScreenContent() {
     error,
     refetch,
     hasNewBestEfforts,
-    fitnessSourceChange,
   } = useFitnessScreenData({ timeRange, sportMode, place });
 
   // Until the athlete picks a sport, it follows what the library is mostly
@@ -284,12 +280,15 @@ function FitnessScreenContent() {
     void openLayoutSheet({
       screen: 'fitness',
       title: t('layout.editTitle'),
-      blocks: editableFitnessBlocks(blocks, { wellness: hasWellnessSource }),
+      blocks: editableFitnessBlocks(blocks, {
+        wellness: hasWellnessSource,
+        fitness: hasFitnessSource,
+      }),
       labels: layoutBlockLabels('fitness', t),
     }).then((changed) => {
       if (changed) retryRead();
     });
-  }, [blocks, hasWellnessSource, t, retryRead]);
+  }, [blocks, hasWellnessSource, hasFitnessSource, t, retryRead]);
   const hiddenBlocks = hiddenFitnessBlocks(blocks);
   const calendarShown = fitnessBlocksOnPage(blocks, 'calendar');
   const calendarPartial = useCalendarPartlyDownloaded(training, {
@@ -432,11 +431,6 @@ function FitnessScreenContent() {
             wellness={wellness ?? NO_WELLNESS}
             timeRange={timeRange}
             wellnessCoverage={wellnessCoverage}
-            countedImports={countedImports}
-            uncountedImports={uncountedImports}
-            veloqScoredRides={veloqScoredRides}
-            servedRides={servedRides}
-            figuresWithheld={figuresWithheld}
             eftpChanges={eftpChanges}
             selectedDate={selectedDate}
             sharedSelectedIdx={sharedSelectedIdx}
@@ -491,10 +485,11 @@ function FitnessScreenContent() {
     <StagedPage last={WELLNESS_STAGE}>
       {(stage) => (
         <>
-          <FitnessSourceChangeNotice change={fitnessSourceChange} />
-          {fitnessBlocksOnPage(blocks, 'fitness', { wellness: hasWellnessSource }).map((id) =>
-            fitnessCards[id as keyof typeof fitnessCards](stage)
-          )}
+          {hasFitnessSource ? null : <FitnessSourceNote />}
+          {fitnessBlocksOnPage(blocks, 'fitness', {
+            wellness: hasWellnessSource,
+            fitness: hasFitnessSource,
+          }).map((id) => fitnessCards[id as keyof typeof fitnessCards](stage))}
           {hiddenFooter}
         </>
       )}
@@ -507,46 +502,46 @@ function FitnessScreenContent() {
     'plan' | 'week' | 'calendar' | 'season',
     (stage: number) => React.ReactNode
   > = {
-      plan: (stage) =>
-        stage >= WEEK_STAGE ? (
-          <View key="plan" style={styles.frame}>
-            <Card variant="flat">
-              <WeekPlanCard today={formatLocalDate(new Date())} activities={loadDots} />
-            </Card>
-          </View>
-        ) : null,
-      week: (stage) =>
-        stage >= WEEK_STAGE ? (
-          <View
-            key="week"
-            onLayout={(event) => reveals.calendar.onAnchorLayout('week', event)}
-            style={styles.frame}
-          >
-            <Card variant="flat">
-              <WeeklySummary training={training} />
-            </Card>
-          </View>
-        ) : null,
-      calendar: () => (
+    plan: (stage) =>
+      stage >= WEEK_STAGE ? (
+        <View key="plan" style={styles.frame}>
+          <Card variant="flat">
+            <WeekPlanCard today={formatLocalDate(new Date())} activities={loadDots} />
+          </Card>
+        </View>
+      ) : null,
+    week: (stage) =>
+      stage >= WEEK_STAGE ? (
         <View
-          key="calendar"
-          onLayout={(event) => reveals.calendar.onAnchorLayout('calendar', event)}
+          key="week"
+          onLayout={(event) => reveals.calendar.onAnchorLayout('week', event)}
           style={styles.frame}
         >
           <Card variant="flat">
-            <ActivityHeatmap training={training} selectedDate={selectedDate} />
+            <WeeklySummary training={training} />
           </Card>
         </View>
-      ),
-      season: (stage) =>
-        stage >= YEAR_STAGE ? (
-          <View key="season" style={styles.frame}>
-            <Card variant="flat">
-              <SeasonComparison training={training} height={chartHeight.detail} />
-            </Card>
-          </View>
-        ) : null,
-    };
+      ) : null,
+    calendar: () => (
+      <View
+        key="calendar"
+        onLayout={(event) => reveals.calendar.onAnchorLayout('calendar', event)}
+        style={styles.frame}
+      >
+        <Card variant="flat">
+          <ActivityHeatmap training={training} selectedDate={selectedDate} />
+        </Card>
+      </View>
+    ),
+    season: (stage) =>
+      stage >= YEAR_STAGE ? (
+        <View key="season" style={styles.frame}>
+          <Card variant="flat">
+            <SeasonComparison training={training} height={chartHeight.detail} />
+          </Card>
+        </View>
+      ) : null,
+  };
   const calendarPage = page(
     'calendar',
     true,

@@ -393,3 +393,33 @@ fn one_judgement_reads_each_climbing_familys_rows_once_for_all_periods() {
     // One read for the Ride family and one for Run.
     assert_eq!(crate::persistence::screens::climb_row_reads(), 2);
 }
+
+/// Scenario: a write nested inside another write panics and the thread
+/// carries on, then a write on a fresh connection runs on the same thread.
+///
+/// Expected behaviour: the later write commits and leaves its connection in
+/// autocommit, as if the panic had never happened.
+#[test]
+fn a_panic_in_a_nested_write_does_not_break_the_next_write_on_the_thread() {
+    let first = rusqlite::Connection::open_in_memory().unwrap();
+    first.execute_batch("CREATE TABLE t (v INTEGER)").unwrap();
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = in_connection_write_txn(&first, |conn| {
+            in_connection_write_txn(conn, |_| -> rusqlite::Result<()> {
+                panic!("a write failed");
+            })
+        });
+    }));
+    assert!(panicked.is_err());
+
+    // The panic left the thread's savepoint count raised, and `first` stays
+    // inside its transaction, as a connection a recovered pool thread dropped.
+    let second = rusqlite::Connection::open_in_memory().unwrap();
+    second.execute_batch("CREATE TABLE t (v INTEGER)").unwrap();
+    let stored = in_connection_write_txn(&second, |conn| {
+        conn.execute("INSERT INTO t (v) VALUES (1)", [])
+    });
+
+    assert_eq!(stored, Ok(1));
+    assert!(second.is_autocommit());
+}

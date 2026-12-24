@@ -1,5 +1,6 @@
 import { remote } from 'veloqrs';
 
+import { runSettingCommand } from '@/shared/storage/settingsStorage';
 import { requestDeviceApproval } from '../deviceApproval';
 
 /** Whether `next` holds a right `held` does not. Read is always held. Narrowing and no change are not widening. */
@@ -17,6 +18,5 @@ export async function changeLinkedDeviceScope(
   next: string[]
 ): Promise<boolean> {
   if (addsRight(held, next) && (await requestDeviceApproval('widenScope')) === null) return false;
-  remote.setLinkedDeviceScope(id, next);
-  return true;
+  return runSettingCommand(() => remote.setLinkedDeviceScope(id, next));
 }

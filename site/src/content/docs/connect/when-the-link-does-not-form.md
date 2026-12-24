@@ -50,7 +50,8 @@ On an iPhone a wake that is not delivered shows a notification to tap instead.
 Veloq uses no server to carry your data. The devices meet through a helper that introduces them, then talk directly. If no direct path forms, the link does not work, and there is no fallback relay.
 
 - Put both on the same Wi-Fi first. The page's own advice when it cannot reach the phone is the same.
-- Under **{{label remoteLink.title}}**, **{{label remoteLink.advancedTitle}}**, check that **{{label remoteLink.directTitle}}** is on. It is by default. The phone shows its address there, with **{{label remoteLink.directAddressCopy}}**.
+- Under **{{label remoteLink.title}}**, **{{label remoteLink.advancedTitle}}**, check that **{{label remoteLink.directTitle}}** is on. It is by default. The phone shows every address it answers on there, each with its own **{{label remoteLink.directAddressCopy}}**.
+- Over a VPN the phone has more than one address, and the computer can reach only some of them. When the page says the phone did not answer, it offers a box for an address: type one the phone shows, and the page dials it at once. The `veloq` command takes the same address with `--phone ADDR:PORT`.
 - A work or guest network that isolates devices from each other blocks a direct path.
 - Reaching a home computer from a phone on mobile data has not been measured, so Veloq does not promise it.
 

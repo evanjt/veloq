@@ -136,6 +136,43 @@ pub(crate) fn overlay_metrics(
     Ok(())
 }
 
+/// A corrected activity whose shown climb is the one its device recorded, with
+/// the figure intervals.icu sent beside it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct ReplacedClimb {
+    /// The climb shown, `None` when the device recorded no elevation.
+    /// Unit: metre.
+    pub shown: Option<f64>,
+    /// The climb intervals.icu sent, `None` when it sent none.
+    /// Unit: metre.
+    pub sent: Option<f64>,
+}
+
+/// The climb of `id` when a recorded total stands in for the one sent, `None`
+/// for an activity with no correction or whose recorded total is not settled.
+///
+/// # Errors
+///
+/// A read of the library that failed.
+pub fn replaced(conn: &Connection, id: &str) -> SqlResult<Option<ReplacedClimb>> {
+    conn.prepare_cached(
+        "SELECT c.gain, json_extract(b.raw, '$.intervals_elevation_gain')
+           FROM recorded_climbs c
+           JOIN activity_bodies b ON b.activity_id = c.activity_id
+          WHERE c.activity_id = ?1
+            AND CASE WHEN json_valid(b.raw)
+                     THEN json_extract(b.raw, '$.use_elevation_correction') END = 1",
+    )?
+    .query_row(params![id], |r| {
+        Ok(ReplacedClimb {
+            shown: r.get(0)?,
+            sent: r.get(1)?,
+        })
+    })
+    .optional()
+}
+
 impl super::PersistentEngine {
     /// Hold in memory the metrics rows of `ids` that have just been settled.
     pub(crate) fn reload_recorded_climbs(&mut self, ids: &[String]) {

@@ -1,11 +1,14 @@
-//! Scenario: a first sync on an empty library, against an athlete with one
-//! activity in the window, a profile that carries no sport settings and no
-//! stored wellness.
+//! Scenario: a routine sync on a library a 0.4.1 install left, against an
+//! athlete whose server holds every ride the library holds and no other, a
+//! profile that carries no sport settings and no stored wellness.
 //!
 //! Expected behaviour: every endpoint the run reaches is asked exactly as
-//! often as below, and the run ends idle with every step done and no error.
-//! The counts are the run as it stands, so a change to how the sync reaches
-//! its source that moves any of them shows here.
+//! often as below, and the run asks nothing else, no streams among it. The
+//! counts are the run as it stands, so a change to how the sync reaches its
+//! source that adds a request for each ride, or for each launch, shows here.
+//!
+//! The file also holds the first syncs of rides that already hold the track
+//! of an imported file.
 
 use super::*;
 use crate::net::governor::{Governor, NoopPolicy};
@@ -277,6 +280,184 @@ fn a_first_sync_asks_for_the_streams_only_of_a_ride_whose_file_does_not_match() 
 
     assert_eq!(requests_to(&server, &streams), 1);
     assert_eq!(owed_tracks(), Vec::<String>::new());
+}
+
+/// The id the 0.4.1 fixture library is signed in under.
+const UPGRADED_ATHLETE: &str = "i900100";
+
+/// Every request a routine sync of the 0.4.1 library made, by endpoint.
+#[derive(Debug, PartialEq)]
+struct RequestCounts {
+    profile: usize,
+    sport_settings: usize,
+    fitness_events: usize,
+    wellness: usize,
+    census: usize,
+    listing: usize,
+    calendar: usize,
+    power_curves: usize,
+    pace_curves: usize,
+    bodies: usize,
+    details: usize,
+    intervals: usize,
+    streams: usize,
+    unlisted: usize,
+}
+
+/// Open the library as 0.4.1 left it and run one routine sync over a server
+/// that answers every endpoint with what the library already holds.
+fn routine_sync_of_upgraded_library() -> RequestCounts {
+    let _serial = crate::test_globals::serial_global_state();
+    let tmp = tempfile::TempDir::new().unwrap();
+    let path = tmp.path().join("library.db");
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(include_str!("../../../../tests/fixtures/v79_library.sql"))
+        .unwrap();
+    assert!(
+        crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
+            path.to_string_lossy().into_owned()
+        )
+    );
+    crate::persistence::with_persistent_engine(|e| e.sign_in_for_test(UPGRADED_ATHLETE).unwrap())
+        .unwrap();
+
+    let held = |id: &str, kind: &str, day: &str| {
+        json!({"id": id, "name": id, "type": kind, "start_date_local": format!("{day}T08:00:00"),
+               "created": format!("{day}T09:00:00Z"), "icu_sync_date": format!("{day}T09:00:00Z"),
+               "stream_types": ["time", "latlng"], "distance": 21000.0,
+               "moving_time": 3600, "elapsed_time": 3700})
+    };
+    let rides = json!([
+        held("lib-ride-1", "Ride", "2025-10-20"),
+        held("lib-ride-2", "Ride", "2025-10-21"),
+        held("lib-ride-3", "Ride", "2025-10-22"),
+        held("lib-run-1", "Run", "2025-10-23"),
+    ]);
+    let server = MockServer::start();
+    let athlete = format!("/athlete/{UPGRADED_ATHLETE}");
+    let mut answer = |path: String, census_only: bool, body: serde_json::Value| {
+        server
+            .mock(|when, then| {
+                let when = when.method(GET).path(path);
+                if census_only {
+                    when.query_param("oldest", "2000-01-01");
+                }
+                then.status(200).json_body(body);
+            })
+            .id
+    };
+    let profile = answer(
+        athlete.clone(),
+        false,
+        json!({"id": UPGRADED_ATHLETE, "name": "Ada"}),
+    );
+    let sport_settings = answer(format!("{athlete}/sport-settings"), false, json!([]));
+    let fitness_events = answer(format!("{athlete}/fitness-model-events"), false, json!([]));
+    let wellness = answer(format!("{athlete}/wellness"), false, json!([]));
+    let census = answer(format!("{athlete}/activities"), true, rides.clone());
+    let listing = answer(format!("{athlete}/activities"), false, rides);
+    let calendar = answer(format!("{athlete}/events"), false, json!([]));
+    let power_curves = answer(format!("{athlete}/power-curves.json"), false, curve_body());
+    let pace_curves = answer(format!("{athlete}/pace-curves.json"), false, curve_body());
+    let bodies = server
+        .mock(|when, then| {
+            when.method(GET)
+                .path_includes(format!("{athlete}/activities/"));
+            then.status(200).json_body(json!([]));
+        })
+        .id;
+    let ride_ids = ["lib-ride-1", "lib-ride-2", "lib-ride-3", "lib-run-1"];
+    let details: Vec<usize> = ride_ids
+        .iter()
+        .map(|id| {
+            answer(
+                format!("/activity/{id}"),
+                false,
+                json!({"id": id, "icu_athlete_id": UPGRADED_ATHLETE}),
+            )
+        })
+        .collect();
+    let intervals: Vec<usize> = ride_ids
+        .iter()
+        .map(|id| {
+            answer(
+                format!("/activity/{id}/intervals"),
+                false,
+                json!({"id": id, "icu_intervals": [], "icu_groups": []}),
+            )
+        })
+        .collect();
+    let streams = server
+        .mock(|when, then| {
+            when.method(GET).path_includes("/streams");
+            then.status(200).json_body(json!([]));
+        })
+        .id;
+    let unlisted = server
+        .mock(|when, then| {
+            when.any_request();
+            then.status(404);
+        })
+        .id;
+
+    let svc = SyncService::new();
+    svc.set_credentials(AuthKind::ApiKey, "secret".into(), UPGRADED_ATHLETE.into());
+    assert!(svc.try_begin());
+    crate::runtime::block_on(perform_sync(
+        &svc,
+        crate::persistence::engine_install(),
+        transport_to(server.base_url()),
+        UPGRADED_ATHLETE.into(),
+        false,
+    ));
+    let calls = |id| requests_to(&server, &[id]);
+    RequestCounts {
+        profile: calls(profile),
+        sport_settings: calls(sport_settings),
+        fitness_events: calls(fitness_events),
+        wellness: calls(wellness),
+        census: calls(census),
+        listing: calls(listing),
+        calendar: calls(calendar),
+        power_curves: calls(power_curves),
+        pace_curves: calls(pace_curves),
+        bodies: calls(bodies),
+        details: requests_to(&server, &details),
+        intervals: requests_to(&server, &intervals),
+        streams: calls(streams),
+        unlisted: calls(unlisted),
+    }
+}
+
+/// Scenario: the 0.4.1 library holds four rides and the server holds the same
+/// four.
+///
+/// Expected behaviour: one request each for the profile, the sport settings,
+/// the fitness events, the wellness, the census and the calendar, three
+/// listings, one bulk body read, one detail and one interval read for each
+/// ride, and no curve, no streams and no other request.
+#[test]
+fn a_routine_sync_of_the_upgraded_library_asks_the_listed_endpoints() {
+    assert_eq!(
+        routine_sync_of_upgraded_library(),
+        RequestCounts {
+            profile: 1,
+            sport_settings: 1,
+            fitness_events: 1,
+            wellness: 1,
+            census: 1,
+            listing: 3,
+            calendar: 1,
+            power_curves: 0,
+            pace_curves: 0,
+            bodies: 1,
+            details: 4,
+            intervals: 4,
+            streams: 0,
+            unlisted: 0,
+        }
+    );
 }
 
 /// The rides the library still owes a track, which the front end's track run

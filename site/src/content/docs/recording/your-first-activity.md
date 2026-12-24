@@ -22,7 +22,7 @@ claims:
     proof: src/features/recording/lib/interruptedRecording.ts
 ---
 
-You do not need a watch or a sensor to record. The phone's GPS is enough for a walk, a run or a ride, and the same screen logs an indoor session or a game of tennis.
+You do not need a watch or a sensor to record. The phone's GPS is enough for a walk, a run or a bike ride, and the same screen logs an indoor session or a game of tennis.
 
 ## Starting
 

@@ -30,18 +30,24 @@ recovery key, and the library upgrades in place from 0.4.1.
 - Flat maps tilt into 3D, and the layers menu is shared with the Map tab.
 - Backups are sealed under platform and recovery keys. A recovery key screen shows the key, and no
   backup is written until the key is saved.
-- Rides back up by month.
+- Activities back up by month.
 - Choose what a backup includes.
 - Restore brings back the whole library, row for row.
 - Backups from the first backup format import into a signed-in library.
 - WebDAV backups accept plain http, with a warning that the password and backups travel
   unencrypted.
 - Start without an account. A backup waits until you sign in or start without one.
+- **Sources.** Add Garmin, Apple Health or Health Connect, or your own files beside intervals.icu.
+  Removing a source keeps what it brought.
+- **Wellness order.** Choose which source's daily wellness and thresholds come first. When two
+  sources give the same figure, the higher one is used.
+- **Form as a share of fitness.** Show form as a percent of fitness in Settings, Display. Auto
+  follows the intervals.icu profile.
 
 ### Changed
 
 - Android 9 is the minimum version. Android 8 and earlier cannot install 0.5.0.
-- Garmin sign-in moved out of the experimental features page. The Garmin connector stays there.
+- Garmin sign-in moved out of the experimental features page. The Garmin connector is in Settings, Account. Only replacing files stays experimental.
 - Garmin accounts are matched by their id.
 - The heatmap leaves out single activities.
 - Activity counts sit in a chip beside the sport icons, and eFTP shows only on a day it changed.
@@ -49,14 +55,30 @@ recovery key, and the library upgrades in place from 0.4.1.
 - Screen readers speak stat units aloud.
 - Climbing bests drop implausible climb steps, and are measured again.
 - Wellness is charted by day.
-- Rides with no track stay linked to their routes and sections when the library upgrades.
+- An activity intervals.icu corrected from map heights shows the climb its device recorded, marked as recorded, beside the figure intervals.icu sent. One whose device recorded no climb shows the figure sent, credited to intervals.icu. Its climb changes when that activity's file arrives, not at the update.
+- Activities with no track stay linked to their routes and sections when the library upgrades.
+- A heart rate on a zone edge counts in the zone below, and a gap in the stream counts one second.
+- Automatic backups stop until a recovery key is saved, and an iPhone's old plain backup no longer travels in the phone's own backup.
+- Veloq downloads and keeps every activity's series and original file, and the stream history setting is gone.
+- Elevation comes only from what the device recorded, so profiles, grades and climbing bests can read differently. It fills in over the days after the update.
+- Pass counts are recounted at the first open after the update. A few sections in every ten can show fewer visits, some by a lot, and a best can move with them.
+- Activity notifications say more, come in a new order, and skip activities older than two days. On Android each kind has its own channel. Your sound, vibration, lights and badge carry over. Set lock screen visibility again in the phone's notification settings.
+- Calendar days are shaded by the day's total time, with new brackets, so past months change colour.
+- Some figures are worked out differently: threshold pace, average speed, top power zone and trailing periods.
+- Efficiency trends left the experimental switch and use a new method.
+- Signing in to a different intervals.icu account keeps the first library instead of asking and wiping it.
+
+### Removed
+
+- The GPX or GeoJSON export of every activity.
+- Scan for matches on an activity.
 
 ### Fixed
 
 - A crash in Best efforts is fixed.
 - Charts scroll at large text sizes.
 - Pound plates add up exactly.
-- Ride dates show the day they were ridden in every time zone.
+- Activity dates show the day they were done in every time zone.
 - Routes and sections stay right after a ride is removed or changed.
 - Section detection restarts after Clear Cache.
 - Garmin backfill resumes through sign-outs and failed downloads.

@@ -105,7 +105,15 @@ pub enum StartFrom {
     /// The lines of a planned workout. Each line that reads as an exercise
     /// becomes one with its planned sets, a rest line becomes the rest after
     /// the exercise before it, and every other line is kept as a session note.
-    Plan(Vec<String>),
+    /// `paired_event_id` is the planned workout's event, which the recording
+    /// of the session is paired to when it is finished.
+    Plan {
+        lines: Vec<String>,
+        paired_event_id: Option<i64>,
+        /// The week plan line the plan is, which the finish joins the
+        /// written activity to.
+        line_id: Option<String>,
+    },
 }
 
 /// One change to the live session. The phone and the browser both make these.
@@ -218,6 +226,9 @@ pub enum LiveEdit {
     /// Move the focus to the next set still to do, in the group's round order
     /// for a grouped exercise, wrapping to the first one left. Marks nothing done.
     NextSet,
+    /// Move the focus to the set before the one in hand, in the order the workout
+    /// is done, done or not. Stops at the first set. Marks nothing done.
+    PreviousSet,
     /// Move the focus to the first set still to do of the next exercise that
     /// has one, wrapping. Marks nothing done.
     NextExercise,
@@ -651,6 +662,47 @@ impl StrengthSession {
         self.first_undone(here, set as usize + 1)
             .or_else(|| (here + 1..count).find_map(|e| self.first_undone(e, 0)))
             .or_else(|| self.earliest_undone())
+    }
+
+    /// Every set in the order the workout is done: an exercise's sets in turn,
+    /// a group's by rounds from where its first member sits.
+    fn done_order(&self) -> Vec<(u32, u32)> {
+        let mut order = Vec::new();
+        let mut walked = Vec::new();
+        for (e, exercise) in self.exercises.iter().enumerate() {
+            match exercise.group_no {
+                None => order.extend((0..exercise.sets.len()).map(|s| (e as u32, s as u32))),
+                Some(group) if !walked.contains(&group) => {
+                    walked.push(group);
+                    let members: Vec<usize> = (0..self.exercises.len())
+                        .filter(|&m| self.exercises[m].group_no == Some(group))
+                        .collect();
+                    let rounds = members
+                        .iter()
+                        .map(|&m| self.exercises[m].sets.len())
+                        .max()
+                        .unwrap_or(0);
+                    for round in 0..rounds {
+                        order.extend(
+                            members
+                                .iter()
+                                .filter(|&&m| round < self.exercises[m].sets.len())
+                                .map(|&m| (m as u32, round as u32)),
+                        );
+                    }
+                }
+                Some(_) => {}
+            }
+        }
+        order
+    }
+
+    /// The set before `(exercise, set)` in the order the workout is done, done
+    /// or not. None at the first set.
+    pub(crate) fn position_before(&self, exercise: u32, set: u32) -> Option<(u32, u32)> {
+        let order = self.done_order();
+        let at = order.iter().position(|&here| here == (exercise, set))?;
+        at.checked_sub(1).map(|before| order[before])
     }
 
     /// Set a value on a set and carry it down the sets that held the value it
@@ -1110,6 +1162,18 @@ impl StrengthSession {
         }
     }
 
+    /// Move the focus to the set before the one in hand, done or not. With
+    /// none before it the focus stays.
+    pub fn previous_set(&mut self, now: i64) {
+        let Some((exercise, set)) = self.current_exercise.zip(self.current_set) else {
+            return;
+        };
+        if let Some(before) = self.position_before(exercise, set) {
+            self.end_rest(now);
+            self.put_position(Some(before));
+        }
+    }
+
     /// Move the focus to the first set still to do of the next exercise that
     /// has one, wrapping. With no other exercise left to do the focus stays.
     pub fn next_exercise(&mut self, now: i64) {
@@ -1141,6 +1205,20 @@ impl StrengthSession {
         done: Option<u32>,
         now: i64,
     ) -> Result<(), LiveError> {
+        self.complete_set_counting(exercise, set, done, now, false)
+    }
+
+    /// `complete_set`, with `uncounted` letting a set that has no count be
+    /// marked done and left empty, as a watch press does: the athlete did the
+    /// set and can give the count after.
+    pub(crate) fn complete_set_counting(
+        &mut self,
+        exercise: u32,
+        set: u32,
+        done: Option<u32>,
+        now: i64,
+        uncounted: bool,
+    ) -> Result<(), LiveError> {
         self.check_set(exercise, set)?;
         if self.ended_at.is_some() {
             return Err(LiveError::Stopped);
@@ -1150,7 +1228,7 @@ impl StrengthSession {
         }
         let found = &self.exercises[exercise as usize].sets[set as usize];
         let timed = found.reps.is_none() && found.duration_secs.is_some();
-        if found.reps.is_none() && found.duration_secs.is_none() && done.is_none() {
+        if !uncounted && found.reps.is_none() && found.duration_secs.is_none() && done.is_none() {
             return Err(LiveError::NothingToRecord);
         }
         self.end_rest(now);
@@ -1420,6 +1498,10 @@ impl StrengthSession {
                 self.next_set(now);
                 Vec::new()
             }
+            LiveEdit::PreviousSet => {
+                self.previous_set(now);
+                Vec::new()
+            }
             LiveEdit::NextExercise => {
                 self.next_exercise(now);
                 Vec::new()
@@ -1520,6 +1602,8 @@ pub(crate) fn prepared_from(source: &StrengthSession, id: String, now: i64) -> S
         current_set: None,
         rest_started_at: None,
         rest_target_secs: None,
+        paired_event_id: None,
+        line_id: None,
         heart_rate: Vec::new(),
         notes: Vec::new(),
     };

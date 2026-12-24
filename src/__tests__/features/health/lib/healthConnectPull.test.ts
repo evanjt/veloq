@@ -10,6 +10,7 @@ import { Platform } from 'react-native';
 import { FfiSourceKind, FfiSyncErrorReason, settings, type FfiLibrarySourceEntry } from 'veloqrs';
 
 import { HealthPermissionWithdrawn } from '@/features/health/lib/healthSourceStamp';
+import { HealthReadCancelled } from '@/features/health/lib/healthReadGate';
 import { pullHealthConnect } from '@/features/health/lib/healthConnectPull';
 
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub'));
@@ -185,5 +186,12 @@ describe('pullHealthConnect', () => {
       throw new Error('engine closed');
     });
     await expect(pullHealthConnect()).resolves.toBeUndefined();
+  });
+
+  it('stamps nothing when the read was cancelled by a wipe', async () => {
+    holdSources(row(FfiSourceKind.HealthConnect, true));
+    mockRead.mockRejectedValueOnce(new HealthReadCancelled());
+    await pullHealthConnect();
+    expect(settings.stampSource).not.toHaveBeenCalled();
   });
 });

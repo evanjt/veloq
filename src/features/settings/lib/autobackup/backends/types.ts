@@ -18,6 +18,10 @@ export interface BackupEntry {
   sizeBytes: number;
   /** App version that created this backup */
   appVersion: string;
+  /** Name the writing device gave itself, absent from backups made before it was recorded */
+  deviceName?: string;
+  /** Id of the install that wrote it, which tells two phones of one name apart; absent from backups made before it was recorded */
+  installId?: string;
   /** Legacy database schema version */
   schemaVersion?: number;
   /** Number of activities in a legacy database backup */
@@ -74,9 +78,13 @@ export interface BackupBackend {
   /**
    * Moves a stored address to a safer form of the same server before the run
    * sends a credential to it. Returns the move made, so the run can carry what is
-   * keyed on the old address, or null when nothing moved.
+   * keyed on the old address, or null when nothing moved. `holdsBackups` says an earlier run
+   * wrote a backup at the stored address, so the safer form is taken only when it lists backups
+   * of its own.
    */
-  upgradeAddress?(): Promise<{ from: string; to: string } | null>;
+  upgradeAddress?(options?: {
+    holdsBackups?: boolean;
+  }): Promise<{ from: string; to: string } | null>;
 
   /**
    * The failure to show the athlete when `takes` is false for a reason they can
@@ -124,10 +132,11 @@ export interface BackupBackend {
 
   /**
    * Delete the whole-database snapshots an older build left where this carrier
-   * kept them out of sight of `listBackups`, those whose sidecar names
-   * `athleteId`. A failure is the next run's to retry.
+   * kept them out of sight of `listBackups`, those in `own` whose sidecar
+   * names `athleteId`. A snapshot this install did not write or restore stays,
+   * whoever it names. A failure is the next run's to retry.
    */
-  removeOlderBuildCopies?(athleteId: string): Promise<void>;
+  removeOlderBuildCopies?(athleteId: string, own: readonly string[]): Promise<void>;
 
   /**
    * Download a backup file to a local path.
@@ -168,5 +177,12 @@ export type BackupCarrier = Omit<BackupBackend, 'putObject'> & {
  */
 export type RestoreSource = Pick<
   BackupBackend,
-  'id' | 'name' | 'isAvailable' | 'listBackups' | 'download' | 'listObjects' | 'fetchObject' | 'deleteBackup'
+  | 'id'
+  | 'name'
+  | 'isAvailable'
+  | 'listBackups'
+  | 'download'
+  | 'listObjects'
+  | 'fetchObject'
+  | 'deleteBackup'
 >;

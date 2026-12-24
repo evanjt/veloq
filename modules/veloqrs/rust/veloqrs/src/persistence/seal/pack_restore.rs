@@ -97,7 +97,8 @@ pub struct Listing<'a> {
 }
 
 /// An object a carrier lists, by name and length.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
 #[uniffi(name = "FfiListedObject")]
 pub struct ListedObject {
     pub name: String,
@@ -231,14 +232,18 @@ pub fn ride_holds(conn: &Connection, keys: &[String]) -> Result<RideHolds, Strin
     let mut holds = RideHolds::default();
     let keys: BTreeSet<&String> = keys.iter().collect();
     for key in keys {
-        if owing.contains(key) || lost.contains(key) {
+        // A key a merge took stands for the ride it joined.
+        let stands = crate::persistence::ride_sources::merged_into(conn, key)
+            .map_err(sql)?
+            .unwrap_or_else(|| key.clone());
+        if owing.contains(&stands) || lost.contains(&stands) {
             holds.held_back.push(key.clone());
         } else if !held
-            .query_row([key], |row| row.get::<_, bool>(0))
+            .query_row([&stands], |row| row.get::<_, bool>(0))
             .map_err(sql)?
         {
             let removed_here = removed
-                .query_row([key], |row| row.get::<_, bool>(0))
+                .query_row([&stands], |row| row.get::<_, bool>(0))
                 .map_err(sql)?;
             if removed_here {
                 holds.gone.push(key.clone());
@@ -288,7 +293,7 @@ impl std::fmt::Display for StoreFailure {
 
 /// A ride refused for what it carries, as against one the library failed to
 /// write.
-enum RideFailure {
+pub(crate) enum RideFailure {
     Refused(String),
     Storage(String),
 }
@@ -305,7 +310,12 @@ pub(crate) fn store_ride(conn: &Connection, ride: &PackRide) -> Result<bool, Str
     })
 }
 
-fn store_ride_classified(conn: &Connection, ride: &PackRide) -> Result<bool, RideFailure> {
+/// [`store_ride`] that tells a ride refused for what it carries from one the
+/// library could not write.
+pub(crate) fn store_ride_classified(
+    conn: &Connection,
+    ride: &PackRide,
+) -> Result<bool, RideFailure> {
     let packed = rows_of(ride)?;
     let original = ride
         .entries
@@ -323,6 +333,10 @@ fn store_ride_classified(conn: &Connection, ride: &PackRide) -> Result<bool, Rid
             })?,
         ),
         None => None,
+    };
+    let extra_sources = match source {
+        Some(source) => extras_sources(ride, source)?,
+        None => Vec::new(),
     };
     let restored = restore_packed_ride(conn, &packed).map_err(|e| match e {
         RowsError::Sql(msg) => RideFailure::Storage(msg),
@@ -345,25 +359,64 @@ fn store_ride_classified(conn: &Connection, ride: &PackRide) -> Result<bool, Rid
         keep_fuller(conn, &key, source, format, &original.bytes, kept_at)
             .map_err(|e| RideFailure::Storage(e.to_string()))?;
         if format == "fit" {
-            keep_file_thresholds(conn, &key, &original.bytes);
+            keep_file_thresholds(conn, &key, source, &original.bytes);
         }
-        for (extra, format) in ride
+        for ((extra, format), held_from) in ride
             .entries
             .iter()
             .filter_map(|entry| Some((entry, entry.kind.extra_original()?.1)))
+            .zip(extra_sources)
         {
-            set_aside(conn, &key, source, format, &extra.bytes, kept_at)
+            set_aside(conn, &key, held_from, format, &extra.bytes, kept_at)
                 .map_err(|e| RideFailure::Storage(e.to_string()))?;
         }
     }
+    crate::persistence::ride_identity::settle_multisport(conn, &key)
+        .map_err(|e| RideFailure::Storage(e.to_string()))?;
     Ok(stored)
+}
+
+/// The source each file beside a packed ride's original was kept from, in the
+/// order the pack lists them. An entry names its own, and one that does not, as
+/// a pack written before entries did not, is read from the file: a recording
+/// the phone wrote is the phone's, and any other is the ride's `source`.
+fn extras_sources(
+    ride: &PackRide,
+    source: crate::persistence::SourceKind,
+) -> Result<Vec<crate::persistence::SourceKind>, String> {
+    ride.entries
+        .iter()
+        .filter(|entry| entry.kind.extra_original().is_some())
+        .map(|entry| match &entry.source {
+            Some(word) => crate::persistence::SourceKind::parse_any(word).ok_or_else(|| {
+                format!(
+                    "{} keeps a file from the source {word}, which this build does not know",
+                    ride.key
+                )
+            }),
+            None => Ok(source_read_from(&entry.bytes).unwrap_or(source)),
+        })
+        .collect()
+}
+
+/// The source a file says it came from by its own content: the phone, for a
+/// FIT this app wrote, and nothing for any other file.
+fn source_read_from(bytes: &[u8]) -> Option<crate::persistence::SourceKind> {
+    let device = crate::fit::inspect(bytes).ok()?.device?;
+    (device == "manufacturer 255" || device.starts_with("manufacturer 255 "))
+        .then_some(crate::persistence::SourceKind::Phone)
 }
 
 /// Read the athlete's thresholds out of a restored ride's original, as its
 /// first import did, so a library brought back from its packs scores against
 /// the figures its files carry. A file that does not decode, or carries none,
 /// keeps nothing, and the ride is stored either way.
-fn keep_file_thresholds(conn: &Connection, key: &str, original: &[u8]) {
+fn keep_file_thresholds(
+    conn: &Connection,
+    key: &str,
+    holder: crate::persistence::SourceKind,
+    original: &[u8],
+) {
     let Some(found) = crate::fit::parse_fit_activity(original)
         .ok()
         .and_then(|activity| activity.thresholds)
@@ -379,7 +432,7 @@ fn keep_file_thresholds(conn: &Connection, key: &str, original: &[u8]) {
     );
     let kept = placed.and_then(|(sport, at)| {
         crate::persistence::fitness::sport_settings::record_file_thresholds(
-            conn, &sport, at, &found,
+            conn, holder, &sport, at, &found,
         )
     });
     if let Err(e) = kept {
@@ -498,7 +551,7 @@ fn store_rides(
 
 /// Build what a restore derives from the rides it stored: what gave each part
 /// of a ride packed before its parts were named, their metrics, the
-/// exercise usage, the curves and fitness worked out from their streams in a
+/// exercise usage, the curves worked out from their streams in a
 /// library with no account, and the signatures and map lines, which no pack or
 /// archive carries. The signatures are built here so the next load finds ones
 /// no route holds and owes the regroup that forms the routes. An interrupted restore

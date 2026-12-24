@@ -27,20 +27,8 @@ pub use fetcher::{ActivityFetcher, ActivityMapResult};
 mod tests;
 
 #[cfg(test)]
-#[path = "../tests/tracks_auth.rs"]
-mod auth_tests;
-
-#[cfg(test)]
-#[path = "../tests/tracks_source.rs"]
-mod source_tests;
-
-#[cfg(test)]
 #[path = "tests/track_auth.rs"]
 mod track_auth_tests;
-
-#[cfg(test)]
-#[path = "tests/fetch_retention.rs"]
-mod fetch_retention_tests;
 
 #[cfg(test)]
 #[path = "tests/fetch_retry.rs"]

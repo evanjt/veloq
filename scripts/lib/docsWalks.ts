@@ -528,6 +528,13 @@ function problemsOfWalk(
   if (!index.screens.has(route)) {
     problems.push(`reaches ${route}, which is no screen in ${APP_DIR}`);
   }
+  const title = walk['title'];
+  if (
+    title !== undefined &&
+    (typeof title !== 'string' || resolveLabel(title, 'en-GB', bundles) === undefined)
+  ) {
+    problems.push(`titles its screen ${String(title)}, which is in no English bundle`);
+  }
   const crop = walk['crop'];
   if (crop !== undefined && (typeof crop !== 'string' || carriersOf(crop, index).length === 0)) {
     problems.push(`crops to ${String(crop)}, which no element in ${SOURCE_DIR} carries`);

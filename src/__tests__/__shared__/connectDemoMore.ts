@@ -178,6 +178,9 @@ function exerciseSets(a: DemoActivity): Result<'activity.exerciseSets'> {
     ),
     totalDurationSecs: a.seconds,
     phoneRecorded: false,
+    uploaded: false,
+    replacementOwed: false,
+    replacementParked: null,
   };
 }
 
@@ -343,6 +346,7 @@ function routeGroupOf(index: number): NonNullable<Result<'route.detail'>['group'
     avgTime: Math.round(timed.reduce((s, t) => s + t, 0) / timed.length),
     bestPace: speedOf(best),
     bestActivityId: best.id,
+    representativeChosen: false,
   };
 }
 
@@ -406,6 +410,8 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
     notificationClaim: null,
     hasGpsTrack: a.sport.gps,
     hasSamples: true,
+    fitSource: 'rebuilt',
+    fitKeptFrom: null,
     routeGroups: route === null ? [] : [routeGroupOf(route)],
     representativeSignature: '',
     matchedSections: route === null ? [] : [withoutRanks(sectionRows()[route] as SectionRow)],
@@ -443,7 +449,6 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
     intervalsId: a.id,
     poolSwim: a.sport.family === 'water' && !a.sport.gps ? poolSwim(a) : null,
     hrvBeatIntervals: [],
-    estimatedFtp: null,
     syncFailure: null,
     heldBack: null,
     stub: 'notStub',
@@ -451,14 +456,15 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
     originalUnreadable: false,
     lostSeries: [],
     provenance: 'intervals',
+    provenanceWriter: null,
     figuresOrigin: 'intervals',
-    figuresComputedHere: false,
     zonesOrigin: 'intervals',
-    zonesComputedHere: false,
     seriesOrigin: 'intervals',
     seriesComputedHere: false,
+    suppliedParts: [],
     serverFigures: true,
     heatmapHidden: false,
+    replacedClimb: null,
     edits: {
       edited: { name: null, sport: null, description: null, rpe: null },
       source: { name: a.name, sport: a.sport.type, description: null, rpe: null },
@@ -678,6 +684,7 @@ function lapSeries(
         heartRate: singles(grid.map((k) => 128 + 22 * share(k) + 3 * Math.sin(k + index))),
         power: singles(grid.map((k) => 190 + 40 * Math.sin(share(k) * 5 + index))),
         cadence: singles(grid.map((k) => 84 + 6 * Math.sin(share(k) * 3 + index))),
+        cadenceUnit: 'rpm',
         timeGap: singles(grid.map((k) => (attempt.time - quickest) * share(k))),
       };
     }),
@@ -842,6 +849,8 @@ function performanceData(
       : n >= 3
         ? [times[0] as number, times[n - 1] as number, 'firstToLast' as const]
         : [0, 0, null];
+  // The oldest effort the improvement compared: the sixth from the newest, or the first.
+  const comparedFrom = attempts[n >= 6 ? n - 6 : 0];
   const falls = progression.slice(1);
   return {
     sportType: sport,
@@ -877,6 +886,7 @@ function performanceData(
       bestReverseRecord: null,
       bestForwardIsPr: true,
       bestReverseIsPr: false,
+      outingCopies: [],
       forwardStats: {
         avgTime: average,
         lastActivity: seconds((attempts[attempts.length - 1] as Attempt).a.start),
@@ -952,6 +962,7 @@ function performanceData(
         reading: 'none',
         attemptsNeeded: null,
         demoted: false,
+        hrvSources: [],
         result: { mover: { r: -0.42, n: 18, low: -0.7, high: -0.05 } },
       },
       {
@@ -964,6 +975,7 @@ function performanceData(
         reading: 'none',
         attemptsNeeded: null,
         demoted: false,
+        hrvSources: [],
         result: { inconclusive: { r: 0.12, n: 18, low: -0.35, high: 0.55 } },
       },
     ],
@@ -976,6 +988,7 @@ function performanceData(
       sectionName: 'Demo section',
       points: [],
       hrChangeIntervalBpm: 2,
+      comparison: null,
       effortsNeeded: 0,
       direction: 'improving',
       hrChangeBpm: -2.5,
@@ -1009,6 +1022,8 @@ function performanceData(
               effortCount: n,
               improvementChange: basis && earlier > 0 ? (earlier - later) / earlier : null,
               improvementBasis: basis && earlier > 0 ? basis : null,
+              improvementSince:
+                basis && earlier > 0 && comparedFrom ? seconds(comparedFrom.a.start) : null,
               recordFalls: falls.length,
               latestRecordFall: falls[falls.length - 1]?.activityDate ?? null,
             }
@@ -1174,6 +1189,8 @@ function activityPreview(a: DemoActivity): Result<'activity.preview'> {
     trainingLoad: a.load,
     hasGpsTrack: a.sport.gps,
     hasSamples: true,
+    fitSource: 'rebuilt',
+    fitKeptFrom: null,
     track: track.length < 2 ? '' : encodeTrack(track.filter((_, at) => at % step === 0)),
     profile:
       route === null || a.gain <= 0
@@ -1461,6 +1478,7 @@ function strengthScreen(): Result<'strength.screen'> {
         (spec, order) => ({
           exerciseName: spec?.label ?? '',
           exerciseCategory: spec?.category ?? 0,
+          exerciseNameId: null,
           totalSets: 36 - order * 8,
           totalReps: 320 - order * 60,
           volume: 14_000 - order * 3000,
@@ -1534,6 +1552,7 @@ function exerciseDetail(spec: (typeof STRENGTH)[number]): Result<'strength.exerc
   return {
     weightSymbol: 'kg',
     exerciseCategory: spec.category,
+    exerciseNameId: null,
     exerciseName: spec.label,
     sessions,
     records: {
@@ -1562,6 +1581,7 @@ function exerciseIndex(): Result<'strength.exercises'> {
     const dates = detail.sessions.map((session) => session.date);
     return {
       exerciseCategory: spec.category,
+      exerciseNameId: null,
       exerciseName: spec.label,
       primaryMuscles: [MUSCLES[spec.category % MUSCLES.length]?.slug ?? 'chest'],
       secondaryMuscles: [MUSCLES[(spec.category + 1) % MUSCLES.length]?.slug ?? 'chest'],
@@ -1620,6 +1640,8 @@ function liveSession(): NonNullable<Result<'strength.live'>['session']> {
     begun: true,
     startedAt: seconds(LIBRARY_END) - 1500,
     endedAt: null,
+    watchPausedAt: null,
+    watchFinishOffered: false,
     staleAfter: seconds(LIBRARY_END) - 40 + 10_800,
     lastTickAt: seconds(LIBRARY_END) - 40,
     exercises: picks.map((spec, at) => ({
@@ -1661,7 +1683,10 @@ function liveSession(): NonNullable<Result<'strength.live'>['session']> {
     workingSetsDone: 4,
     volume: 1480,
     heartRateAvg: null,
+    latestHeartRate: null,
     lastDoneExercise: 1,
+    pairedEventId: null,
+    lineId: null,
   };
 }
 
@@ -1712,6 +1737,7 @@ function liveFocus(): NonNullable<Result<'strength.live'>['focus']> {
     restSecs: 90,
     restEndsAt: seconds(LIBRARY_END) + 50,
     endedAt: null,
+    canPreviousSet: true,
     canNextSet: true,
     canNextExercise: true,
     sessionVolumes: [
@@ -2282,7 +2308,8 @@ function activityRange(a: DemoActivity): Result<'activity.range'> {
       normalisedPower: a.avgPower === null ? null : Math.round(a.avgPower * 1.05),
       averageSpeed: speed,
       pace: null,
-      averageCadence: null,
+      averageCadence: a.sport.type === 'Run' ? 168 : a.sport.type === 'Ride' ? 86 : null,
+      cadenceUnit: a.sport.type === 'Run' ? 'stepsPerMinute' : 'rpm',
     },
   };
 }
@@ -2790,8 +2817,8 @@ export function moreResults(
     'detection.previewCancel': { cancelled: true },
     'settings.thresholds': {
       profile: [
-        { field: 'restingHr', value: 47, source: 'file', effectiveFrom: null },
-        { field: 'weightKg', value: 71.4, source: 'athlete', effectiveFrom: '2026-02-01' },
+        { field: 'restingHr', value: 47, source: 'file', others: [] },
+        { field: 'weightKg', value: 71.4, source: 'garmin', others: [] },
       ],
       sports: [
         {
@@ -2803,9 +2830,14 @@ export function moreResults(
           hrZoneBpm: [120, 140, 155, 170, 185],
           paceZones: null,
           figures: [
-            { field: 'ftp', value: 238, source: 'sportSettings', effectiveFrom: null },
-            { field: 'thresholdHr', value: 168, source: 'sportSettings', effectiveFrom: null },
-            { field: 'maxHr', value: 189, source: 'file', effectiveFrom: null },
+            { field: 'ftp', value: 238, source: 'sportSettings', others: [] },
+            {
+              field: 'thresholdHr',
+              value: 168,
+              source: 'sportSettings',
+              others: [],
+            },
+            { field: 'maxHr', value: 189, source: 'file', others: [] },
           ],
         },
         {
@@ -2817,10 +2849,15 @@ export function moreResults(
           hrZoneBpm: [115, 134, 153, 172, 191],
           paceZones: { upper: [77.5, 87.7, 94.3, 100, 103.4, 111.5, 999], source: 'default' },
           figures: [
-            { field: 'ftp', value: null, source: null, effectiveFrom: null },
-            { field: 'thresholdHr', value: 172, source: 'file', effectiveFrom: null },
-            { field: 'maxHr', value: 191, source: 'athlete', effectiveFrom: null },
-            { field: 'thresholdPace', value: 3.6, source: 'sportSettings', effectiveFrom: null },
+            { field: 'ftp', value: null, source: null, others: [] },
+            { field: 'thresholdHr', value: 172, source: 'file', others: [] },
+            { field: 'maxHr', value: 191, source: 'garmin', others: [] },
+            {
+              field: 'thresholdPace',
+              value: 3.6,
+              source: 'sportSettings',
+              others: [],
+            },
           ],
         },
       ],
@@ -2884,11 +2921,21 @@ export function moreResults(
     'detection.setStrictness': done,
     'detection.setSectionConfig': done,
     'settings.set': done,
-    'settings.setThreshold': done,
-    'settings.setZones': done,
-    'garmin.connectKey': { status: 'connected', account: 'Demo Rider', pull: null },
-    'garmin.disconnect': { status: 'off', account: null, pull: null },
-    'garmin.state': { status: 'off', account: null, pull: null },
+    'garmin.connectKey': {
+      status: 'connected',
+      account: 'Demo Rider',
+      pull: null,
+      removal: null,
+      replaced: null,
+    },
+    'garmin.disconnect': {
+      status: 'off',
+      account: null,
+      pull: null,
+      removal: null,
+      replaced: null,
+    },
+    'garmin.state': { status: 'off', account: null, pull: null, removal: null, replaced: null },
     'strength.saveWorkout': { id: 'workout-4' },
     'strength.importSession': {
       outcome: 'saved',
@@ -2960,7 +3007,15 @@ export function moreResults(
       summary: {
         runId: 1,
         confirmed: false,
-        totals: { new: 39, enhances: 0, held: 2, notActivity: 0, unsupported: 1, unreadable: 0 },
+        totals: {
+          new: 39,
+          enhances: 0,
+          held: 2,
+          notActivity: 0,
+          unsupported: 1,
+          unreadable: 0,
+          copies: 0,
+        },
         possibleDuplicates: 0,
         firstStart: null,
         lastStart: null,
@@ -2989,8 +3044,12 @@ export function moreResults(
         possibleDuplicates: 0,
         failed: 0,
         failures: [],
+        notActivity: 0,
+        copies: 0,
         skipped: 1,
         wellnessDays: 0,
+        wellnessFound: 0,
+        wellnessUnread: false,
       },
     },
     'import.resultPage': { entries: [] },
@@ -3005,6 +3064,8 @@ export function moreResults(
       stored: 39,
       alreadyStored: 2,
       failed: 0,
+      notActivity: 0,
+      copies: 0,
       otherFormat: 1,
       skipped: 0,
       ambiguous: 0,

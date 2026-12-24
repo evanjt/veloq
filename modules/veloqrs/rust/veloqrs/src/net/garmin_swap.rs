@@ -87,6 +87,9 @@ pub enum FfiSwapOutcome {
     GarminUnavailable = 9,
     /// intervals.icu's earlier file is back, read back byte for byte.
     Restored = 10,
+    /// The connection dropped, so the swap may or may not have gone through.
+    /// The earlier file is kept and Undo puts it back.
+    InDoubt = 11,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
@@ -158,6 +161,9 @@ pub(crate) trait SwapLink {
     /// Store Garmin's original on the phone as the activity's own, linked to
     /// the intervals.icu activity `stub` describes. Nothing is stored twice.
     fn keep_original(&self, garmin_id: i64, original: &[u8], stub: &str) -> Result<(), String>;
+    /// Keep `bytes` as the file intervals.icu serves for the activity now, the
+    /// original an export reads. A file kept before is held beside it.
+    fn keep_served(&self, id: &str, bytes: &[u8]);
     /// Read the activity from intervals.icu again and store what it serves, so
     /// a body it now serves replaces the stub.
     fn reread(&self, id: &str);
@@ -249,6 +255,24 @@ impl SwapLink for Live {
             .map_err(|e| e.to_string())?;
         }
         Ok(())
+    }
+
+    fn keep_served(&self, id: &str, bytes: &[u8]) {
+        let install = crate::persistence::engine_install();
+        let now = crate::persistence::attempts::now_ms();
+        let kept = crate::persistence::with_persistent_engine_for(install, |engine| {
+            crate::persistence::originals::keep_served(
+                &engine.db,
+                id,
+                crate::net::original_backfill::ORIGINAL_SOURCE,
+                crate::persistence::originals::format_of(bytes),
+                bytes,
+                now,
+            )
+        });
+        if !matches!(kept, Some(Ok(()))) {
+            log::warn!("veloqrs: [garmin] the swapped file was not kept as the original");
+        }
     }
 
     fn reread(&self, id: &str) {
@@ -805,6 +829,16 @@ fn swap(link: &dyn SwapLink, id: &str) -> FfiSwapResult {
     if !keep_earlier {
         let _ = std::fs::remove_file(&kept);
     }
+    if posted.result.outcome == FfiSwapOutcome::Replaced {
+        link.keep_served(id, &original);
+        link.reread(id);
+    }
+    if posted.result.outcome == FfiSwapOutcome::Failed && posted.in_doubt && keep_earlier {
+        return FfiSwapResult::with(
+            FfiSwapOutcome::InDoubt,
+            posted.result.detail.unwrap_or_default(),
+        );
+    }
     posted.result
 }
 
@@ -853,6 +887,8 @@ pub(crate) fn undo(link: &dyn SwapLink, id: &str) -> FfiSwapResult {
     forget_comparison(link, id);
     if result.outcome == FfiSwapOutcome::Restored {
         let _ = std::fs::remove_file(&kept);
+        link.keep_served(id, &earlier);
+        link.reread(id);
     }
     result
 }

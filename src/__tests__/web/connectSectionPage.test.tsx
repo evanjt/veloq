@@ -384,6 +384,38 @@ describe('the section page panels', () => {
   });
 });
 
+describe('the section efficiency panel', () => {
+  beforeEach(() => addressIs('#/section/section-0'));
+
+  it('states the dates of the efforts in the range on view', async () => {
+    const performance = SCRIPT.byActivity?.['section.performance']?.['section-0'] as {
+      efficiencyTrend: { points: unknown[] };
+    };
+    const point = (date: number) => ({
+      date,
+      paceSecsPerKm: 300,
+      avgHr: 150,
+      avgPower: null,
+      hrAtReferencePace: 150,
+    });
+    // 2025-03-04 and 2026-11-20, at 08:00 on the wall clock.
+    const dated = {
+      ...performance,
+      efficiencyTrend: {
+        ...performance.efficiencyTrend,
+        points: [point(1_741_075_200), point(1_795_161_600)],
+      },
+    };
+    const { phone } = demoPhone({ 'section.performance': dated });
+    const root = await mount(phone.wrap(<SectionDetailPage route={lapsRoute} />));
+    const dates = root.root.find((node) => node.props['data-testid'] === 'detail-efficiency-dates');
+    const text = [dates.props.children].flat().join('');
+    expect(text).toContain('2025');
+    expect(text).toContain('2026');
+    await unmount(root);
+  });
+});
+
 describe('the section header and its Manage panel', () => {
   const detailRoute: Route = { screen: 'section', id: 'section-0', query: [] };
 

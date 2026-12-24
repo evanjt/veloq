@@ -1,69 +1,30 @@
 /**
- * What the "your library was rebuilt" notice says it kept.
+ * What the library-rebuilt warning says was lost.
  *
  * A quarantine renames a database that cannot be opened aside and starts a
- * fresh one, which is the right call: the alternative is an engine that is
- * bricked on every launch. The engine carries over the rows a rebuild cannot
- * re-derive and counts them, the rides read from a file or recorded on the
- * phone among them; the rest of the catalogue is left behind because the next
- * sync refills it.
- *
- * This is only the rule for turning the report counts into a sentence. A count
- * of zero is left out rather than printed: an athlete who never pinned a
- * geometry reads "0 pins kept" as something lost.
+ * fresh one. The engine carries over the rows a rebuild cannot re-derive, and
+ * the rest of the catalogue comes back with the next sync. Only a loss of
+ * something the athlete owns is worth telling them, so the warning is built
+ * from the report's unread counts and says nothing when `anythingLost` is
+ * false. A count of zero is left out rather than printed.
  */
 import type { FfiQuarantineReport } from 'veloqrs';
 
-export type QuarantineNoticeKey =
-  | 'ridesCarried'
-  | 'sections'
-  | 'history'
-  | 'geometry'
-  | 'pins'
-  | 'intents'
+import { i18n } from '@/i18n';
+
+export type QuarantineLossKey =
+  | 'ridesLost'
   | 'recordings'
   | 'routeNames'
+  | 'sections'
+  | 'history'
+  | 'pins'
+  | 'intents'
   | 'settings';
 
-interface QuarantineNoticePart {
-  key: QuarantineNoticeKey;
+interface QuarantineLossPart {
+  key: QuarantineLossKey;
   count: number;
-}
-
-/**
- * The rides no sync brings back first, with the recordings and route names
- * that live only on this phone, then the athlete's own sections, because those
- * are what they would miss. The rest follow in the order they mean something
- * to someone reading: what happened to those sections, then the geometry
- * behind them, then the pins on it, then the corridors they removed, and the
- * export and backup choices last.
- */
-const ORDER: QuarantineNoticeKey[] = [
-  'ridesCarried',
-  'recordings',
-  'routeNames',
-  'sections',
-  'history',
-  'geometry',
-  'pins',
-  'intents',
-  'settings',
-];
-
-/**
- * The parts of the notice, or null when there was no quarantine. A rebuild
- * that rescued nothing answers an empty list: the notice still says what
- * happened, since the athlete who lost the most is the one who most needs
- * telling, and only the kept line is left out.
- */
-export function quarantineNoticeParts(
-  report: FfiQuarantineReport | null
-): QuarantineNoticePart[] | null {
-  if (!report) return null;
-  const counts: Partial<Record<QuarantineNoticeKey, number>> = report;
-  return ORDER.map((key) => ({ key, count: counted(counts[key]) })).filter(
-    (part) => part.count > 0
-  );
 }
 
 function counted(count: number | undefined): number {
@@ -71,20 +32,43 @@ function counted(count: number | undefined): number {
 }
 
 /**
- * The rides read from a file that kept neither their rows nor their original,
- * zero when there was no quarantine. The engine has let go of their files, so
- * importing them again brings them back, which is what the notice says.
+ * The owned rows the rebuild could not carry, files first because no sync
+ * brings those back, then the athlete's own sections and what hangs on them.
+ * Null when nothing owned was lost, which is when the warning is not raised.
  */
-export function quarantineRidesLost(report: FfiQuarantineReport | null): number {
-  return counted(report?.ridesLost);
+export function quarantineLossParts(
+  report: FfiQuarantineReport | null
+): QuarantineLossPart[] | null {
+  if (!report?.anythingLost) return null;
+  return [
+    { key: 'ridesLost', count: counted(report.ridesLost) },
+    { key: 'recordings', count: counted(report.recordingsUnread) },
+    { key: 'routeNames', count: counted(report.routeNamesUnread) },
+    { key: 'sections', count: counted(report.sectionsUnread) },
+    { key: 'history', count: counted(report.historyUnread) },
+    { key: 'pins', count: counted(report.pinsUnread) },
+    { key: 'intents', count: counted(report.intentsUnread) },
+    { key: 'settings', count: report.settingsUnread === true ? 1 : 0 },
+  ].filter((part): part is QuarantineLossPart => part.count > 0);
 }
 
-/**
- * Whether the old file's settings table could not be read, so the export home
- * radius and the backup switches may need setting again. Read on its own, not
- * as a count: the choices that were carried are already named in the kept
- * list, and an unread table is the case where the athlete has to act.
- */
-export function quarantineSettingsUnread(report: FfiQuarantineReport | null): boolean {
-  return report?.settingsUnread === true;
+/** Spelled out so the unused-key guard sees each one. */
+const LOST_KEY = {
+  ridesLost: 'engine.quarantine.lost.ridesLost',
+  recordings: 'engine.quarantine.lost.recordings',
+  routeNames: 'engine.quarantine.lost.routeNames',
+  sections: 'engine.quarantine.lost.sections',
+  history: 'engine.quarantine.lost.history',
+  pins: 'engine.quarantine.lost.pins',
+  intents: 'engine.quarantine.lost.intents',
+  settings: 'engine.quarantine.lost.settings',
+} as const satisfies Record<QuarantineLossKey, string>;
+
+/** The loss as one phrase, or null when nothing owned was lost. */
+export function quarantineLossText(report: FfiQuarantineReport | null): string | null {
+  const parts = quarantineLossParts(report);
+  if (!parts) return null;
+  return parts
+    .map((part) => i18n.t(LOST_KEY[part.key], { count: part.count }))
+    .join(i18n.t('engine.quarantine.separator'));
 }

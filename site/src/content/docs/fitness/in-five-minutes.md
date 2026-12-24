@@ -12,8 +12,8 @@ claims:
     proof: src/features/stats/components/PeriodDayBar.tsx
   - says: The cards on a page can be hidden or reordered from the screen's edit sheet.
     proof: src/features/fitness/lib/fitnessLayout.ts
-  - says: Where intervals.icu serves a day its figure stands, and Veloq adds its own share for the activities intervals.icu does not hold.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/fitness_series.rs#fold_around_served
+  - says: Load, fitness, fatigue and form are intervals.icu's, and a library without intervals.icu has none.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/fitness_series.rs#clear_worked_out_figures
 ---
 
 The **{{label navigation.fitness}}** tab is where the numbers about *you* live, as opposed to the numbers about one activity. How fit you are, how tired, how your best efforts stack up, what your thresholds are.
@@ -35,18 +35,18 @@ Pull down to ask for a sync.
 
 ## The one idea: whose number is it
 
-A figure on this tab is either intervals.icu's or Veloq's own, worked out on your phone from your activities. Which one depends on where your activities came from:
+Load, fitness, fatigue and form are intervals.icu's. Veloq shows them as intervals.icu serves them and works none of them out itself:
 
-- **Only intervals.icu.** Every figure is intervals.icu's. Veloq shows them and works nothing out.
-- **intervals.icu plus other sources** (files, Garmin, the phone's own recordings). intervals.icu's figures stand wherever it holds the activity. Veloq works out the rest and adds them in.
-- **No intervals.icu.** Veloq works out all of it, on the phone.
+- **Only intervals.icu.** Every figure is intervals.icu's.
+- **intervals.icu plus other sources** (files, Garmin, the phone's own recordings). Fitness, fatigue and form are intervals.icu's days. An activity intervals.icu does not hold has no load, and adds nothing to them.
+- **No intervals.icu.** There is no load, fitness, fatigue or form. Totals, the calendar, curves, best efforts and wellness are still there.
 
 [Whose number it is](../whose-number-it-is/) gives the detail, and the short list of things you do not get without intervals.icu.
 
 ## Two things worth doing first
 
-1. Open the **{{label fitnessScreen.understandingMetrics}}** button on the chart. It says, for your library, who worked out the loads.
-2. Check your thresholds. Veloq makes a decent guess, but your own figure scores your activities better. [Thresholds and profile](../thresholds-and-profile/) says where.
+1. Open the **{{label fitnessScreen.understandingMetrics}}** button on the chart. It says what the figures are and where they come from.
+2. Check your thresholds. They come from your sources, and your zones and the time spent in each follow them. [Thresholds and profile](../thresholds-and-profile/) says where each comes from.
 
 ## The detail
 

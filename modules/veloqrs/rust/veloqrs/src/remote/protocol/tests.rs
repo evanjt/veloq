@@ -109,6 +109,7 @@ fn engine_with_import_run() -> (PersistentEngine, i64) {
         reason: None,
         facts: FileFacts::default(),
         rivals: Vec::new(),
+        copy_of: None,
     };
     for (idx, (digest, outcome)) in [
         (&digests[0], Outcome::Stored),
@@ -807,8 +808,6 @@ fn the_write_table_is_exactly_these_methods() {
             "calendar.weekMove",
             "calendar.weekRemove",
             "calendar.weekFillAccept",
-            "settings.setThreshold",
-            "settings.setZones",
             "strength.saveWorkout",
             "strength.importSession",
             "strength.renameWorkout",
@@ -888,8 +887,6 @@ fn sample_params(method: &str) -> &'static str {
         }
         "settings.get" => r#"{"keys":["veloq-unit-preference"]}"#,
         "settings.set" => r#"{"key":"veloq-theme-preference","value":"dark"}"#,
-        "settings.setThreshold" => r#"{"sport":"Ride","field":"ftp","value":250.0}"#,
-        "settings.setZones" => r#"{"sport":"Ride","kind":"power","upper":[55.0,75.0,999.0]}"#,
         "settings.profile"
         | "settings.preferences"
         | "settings.thresholds"
@@ -1524,6 +1521,7 @@ fn a_set(order: u32, weight_kg: f64) -> crate::fit::FitExerciseSet {
         duration_secs: None,
         start_time: None,
         corrected_from: None,
+        side: None,
     }
 }
 
@@ -1703,6 +1701,7 @@ fn engine_with_a_whole_ride() -> PersistentEngine {
                 duration_secs: Some(30.0),
                 start_time: None,
                 corrected_from: None,
+                side: None,
             }],
         )
         .expect("sets");
@@ -3634,73 +3633,33 @@ fn a_delete_shaped_method_is_still_refused() {
     assert_eq!(row_counts(&engine), before);
 }
 
-/// Scenario: a browser sets cycling's power zones over the link, then clears
-/// them, and asks for zones the phone would refuse.
+/// Scenario: a browser asks the phone to set a threshold and zone bounds, as
+/// the link once allowed.
 ///
-/// Expected behaviour: the thresholds read names the athlete's bounds as the
-/// athlete's until cleared, the write is logged, and a refused list changes
-/// nothing.
+/// Expected behaviour: both are unknown methods on both channels, and the
+/// thresholds read still names the defaults.
 #[test]
-fn zones_written_over_the_link_are_the_athletes_until_cleared() {
+fn the_threshold_and_zone_writes_are_unknown_methods() {
     let mut engine = engine_with_no_catalogue();
-    let power = |read: &Value| {
-        let ride = read["sports"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|s| s["sport"] == "Ride")
-            .unwrap()
-            .clone();
-        (ride["powerZones"].clone(), ride["powerZoneSource"].clone())
-    };
-    assert_eq!(
-        power(&result_of(&engine, "settings.thresholds", "{}")).1,
-        "default"
-    );
-
-    let got = written(
-        &mut engine,
-        &write_request(
+    let before = result_of(&engine, "settings.thresholds", "{}");
+    for (method, params) in [
+        (
+            "settings.setThreshold",
+            r#"{"sport":"Ride","field":"ftp","value":250.0}"#,
+        ),
+        (
             "settings.setZones",
             r#"{"sport":"Ride","kind":"power","upper":[50,70,85,100,115,140]}"#,
         ),
-    );
-    assert_eq!(got["result"]["ok"], true);
-    assert_eq!(
-        power(&result_of(&engine, "settings.thresholds", "{}")),
-        (
-            serde_json::json!([50.0, 70.0, 85.0, 100.0, 115.0, 140.0, 999.0]),
-            Value::from("athlete")
-        )
-    );
-    assert_eq!(logged(&engine)[0].method, "settings.setZones");
-
-    for refused in [
-        r#"{"sport":"Ride","kind":"power","upper":[90,80]}"#,
-        r#"{"sport":"Ride","kind":"power","upper":[]}"#,
-        r#"{"sport":"Swim","kind":"power","upper":[50,90]}"#,
-        r#"{"sport":"Ride","kind":"cadence","upper":[50,90]}"#,
-        r#"{"sport":"Ride","kind":"power"}"#,
     ] {
-        let got = written(&mut engine, &write_request("settings.setZones", refused));
-        assert!(got.get("error").is_some(), "{refused} answered {got}");
+        assert!(!is_write(method));
+        let got = written(&mut engine, &write_request(method, params));
+        assert_eq!(got["error"], format!("unknown method: {method}"));
+        let got = reply(&engine, &write_request(method, params));
+        assert_eq!(got["error"], format!("unknown method: {method}"));
     }
-    assert_eq!(
-        power(&result_of(&engine, "settings.thresholds", "{}")).1,
-        "athlete"
-    );
-
-    written(
-        &mut engine,
-        &write_request(
-            "settings.setZones",
-            r#"{"sport":"Ride","kind":"power","upper":null}"#,
-        ),
-    );
-    assert_eq!(
-        power(&result_of(&engine, "settings.thresholds", "{}")).1,
-        "default"
-    );
+    assert_eq!(result_of(&engine, "settings.thresholds", "{}"), before);
+    assert_eq!(writes_logged(&engine), 0);
 }
 
 #[test]
@@ -4049,7 +4008,7 @@ fn the_exercise_index_row_carries_the_detail_records_in_the_athletes_unit() {
         &engine,
         r#"{"id":31,"method":"strength.exercises","params":{}}"#,
     );
-    let read = crate::persistence::screens::exercise_detail_data(&engine.db, CATEGORY)
+    let read = crate::persistence::screens::exercise_detail_data(&engine.db, CATEGORY, None)
         .expect("the exercise read");
     let result = &got["result"];
     assert_eq!(result["weightSymbol"], "lb");
@@ -5072,6 +5031,46 @@ fn engine_with_typed_text() -> PersistentEngine {
     engine
 }
 
+/// Scenario: the page read an activity, the phone then set its name, and the
+/// page saves a description naming only that field.
+/// Expected behaviour: the description and the phone's name are both held; a
+/// save that names no fields still replaces the whole edit.
+#[test]
+fn a_save_naming_its_fields_keeps_what_the_phone_set_meanwhile() {
+    let mut engine = engine_for_edits();
+    engine
+        .set_activity_edit(
+            "i1",
+            &crate::persistence::activity_edits::ActivityEdit {
+                name: Some("Typed on the phone".into()),
+                ..Default::default()
+            },
+        )
+        .expect("the phone's name");
+
+    send(
+        &mut engine,
+        "activity.setEdit",
+        r#"{"activityId":"i1","edit":{"description":"Typed on the page"},"changed":["description"]}"#,
+    );
+    let held = crate::persistence::activity_edits::of(&engine.db, "i1")
+        .expect("edits")
+        .edited;
+    assert_eq!(held.name.as_deref(), Some("Typed on the phone"));
+    assert_eq!(held.description.as_deref(), Some("Typed on the page"));
+
+    send(
+        &mut engine,
+        "activity.setEdit",
+        r#"{"activityId":"i1","edit":{"rpe":6}}"#,
+    );
+    let held = crate::persistence::activity_edits::of(&engine.db, "i1")
+        .expect("edits")
+        .edited;
+    assert_eq!(held.name, None);
+    assert_eq!(held.rpe, Some(6));
+}
+
 /// Scenario: a linked computer changes text the athlete typed (labels folded
 /// into one another, an activity's edits cleared, names replaced or removed).
 /// Expected behaviour: each kept write is put back from its log row alone, and
@@ -5281,4 +5280,20 @@ fn an_earlier_state_past_the_cap_is_not_kept() {
         serde_json::from_str::<Undo>(&stored).expect("an undo"),
         Undo::Irreversible(undo::TOO_LARGE.to_owned())
     );
+}
+
+#[test]
+fn a_key_that_joined_another_is_answered_with_the_row_that_stays() {
+    let engine = engine_with_rides();
+    engine
+        .db
+        .execute(
+            "INSERT INTO merged_rides (gone_key, kept_key) VALUES ('local-ab12', 'i1')",
+            [],
+        )
+        .unwrap();
+
+    let got = result_of(&engine, "activity.record", r#"{"id":"local-ab12"}"#);
+
+    assert_eq!(got["record"]["id"], "i1");
 }

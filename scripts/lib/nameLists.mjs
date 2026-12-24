@@ -18,6 +18,304 @@ const TILE_ANDROID = 'modules/veloqrs/android/src/main/java/com/veloq';
 const LIVE_ACTIVITY = 'widget/ios/VeloqWidget/RecordingActivityAttributes.swift';
 const HEALTH_IOS = 'modules/veloq-health/ios';
 const WIDGET_RS = `${RUST}/widget_snapshot.rs`;
+const IMPACT_SWIFT = 'widget/ios/VeloqWidget/WidgetSnapshotModel.swift';
+const WIDGET_KOTLIN = 'widget/android/java/WidgetSnapshot.kt';
+
+// The form change's fields the Android Last activity widget leaves out, each with its reason. A
+// name here is one the engine writes and WidgetSnapshot.kt does not read; reading it later makes
+// the check fail until the entry is removed.
+/** A label as the engine compares it: letters and digits only, lower case. */
+const labelKey = (label) => label.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
+
+// Words the Apple Health reader writes that the engine maps to no sport, so they read as Other by
+// design. A word listed here that gains a sport is a name the check then asks to be removed.
+const HEALTH_WORDS_WITHOUT_SPORT = [
+  'americanfootball',
+  'archery',
+  'australianfootball',
+  'barre',
+  'baseball',
+  'basketball',
+  'bowling',
+  'boxing',
+  'cardiodance',
+  'cooldown',
+  'coretraining',
+  'cricket',
+  'crosstraining',
+  'curling',
+  'discsports',
+  'equestriansports',
+  'fencing',
+  'fishing',
+  'fitnessgaming',
+  'flexibility',
+  'gymnastics',
+  'handball',
+  'hockey',
+  'hunting',
+  'jumprope',
+  'kickboxing',
+  'lacrosse',
+  'martialarts',
+  'mindandbody',
+  'mixedcardio',
+  'play',
+  'preparationandrecovery',
+  'rugby',
+  'skatingsports',
+  'snowsports',
+  'socialdance',
+  'softball',
+  'swimbikerun',
+  'taichi',
+  'trackandfield',
+  'transition',
+  'underwaterdiving',
+  'volleyball',
+  'waterfitness',
+  'waterpolo',
+  'watersports',
+  'wrestling',
+];
+
+const KOTLIN_IMPACT_UNREAD = {
+  ctlDelta:
+    'the fitness delta is decoded by the iOS widget and read by no widget line, so the form row has nothing to draw from it',
+  atlDelta:
+    'the fatigue delta is decoded by the iOS widget and read by no widget line, so the form row has nothing to draw from it',
+  dateLabel:
+    'the impact date is decoded by the iOS widget and read by no widget line, so the form row has nothing to draw from it',
+};
+
+const WIDGET_SWIFT = 'widget/ios/VeloqWidget';
+const SNAPSHOT_SWIFT = `${WIDGET_SWIFT}/WidgetSnapshotModel.swift`;
+const STRENGTH_SWIFT = `${WIDGET_SWIFT}/StrengthWidgetModel.swift`;
+
+/**
+ * Each object nested in the widget snapshot: the engine struct that writes it, the Swift struct
+ * that decodes it, and the functions of `WidgetSnapshot.kt` that read it with the variables
+ * holding it. A field a platform leaves out is named in `swiftLeftOut` or `kotlinLeftOut` with
+ * the reason, so a field one side reads and the other never writes, or one the engine writes and
+ * a platform drops without saying so, fails.
+ */
+const NESTED_OBJECTS = [
+  {
+    label: 'metrics',
+    rust: 'Metrics',
+    swift: [SNAPSHOT_SWIFT, 'WidgetMetrics'],
+    kotlin: [['parse', ['metrics']]],
+  },
+  {
+    label: 'metric value',
+    rust: 'MetricValue',
+    swift: [SNAPSHOT_SWIFT, 'SnapshotMetric'],
+    kotlin: [['metric', ['o']]],
+  },
+  {
+    label: 'ramp rate',
+    rust: 'RampRate',
+    swift: [SNAPSHOT_SWIFT, 'WidgetRamp'],
+    kotlin: [['parse', ['metrics\\.optJSONObject\\("rampRate"\\)\\??']]],
+  },
+  {
+    label: 'sparklines',
+    rust: 'Sparklines',
+    swift: [SNAPSHOT_SWIFT, 'WidgetSparklines'],
+    kotlin: [['parse', ['sparklines']]],
+  },
+  {
+    label: 'form history',
+    rust: 'FormHistory',
+    swift: [SNAPSHOT_SWIFT, 'WidgetFormHistory'],
+    kotlin: [['parseFormHistory', ['h']]],
+  },
+  {
+    label: 'weekly',
+    rust: 'Weekly',
+    swift: [SNAPSHOT_SWIFT, 'WidgetWeekly'],
+    kotlin: [['parse', ['weeklyObj']]],
+    kotlinLeftOut: {
+      distanceM: 'the widget draws distanceLabel, which the engine formats in the athlete’s unit',
+      durationS: 'the widget draws durationLabel, which the engine formats',
+    },
+  },
+  {
+    label: 'latest activity',
+    rust: 'Latest',
+    swift: [SNAPSHOT_SWIFT, 'WidgetLatest'],
+    kotlin: [
+      ['parseLatest', ['l']],
+      ['parseHeadline', ['latest']],
+      ['parseRoutePreview', ['latest']],
+    ],
+    swiftLeftOut: {
+      distanceM: 'drawn from distanceLabel, which the engine formats in the athlete’s unit',
+      movingTimeS: 'drawn from durationLabel, which the engine formats',
+      date: 'drawn from dateLabel, which the engine words',
+      sectionPrs: 'drawn from sectionPrsText, which the engine words',
+      loadVsTypical: 'drawn from loadText, which the engine words',
+      route: 'drawn from routeLabel, which the engine words',
+      stats: 'the sport stat rows are not drawn on iOS',
+    },
+    kotlinLeftOut: {
+      distanceM: 'drawn from distanceLabel, which the engine formats in the athlete’s unit',
+      movingTimeS: 'drawn from durationLabel, which the engine formats',
+      date: 'drawn from dateLabel, which the engine words',
+      sectionPrs: 'drawn from sectionPrsText, which the engine words',
+      loadVsTypical: 'drawn from loadText, which the engine words',
+      route: 'drawn from routeLabel, which the engine words',
+      stats: 'the sport stat rows are not drawn on Android',
+      sportType: 'the tint comes from tintHex, so the sport is not read',
+    },
+  },
+  {
+    label: 'headline',
+    rust: 'Headline',
+    swift: [SNAPSHOT_SWIFT, 'WidgetHeadline'],
+    kotlin: [['parseHeadline', ['h']]],
+  },
+  {
+    label: 'attempt dot',
+    rust: 'AttemptDot',
+    swift: [SNAPSHOT_SWIFT, 'WidgetAttemptDot'],
+    kotlin: [['parseHeadline', ['d']]],
+  },
+  {
+    label: 'route preview',
+    rust: 'RouteOutline',
+    swift: [SNAPSHOT_SWIFT, 'WidgetRoutePreview'],
+    kotlin: [['parseRoutePreview', ['p']]],
+  },
+  {
+    label: 'impact',
+    rust: 'Impact',
+    swift: [SNAPSHOT_SWIFT, 'WidgetImpact'],
+    kotlin: [['parseImpact', ['i']]],
+    kotlinLeftOut: {
+      ctlDelta: 'the widget words the change as impactLine, which the engine composes',
+      atlDelta: 'the widget words the change as impactLine, which the engine composes',
+      dateLabel: 'the widget draws the latest activity date label instead',
+    },
+  },
+  {
+    label: 'summary entry',
+    rust: 'SummaryEntry',
+    swift: [SNAPSHOT_SWIFT, 'WidgetSummaryEntry'],
+    kotlin: [['parseSummaryEntry', ['o']]],
+  },
+  {
+    label: 'summary card',
+    rust: 'SummaryCard',
+    swift: [SNAPSHOT_SWIFT, 'WidgetSummaryCard'],
+    kotlin: [['parseSummaryCard', ['s']]],
+    swiftLeftOut: {
+      heroSparkline:
+        'the iOS card draws the sparkline series the snapshot carries under sparklines',
+    },
+  },
+  {
+    label: 'display',
+    rust: 'Display',
+    swift: [SNAPSHOT_SWIFT, 'WidgetDisplay'],
+    kotlin: [
+      ['parse', ['display']],
+      ['parseChartLabels', ['display']],
+      ['parseChartSpans', ['display']],
+    ],
+    swiftLeftOut: {
+      refreshLabel: 'iOS words its refresh link as openToRefreshLabel',
+      refreshingLabel: 'iOS has no in-widget refreshing state',
+    },
+    kotlinLeftOut: {
+      openToRefreshLabel: 'Android words its refresh control as refreshLabel and refreshingLabel',
+    },
+  },
+  {
+    label: 'metric labels',
+    rust: 'MetricLabels',
+    swift: [SNAPSHOT_SWIFT, 'WidgetMetricLabels'],
+    kotlin: [['parse', ['labels']]],
+  },
+  {
+    label: 'chart labels',
+    rust: 'ChartLabels',
+    swift: [SNAPSHOT_SWIFT, 'WidgetChartLabels'],
+    kotlin: [['parseChartLabels', ['c']]],
+  },
+  {
+    label: 'chart spans',
+    rust: 'ChartSpans',
+    swift: [SNAPSHOT_SWIFT, 'WidgetChartSpans'],
+    kotlin: [['parseChartSpans', ['c']]],
+  },
+  {
+    label: 'strength',
+    rust: 'StrengthWidget',
+    swift: [STRENGTH_SWIFT, 'WidgetStrength'],
+    kotlin: [['parseStrength', ['s']]],
+  },
+  {
+    label: 'strength windows',
+    rust: 'StrengthWindows',
+    swift: [STRENGTH_SWIFT, 'WidgetStrengthWindows'],
+    kotlin: [['parseStrength', ['windows']]],
+  },
+  {
+    label: 'strength window',
+    rust: 'StrengthWindow',
+    swift: [STRENGTH_SWIFT, 'WidgetStrengthWindow'],
+    kotlin: [['parseStrengthWindow', ['w']]],
+    swiftLeftOut: {
+      activityCount: 'the count is not drawn; emptyText says when there are no sessions',
+      totalSets: 'the total is not drawn; the top muscles carry their own sets text',
+      owedCount: 'emptyText words the sessions whose sets are owed',
+      maxWeightedSets: 'the engine has already turned it into each muscle shade',
+    },
+    kotlinLeftOut: {
+      activityCount: 'the count is not drawn; emptyText says when there are no sessions',
+      totalSets: 'the total is not drawn; the top muscles carry their own sets text',
+      owedCount: 'emptyText words the sessions whose sets are owed',
+      maxWeightedSets: 'the engine has already turned it into each muscle shade',
+    },
+  },
+  {
+    label: 'strength muscle',
+    rust: 'StrengthMuscle',
+    swift: [STRENGTH_SWIFT, 'WidgetStrengthMuscle'],
+    kotlin: [['parseStrengthWindow', ['m']]],
+  },
+  {
+    label: 'strength top muscle',
+    rust: 'StrengthTopMuscle',
+    swift: [STRENGTH_SWIFT, 'WidgetStrengthTopMuscle'],
+    kotlin: [['parseStrengthWindow', ['t']]],
+    swiftLeftOut: {
+      sessionCount: 'frequencyText words how often the muscle was trained',
+    },
+    kotlinLeftOut: {
+      sessionCount: 'frequencyText words how often the muscle was trained',
+    },
+  },
+  {
+    label: 'insight',
+    rust: 'SnapshotInsight',
+    swift: [`${WIDGET_SWIFT}/InsightsWidgetModel.swift`, 'WidgetInsight'],
+    kotlin: [['parseInsights', ['o']]],
+  },
+  {
+    label: 'record shortcut',
+    rust: 'RecordShortcut',
+    swift: [SNAPSHOT_SWIFT, 'WidgetRecordShortcut'],
+    kotlin: [['parseShortcuts', ['o']]],
+    swiftLeftOut: {
+      glyph: 'iOS draws the shortcut from its type',
+    },
+    kotlinLeftOut: {
+      glyph: 'Android draws the shortcut from its type',
+    },
+  },
+];
 
 const camel = (name) => name.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
 
@@ -55,10 +353,20 @@ export function nameListSets(root) {
     const match = header.exec(swift);
     if (!match) throw new Error(`no struct ${structName}`);
     const indent = ' '.repeat(match[1].length + 2);
-    const own = new RegExp(`^${indent}(?:public )?let (\\w+):`, 'gm');
+    const own = new RegExp(`^${indent}(?:public )?(?:let|var) (\\w+):`, 'gm');
     const after = swift.slice(match.index + match[0].length);
     const body = after.slice(0, after.search(new RegExp(`^${match[1]}\\}`, 'm')));
     return [...body.matchAll(own)].map((m) => m[1]);
+  };
+
+  /** Every label `sport::from_type_key` maps to a sport, as the engine compares labels. */
+  const engineSportWords = () => {
+    const rust = read(`${RUST}/sport.rs`);
+    const labels = /pub const TYPE_LABELS[\s\S]*?\n\];/.exec(rust)?.[0] ?? '';
+    const labelWords = [...labels.matchAll(/^\s*\("(\w+)",/gm)].map((m) => m[1]);
+    const lists = [...rust.matchAll(/^pub const \w+: &\[&str\] = &\[([\s\S]*?)\];/gm)];
+    const familyWords = lists.flatMap((m) => [...m[1].matchAll(/"(\w+)"/g)].map((w) => w[1]));
+    return [...labelWords, ...familyWords].map(labelKey);
   };
 
   /** The stored properties, `let` or `var`, of a Swift struct in the Apple Health join. */
@@ -156,6 +464,95 @@ export function nameListSets(root) {
     const body = /pub struct WidgetSnapshot \{([^}]*)\}/.exec(read(WIDGET_RS))?.[1] ?? '';
     return [...body.matchAll(/^\s*pub (\w+):/gm)].map((m) => camel(m[1]));
   };
+
+  /** The keys the engine's `Impact`, the form change in the widget snapshot, serialises as. */
+  const impactKeys = () => {
+    const body = /pub struct Impact \{([^}]*)\}/.exec(read(WIDGET_RS))?.[1] ?? '';
+    return [...body.matchAll(/^\s*pub (\w+):/gm)].map((m) => camel(m[1]));
+  };
+
+  /** The keys `parseImpact` reads from the impact object, the local `i` it reads them through. */
+  const kotlinImpactReads = () => {
+    const source = read(WIDGET_KOTLIN);
+    const body =
+      /private fun parseImpact\(root: JSONObject\): Impact\? \{([\s\S]*?)\n {4}\}/.exec(
+        source
+      )?.[1] ?? '';
+    return [...body.matchAll(/\bi\.(?:opt\w+|isNull)\("(\w+)"\)|optText\(i, "(\w+)"\)/g)].map(
+      (m) => m[1] ?? m[2]
+    );
+  };
+
+  /**
+   * The keys the engine writes for one struct of the widget snapshot, as serde names them: the
+   * container's `rename_all`, a field's own `rename`, and a flattened struct's fields in place.
+   */
+  const engineStructKeys = (structName) => {
+    const rust = read(WIDGET_RS);
+    const header = new RegExp(
+      `((?:^[ ]*(?:#\\[[^\\n]*\\]|///[^\\n]*)\\n)*)pub struct ${structName} \\{`,
+      'm'
+    );
+    const match = header.exec(rust);
+    if (!match) throw new Error(`no engine struct ${structName}`);
+    const camelCase = /rename_all = "camelCase"/.test(match[1]);
+    const after = rust.slice(match.index + match[0].length);
+    const body = after.slice(0, after.search(/^\}/m));
+    const keys = [];
+    let attrs = '';
+    for (const line of body.split('\n')) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('#[')) {
+        attrs += trimmed;
+        continue;
+      }
+      const field = /^pub (?:r#)?(\w+): ([^,]+),?$/.exec(trimmed);
+      if (!field) continue;
+      const renamed = /rename = "(\w+)"/.exec(attrs)?.[1];
+      if (/flatten/.test(attrs)) keys.push(...engineStructKeys(field[2]));
+      else keys.push(renamed ?? (camelCase ? camel(field[1]) : field[1]));
+      attrs = '';
+    }
+    return keys;
+  };
+
+  /**
+   * The keys the named functions of `WidgetSnapshot.kt` read from the JSON objects held in the
+   * given variables, through `optX`, `isNull`, `optText` or `metric`.
+   */
+  const kotlinObjectReads = (reads) => {
+    const kotlin = read('widget/android/java/WidgetSnapshot.kt');
+    return reads.flatMap(([fn, vars]) => {
+      const start = kotlin.search(new RegExp(`fun ${fn}\\(`));
+      if (start < 0) throw new Error(`no Kotlin function ${fn}`);
+      const rest = kotlin.slice(start + 1);
+      const end = rest.search(/\n {4}(?:private |internal )?fun /);
+      const body = end < 0 ? rest : rest.slice(0, end);
+      const names = vars.join('|');
+      const direct = new RegExp(`\\b(?:${names})\\??\\.(?:opt\\w+|isNull|get\\w+)\\("(\\w+)"`, 'g');
+      const helper = new RegExp(`\\b(?:optText|metric)\\((?:${names}), "(\\w+)"`, 'g');
+      return [...body.matchAll(direct), ...body.matchAll(helper)].map((m) => m[1]);
+    });
+  };
+
+  /** The Swift and Kotlin side of each nested object, as two sets: the engine's keys, per platform. */
+  const nestedObjectSets = () =>
+    NESTED_OBJECTS.flatMap(
+      ({ label, rust, swift, kotlin, swiftLeftOut = {}, kotlinLeftOut = {} }) => [
+        {
+          agree: `widget snapshot ${label}: the Swift decode names each field the engine writes, or says why not`,
+          mode: 'equal',
+          a: () => [...swiftProperties(read(swift[0]), swift[1]), ...Object.keys(swiftLeftOut)],
+          b: () => engineStructKeys(rust),
+        },
+        {
+          agree: `widget snapshot ${label}: the Kotlin reads name each field the engine writes, or say why not`,
+          mode: 'equal',
+          a: () => [...kotlinObjectReads(kotlin), ...Object.keys(kotlinLeftOut)],
+          b: () => engineStructKeys(rust),
+        },
+      ]
+    );
 
   /** The Swift sources both widget-facing targets compile, comment lines dropped. */
   const widgetSwift = () =>
@@ -275,6 +672,7 @@ export function nameListSets(root) {
   const strings = (key, field) => () => nativeStrings()[key].map((entry) => entry[field]);
 
   return [
+    ...nestedObjectSets(),
     {
       // An undeclared name is not an error: `requireOptionalNativeModule` answers null and the
       // feature behind it is quietly gone.
@@ -349,6 +747,19 @@ export function nameListSets(root) {
           (m) => m[1]
         ),
       b: snapshotKeys,
+    },
+    {
+      agree: 'every form change field Swift decodes is one the engine writes',
+      mode: 'within',
+      a: () => swiftProperties(read(IMPACT_SWIFT), 'WidgetImpact'),
+      b: impactKeys,
+    },
+    {
+      agree:
+        'every form change field the engine writes is read by Kotlin, or left out with its reason',
+      mode: 'equal',
+      a: kotlinImpactReads,
+      b: () => impactKeys().filter((name) => !Object.hasOwn(KOTLIN_IMPACT_UNREAD, name)),
     },
     {
       agree: 'every text the widget Swift localises is a key of the generated catalogue',
@@ -429,7 +840,8 @@ export function nameListSets(root) {
       // The engine's `samples` is the joined shape, which the reader no longer sends, the store
       // holds no zone offset for a workout's end, and a lap's distance is worked out by the
       // engine from the series.
-      ['HealthSessionPayload', 'HealthSession', ['samples', 'endUtcOffsetSecs']],
+      // `changed` is added by the TypeScript reader before the payload reaches the engine.
+      ['HealthSessionPayload', 'HealthSession', ['samples', 'endUtcOffsetSecs', 'changed']],
       ['HealthDevicePayload', 'HealthDevice', []],
       ['HealthRoutePointPayload', 'HealthRoutePoint', []],
       ['HealthReadingPayload', 'HealthReading', []],
@@ -443,6 +855,13 @@ export function nameListSets(root) {
       b: () => healthSessionFields(rust).filter((field) => !unsent.includes(field)),
     })),
     {
+      agree: 'no Apple Health word allowed to read as Other has gained a sport in the engine',
+      mode: 'within',
+      atLeast: 0,
+      a: () => engineSportWords().filter((word) => HEALTH_WORDS_WITHOUT_SPORT.includes(word)),
+      b: () => ['none'],
+    },
+    {
       agree: 'every sport word the Apple Health reader writes is one the engine maps to a sport',
       mode: 'within',
       atLeast: 10,
@@ -453,13 +872,10 @@ export function nameListSets(root) {
         return [...body.matchAll(/"(\w+)"/g)]
           .map((m) => m[1])
           .filter((word) => word !== 'other')
-          .map((word) => word.toLowerCase());
+          .map(labelKey)
+          .filter((word) => !HEALTH_WORDS_WITHOUT_SPORT.includes(word));
       },
-      b: () => {
-        const rust = read(`${RUST}/persistence/health_session.rs`);
-        const body = /pub fn sport_of\(kind: &str\)[\s\S]*?\n\}/.exec(rust)?.[0] ?? '';
-        return [...body.matchAll(/"([a-z0-9]+)"(?= *(?:\||=>))/g)].map((m) => m[1]);
-      },
+      b: engineSportWords,
     },
   ];
 }

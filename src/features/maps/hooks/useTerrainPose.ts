@@ -78,7 +78,7 @@ interface TerrainPoseInput {
   waitMs?: number | undefined;
 }
 
-export interface TerrainPoseState {
+interface TerrainPoseState {
   /** The angle to draw at, or null to draw at the request angle. */
   pose: TerrainPose | null;
   /** The angle is decided. Until it is, a picture that would be drawn at it waits. */

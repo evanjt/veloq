@@ -10,7 +10,7 @@
   "stages": {
     "first-launch": [],
     "demo": [],
-    "map": ["*.maptiler.com", "*.openfreemap.org"],
+    "map": ["*.maptiler.com", "*.openfreemap.org", "wmts.geo.admin.ch", "data.geopf.fr", "s3.amazonaws.com", "veloq.fit"],
     "scanner": []
   }
 }

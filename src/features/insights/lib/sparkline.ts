@@ -1,5 +1,11 @@
 import type { RoutePath } from '@/shared/app/navigation';
-import type { HistoryMark, HistorySeries, InsightHistory, SeriesPoint } from '../types';
+import type {
+  HistoryLevel,
+  HistoryMark,
+  HistorySeries,
+  InsightHistory,
+  SeriesPoint,
+} from '../types';
 
 type SeriesKind = 'timeline' | 'sparkline' | 'bars';
 
@@ -22,6 +28,12 @@ interface SparklineOptions {
   format?: (value: number) => string;
   /** Mark the value axis only on the points' own values. */
   marksOnSamples?: boolean;
+  /** Separate efforts draw as dots; a continuous series keeps its line. A timeline defaults to efforts. */
+  efforts?: boolean;
+  /** A lower value is better, so the sheet draws it higher. */
+  inverted?: boolean;
+  /** The level of each compared block, drawn as a segment over its dates. */
+  levels?: HistoryLevel[];
   /** The series' unit symbol, for a card that prints its values one at a time. */
   unit?: string;
 }
@@ -38,7 +50,16 @@ export function sparkline(
   points: SeriesPoint[] | undefined,
   label: string,
   target: RoutePath,
-  { kind = 'sparkline', mark, format, unit, marksOnSamples }: SparklineOptions = {}
+  {
+    kind = 'sparkline',
+    mark,
+    format,
+    unit,
+    marksOnSamples,
+    efforts,
+    inverted,
+    levels,
+  }: SparklineOptions = {}
 ): { history?: InsightHistory; dataTarget: RoutePath } {
   if (!points || points.length < HISTORY_MIN_POINTS) return { dataTarget: target };
   const series: HistorySeries[] = [
@@ -55,18 +76,21 @@ export function sparkline(
       kind,
       series,
       ...(mark ? { mark } : {}),
+      ...(efforts !== undefined ? { efforts } : {}),
+      ...(inverted ? { inverted } : {}),
+      ...(levels ? { levels } : {}),
       target,
     },
     dataTarget: target,
   };
 }
 
-/** The record's date only when its activity survives in the visible tail. */
+/** The record's date and activity, only when its activity survives in the visible tail. */
 export function markedActivity(
   points: SeriesPoint[] | undefined,
   activityId?: string
 ): HistoryMark | undefined {
   if (!activityId) return undefined;
   const best = points?.find((point) => point.activityId === activityId);
-  return best ? { date: best.date } : undefined;
+  return best ? { date: best.date, activityId } : undefined;
 }

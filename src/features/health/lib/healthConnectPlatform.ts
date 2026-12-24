@@ -3,8 +3,10 @@
  *
  * The library is handed in as `HealthConnectApi`, so this file holds the
  * mapping and no native import. Each exercise session is read together with the
- * series recorded inside its time range, and every series keeps the platform's
- * own samples apart from the others, with the library's times as milliseconds.
+ * series recorded inside its time range. Each series comes from the app that
+ * wrote the workout, or from one other app when that app wrote none of it, never
+ * from two apps at once. Every series keeps the platform's own samples apart
+ * from the others, with the library's times as milliseconds.
  * The engine joins them by second. Units are SI (metres, metres per second,
  * watts); the library reports in the unit each record was written with, so the
  * `in...` fields are read.
@@ -17,6 +19,8 @@
  * and the read is taken again.
  */
 import {
+  HISTORY_GRANT,
+  historyHeld,
   SessionGoneError,
   type CadenceReading,
   type DistanceInterval,
@@ -90,6 +94,11 @@ export interface HealthConnectApi {
   /** The library's exercise type constants, name to number. */
   ExerciseType: Record<string, number>;
   getGrantedPermissions(): Promise<Granted[]>;
+  /**
+   * Whether Android holds the history read. The library accepts that grant in a
+   * request but never lists it among the granted permissions, so the phone is asked.
+   */
+  historyAllowed?(): Promise<boolean>;
   requestPermission(permissions: { accessType: 'read'; recordType: string }[]): Promise<Granted[]>;
   /** Rejects when the athlete does not allow the route. */
   requestExerciseRoute(recordId: string): Promise<unknown[]>;
@@ -100,6 +109,8 @@ export interface HealthConnectApi {
       timeRangeFilter:
         | { operator: 'between'; startTime: string; endTime: string }
         | { operator: 'after'; startTime: string };
+      /** Package names; only records those apps wrote are returned. */
+      dataOriginFilter?: string[] | undefined;
       ascendingOrder?: boolean;
       pageSize?: number;
       pageToken?: string | undefined;
@@ -129,7 +140,7 @@ export const HEALTH_CONNECT_PERMISSIONS = [
   'HeartRateVariabilityRmssd',
   'SleepSession',
   'Weight',
-  'ReadHealthDataHistory',
+  HISTORY_GRANT,
 ].map((recordType) => ({ accessType: 'read' as const, recordType }));
 
 /** Ask for the permissions; true when sessions themselves may be read. */
@@ -143,11 +154,20 @@ export async function healthConnectSessionsGranted(api: HealthConnectApi): Promi
   return holdsSessionRead(await api.getGrantedPermissions());
 }
 
+/** Whether the athlete has granted the history read, past the 30 days before a grant. */
+export async function healthConnectHistoryGranted(api: HealthConnectApi): Promise<boolean> {
+  return historyHeld(api);
+}
+
 /** The series a session read takes, by the record type the platform names. */
 export const SESSION_SERIES = ['HeartRate', 'Power', 'Speed', 'CyclingPedalingCadence', 'Distance'];
 
+function holdsRead(granted: Granted[], recordType: string): boolean {
+  return granted.some((p) => p.accessType === 'read' && p.recordType === recordType);
+}
+
 function holdsSessionRead(granted: Granted[]): boolean {
-  return granted.some((p) => p.accessType === 'read' && p.recordType === 'ExerciseSession');
+  return holdsRead(granted, 'ExerciseSession');
 }
 
 // The library reports instants as ISO 8601 strings.
@@ -166,6 +186,29 @@ function finite(value: number | undefined): number | undefined {
 
 function millisOf(iso: string): number {
   return Date.parse(iso);
+}
+
+/**
+ * The records one app wrote: the app that wrote the most of them, and on a tie
+ * the name that sorts first. Records from two apps are never returned together.
+ */
+function oneOrigin(records: unknown[]): unknown[] {
+  const byOrigin = new Map<string, unknown[]>();
+  for (const record of records) {
+    const origin = (record as { metadata?: { dataOrigin?: string } }).metadata?.dataOrigin ?? '';
+    const group = byOrigin.get(origin);
+    if (group) group.push(record);
+    else byOrigin.set(origin, [record]);
+  }
+  let chosen: unknown[] = [];
+  let chosenOrigin = '';
+  for (const [origin, group] of byOrigin) {
+    if (group.length > chosen.length || (group.length === chosen.length && origin < chosenOrigin)) {
+      chosen = group;
+      chosenOrigin = origin;
+    }
+  }
+  return chosen;
 }
 
 function samplesOf<S extends { time: string }>(
@@ -274,7 +317,11 @@ export function createHealthConnectPlatform(api: HealthConnectApi): HealthPlatfo
     return granted;
   };
 
-  async function readAll(type: string, range: Interval): Promise<unknown[]> {
+  async function readAll(
+    type: string,
+    range: Interval,
+    dataOrigins?: string[]
+  ): Promise<unknown[]> {
     const out: unknown[] = [];
     let pageToken: string | undefined;
     do {
@@ -284,6 +331,7 @@ export function createHealthConnectPlatform(api: HealthConnectApi): HealthPlatfo
           startTime: range.startTime,
           endTime: range.endTime,
         },
+        dataOriginFilter: dataOrigins,
         ascendingOrder: true,
         pageSize: SERIES_PAGE_SIZE,
         pageToken,
@@ -295,9 +343,22 @@ export function createHealthConnectPlatform(api: HealthConnectApi): HealthPlatfo
   }
 
   // A series not granted has nothing to read, so the session has none of it. A
-  // granted series that fails to read rejects, through readAll, and the caller.
-  const seriesOf = async (type: string, range: Interval, granted: ReadonlySet<string>) =>
-    granted.has(type) ? readAll(type, range) : [];
+  // series the workout's own app wrote is read from that app alone. A series it
+  // wrote none of is read from one other app, never a mix. A granted series that
+  // fails to read rejects, through readAll, and the caller.
+  const seriesOf = async (
+    type: string,
+    range: Interval,
+    granted: ReadonlySet<string>,
+    workoutApp: string | undefined
+  ): Promise<unknown[]> => {
+    if (!granted.has(type)) return [];
+    if (workoutApp) {
+      const own = await readAll(type, range, [workoutApp]);
+      if (own.length > 0) return own;
+    }
+    return oneOrigin(await readAll(type, range));
+  };
 
   async function toSession(
     record: LibrarySession,
@@ -305,12 +366,13 @@ export function createHealthConnectPlatform(api: HealthConnectApi): HealthPlatfo
     granted: ReadonlySet<string>
   ): Promise<PlatformSession> {
     const range = { startTime: record.startTime, endTime: record.endTime };
+    const workoutApp = record.metadata?.dataOrigin;
     const [heartRate, power, speed, pedalling, distance] = await Promise.all([
-      seriesOf('HeartRate', range, granted),
-      seriesOf('Power', range, granted),
-      seriesOf('Speed', range, granted),
-      seriesOf('CyclingPedalingCadence', range, granted),
-      seriesOf('Distance', range, granted),
+      seriesOf('HeartRate', range, granted, workoutApp),
+      seriesOf('Power', range, granted, workoutApp),
+      seriesOf('Speed', range, granted, workoutApp),
+      seriesOf('CyclingPedalingCadence', range, granted, workoutApp),
+      seriesOf('Distance', range, granted, workoutApp),
     ]);
     const cadence: CadenceReading[] = samplesOf<{ time: string; revolutionsPerMinute: number }>(
       pedalling,
@@ -368,9 +430,11 @@ export function createHealthConnectPlatform(api: HealthConnectApi): HealthPlatfo
 
     async seriesGranted() {
       const granted = await api.getGrantedPermissions();
-      return SESSION_SERIES.filter((type) =>
-        granted.some((p) => p.accessType === 'read' && p.recordType === type)
-      ).sort();
+      return SESSION_SERIES.filter((type) => holdsRead(granted, type)).sort();
+    },
+
+    async historyGranted() {
+      return healthConnectHistoryGranted(api);
     },
 
     async requestRoute(recordId: string) {

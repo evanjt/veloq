@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Open source mobile client for <a href="https://intervals.icu">intervals.icu</a></strong><br>
-  Maps, charts, fitness and repeated routes, worked out on your phone.
+  Maps, charts and repeated routes, worked out on your phone.
 </p>
 
 <p align="center">
@@ -39,7 +39,7 @@
 <!-- /store-copy:readme-strip -->
 
 Veloq reads your training from intervals.icu and keeps a copy in a database on your phone. Maps,
-charts, fitness, and the repeated routes and sections it finds are all worked out there, so the
+charts, and the repeated routes and sections it finds are all worked out there, so the
 app opens without a connection and no Veloq server holds your training data. The same data feeds
 the insight cards, which show the method behind each one, the home screen widgets, the optional
 push notifications for route and section personal bests, and the strength body diagram. Where
@@ -237,9 +237,9 @@ Insights tabs. A rebuild or a long download pauses it, and the screen says why.
 Pick cycling, running or swimming. Until you choose, the tab follows the sport that makes up most
 of your library (cycling if none stands out).
 
-CTL and ATL come from intervals.icu. Form is worked out in the app as rounded CTL minus rounded
-ATL, and shown in zones: below -30 high risk, -30 to -10 optimal, -10 to 5 grey zone, 5 to 25
-fresh, above 25 transition. The ranges run from 7 days to 1 year and all read from the stored 365
+CTL and ATL come from intervals.icu, and form is intervals.icu's CTL minus its ATL, each rounded
+first. Without intervals.icu this tab has no fitness or form. Form is shown in zones: below -30
+high risk, -30 to -10 optimal, -10 to 5 grey zone, 5 to 25 fresh, above 25 transition. The ranges run from 7 days to 1 year and all read from the stored 365
 days. If you use form as a percent in intervals.icu, Veloq follows that. A grid of the year's days
 sits under the range, and a day picked on it opens its activities. eFTP changes are marked.
 

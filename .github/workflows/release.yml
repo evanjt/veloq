@@ -268,39 +268,26 @@ jobs:
           retention-days: 1
 
   # ============================================
-  # Create Release
+  # Attest the release files
   # ============================================
-  release:
-    name: Create Release
-    needs: [find-and-wait, cli, connect-zip, npm-advisories]
+  # Assembles the files the release attaches, writes SHA256SUMS over them and attests each one.
+  # The job checks out no repository and installs nothing: it reads the tag's build and the
+  # command, the unsealer and the Connect zip, and writes files. It holds no contents: write, so
+  # the identity that signs an attestation is never in the job that publishes the release.
+  attest:
+    name: Attest the Release Files
+    needs: [find-and-wait, cli, connect-zip]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
-      contents: write
+      contents: read
+      actions: read
       id-token: write
       attestations: write
     outputs:
-      version: ${{ steps.version.outputs.version }}
       aab_path: ${{ steps.prepare.outputs.aab_path }}
       ipa_path: ${{ steps.prepare.outputs.ipa_path }}
     steps:
-      # Every tag, so the store plan can read the previous release's listing.
-      - name: Checkout (for changelog)
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Setup Node
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          package-manager-cache: false
-
-      # Before anything is published: every store locale's release notes for
-      # this version, and what each store will be sent.
-      - name: Check the store listings
-        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/store/store-release.ts plan --to "$GITHUB_SHA"
-
       - name: Get version from tag
         id: version
         run: |
@@ -392,12 +379,89 @@ jobs:
           name: connect-zip
           path: release
 
-      # Every file the release attaches is attested before the release is created, so
-      # `gh attestation verify <file> --repo <owner>/<repo>` checks any download.
+      # SHA256SUMS lists every file the release attaches, so a download can be checked with sha256sum.
+      # It is written before the attestation, so the attestation covers it as well.
+      - name: Write the checksum list
+        working-directory: release
+        run: |
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS
+          cat SHA256SUMS
+
+      # Every file the release attaches is attested, so `gh attestation verify <file> --repo <owner>/<repo>`
+      # checks any download.
       - name: Attest the release files
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: release/*
+
+      - name: Hand over the release files
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-files
+          path: release/*
+          retention-days: 1
+
+      # Upload AAB for deploy job (release/* gets cleaned up)
+      - name: Upload AAB for deployment
+        if: steps.prepare.outputs.aab_path != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-aab
+          path: ${{ steps.prepare.outputs.aab_path }}
+          retention-days: 1
+
+      # Upload IPA for deploy job
+      - name: Upload IPA for deployment
+        if: steps.prepare.outputs.ipa_path != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-ipa
+          path: ${{ steps.prepare.outputs.ipa_path }}
+          retention-days: 1
+
+  # ============================================
+  # Create Release
+  # ============================================
+  # The release is created as a draft, the files are attached to it, and only then is it published,
+  # so an immutable release never lists a file added after publication.
+  release:
+    name: Create Release
+    needs: [find-and-wait, attest, npm-advisories]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      # Every tag, so the store plan can read the previous release's listing.
+      - name: Checkout (for changelog)
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      # Before anything is published: every store locale's release notes for
+      # this version, and what each store will be sent.
+      - name: Check the store listings
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/store/store-release.ts plan --to "$GITHUB_SHA"
+
+      - name: Get version from tag
+        id: version
+        run: |
+          VERSION="${{ github.ref_name }}"
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+
+      - name: Download the release files
+        uses: actions/download-artifact@v8
+        with:
+          name: release-files
+          path: release/
 
       - name: Read changelog
         id: changelog
@@ -428,32 +492,24 @@ jobs:
             - **Connect page**: A zip of the page to serve from your own HTTPS host or localhost. A new origin pairs again.
             - **veloq command**: For Linux, macOS (Apple silicon) and Windows. Pairs this computer with the phone, imports ride files, exports the library and runs a relay. `veloq --help` lists the commands. With a Rust toolchain, `cargo install veloq-cli` builds it from the crate registry instead.
             - **Verify a download**: `gh attestation verify <file> --repo ${{ github.repository }}`. Every file above is attested except a build from the crate registry.
+            - **Checksums**: `SHA256SUMS` lists the SHA-256 digest of every file above. Check the files you downloaded with `sha256sum --ignore-missing -c SHA256SUMS`.
 
             ---
             Built from commit: ${{ github.sha }}
           files: release/*
-          draft: false
+          draft: true
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # Upload AAB for deploy job (release/* gets cleaned up)
-      - name: Upload AAB for deployment
-        if: steps.prepare.outputs.aab_path != ''
-        uses: actions/upload-artifact@v6
-        with:
-          name: release-aab
-          path: ${{ steps.prepare.outputs.aab_path }}
-          retention-days: 1
-
-      # Upload IPA for deploy job
-      - name: Upload IPA for deployment
-        if: steps.prepare.outputs.ipa_path != ''
-        uses: actions/upload-artifact@v6
-        with:
-          name: release-ipa
-          path: ${{ steps.prepare.outputs.ipa_path }}
-          retention-days: 1
+      # The files are attached while the release is a draft. Publishing it last is what
+      # the immutable release setting relies on.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release edit "$TAG" --draft=false
 
   # ============================================
   # Deploy to Google Play (optional)

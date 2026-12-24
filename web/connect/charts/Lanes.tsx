@@ -53,6 +53,8 @@ export type LaneSeries = {
   values: readonly number[];
   /** Lines drawn together on the lane's one scale, in place of `values`; each reads out under its name. */
   overlays?: readonly LaneLine[];
+  /** A name for the lane at each sample, in place of `name`; null keeps the lane's own. */
+  labels?: readonly (string | null)[];
   /** Fill under the line, for a quantity whose area reads as an amount. */
   fill?: boolean;
   /** Pin the low end of the scale at or below zero. */
@@ -292,7 +294,7 @@ export function Lanes(props: LanesProps) {
             };
             return lane.overlays
               ? `${lane.name}: ${lane.overlays.map((line) => write(line.name, line.values[at ?? 0])).join(', ')}`
-              : write(lane.name, lane.values[at ?? 0]);
+              : write(lane.labels?.[at ?? 0] ?? lane.name, lane.values[at ?? 0]);
           }),
         ];
   const readout = at === null ? ' ' : lines.join(' · ');

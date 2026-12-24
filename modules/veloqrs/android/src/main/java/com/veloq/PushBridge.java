@@ -114,6 +114,15 @@ public final class PushBridge {
   }
 
   /**
+   * The widget snapshot from the stored rows, marked as being from the last
+   * sync, for a refresh that runs no pull. Null as {@link #widgetSnapshot}.
+   */
+  public static String widgetSnapshotAsOfLastSync() {
+    load();
+    return nativeWidgetSnapshotAsOfLastSync();
+  }
+
+  /**
    * Opens the engine, pulls the last fortnight of wellness and composes the
    * widget snapshot, as one object holding the pull's status and the
    * snapshot. Null when the engine will not open or no context is stored,
@@ -202,6 +211,8 @@ public final class PushBridge {
   private static native void nativeRecordFailure(String activityId, String reason);
 
   private static native String nativeWidgetSnapshot();
+
+  private static native String nativeWidgetSnapshotAsOfLastSync();
 
   private static native String nativeWidgetRefresh(
       String dbPath, String authMethod, String secret, String athleteId);

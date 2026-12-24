@@ -3,12 +3,16 @@
 
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { gitFreeEnv, indexedSources } from './lib/indexedSources.mjs';
 
 const MODULE = 'modules/veloqrs';
+// The status of a check that could not run. It refuses, and blames no rule and no build.
+const NOT_JUDGED = 75;
+
+class NotJudged extends Error {}
+
 const DIRECTORIES = ['src/generated', 'cpp/generated'];
 
 function generatedFiles(root, directory, files = new Map()) {
@@ -26,7 +30,12 @@ function generate(root, output) {
     env: gitFreeEnv(),
     stdio: 'inherit',
   });
-  if (run.error) throw new Error(`could not start binding generation: ${run.error.message}`);
+  if (run.error) throw new NotJudged(`could not start binding generation: ${run.error.message}`);
+  // 127 is a shell that found no command, as with a missing compiler. A signal is a generator ended
+  // from outside, which says nothing about the bindings.
+  if (run.status === 127 || run.signal) {
+    throw new NotJudged(`binding generation could not run (${run.signal ?? `exit ${run.status}`})`);
+  }
   if (run.status !== 0) {
     throw new Error(`binding generation failed (${run.signal ?? `exit ${run.status}`})`);
   }
@@ -38,7 +47,9 @@ function check(root) {
     DIRECTORIES.map((dir) => `${MODULE}/${dir}`)
   );
   if (committed.size === 0) throw new Error('read nothing from the indexed bindings');
-  const output = mkdtempSync(join(tmpdir(), 'bindings-fresh-'));
+  // Under the root, not the system temp directory: the root's ignore rule covers
+  // this scratch name, so an interrupted run leaves nothing in git status.
+  const output = mkdtempSync(join(root, '.bindings-fresh-'));
   try {
     generate(root, output);
     const generated = new Map(DIRECTORIES.flatMap((dir) => [...generatedFiles(output, dir)]));
@@ -64,6 +75,7 @@ try {
   check(root);
   console.log('check-bindings-fresh: indexed bindings match the Rust source');
 } catch (error) {
-  console.error(`check-bindings-fresh: ${error.message}`);
-  process.exitCode = 1;
+  const unrun = error instanceof NotJudged;
+  console.error(`check-bindings-fresh: ${unrun ? 'not judged, ' : ''}${error.message}`);
+  process.exitCode = unrun ? NOT_JUDGED : 1;
 }

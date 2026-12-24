@@ -44,23 +44,23 @@ public final class VeloqLiveActivityModule: Module {
         let state = decode(VeloqRecordingAttributes.ContentState.self, from: stateJson)
       else { return nil }
 
-      // One card per recording. A second request would leave the first on the lock
-      // screen with a clock nothing updates. A stopped ride's card still on screen
-      // is not that card: a resumed ride clears it and takes a live one.
+      // One card on screen. A request for the card already up keeps it. Any other card,
+      // a strength card under a ride or a stopped ride's card, is ended in the same Task
+      // before this one is requested, so the old card's end cannot reach the new one.
       let activities = Activity<VeloqRecordingAttributes>.activities
-      if let existing = activities.first(where: { $0.activityState == .active }) {
-        return existing.id
+      if let current = activities.first(where: {
+        $0.activityState == .active && $0.attributes == attributes
+      }) {
+        return current.id
       }
-      let ended = activities.filter { $0.activityState != .active }
-      if !ended.isEmpty {
-        Task {
-          for activity in ended { await activity.end(nil, dismissalPolicy: .immediate) }
-        }
+      Task {
+        for activity in activities { await activity.end(nil, dismissalPolicy: .immediate) }
+        _ = try? Activity.request(
+          attributes: attributes,
+          content: ActivityContent(state: state, staleDate: state.staleDate)
+        )
       }
-      return try? Activity.request(
-        attributes: attributes,
-        content: ActivityContent(state: state, staleDate: state.staleDate)
-      ).id
+      return nil
     }
 
     // update, end and endAll hand off to a Task rather than blocking: every one of

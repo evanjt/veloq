@@ -43,7 +43,7 @@ export function circleOptionSize(rowWidth: number, count: number, max: number): 
  * longer fits a share of the row without splitting inside a word, so the row
  * wraps to at most two, and to one past double.
  */
-export function circleOptionColumns(count: number, fontScale: number): number {
+function circleOptionColumns(count: number, fontScale: number): number {
   const columns = columnsAtTextScale(count, fontScale);
   if (columns === count) return count;
   return Math.max(1, Math.min(columns, columnsAtTextScale(3, fontScale)));

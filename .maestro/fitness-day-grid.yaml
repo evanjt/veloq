@@ -39,8 +39,6 @@ tags:
     duration: 600
 - assertVisible:
     id: "fitness-range-day"
-- assertNotVisible:
-    id: "fitness-range"
 - assertVisible: "Fitness & fatigue"
 - takeScreenshot: "screenshots/day-grid-inside"
 

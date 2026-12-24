@@ -34,6 +34,11 @@ function fixture(pages: AppleNativePage[], anchor: string | null = null) {
   const stored: { source: FfiSourceKind; text: string }[] = [];
   const removed: { source: FfiSourceKind; id: string }[] = [];
   const engine = {
+    storeHealthSessions: jest.fn(async (source: FfiSourceKind, texts: string[]) => {
+      const outcomes: unknown[] = [];
+      for (const text of texts) outcomes.push(await engine.storeHealthSession(source, text));
+      return outcomes;
+    }),
     recentHealthSessions: jest.fn(async (_source: FfiSourceKind, _now: number) => [] as string[]),
     storeHealthSession: jest.fn(async (source: FfiSourceKind, text: string) => {
       log.push('store');
@@ -61,6 +66,70 @@ function fixture(pages: AppleNativePage[], anchor: string | null = null) {
 }
 
 describe('syncAppleHealth', () => {
+  it('reads from the whole history when the store now holds an older workout than any read', async () => {
+    const f = fixture([page({ anchor: 'a9' })], 'a2');
+    let oldest: number | null = 5000;
+    const store = {
+      ...f.store,
+      loadOldest: jest.fn(async () => oldest),
+      saveOldest: jest.fn(async (unix: number) => void (oldest = unix)),
+    };
+    const platform = { ...f.platform, oldestWorkoutUnix: jest.fn(async () => 1000) };
+    await syncAppleHealth(platform, f.engine, store);
+    expect(f.platform.readPage).toHaveBeenCalledWith({
+      anchor: null,
+      limit: APPLE_HEALTH_PAGE_SIZE,
+    });
+    expect(oldest).toBe(1000);
+
+    // The next read, with nothing older, follows the anchor again.
+    await syncAppleHealth(platform, f.engine, store);
+    expect(f.platform.readPage).toHaveBeenLastCalledWith({
+      anchor: 'a9',
+      limit: APPLE_HEALTH_PAGE_SIZE,
+    });
+  });
+
+  it('reads the whole history once when no oldest workout was kept, and none when the store holds none', async () => {
+    const f = fixture([page()], 'a2');
+    const store = { ...f.store, loadOldest: async () => null, saveOldest: jest.fn() };
+    await syncAppleHealth({ ...f.platform, oldestWorkoutUnix: async () => 1000 }, f.engine, store);
+    expect(f.platform.readPage).toHaveBeenCalledWith({
+      anchor: null,
+      limit: APPLE_HEALTH_PAGE_SIZE,
+    });
+    expect(store.saveOldest).toHaveBeenCalledWith(1000);
+
+    const g = fixture([page()], 'a2');
+    const empty = { ...g.store, loadOldest: async () => null, saveOldest: jest.fn() };
+    await syncAppleHealth({ ...g.platform, oldestWorkoutUnix: async () => null }, g.engine, empty);
+    expect(g.platform.readPage).toHaveBeenCalledWith({
+      anchor: 'a2',
+      limit: APPLE_HEALTH_PAGE_SIZE,
+    });
+    expect(empty.saveOldest).not.toHaveBeenCalled();
+  });
+
+  it('sends a page after an anchor with the ids it deleted, and a first read or re-read without', async () => {
+    const f = fixture([page({ sessions: [session('d')], deleted: ['old'], anchor: 'a9' })], 'a2');
+    await syncAppleHealth(f.platform, f.engine, f.store);
+    expect(JSON.parse(f.stored[0]!.text)).toMatchObject({ recordId: 'd', changed: ['old'] });
+
+    const g = fixture([page({ sessions: [session('d')], anchor: 'a9' })], 'a2');
+    await syncAppleHealth(g.platform, g.engine, g.store);
+    expect(JSON.parse(g.stored[0]!.text)).toMatchObject({ changed: [] });
+
+    const first = fixture([page({ sessions: [session('d')], anchor: 'a9' })]);
+    await syncAppleHealth(first.platform, first.engine, first.store);
+    expect(JSON.parse(first.stored[0]!.text)).not.toHaveProperty('changed');
+
+    const r = fixture([page({ anchor: 'a9' })], 'a2');
+    r.engine.recentHealthSessions.mockResolvedValueOnce(['w']);
+    r.platform.readWorkouts.mockResolvedValueOnce([session('w')]);
+    await syncAppleHealth(r.platform, r.engine, r.store);
+    expect(JSON.parse(r.stored[0]!.text)).not.toHaveProperty('changed');
+  });
+
   it('hands each session text to the engine as it is, one page at a time', async () => {
     const texts = [session('a'), session('b'), session('c')];
     const f = fixture([
@@ -107,6 +176,16 @@ describe('syncAppleHealth', () => {
     await syncAppleHealth(f.platform, f.engine, f.store);
     expect(f.removed).toEqual([{ source: APPLE_HEALTH_SOURCE, id: 'after' }]);
     expect(f.anchor()).toBe('a3');
+  });
+
+  it('skips a session whose text is not JSON, stores the rest and still saves the anchor', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const f = fixture([page({ sessions: ['{not json', session('ok')], anchor: 'a3' })], 'a2');
+    await syncAppleHealth(f.platform, f.engine, f.store);
+    expect(f.stored.map((s) => JSON.parse(s.text).recordId)).toEqual(['ok']);
+    expect(f.anchor()).toBe('a3');
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it('saves the anchor only after the page is stored and its deletions applied', async () => {

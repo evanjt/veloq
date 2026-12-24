@@ -9,7 +9,6 @@
 import { FfiSourceKind } from 'veloqrs';
 
 import { libraryOriginOf } from '@/shared/app/source/useLibraryOrigin';
-import { figuresWorkedOutHere } from '@/features/activity/components/stats/figureOrigin';
 
 const entry = (kind: FfiSourceKind, enabled = true) =>
   ({ kind, enabled }) as Parameters<typeof libraryOriginOf>[0] extends
@@ -73,14 +72,5 @@ describe('libraryOriginOf', () => {
       healthConnect: false,
       appleHealth: false,
     });
-  });
-});
-
-describe('figuresWorkedOutHere', () => {
-  it('follows the detail read and names nothing before it answers', () => {
-    expect(figuresWorkedOutHere({ figuresComputedHere: true })).toBe(true);
-    expect(figuresWorkedOutHere({ figuresComputedHere: false })).toBe(false);
-    expect(figuresWorkedOutHere(null)).toBe(false);
-    expect(figuresWorkedOutHere(undefined)).toBe(false);
   });
 });

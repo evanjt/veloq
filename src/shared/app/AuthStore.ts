@@ -1,7 +1,14 @@
 import { create } from 'zustand';
 import * as SecureStore from 'expo-secure-store';
 
-import { FfiSourceAdd, FfiSourceKind, FfiSourceScheme, settings, sync } from 'veloqrs';
+import {
+  FfiDisconnectApp_Tags,
+  FfiSourceAdd,
+  FfiSourceKind,
+  FfiSourceScheme,
+  settings,
+  sync,
+} from 'veloqrs';
 import { getEngine } from '@/shared/native/engine';
 import { rememberStoredActivityCount } from '@/shared/storage/libraryMirror';
 import { DEMO_ATHLETE_ID, sourceFor, type AuthMethod } from '@/shared/app/source';
@@ -145,16 +152,35 @@ export function dropEngineCredential(): void {
  * Says once that another account's rides stayed when this one took the source.
  * A notice, not a question: nothing was deleted and nothing waits on the answer.
  */
-function announceReplacedAccount(added: FfiSourceAdd): void {
-  if (!FfiSourceAdd.Replaced.instanceOf(added)) return;
+export function announceReplacedAccount(
+  added: FfiSourceAdd | undefined,
+  source: 'intervals' | 'garmin' = 'intervals'
+): void {
+  if (!added || !FfiSourceAdd.Replaced.instanceOf(added)) return;
   const { inform } = require('@/shared/ui/dialog');
   const { i18n } = require('@/i18n');
+  const count = added.inner.ridesKept;
+  if (source === 'garmin') {
+    inform({
+      title: i18n.t('alerts.accountReplacedTitle', {
+        defaultValue: 'Library kept from another account',
+      }),
+      message: i18n.t('alerts.garminAccountReplacedMessage', {
+        count,
+        defaultValue_one:
+          'This library kept {{count}} activity from the other Garmin account. It stays on this phone and is no longer updated from Garmin. You can delete the library under Settings.',
+        defaultValue_other:
+          'This library kept {{count}} activities from the other Garmin account. They stay on this phone and are no longer updated from Garmin. You can delete the library under Settings.',
+      }),
+    });
+    return;
+  }
   inform({
     title: i18n.t('alerts.accountReplacedTitle', {
       defaultValue: 'Library kept from another account',
     }),
     message: i18n.t('alerts.accountReplacedMessage', {
-      count: added.inner.ridesKept,
+      count,
       defaultValue_one:
         'This library kept {{count}} activity from the other account. It stays on this phone and is no longer updated from intervals.icu. You can delete the library under Settings.',
       defaultValue_other:
@@ -347,7 +373,16 @@ interface AuthState {
    * engine is marked removed, and every row it brought stays. The session lives
    * on whatever the library still has. Throws when the engine is not open.
    */
-  removeSource: (kind: FfiSourceKind) => Promise<void>;
+  /**
+   * Remove a source. `endRemoteAccess` also asks intervals.icu to end Veloq's
+   * access, which only the athlete's explicit disconnect of intervals.icu
+   * passes: a sign-out must not end the access other phones hold.
+   * `remoteAccessEnded` is false only when that call was made and failed.
+   */
+  removeSource: (
+    kind: FfiSourceKind,
+    options?: { endRemoteAccess?: boolean }
+  ) => Promise<{ remoteAccessEnded: boolean }>;
   /**
    * Sign out of the session's own source. A library that holds another source
    * stays open on it: the session's source is removed and the session settles on
@@ -449,6 +484,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
       return;
     }
+
+    // A key carries no notifications, so the registration an OAuth session
+    // made is released while its token can still prove the athlete.
+    if (get().authMethod === 'oauth') await releasePushRegistration();
 
     await Promise.all([
       SecureStore.setItemAsync(API_KEY_STORAGE_KEY, trimmedApiKey, {
@@ -694,12 +733,22 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (session.authMethod !== authMethod) set(session);
   },
 
-  removeSource: async (kind: FfiSourceKind) => {
+  removeSource: async (kind: FfiSourceKind, options = {}) => {
     const library = readStoredLibrary();
     if (!library) throw new Error('The library is not open');
+    let remoteAccessEnded = true;
     if (kind === FfiSourceKind.Intervals) {
       // Released first, while the credential can still prove the athlete.
       await releasePushRegistration({ credentialEnds: true });
+      if (options.endRemoteAccess) {
+        // The removal completes whatever this answers.
+        try {
+          const answer = await settings.disconnectIntervalsApp();
+          remoteAccessEnded = answer.tag !== FfiDisconnectApp_Tags.Failed;
+        } catch {
+          remoteAccessEnded = false;
+        }
+      }
     }
     // The engine stops the source and forgets the credential it holds in the
     // same step that disables the row, so no run starts on a removed source
@@ -707,7 +756,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (kind === FfiSourceKind.AppleHealth) {
       await lifecycle.session.removeAppleHealth.run();
     } else {
-      settings.removeLibrarySource(kind);
+      await settings.removeLibrarySource(kind);
     }
     if (kind === FfiSourceKind.Intervals) {
       // The account stays on the removed row, which names where the rides came from.
@@ -740,6 +789,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
     set({ apiKey: stored.apiKey, accessToken: stored.accessToken, ...session });
     pushCredentialsToEngine();
+    return { remoteAccessEnded };
   },
 
   signOut: async () => {
@@ -751,7 +801,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
     if (sources) {
       try {
-        settings.removeLibrarySource(sources.own);
+        await settings.removeLibrarySource(sources.own);
       } catch {
         // The engine closed; the credentials go below and the row is read again at the next open.
       }
@@ -769,19 +819,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     await releasePushRegistration({ credentialRejected: true });
 
-    // A library another source also feeds keeps its session: only the rejected
-    // source is disabled, and the engine's run already stamped the rejection on
-    // its row. Signing in again from that row connects it back.
+    // A library another source also feeds keeps its session. The rejected
+    // source keeps its enabled row, with the error the engine's run stamped on
+    // it, and loses only its credential, so the row reads as needing a sign-in.
+    // That row is where it signs in again: Add a source does not list an
+    // enabled source. Removing the row would read as something the athlete did.
     const library = readStoredLibrary();
     if (library && library.connected.some((connected) => connected !== FfiSourceKind.Intervals)) {
       await deleteCredential(
         secureStoreIo,
         authMethod === 'apiKey' ? API_KEY_STORAGE_KEY : ACCESS_TOKEN_STORAGE_KEY
       );
-      settings.removeLibrarySource(FfiSourceKind.Intervals);
-      const remaining = readStoredLibrary() ?? {
-        connected: library.connected.filter((connected) => connected !== FfiSourceKind.Intervals),
-      };
       const session = resolveStoredSession(
         {
           apiKey: null,
@@ -789,8 +837,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           athleteId: get().athleteId,
           garminKey: await readGarminKey(),
         },
-        remaining
+        library
       );
+      if (session.authMethod !== 'oauth' && session.authMethod !== 'apiKey') {
+        await rememberFilesSession();
+      }
       resetUploadPermission();
       set({ apiKey: null, accessToken: null, ...session });
       pushCredentialsToEngine();

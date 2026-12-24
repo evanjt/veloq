@@ -190,6 +190,9 @@ pub struct FfiJobDetail {
     /// The Garmin pull's count, month and given-up rides, on the Garmin pull's
     /// page. `None` for every other job, and while no Garmin key is held.
     pub garmin_pull: Option<crate::FfiGarminPull>,
+    /// The kept library rebuilds, newest first, on the library check's page.
+    /// Empty for every other job.
+    pub rebuilds: Vec<crate::persistence::library_rebuild::FfiLibraryRebuild>,
     /// Whether route matching is switched off, which holds the elevation
     /// download off. Read on the elevation download's page.
     pub route_matching_off: bool,

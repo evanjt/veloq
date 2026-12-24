@@ -8,12 +8,14 @@ use std::sync::Arc;
 /// WebView, a network or the engine lock. The directory itself is the caller's
 /// to choose: a basemap tile cannot be redrawn from local data, so it must not
 /// be handed a path the OS purges.
-/// The loopback listener's ports and the token its paths start with.
+/// The loopback listener's port, the token its paths start with and the
+/// SHA-256 of the certificate it serves, in lowercase hex.
 #[derive(serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct TileListenerAddress {
-    pub ports: Vec<u16>,
+    pub port: u16,
     pub token: String,
+    pub fingerprint: String,
 }
 
 #[derive(uniffi::Object)]
@@ -56,10 +58,11 @@ impl BasemapManager {
         basemap::regional_imagery_covers_point(lng, lat)
     }
 
-    /// Where the Android map page asks for basemap tiles: the loopback ports
-    /// and the per-launch token every path starts with. Binds the listener on
-    /// the first call, and binds it again when a probe of its own ports finds
-    /// one that no longer answers, which is what a return from the background
+    /// Where the Android map page asks for basemap tiles: the loopback port,
+    /// the per-launch token every path starts with and the fingerprint of the
+    /// certificate it serves. Binds the listener on
+    /// the first call, and binds it again when a probe of its own port finds
+    /// that it no longer answers, which is what a return from the background
     /// calls this for. None on every other platform, and when no port could be
     /// bound, which leaves the page on its upstream hosts.
     fn tile_listener(&self) -> Option<TileListenerAddress> {
@@ -67,8 +70,9 @@ impl BasemapManager {
         {
             match basemap::listener::address() {
                 Ok(address) => Some(TileListenerAddress {
-                    ports: address.ports,
+                    port: address.port,
                     token: address.token,
+                    fingerprint: address.fingerprint,
                 }),
                 Err(e) => {
                     log::warn!("[basemap] {}", e);

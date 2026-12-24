@@ -1,13 +1,14 @@
 /**
  * The words the section screen writes from the engine's progress and rank: the
  * caption under the plot, and the rank beside the selected effort. Every figure
- * is the engine's; this only words it. A half whose figure the engine did not
+ * is the engine's; this only words it, and names the month of the oldest effort
+ * the improvement compared when the engine gives it. A half whose figure the engine did not
  * give is left out, and a change that rounds to no percent is not written.
  */
 
 import type { TFunction } from 'i18next';
 import type { FfiEffortProgress } from 'veloqrs';
-import { formatPercent, formatShortDate } from '@/shared/format';
+import { formatMonthYear, formatPercent, formatShortDate } from '@/shared/format';
 import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
 
 // The value of FfiImprovementBasis for the latest three against the three before. Matched here,
@@ -31,7 +32,11 @@ function improvementHalf(progress: FfiEffortProgress, t: TFunction): string | nu
       : faster
         ? 'sections.progressFirstFaster'
         : 'sections.progressFirstSlower';
-  return t(key, { change: amount }) as string;
+  const comparison = t(key, { change: amount }) as string;
+  const since = progress.improvementSince;
+  if (since == null || !Number.isFinite(since)) return comparison;
+  const month = formatMonthYear(wallClockSecondsToLocalDate(since));
+  return t('sections.progressSince', { comparison, month }) as string;
 }
 
 function recordFallHalf(progress: FfiEffortProgress, t: TFunction): string | null {

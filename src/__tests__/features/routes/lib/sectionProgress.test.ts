@@ -11,7 +11,7 @@ import type { FfiEffortProgress } from 'veloqrs';
 
 import { formatEffortProgress, formatEffortRank } from '@/features/routes/lib/sectionProgress';
 import { resolvedLocale } from '@/__tests__/i18n/resolvedLocale';
-import { formatPercent, formatShortDate } from '@/shared/format';
+import { formatMonthYear, formatPercent, formatShortDate } from '@/shared/format';
 import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
 
 // The numeric values of FfiImprovementBasis, as the lib file matches them without a runtime import.
@@ -19,6 +19,7 @@ const MEDIAN_OF_THREE = 0 as FfiEffortProgress['improvementBasis'];
 const FIRST_TO_LAST = 1 as FfiEffortProgress['improvementBasis'];
 
 const RECORD_FALL = Date.UTC(2026, 11, 12) / 1000;
+const LAST_DECEMBER = Date.UTC(2025, 11, 14) / 1000;
 
 type ProgressFields = { [K in keyof FfiEffortProgress]?: FfiEffortProgress[K] | undefined };
 
@@ -56,6 +57,32 @@ describe('formatEffortProgress', () => {
       `Last 3 efforts ${formatPercent(9)} faster than the 3 before. ` +
         `Record fell 3 times in this range, last on ${dateOf(RECORD_FALL)}`
     );
+  });
+
+  it('names the month of the oldest effort compared when the engine gives it', async () => {
+    const t = await translatorFor('en-GB');
+    const month = formatMonthYear(wallClockSecondsToLocalDate(LAST_DECEMBER));
+
+    expect(
+      formatEffortProgress(
+        progress({
+          improvementChange: 0.09,
+          improvementBasis: MEDIAN_OF_THREE,
+          improvementSince: LAST_DECEMBER,
+        }),
+        t
+      )
+    ).toBe(`Last 3 efforts ${formatPercent(9)} faster than the 3 before, back to ${month}`);
+    expect(
+      formatEffortProgress(
+        progress({
+          improvementChange: -0.14,
+          improvementBasis: FIRST_TO_LAST,
+          improvementSince: LAST_DECEMBER,
+        }),
+        t
+      )
+    ).toBe(`Latest effort ${formatPercent(14)} slower than the first, back to ${month}`);
   });
 
   it('compares the latest effort with the first when fewer than six are counted', async () => {

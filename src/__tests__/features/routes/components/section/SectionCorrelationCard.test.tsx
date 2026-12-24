@@ -88,6 +88,7 @@ function row(
     largestN: 0,
     reading: 'none',
     demoted: false,
+    hrvSources: [],
     ...tokens,
   };
 }

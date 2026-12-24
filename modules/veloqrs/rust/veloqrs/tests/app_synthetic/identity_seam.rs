@@ -1,18 +1,10 @@
-//! Registry seam contracts: the stateful section identity registry
+//! Registry seam: the stateful section identity registry
 //! (`persistence/sections/identity.rs`) against the pure hysteresis layer it
 //! mirrors (`tracematch::sections::identity`).
 //!
-//! Five contracts, all driven through the full engine path (SQLite ingest ->
-//! `detect_sections_background` -> `apply_sections_with_cache`):
-//! - a no-new-data apply is a byte-level no-op on the DB and the registry,
-//! - the registry's graves track the pure layer's tombstones after every
-//!   apply, across restart, and through a restore,
-//! - every promoting mutation relinquishes the real id and leaves no phantom
-//!   carry, pending debounce, or UNIQUE collision behind,
-//! - every registry row's payload polyline equals the pure layer's held
-//!   ground (frozen rows hold prior geometry, adopted rows the batch's),
-//! - one engine holding all durable ownership kinds at once survives repeat
-//!   applies with the durable rows byte-unchanged.
+//! The graves the registry keeps track the pure layer's tombstones across a
+//! restart, driven through the full engine path (SQLite ingest ->
+//! `detect_sections_background` -> `apply_sections_with_cache`).
 //!
 //! Synthetic geometry only; distinct corridors sit >100 m apart so the 50 m
 //! ground metric never bridges them.

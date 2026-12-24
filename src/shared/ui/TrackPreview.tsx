@@ -44,7 +44,7 @@ export function normaliseTrackPoints(points: LatLngShort[]): NormalisedPoint[] {
  * they were given is the shape drawn. The line is centred on the axis it does
  * not fill.
  */
-export function fitTrackToBox(
+function fitTrackToBox(
   points: NormalisedPoint[],
   width: number,
   height: number,

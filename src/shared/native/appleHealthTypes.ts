@@ -17,6 +17,15 @@ export interface AppleReading {
   unix: number;
   value: number;
   utcOffsetSecs: number;
+  /** The local day the store already summed this reading into, which is its day when given. */
+  date?: string;
+}
+
+/** Days the read has cut by one zone: every day from `from` to `to`, both included. */
+export interface AppleZoneRun {
+  from: string;
+  to: string;
+  utcOffsetSecs: number;
 }
 
 /** One interval of the asleep stages (core, deep, REM or unspecified). */
@@ -34,6 +43,6 @@ export interface AppleWellnessRead {
   /** Kilograms. */
   bodyMass: AppleReading[];
   sleep: AppleSleepInterval[];
-  /** Step counts, one reading per local day. */
+  /** Step counts, one reading per local day, each naming its day. */
   steps?: AppleReading[];
 }

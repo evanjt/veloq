@@ -135,6 +135,44 @@ fn an_activity_with_a_row_or_without_the_streams_is_not_owed() {
     assert!(owed_ids(&engine.db).unwrap().is_empty());
 }
 
+/// Scenario: a ride with a power meter arrived typed as a run, so it holds a
+/// pace row and no power row, and the athlete has corrected it to a ride.
+///
+/// Expected behaviour: it is owed its power figures, since a row of the old
+/// sport's kind is no figure of the new one, and the pass stores them.
+#[test]
+fn a_row_of_the_old_sports_kind_does_not_stand_for_the_new_sports() {
+    let (_dir, mut engine) = engine();
+    add(&engine, "i-retyped", "Ride", AT, 300.0);
+    engine
+        .db
+        .execute(
+            "UPDATE activity_curves SET kind = 'pace' WHERE activity_id = 'i-retyped'
+                AND kind = 'power'",
+            [],
+        )
+        .unwrap();
+
+    assert_eq!(owed_ids(&engine.db).unwrap(), ["i-retyped"]);
+
+    let mut attempted = HashSet::new();
+    engine
+        .backfill_curve_figures_page(&mut attempted, PAGE)
+        .unwrap();
+
+    let power: i64 = engine
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM activity_curves
+              WHERE activity_id = 'i-retyped' AND kind = 'power'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(power, 1);
+    assert!(owed_ids(&engine.db).unwrap().is_empty());
+}
+
 #[test]
 fn an_activity_whose_streams_hold_only_zero_watts_is_tried_once_per_pass() {
     let (_dir, mut engine) = engine();

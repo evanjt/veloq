@@ -21,10 +21,12 @@ use std::sync::{LazyLock, Mutex};
 use crate::net::source::{ListedUpload, ManualEntry, WriteSet};
 use crate::net::sync::{FfiCallKind, FfiCallOutcome};
 use crate::observer::{Announcement, notify};
-use crate::persistence::originals::{drop_original, original_of};
+use crate::persistence::originals::{original_from, original_of, release_kept_files};
 use crate::persistence::recordings::UploadTransition;
 use crate::persistence::ride_uploads::{self, INTERVALS, RideUpload, UploadKey, UploadStatus};
-use crate::persistence::{FfiRecordingEntry, PersistentEngine, with_persistent_engine_for};
+use crate::persistence::{
+    FfiRecordingEntry, PersistentEngine, SourceKind, with_persistent_engine_for,
+};
 
 /// What one attempt at a ride's upload came to. The review screen branches on
 /// it, and the drain stops on every outcome but a settled ride.
@@ -72,6 +74,9 @@ impl FfiUploadOutcome {
 pub struct FfiUploadResult {
     pub outcome: FfiUploadOutcome,
     pub error_detail: Option<String>,
+    /// The ride joined an activity intervals.icu already holds, so the upload
+    /// was closed without a send. `Uploaded` alone does not say so.
+    pub held_upstream: bool,
 }
 
 impl FfiUploadResult {
@@ -79,6 +84,14 @@ impl FfiUploadResult {
         Self {
             outcome,
             error_detail: None,
+            held_upstream: false,
+        }
+    }
+
+    fn held() -> Self {
+        Self {
+            held_upstream: true,
+            ..Self::bare(FfiUploadOutcome::Uploaded)
         }
     }
 
@@ -86,6 +99,7 @@ impl FfiUploadResult {
         Self {
             outcome,
             error_detail: Some(detail),
+            held_upstream: false,
         }
     }
 }
@@ -116,6 +130,11 @@ pub(crate) trait Uplink {
     /// Replace the file of the activity `upstream_ref` with the one at `path`,
     /// in place: the activity keeps its id, name and notes.
     fn replace_file(&self, upstream_ref: &str, path: &Path, filename: &str) -> FfiCallOutcome;
+    /// The description the target holds for the activity, `None` when it
+    /// holds none. `Err` is the answer when it could not be read.
+    fn read_description(&self, upstream_ref: &str) -> Result<Option<String>, FfiCallOutcome>;
+    /// Set the description of the activity `upstream_ref`.
+    fn send_description(&self, upstream_ref: &str, text: &str) -> FfiCallOutcome;
     /// Look on the target for the activity an earlier attempt at the ride
     /// may have created, which carries `external_id`. `Ok` with a reference is
     /// that activity, `Ok` with none says the target holds none, and anything
@@ -191,6 +210,26 @@ impl Uplink for Live {
             path.to_string_lossy().into_owned(),
             filename.to_string(),
             false,
+        ))
+    }
+
+    fn read_description(&self, upstream_ref: &str) -> Result<Option<String>, FfiCallOutcome> {
+        let (outcome, body) = crate::runtime::block_on(crate::net::sync::fetch_activity_json(
+            upstream_ref.to_string(),
+        ));
+        let Some(body) = body.filter(|_| outcome.kind == FfiCallKind::Ok) else {
+            return Err(outcome);
+        };
+        let held = serde_json::from_str::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|json| json.get("description")?.as_str().map(str::to_string));
+        Ok(held)
+    }
+
+    fn send_description(&self, upstream_ref: &str, text: &str) -> FfiCallOutcome {
+        crate::runtime::block_on(crate::net::sync::send_activity_description(
+            upstream_ref.to_string(),
+            text.to_string(),
         ))
     }
 
@@ -275,20 +314,26 @@ impl Resolution {
     }
 }
 
+/// The Garmin id of the live Garmin holder of `key`, for a ride no recording
+/// names. Such an upload is sent under that id and its file is the one Garmin
+/// kept, so the Garmin file is the only file of the ride it may send or delete.
+/// `None` for a recorded ride and for one no live Garmin holder names.
+fn garmin_upload_id(install: u64, key: &str, resolution: &Resolution) -> Option<i64> {
+    if resolution.names_upload() {
+        return None;
+    }
+    under(install, |e| {
+        crate::persistence::ride_sources::garmin_id_of(&e.db, key)
+    })
+    .flatten()
+}
+
 /// The external id the ride is uploaded under, which is how a look for it and
 /// intervals.icu's own import tell it apart. A ride no recording names carries
 /// the Garmin id its live Garmin holder names, in the form the import links
 /// on, whatever key its row carries; every other ride carries its id.
 fn external_id_of(install: u64, ride: &FfiRecordingEntry, resolution: &Resolution) -> String {
-    let garmin_id = if resolution.names_upload() {
-        None
-    } else {
-        under(install, |e| {
-            crate::persistence::ride_sources::garmin_id_of(&e.db, &ride.id)
-        })
-        .flatten()
-    };
-    match garmin_id {
+    match garmin_upload_id(install, &ride.id, resolution) {
         Some(garmin_id) => format!("garmin:{garmin_id}"),
         None => ride.id.clone(),
     }
@@ -381,10 +426,22 @@ fn read_manual_body(install: u64, ride: &FfiRecordingEntry) -> Option<ManualEntr
         {
             crate::persistence::manual_entries::adopt_file(&e.db, ride, file);
         }
-        e.manual_entry_of(ride).ok().flatten()
+        let stored = e.manual_entry_of(ride).ok().flatten()?;
+        let edit = crate::persistence::activity::edits::unsent_for(&e.db, ride);
+        Some((stored, edit))
     })
     .flatten()
-    .map(|entry| ManualEntry::from_stored(&entry, &ride.id))
+    .map(|(entry, edit)| {
+        let mut body = ManualEntry::from_stored(&entry, &ride.id);
+        if let Some(edit) = edit {
+            body.name = edit.name.unwrap_or(body.name);
+            body.sport = edit.sport.unwrap_or(body.sport);
+            if let Some(text) = edit.description {
+                body.description = Some(text).filter(|text| !text.is_empty());
+            }
+        }
+        body
+    })
 }
 
 /// The app's documents directory, which the file names a row stores are
@@ -450,13 +507,18 @@ fn with_live_paths(mut ride: FfiRecordingEntry) -> Option<FfiRecordingEntry> {
 }
 
 /// Write a ride's kept original to the file its row names, which is
-/// where the upload streams from. False when no original is kept or the file
-/// cannot be written.
-fn stage_original(install: u64, ride: &FfiRecordingEntry) -> bool {
+/// where the upload streams from. A Garmin upload stages Garmin's file, whatever
+/// else the ride holds. False when no such file is kept or it cannot be written.
+fn stage_original(install: u64, ride: &FfiRecordingEntry, resolution: &Resolution) -> bool {
     let Some(key) = ride.engine_activity_id.as_deref() else {
         return false;
     };
-    let Some(Ok(Some(bytes))) = under(install, |e| original_of(&e.db, key)) else {
+    let kept = if garmin_upload_id(install, key, resolution).is_some() {
+        under(install, |e| original_from(&e.db, key, SourceKind::Garmin))
+    } else {
+        under(install, |e| original_of(&e.db, key))
+    };
+    let Some(Ok(Some(bytes))) = kept else {
         return false;
     };
     let path = Path::new(&ride.fit_path);
@@ -477,6 +539,30 @@ fn original_kept(install: u64, ride: &FfiRecordingEntry) -> bool {
             Some(Ok(Some(_)))
         )
     })
+}
+
+/// A lift the phone recorded that another source also holds is one activity, and the file it is
+/// sent as is the pair's: the phone's sets and the watch's heart rate, not the recording's file
+/// alone. The file is staged beside the recording and `ride` names it for the request. `None`
+/// when the ride is not such a pair, or the file could not be staged, and the recording's own
+/// file is sent.
+fn stage_shared_lift(
+    install: u64,
+    ride: &mut FfiRecordingEntry,
+    resolution: &Resolution,
+) -> Option<StagedFit> {
+    if resolution.bytes != Bytes::File {
+        return None;
+    }
+    let key = ride.engine_activity_id.as_deref()?;
+    let bytes = under(install, |e| {
+        crate::persistence::export::paired_lift_fit(&e.db, key)
+    })?
+    .ok()??;
+    let path = Path::new(&ride.fit_path).with_file_name(format!("shared-{}.fit", ride.id));
+    crate::atomic_file::write_atomically(&path, &bytes).ok()?;
+    ride.fit_path = path.to_string_lossy().into_owned();
+    Some(StagedFit(ride.fit_path.clone()))
 }
 
 /// The file an upload was staged in, removed when the attempt ends.
@@ -556,13 +642,22 @@ fn under<R>(install: u64, f: impl FnOnce(&mut PersistentEngine) -> R) -> Option<
 
 /// Apply one transition under the install, and answer whether it was written.
 fn moved(install: u64, id: &str, transition: UploadTransition, now_ms: i64) -> bool {
+    moved_answer(install, id, transition, now_ms).is_some_and(|answer| answer.applied)
+}
+
+fn moved_answer(
+    install: u64,
+    id: &str,
+    transition: UploadTransition,
+    now_ms: i64,
+) -> Option<crate::persistence::recordings::FfiUploadTransitionAnswer> {
     match under(install, |e| e.transition_recording(id, &transition, now_ms)) {
-        Some(Ok(answer)) => answer.applied,
+        Some(Ok(answer)) => Some(answer),
         Some(Err(err)) => {
             log::warn!("veloqrs: [upload] could not record a transition for {id}: {err}");
-            false
+            None
         }
-        None => false,
+        None => None,
     }
 }
 
@@ -615,9 +710,14 @@ fn upload_ride_under(
     };
 
     // Before anything is read or written: another athlete's ride is theirs to
-    // settle, and an unstamped one has no owner to upload for.
+    // settle. An unstamped one has no owner to upload for, unless the athlete
+    // sends it by hand, and then it goes to the account signed in.
     let signed_in = uplink.signed_in();
-    if ride.athlete_id.is_none() || ride.athlete_id != signed_in {
+    let owner = match ride.athlete_id.as_deref() {
+        None if manual => signed_in.as_deref(),
+        owned => owned,
+    };
+    if owner.is_none() || owner != signed_in.as_deref() {
         hold_for_its_athlete(install, signed_in.as_deref());
         return FfiUploadResult::bare(O::OtherAthlete);
     }
@@ -626,6 +726,19 @@ fn upload_ride_under(
     // again; the athlete hears how that run ends instead.
     if manual && !moved(install, id, UploadTransition::Requeue, now_ms()) {
         return join_or_read(install, id);
+    }
+    let mut ride = ride;
+    if let Some(athlete) = signed_in.as_deref()
+        && ride.athlete_id.is_none()
+    {
+        // The ride names the account it is sent under from here on, so the
+        // upload and its later steps are the signed-in athlete's.
+        let adopted = under(install, |e| e.adopt_unowned_recording(id, athlete));
+        if !matches!(adopted, Some(Ok(true))) {
+            log::warn!("veloqrs: [upload] could not give {id} the signed-in account");
+            return FfiUploadResult::bare(O::NotStarted);
+        }
+        ride.athlete_id = Some(athlete.to_string());
     }
 
     // A manual entry has no file, so the FIT check is not asked about one: it
@@ -674,26 +787,38 @@ fn upload_ride_under(
     // sending now would upload one ride twice. A Garmin ride's file is the
     // running run's to write and delete, so it is staged only by the run that
     // began.
-    let Some(flight) = Flight::begin(install, id, now_ms) else {
-        return if manual {
-            join_or_read(install, id)
-        } else {
-            FfiUploadResult::bare(O::NotStarted)
-        };
+    let flight = match Flight::begin(install, id, now_ms) {
+        Ok(flight) => flight,
+        Err(true) => return FfiUploadResult::held(),
+        Err(false) => {
+            return if manual {
+                join_or_read(install, id)
+            } else {
+                FfiUploadResult::bare(O::NotStarted)
+            };
+        }
     };
     let _staged = if resolution.is_staged_from_original() {
         let staged = StagedFit(ride.fit_path.clone());
-        if !stage_original(install, &ride) {
+        if !stage_original(install, &ride, &resolution) {
             let result = missing("FIT file missing on device");
             flight.land(&result);
             return result;
         }
         Some(staged)
     } else {
-        None
+        stage_shared_lift(install, &mut ride, &resolution)
     };
-    let ride = with_strength_description(install, ride);
-    let result = send_and_settle(install, &ride, &resolution, manual_body, uplink, now_ms);
+    let (ride, lift) = with_strength_description(install, ride);
+    let result = send_and_settle(
+        install,
+        &ride,
+        &resolution,
+        manual_body,
+        lift.as_ref(),
+        uplink,
+        now_ms,
+    );
     flight.land(&result);
     result
 }
@@ -731,10 +856,19 @@ impl Flight {
     /// Begin the ride, and mark it in flight in the same step, so a manual call
     /// refused by this begin always finds the run it was refused for. A ride
     /// with a live entry is never begun again, whatever its row says.
-    fn begin(install: u64, id: &str, now_ms: &dyn Fn() -> i64) -> Option<Self> {
+    /// A refusal that closed a ride intervals.icu holds already says so in the
+    /// error.
+    fn begin(install: u64, id: &str, now_ms: &dyn Fn() -> i64) -> Result<Self, bool> {
         let mut flights = in_flight();
-        if flights.contains_key(id) || !moved(install, id, UploadTransition::Begin, now_ms()) {
-            return None;
+        if flights.contains_key(id) {
+            return Err(false);
+        }
+        let answer = moved_answer(install, id, UploadTransition::Begin, now_ms());
+        if !answer.as_ref().is_some_and(|a| a.applied) {
+            let held = answer.is_some_and(|a| {
+                a.refusal == Some(crate::persistence::ride_uploads::UploadRefusal::AnotherActivity)
+            });
+            return Err(held);
         }
         let generation = NEXT_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         flights.insert(
@@ -744,7 +878,7 @@ impl Flight {
                 waiters: Vec::new(),
             },
         );
-        Some(Self {
+        Ok(Self {
             id: id.to_string(),
             generation,
         })
@@ -789,30 +923,62 @@ fn join_or_read(install: u64, id: &str) -> FfiUploadResult {
             .recv()
             .unwrap_or_else(|_| FfiUploadResult::bare(FfiUploadOutcome::NotStarted));
     }
-    let landed = under(install, |e| e.get_recording(id))
+    let row = under(install, |e| e.get_recording(id))
         .and_then(Result::ok)
         .flatten()
-        .is_some_and(|row| row.upload_status == "uploaded");
-    FfiUploadResult::bare(if landed {
-        FfiUploadOutcome::Uploaded
+        .filter(|row| row.upload_status == "uploaded");
+    let Some(row) = row else {
+        return FfiUploadResult::bare(FfiUploadOutcome::NotStarted);
+    };
+    // A join that closed the upload on a held activity sent nothing, and says so.
+    // The join keyed the closure by the key the recording's ride had before it
+    // joined, which is the provisional one, and moved the row off it since.
+    let provisional = crate::persistence::recordings::provisional_activity_id(id);
+    let joined_held = [
+        Some(id),
+        Some(provisional.as_str()),
+        row.engine_activity_id.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .fold(false, |held, key| {
+        crate::persistence::ride_uploads::take_closed_by_join(key) || held
+    });
+    if joined_held {
+        FfiUploadResult::held()
     } else {
-        FfiUploadOutcome::NotStarted
-    })
+        FfiUploadResult::bare(FfiUploadOutcome::Uploaded)
+    }
+}
+
+/// What a send of a lift's file leaves to keep: the session, the description
+/// the request carries with the notes it was built from, and the count of
+/// corrections the file was built at.
+struct LiftSent {
+    session_id: String,
+    description: Option<String>,
+    notes: Option<String>,
+    revision: i64,
 }
 
 /// A strength file's upload description: the summary of the sets its session
 /// holds, when the athlete has not switched that off, then the notes. Any other
 /// ride, and a strength ride with no finished session behind it, keeps its
-/// notes as they are. The row itself is not changed.
-fn with_strength_description(install: u64, mut ride: FfiRecordingEntry) -> FfiRecordingEntry {
+/// notes as they are. The row itself is not changed. What the send keeps comes
+/// back beside the ride, to be written only once a request actually goes out.
+fn with_strength_description(
+    install: u64,
+    mut ride: FfiRecordingEntry,
+) -> (FfiRecordingEntry, Option<LiftSent>) {
     if ride.kind == "manual" || ride.activity_type != "WeightTraining" {
-        return ride;
+        return (ride, None);
     }
     let Some(key) = ride.engine_activity_id.clone() else {
-        return ride;
+        return (ride, None);
     };
     let found = under(install, |e| {
         let session = e.finished_strength_session_for(&key).ok().flatten()?;
+        let revision = e.strength_file_revision(&key).ok().flatten()?.1;
         let summary = e
             .get_setting(crate::persistence::settings::settings_keys::STRENGTH_SUMMARY)
             .ok()
@@ -820,14 +986,21 @@ fn with_strength_description(install: u64, mut ride: FfiRecordingEntry) -> FfiRe
             .as_deref()
             != Some("0");
         let unit = e.athlete_weight_unit().ok()?;
-        Some((session, summary, unit))
+        Some((session, revision, summary, unit))
     })
     .flatten();
-    if let Some((session, summary, unit)) = found {
-        ride.notes =
-            crate::strength::summary::description(&session, summary, ride.notes.as_deref(), unit);
-    }
-    ride
+    let Some((session, revision, summary, unit)) = found else {
+        return (ride, None);
+    };
+    let notes = ride.notes.clone();
+    ride.notes = crate::strength::summary::description(&session, summary, notes.as_deref(), unit);
+    let sent = LiftSent {
+        session_id: session.id,
+        description: ride.notes.clone(),
+        notes,
+        revision,
+    };
+    (ride, Some(sent))
 }
 
 /// Send a begun ride and move it by the transition the answer names.
@@ -836,6 +1009,7 @@ fn send_and_settle(
     ride: &FfiRecordingEntry,
     resolution: &Resolution,
     manual_body: Option<ManualEntry>,
+    lift: Option<&LiftSent>,
     uplink: &dyn Uplink,
     now_ms: &dyn Fn() -> i64,
 ) -> FfiUploadResult {
@@ -863,6 +1037,8 @@ fn send_and_settle(
         .unwrap_or(true);
     let external_id = external_id_of(install, ride, resolution);
     let can_list = uplink.writes().listing;
+    // Whether this call is the one that put a request on the wire.
+    let mut sent_here = false;
     let looked = (unsettled && can_list)
         .then(|| uplink.find_landed(ride, manual_body.as_ref(), &external_id));
     let verdict = match &looked {
@@ -883,6 +1059,21 @@ fn send_and_settle(
             // is never sent unmarked: a restore or a failed write leaves
             // nothing to look for, and the send could post the ride twice.
             if in_doubt(true) {
+                sent_here = true;
+                // Kept as the request goes out, never at a look that found the
+                // activity: the text on intervals.icu is the one first sent.
+                if let Some(lift) = lift {
+                    let kept = under(install, |e| {
+                        e.record_strength_description_sent(
+                            &lift.session_id,
+                            lift.description.as_deref(),
+                            lift.notes.as_deref(),
+                        )
+                    });
+                    if let Some(Err(err)) = kept {
+                        log::warn!("veloqrs: [upload] could not keep the description sent: {err}");
+                    }
+                }
                 let manual_for_look = manual_body.clone();
                 let answer = match manual_body {
                     Some(body) => uplink.send_manual(ride, body),
@@ -928,6 +1119,17 @@ fn send_and_settle(
             });
             if let Some(upstream_ref) = upstream_ref {
                 after_landing(install, ride, &upstream_ref, uplink);
+            }
+            // The file this request carried is current unless a correction was
+            // counted since it was built. A landing found by a look is an
+            // earlier request's file, so a correction made after that stays owed.
+            if sent_here && let Some(lift) = lift {
+                let settled = under(install, |e| {
+                    e.settle_strength_file_replacement(&lift.session_id, lift.revision)
+                });
+                if let Some(Err(err)) = settled {
+                    log::warn!("veloqrs: [upload] could not settle the lift's file: {err}");
+                }
             }
             // Nothing is deleted here. A 200 says the server took the bytes,
             // not that the activity survived, and until it has been read back
@@ -1029,7 +1231,16 @@ fn after_landing(install: u64, ride: &FfiRecordingEntry, upstream_ref: &str, upl
                 None => false,
             }
         });
-    if ride.activity_type == "WeightTraining" && !recorded {
+    // Sets are stored under the id only while a row holds it: a save that has
+    // not yet placed the ride leaves the id with no row, and sets stored then
+    // sit under a key nothing reads. The sweep imports them once a row does.
+    let id_held = || {
+        under(install, |e| {
+            crate::persistence::activity::pooled::claiming_key(&e.db, upstream_ref).is_some()
+        })
+        .unwrap_or(false)
+    };
+    if ride.activity_type == "WeightTraining" && !recorded && id_held() {
         // The row read again stores the path as the app wrote it, so it
         // resolves against the live documents directory like every other read.
         let imported = recording_file(&ride.fit_path)
@@ -1204,7 +1415,7 @@ pub(crate) fn sweep(uplink: &dyn Uplink, now_ms: &dyn Fn() -> i64) -> bool {
     if let Some(athlete) = uplink.signed_in() {
         changed |= offer_garmin_originals(install, &athlete, &mut owed);
         changed |= send_owed_efforts(install, &athlete, uplink, &mut owed);
-        send_owed_replacements(install, uplink, &mut owed);
+        send_owed_replacements(install, &athlete, uplink, now_ms, &mut owed);
         changed |= confirm_landed(install, &athlete, uplink, now_ms, &mut owed);
     }
     if changed {
@@ -1253,12 +1464,23 @@ pub(crate) fn offer_garmin_originals(install: u64, athlete: &str, owed: &mut boo
 /// Send intervals.icu the file of every lift recorded on the phone that a
 /// correction changed after its upload landed, in place of the file it holds,
 /// and settle each one that lands. The file is written beside the recordings
-/// for the request and removed after it. One that is not sent sets `owed`.
-fn send_owed_replacements(install: u64, uplink: &dyn Uplink, owed: &mut bool) {
+/// for the request and removed after it. Only the lifts that landed under
+/// `athlete` are sent. A 404 settles the debt, any other refusal parks the
+/// lift with its reason, and an answer that is no verdict on the file waits
+/// longer after each try; a lift waiting sets `owed`.
+fn send_owed_replacements(
+    install: u64,
+    athlete: &str,
+    uplink: &dyn Uplink,
+    now_ms: &dyn Fn() -> i64,
+    owed: &mut bool,
+) {
     if !uplink.writes().replace_file {
         return;
     }
-    let replacements = match under(install, |e| e.owed_strength_file_replacements()) {
+    let replacements = match under(install, |e| {
+        e.owed_strength_file_replacements(athlete, now_ms())
+    }) {
         Some(Ok(replacements)) => replacements,
         Some(Err(err)) => {
             *owed = true;
@@ -1268,6 +1490,16 @@ fn send_owed_replacements(install: u64, uplink: &dyn Uplink, owed: &mut bool) {
         None => return,
     };
     if replacements.is_empty() {
+        // None is due, but one may be waiting out a failed try: the schedule
+        // sweeps again only while the sweep says work is owed.
+        match under(install, |e| e.strength_file_replacement_waiting(athlete)) {
+            Some(Ok(waiting)) => *owed |= waiting,
+            Some(Err(err)) => {
+                *owed = true;
+                log::warn!("veloqrs: [upload] could not read the waiting replacements: {err}");
+            }
+            None => {}
+        }
         return;
     }
     let Some(dir) = recording_file(RECORDINGS_DIR) else {
@@ -1296,24 +1528,152 @@ fn send_owed_replacements(install: u64, uplink: &dyn Uplink, owed: &mut bool) {
                 path.display()
             );
         }
-        if answer.kind != FfiCallKind::Ok {
+        let mut fate = replacement_fate(&answer);
+        if fate == ReplacementFate::Settled
+            && answer.status != Some(404)
+            && !refresh_description(install, uplink, &replacement)
+        {
+            fate = ReplacementFate::Wait(None);
+        }
+        let recorded = under(install, |e| match &fate {
+            ReplacementFate::Settled => e
+                .settle_strength_file_replacement(&replacement.session_id, replacement.revision)
+                .map(|_| ()),
+            ReplacementFate::Parked(reason) => e
+                .park_strength_file_replacement(
+                    &replacement.session_id,
+                    replacement.revision,
+                    reason,
+                )
+                .map(|_| ()),
+            ReplacementFate::Wait(until_ms) => e
+                .defer_strength_file_replacement(
+                    &replacement.session_id,
+                    replacement.revision,
+                    |attempts| replacement_retry_at(now_ms(), attempts, *until_ms),
+                )
+                .map(|_| ()),
+        });
+        if !matches!(recorded, Some(Ok(()))) {
+            *owed = true;
+        } else if matches!(fate, ReplacementFate::Wait(_)) {
             *owed = true;
             log::warn!(
-                "veloqrs: [upload] could not replace the file of {}, the next sweep retries it",
+                "veloqrs: [upload] could not replace the file of {}, it is sent again later",
                 replacement.intervals_id
             );
-            continue;
-        }
-        if !matches!(
-            under(install, |e| e.settle_strength_file_replacement(
-                &replacement.session_id,
-                replacement.revision
-            )),
-            Some(Ok(_))
-        ) {
-            *owed = true;
         }
     }
+}
+
+/// After a lift's file landed, put its new sets summary into the description
+/// there, when intervals.icu still holds the text Veloq sent. A description the
+/// athlete or intervals.icu changed since is theirs and is left alone. False
+/// when the description could not be read or written, so the replacement is
+/// tried again.
+fn refresh_description(
+    install: u64,
+    uplink: &dyn Uplink,
+    replacement: &crate::persistence::strength_sessions::OwedFileReplacement,
+) -> bool {
+    if !uplink.writes().description {
+        return true;
+    }
+    let planned = under(install, |e| -> rusqlite::Result<Option<(String, String)>> {
+        let Some((sent, notes)) = e.strength_description_sent(&replacement.session_id)? else {
+            return Ok(None);
+        };
+        let Some(session) = e.finished_strength_session_by_id(&replacement.session_id)? else {
+            return Ok(None);
+        };
+        let summary = e
+            .get_setting(crate::persistence::settings::settings_keys::STRENGTH_SUMMARY)?
+            .as_deref()
+            != Some("0");
+        let unit = e.athlete_weight_unit()?;
+        let new = crate::strength::summary::description(&session, summary, notes.as_deref(), unit);
+        Ok(new.filter(|new| *new != sent).map(|new| (sent, new)))
+    });
+    let (sent, new) = match planned {
+        Some(Ok(Some(planned))) => planned,
+        Some(Ok(None)) | None => return true,
+        Some(Err(err)) => {
+            log::warn!("veloqrs: [upload] could not plan the new description: {err}");
+            return false;
+        }
+    };
+    match uplink.read_description(&replacement.intervals_id) {
+        Ok(held) if held.as_deref() == Some(sent.as_str()) => {}
+        Ok(_) => return true,
+        Err(_) => return false,
+    }
+    if uplink
+        .send_description(&replacement.intervals_id, &new)
+        .kind
+        != FfiCallKind::Ok
+    {
+        return false;
+    }
+    let kept = under(install, |e| {
+        let notes = e
+            .strength_description_sent(&replacement.session_id)
+            .ok()
+            .flatten()
+            .and_then(|(_, notes)| notes);
+        e.record_strength_description_sent(&replacement.session_id, Some(&new), notes.as_deref())
+    });
+    if let Some(Err(err)) = kept {
+        log::warn!("veloqrs: [upload] could not keep the description sent: {err}");
+    }
+    true
+}
+
+/// What a replacement's answer means for the debt.
+#[derive(Debug, PartialEq)]
+enum ReplacementFate {
+    /// It landed, or the activity is gone from intervals.icu: nothing is owed.
+    Settled,
+    /// A refusal retrying cannot change: the reason the lift shows.
+    Parked(String),
+    /// No verdict on the file: sent again later, not before the time the
+    /// answer named, when it named one.
+    Wait(Option<i64>),
+}
+
+fn replacement_fate(answer: &FfiCallOutcome) -> ReplacementFate {
+    if answer.status == Some(404) {
+        return ReplacementFate::Settled;
+    }
+    match classify(answer) {
+        Verdict::Landed(_) => ReplacementFate::Settled,
+        Verdict::PermissionBlocked => ReplacementFate::Parked(
+            "intervals.icu does not let Veloq write to this activity".to_string(),
+        ),
+        Verdict::OtherAthlete => {
+            ReplacementFate::Parked("the activity belongs to another account".to_string())
+        }
+        Verdict::Rejected(reason) => ReplacementFate::Parked(reason),
+        Verdict::AuthExpired(_)
+        | Verdict::Network(_)
+        | Verdict::Deferred(_)
+        | Verdict::Retriable(_) => ReplacementFate::Wait(answer.retry_at_ms.map(|ms| ms as i64)),
+    }
+}
+
+/// The first wait after a failed replacement, doubled with each try.
+const REPLACEMENT_WAIT_MS: i64 = 5 * 60_000;
+/// The longest a replacement waits between tries.
+const REPLACEMENT_WAIT_CAP_MS: i64 = 6 * 3_600_000;
+
+/// When a replacement tried `attempts` times may be sent again.
+fn replacement_retry_at(now_ms: i64, attempts: i64, named_ms: Option<i64>) -> i64 {
+    let doublings = u32::try_from(attempts.saturating_sub(1))
+        .unwrap_or(u32::MAX)
+        .min(16);
+    let wait = REPLACEMENT_WAIT_MS
+        .saturating_mul(1_i64 << doublings)
+        .min(REPLACEMENT_WAIT_CAP_MS);
+    (now_ms + wait).max(named_ms.unwrap_or(0))
 }
 
 /// Every recording as its upload sends it: the athlete each names is the
@@ -1434,14 +1794,18 @@ fn confirm_landed(
             }
             None => false,
         };
+        let owes_effort = writes.effort && ride.rpe.is_some() && !ride.effort_sent();
         if let Some(Ok(true)) = under(install, |e| e.recording_upload_confirmed(&ride.id)) {
-            if confirm() {
+            // A join confirms the upload without reading anything back, and the
+            // effort request is its own, so the row stays while the effort is
+            // unsent.
+            if !owes_effort && confirm() {
                 changed |= delete_confirmed(install, &ride);
             }
             continue;
         }
         match read_back_verdict(&uplink.read_back(Some(athlete), upstream_ref)) {
-            ReadBack::Present if writes.effort && ride.rpe.is_some() && !ride.effort_sent() => {}
+            ReadBack::Present if owes_effort => {}
             ReadBack::Present => {
                 if confirm() {
                     changed |= delete_confirmed(install, &ride);
@@ -1466,6 +1830,23 @@ fn confirm_landed(
     changed
 }
 
+/// Drop the Garmin file kept for `key` and promote the files held beside it, in
+/// one write. Files from any other source stay kept, and a ride with no Garmin
+/// row left is not rewritten.
+fn drop_garmin_file(conn: &rusqlite::Connection, key: &str) -> rusqlite::Result<()> {
+    let tx = crate::persistence::WriteTxn::begin(conn)?;
+    let held: bool = tx
+        .prepare_cached(
+            "SELECT EXISTS (SELECT 1 FROM ride_originals WHERE activity_id = ?1 AND source = ?2)
+                 OR EXISTS (SELECT 1 FROM ride_original_extras WHERE activity_id = ?1 AND source = ?2)",
+        )?
+        .query_row(rusqlite::params![key, SourceKind::Garmin], |row| row.get(0))?;
+    if held {
+        release_kept_files(&tx, key, |kind| kind == SourceKind::Garmin)?;
+    }
+    tx.commit()
+}
+
 /// Delete a confirmed ride's recording, if it has one, and then the files its
 /// row named. The row goes first: a file left behind by a failed removal is an
 /// orphan, while a row left pointing at a deleted file would read as a ride
@@ -1473,8 +1854,9 @@ fn confirm_landed(
 ///
 /// `ride` is the entry as it was read before the confirmation, since a ride
 /// that was never recorded here stops being listed once it is confirmed. Its
-/// original goes with it: the upload was the original's only use, and the
-/// athlete's own copy of the ride is the activity intervals.icu now holds.
+/// Garmin file goes with it: the upload was that file's only use, and the
+/// activity intervals.icu now holds is its copy. A file the athlete imported
+/// beside it is not Garmin's and stays.
 fn delete_confirmed(install: u64, ride: &FfiRecordingEntry) -> bool {
     let resolution = Resolution::of(install, ride);
     match under(install, |e| e.delete_recording(&ride.id)) {
@@ -1501,16 +1883,11 @@ fn delete_confirmed(install: u64, ride: &FfiRecordingEntry) -> bool {
             );
         }
     }
-    if !resolution.names_upload()
-        && let Some(key) = ride.engine_activity_id.as_deref()
-        && under(install, |e| {
-            crate::persistence::ride_sources::garmin_id_of(&e.db, key)
-        })
-        .flatten()
-        .is_some()
-        && let Some(Err(err)) = under(install, |e| drop_original(&e.db, key))
+    if let Some(key) = ride.engine_activity_id.as_deref()
+        && garmin_upload_id(install, key, &resolution).is_some()
+        && let Some(Err(err)) = under(install, |e| drop_garmin_file(&e.db, key))
     {
-        log::warn!("veloqrs: [upload] could not drop the original of {key}: {err}");
+        log::warn!("veloqrs: [upload] could not drop the Garmin file of {key}: {err}");
     }
     log::info!(
         "veloqrs: [upload] confirmed and deleted recording {}",

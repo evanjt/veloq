@@ -4,6 +4,7 @@ import { render, act, fireEvent } from '@testing-library/react-native';
 import { ChartSurface } from '@/shared/charts/ChartSurface';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { Canvas } from '@shopify/react-native-skia';
+import { SummaryCard } from '@/features/home/components/SummaryCard';
 import { SummaryCardSparkline } from '@/features/home/components/SummaryCardSparkline';
 import { SummaryCardHRVSparkline } from '@/features/home/components/SummaryCardHRVSparkline';
 import { InsightRowTrend } from '@/features/insights/components/InsightRowTrend';
@@ -256,21 +257,25 @@ describe('chartSurfaceRtlDirection', () => {
       expect(laidOutLeftToRight(tree.getByText('44.8 km'))).toBe(true);
     });
 
-    it("keeps the fitness sparkline's day count at the end its newest day is drawn", async () => {
+    it("keeps the summary card's period label at the end its newest day is drawn", async () => {
       const tree = await mounted(
-        <SummaryCardSparkline
+        <SummaryCard
+          heroValue={0}
+          heroLabel="metrics.fitness"
+          showSparkline
+          supportingMetrics={[]}
           fitnessData={SERIES}
           fatigueData={SERIES.map((v) => v + 5)}
           formData={SERIES.map((v) => -v / 4)}
-          formZoneData={SERIES.map(() => 'greyZone')}
-          formTextData={SERIES.map((v) => String(-v / 4))}
-          width={300}
+          onPeriodPress={jest.fn()}
         />
       );
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      await layoutViews(tree, 400, 300);
 
-      expectPinned(tree, [
-        tree.getByText(`units.daysShort:${JSON.stringify({ days: SERIES.length })}`),
-      ]);
+      expectPinned(tree, [tree.getByTestId('summary-card-fitness-period')]);
     });
 
     it("keeps the HRV sparkline's labels beside the plot they name", async () => {

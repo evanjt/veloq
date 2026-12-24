@@ -58,7 +58,7 @@ impl PushRunOutcome {
 /// and a dashboard list longer than that is scrolled past rather than read.
 /// The newest posted entry of each ride is kept beyond this while the ride is
 /// news, since the next run for the ride is compared with it.
-const KEPT: i64 = 20;
+pub(crate) const KEPT: i64 = 20;
 
 /// One run of `activity_push_json`, as the dashboard shows it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
@@ -78,6 +78,64 @@ pub struct FfiPushRun {
     /// What the run's entry claimed and the figures behind it, `None` for a
     /// run that settled no entry.
     pub claim: Option<super::claims::FfiNotificationClaim>,
+    /// When the run started, in seconds since the epoch with the milliseconds
+    /// kept, `None` for a run nothing timed.
+    pub started: Option<f64>,
+    /// Milliseconds fetching the detail body, `None` for a run that never
+    /// reached it, as for each phase below.
+    pub fetch_ms: Option<f64>,
+    /// Milliseconds storing the ride and readying its bodies and index.
+    pub index_ms: Option<f64>,
+    /// Milliseconds waiting for the regroup that settles the ride's route.
+    pub regroup_ms: Option<f64>,
+    /// Milliseconds in the ride's section detection.
+    pub sections_ms: Option<f64>,
+    /// Milliseconds in what the sentence reads and the ladder that writes it.
+    pub ladder_ms: Option<f64>,
+}
+
+/// When a run started and how long each phase it went through took, so a run
+/// that answered late says where its time went.
+///
+/// A phase is `None` when the run never reached it, or failed before it
+/// finished.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct RunTimes {
+    /// Milliseconds since the epoch, `None` for a run nothing timed.
+    pub started_ms: Option<i64>,
+    /// Fetching the activity's detail body.
+    pub fetch_ms: Option<f64>,
+    /// Storing the ride and readying its bodies and index.
+    pub index_ms: Option<f64>,
+    /// Waiting for the regroup that settles the ride's route.
+    pub regroup_ms: Option<f64>,
+    /// The ride's section detection.
+    pub sections_ms: Option<f64>,
+    /// What the sentence reads and the ladder that writes it.
+    pub ladder_ms: Option<f64>,
+}
+
+impl RunTimes {
+    /// A run starting now, with no phase run yet.
+    pub fn starting_now() -> Self {
+        RunTimes {
+            started_ms: Some(chrono::Utc::now().timestamp_millis()),
+            ..RunTimes::default()
+        }
+    }
+}
+
+/// Run `phase`, and write how long it took, in milliseconds, into `slot`.
+pub fn timed<T>(slot: &mut Option<f64>, phase: impl FnOnce() -> T) -> T {
+    let start = std::time::Instant::now();
+    let value = phase();
+    *slot = Some(millis_since(start));
+    value
+}
+
+/// The milliseconds since `start`.
+pub fn millis_since(start: std::time::Instant) -> f64 {
+    start.elapsed().as_secs_f64() * 1000.0
 }
 
 /// Record one run, and trim the table to the newest [`KEPT`].
@@ -85,29 +143,41 @@ pub struct FfiPushRun {
 /// Best effort, and deliberately so: a diagnostic that fails a push is worse
 /// than no diagnostic. It takes the writer, which a sync page may be holding,
 /// and the run is over by the time it is called, so nothing is waiting on it.
+///
+/// The run is one the platform ended before the engine ran it, so it carries
+/// no times.
 pub fn record(activity_id: &str, outcome: PushRunOutcome, detail: Option<&str>) {
     record_for(
         crate::persistence::engine_install(),
         activity_id,
         outcome,
         detail,
+        &RunTimes::default(),
     );
 }
 
-/// [`record`] against the library a run started in. A run that outlived its
-/// library leaves nothing in the next athlete's table.
-pub fn record_for(install: u64, activity_id: &str, outcome: PushRunOutcome, detail: Option<&str>) {
+/// [`record`] against the library a run started in, with the run's times. A
+/// run that outlived its library leaves nothing in the next athlete's table.
+pub fn record_for(
+    install: u64,
+    activity_id: &str,
+    outcome: PushRunOutcome,
+    detail: Option<&str>,
+    times: &RunTimes,
+) {
     writing(install, activity_id, |engine| {
-        engine.record_push_run(activity_id, outcome.as_str(), detail, None, KEPT)
+        engine.record_push_run(activity_id, outcome.as_str(), detail, None, times)
     });
 }
 
-/// The entry a run answered with, and the claim it makes.
+/// The entry a run answered with, the claim it makes, and when the run
+/// started and how long its phases took.
 pub struct Posted<'a> {
     pub title: &'a str,
     pub body: &'a str,
     pub path: super::claims::ClaimPath,
     pub claim: &'a super::claims::Claim,
+    pub times: RunTimes,
 }
 
 /// Record a run whose entry the handler posts unconditionally, with the title
@@ -155,8 +225,8 @@ pub(super) fn record_settled(
         outcome,
         detail,
         in_tray,
-        KEPT,
         Some((&settled, posted.claim)),
+        &posted.times,
     )
 }
 
@@ -527,8 +597,9 @@ pub fn recent() -> Vec<FfiPushRun> {
 pub fn read_from(conn: &rusqlite::Connection) -> Option<Vec<FfiPushRun>> {
     let mut stmt = conn
         .prepare(
-            "SELECT ts, activity_id, outcome, detail, posted_title, posted_body FROM push_runs
-             ORDER BY ts DESC, id DESC LIMIT ?",
+            "SELECT ts, activity_id, outcome, detail, posted_title, posted_body, started_ms,
+                    fetch_ms, index_ms, regroup_ms, sections_ms, ladder_ms
+             FROM push_runs ORDER BY ts DESC, id DESC LIMIT ?",
         )
         .ok()?;
     let rows = stmt
@@ -543,6 +614,12 @@ pub fn read_from(conn: &rusqlite::Connection) -> Option<Vec<FfiPushRun>> {
                     posted_title: row.get(4)?,
                     posted_body: row.get(5)?,
                     claim: None,
+                    started: row.get::<_, Option<i64>>(6)?.map(|ms| ms as f64 / 1000.0),
+                    fetch_ms: row.get(7)?,
+                    index_ms: row.get(8)?,
+                    regroup_ms: row.get(9)?,
+                    sections_ms: row.get(10)?,
+                    ladder_ms: row.get(11)?,
                 },
             ))
         })
@@ -578,8 +655,9 @@ mod tests {
     /// ride posts a plain entry with none.
     ///
     /// Expected behaviour: each run reads back with the title and body it
-    /// posted, and the claim written beside it; the run with no claim reads
-    /// with none, never the other ride's.
+    /// posted, the claim written beside it, and its start and phase times;
+    /// the run with no claim reads with none, never the other ride's, and the
+    /// run nothing timed reads with no start and no phase.
     #[test]
     fn a_run_reads_back_with_its_posted_entry_and_its_claim() {
         let (_tmp, mut engine) = engine();
@@ -594,10 +672,24 @@ mod tests {
             body: "A record on the Quarry Lap",
             path: super::super::claims::ClaimPath::Webhook,
             claim: &claim,
+            times: RunTimes {
+                started_ms: Some(1_758_000_000_250),
+                fetch_ms: Some(120.5),
+                index_ms: Some(840.0),
+                regroup_ms: Some(62.25),
+                sections_ms: Some(337.0),
+                ladder_ms: Some(18.75),
+            },
         };
         settle_on(&mut engine, "a1", PushRunOutcome::Posted, None, &posted).expect("the run");
         engine
-            .record_push_run("a2", "failed", Some("no network"), None, KEPT)
+            .record_push_run(
+                "a2",
+                "failed",
+                Some("no network"),
+                None,
+                &RunTimes::default(),
+            )
             .expect("the write");
 
         let runs = read_from(&engine.db).expect("the read");
@@ -605,6 +697,34 @@ mod tests {
         assert_eq!(runs[0].activity_id, "a2");
         assert_eq!(runs[0].posted_title, None);
         assert_eq!(runs[0].claim, None);
+        assert_eq!(runs[0].started, None, "a run nothing timed has no start");
+        assert_eq!(
+            [
+                runs[0].fetch_ms,
+                runs[0].index_ms,
+                runs[0].regroup_ms,
+                runs[0].sections_ms,
+                runs[0].ladder_ms
+            ],
+            [None; 5]
+        );
+        assert_eq!(runs[1].started, Some(1_758_000_000.25));
+        assert_eq!(
+            [
+                runs[1].fetch_ms,
+                runs[1].index_ms,
+                runs[1].regroup_ms,
+                runs[1].sections_ms,
+                runs[1].ladder_ms
+            ],
+            [
+                Some(120.5),
+                Some(840.0),
+                Some(62.25),
+                Some(337.0),
+                Some(18.75)
+            ]
+        );
         assert_eq!(runs[1].posted_title.as_deref(), Some("New record"));
         assert_eq!(
             runs[1].posted_body.as_deref(),
@@ -660,6 +780,7 @@ mod tests {
             body,
             path: crate::push::claims::ClaimPath::Webhook,
             claim: &NO_CLAIM,
+            times: RunTimes::default(),
         }
     }
 
@@ -736,7 +857,13 @@ mod tests {
             .expect("the confirm");
         for n in 0..25 {
             engine
-                .record_push_run(&format!("other{n}"), "unchanged", None, None, KEPT)
+                .record_push_run(
+                    &format!("other{n}"),
+                    "unchanged",
+                    None,
+                    None,
+                    &RunTimes::default(),
+                )
                 .expect("the run");
         }
 
@@ -875,7 +1002,7 @@ mod tests {
                     PushRunOutcome::Unchanged.as_str(),
                     None,
                     None,
-                    KEPT,
+                    &RunTimes::default(),
                 )
                 .expect("the write");
         }

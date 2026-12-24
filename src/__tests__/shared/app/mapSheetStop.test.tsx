@@ -13,6 +13,7 @@ import {
   useMapSheetStops,
   useMapSheetToolActive,
 } from '@/shared/app/mapSheetStop';
+import { sheetStopRequestNativeProps } from '@/shared/app/sheetStopRequest';
 import {
   overMapHeaderOptions,
   sheetStops,
@@ -641,5 +642,24 @@ describe('the credit beside the handle', () => {
     expect(
       StyleSheet.flatten(screen.getByTestId('map-sheet-credit').props.style).height
     ).toBeUndefined();
+  });
+});
+
+describe('sheetStopRequestNativeProps', () => {
+  it('changes the prop for a second request of the stop last asked for', () => {
+    const first = sheetStopRequestNativeProps(MAP_SHEET_HALF_STOP, 1);
+    const afterDrag = sheetStopRequestNativeProps(MAP_SHEET_HALF_STOP, 2);
+
+    expect(afterDrag).not.toEqual(first);
+  });
+
+  it('carries the stop in the low bits and never asks with 0, which means none', () => {
+    for (const stop of [MAP_SHEET_PEEK_STOP, MAP_SHEET_HALF_STOP, MAP_SHEET_FULL_STOP]) {
+      const { sheetStopRequest } = sheetStopRequestNativeProps(stop, 1) as {
+        sheetStopRequest: number;
+      };
+      expect(sheetStopRequest).toBeGreaterThan(0);
+      expect(sheetStopRequest & 7).toBe(stop);
+    }
   });
 });

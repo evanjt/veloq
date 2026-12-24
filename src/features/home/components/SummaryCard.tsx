@@ -24,11 +24,14 @@ import {
   typography,
 } from '@/theme';
 import {
-  FITNESS_SPARKLINE_HEIGHT,
+  EDGE_INSET,
+  fitnessSparklineHeight,
   SummaryCardSparkline,
   SPARKLINE_MIN_DAYS,
   type ScrubValues,
 } from './SummaryCardSparkline';
+import { SummaryCardPeriodButton, PERIOD_CAPTION_LINE } from './SummaryCardPeriodButton';
+
 import { drawsRhr, hrvSparklineHeight, SummaryCardHRVSparkline } from './SummaryCardHRVSparkline';
 import { Card } from '@/shared/ui/Card';
 import { StatTile, statValueRole } from '@/shared/ui/StatTile';
@@ -36,11 +39,18 @@ import { useMeasuredWidth } from '@/shared/charts';
 import { useTranslation } from 'react-i18next';
 import { BestEffortsHeaderButton, type FormZone } from '@/features/fitness';
 import { BEST_EFFORTS_DEFAULT_PERIOD } from '@/features/stats';
+import type { SpanPeriod } from '@/shared/app/period';
 import { summaryFormZoneColor, summarySeriesColor } from '@/features/home/lib/summaryMetricColour';
 import type { TrendGlyph } from '@/shared/format/trend';
 import type { SupportingMetric as HookSupportingMetric } from '@/features/home/hooks/useSummaryCardData';
-import { formatSignedChange } from '../lib/fitnessChange';
+import { changeWords, formatSignedChange, isLongPeriod } from '../lib/fitnessChange';
+import type { PlotScale } from '../lib/plotScale';
 import { ABSENT, absentLabel } from '@/shared/format/absent';
+
+// The fitness plot reserves its top caption line for the button, in line with its ends.
+const FITNESS_BUTTON_AT = { top: 0, right: EDGE_INSET };
+// The HRV rows have no caption line, so the button sits on the line above them.
+const HRV_BUTTON_AT = { top: -PERIOD_CAPTION_LINE, right: spacing.xxs };
 
 const SKELETON_HERO_WIDTH = 38;
 const SKELETON_LABEL_WIDTH = 56;
@@ -91,6 +101,18 @@ export interface SummaryCardProps {
   /** Indices into `fitnessData` of the days fitness rose, from the engine. */
   fitnessRiseDays?: number[] | undefined;
   fatigueData?: number[] | undefined;
+  /** Beside `fitnessData` and `fatigueData`, to one decimal, for drawing the lines. */
+  fitnessLine?: number[] | undefined;
+  fatigueLine?: number[] | undefined;
+  /** The engine's limits for each plot. */
+  fitnessScale?: PlotScale | undefined;
+  fatigueScale?: PlotScale | undefined;
+  /** Draws fatigue in a lane of its own under fitness, from the athlete's setting. */
+  showFatigueLine?: boolean | undefined;
+  /** The period the plot covers, which names its change. A month when absent. */
+  period?: SpanPeriod | undefined;
+  /** A press on the period button steps the period. Absent, the period is a label. */
+  onPeriodPress?: (() => void) | undefined;
   formData?: number[] | undefined;
   /** Beside `formData`: the engine's zone and printed text for each day's form. */
   formZoneData?: (FormZone | null)[] | undefined;
@@ -137,6 +159,13 @@ export const SummaryCard = React.memo(function SummaryCard({
   fitnessDelta,
   fitnessRiseDays,
   fatigueData,
+  fitnessLine,
+  fatigueLine,
+  fitnessScale,
+  fatigueScale,
+  showFatigueLine = false,
+  period = '1m',
+  onPeriodPress,
   formData,
   formZoneData,
   formTextData,
@@ -189,6 +218,14 @@ export const SummaryCard = React.memo(function SummaryCard({
     showSparkline && isHrvMode && hrvData && hrvData.length >= SPARKLINE_MIN_DAYS ? hrvData : null;
 
   const fitnessChange = formatSignedChange(fitnessDelta);
+  const longPeriod = isLongPeriod(period);
+  const periodButton = (at: { top: number; right: number }) => (
+    <SummaryCardPeriodButton
+      period={period}
+      onPress={settingsPreview ? undefined : onPeriodPress}
+      style={at}
+    />
+  );
 
   // Text is never set in a series colour: a value is primary ink, a label
   // secondary, and a series value carries a key dot in the colour of its line.
@@ -289,10 +326,7 @@ export const SummaryCard = React.memo(function SummaryCard({
                         accessibilityHint={t('summaryCardChange.rule')}
                         style={[styles.heroSubText, { color: labelInk }]}
                       >
-                        {t('summaryCardChange.window', {
-                          change: fitnessChange,
-                          count: fitnessSparkline.fitness.length,
-                        })}
+                        {changeWords(t, fitnessChange, fitnessSparkline.fitness.length, period)}
                       </Text>
                     )}
                   </View>
@@ -306,7 +340,7 @@ export const SummaryCard = React.memo(function SummaryCard({
                       <View style={styles.keyedValue}>
                         <Dot testID="summary-card-key-fatigue" color={fatigueKey} />
                         <Text style={[styles.heroSubText, { color: labelInk }]}>
-                          <Text style={{ color: valueInk }}>{currentFatigue}</Text>{' '}
+                          <Text style={[styles.figure, { color: valueInk }]}>{currentFatigue}</Text>{' '}
                           {t('metrics.fatigue')}
                         </Text>
                       </View>
@@ -317,7 +351,9 @@ export const SummaryCard = React.memo(function SummaryCard({
                           <Dot testID="summary-card-key-form" color={currentFormKey} />
                         ) : null}
                         <Text style={[styles.heroSubText, { color: labelInk }]}>
-                          <Text style={{ color: valueInk }}>{currentFormText ?? ''}</Text>{' '}
+                          <Text style={[styles.figure, { color: valueInk }]}>
+                            {currentFormText ?? ''}
+                          </Text>{' '}
                           {currentFormZone ? t(`formZones.${currentFormZone}`) : ''}
                         </Text>
                       </View>
@@ -409,7 +445,13 @@ export const SummaryCard = React.memo(function SummaryCard({
                 <SummaryCardSparkline
                   fitnessData={fitnessSparkline.fitness}
                   fatigueData={fatigueData}
-                  riseDays={fitnessRiseDays}
+                  fitnessLine={fitnessLine}
+                  fatigueLine={fatigueLine}
+                  fitnessScale={fitnessScale}
+                  fatigueScale={fatigueScale}
+                  showFatigueLane={showFatigueLine}
+                  riseDays={longPeriod ? undefined : fitnessRiseDays}
+                  joinZones={longPeriod}
                   formData={fitnessSparkline.form}
                   formZoneData={fitnessSparkline.zones}
                   formTextData={fitnessSparkline.texts}
@@ -418,8 +460,9 @@ export const SummaryCard = React.memo(function SummaryCard({
                   onTap={settingsPreview ? undefined : onHeroPress}
                 />
               ) : (
-                <View style={{ height: FITNESS_SPARKLINE_HEIGHT }} />
+                <View style={{ height: fitnessSparklineHeight(showFatigueLine) }} />
               )}
+              {periodButton(FITNESS_BUTTON_AT)}
             </View>
           ) : null}
           {hrvSparkline ? (
@@ -434,6 +477,7 @@ export const SummaryCard = React.memo(function SummaryCard({
                   rhrData={rhrData}
                   hrvRead={hrvRead}
                   rhrRead={rhrRead}
+                  period={period}
                   width={sparklineWidth}
                   onScrub={settingsPreview ? undefined : handleScrub}
                   onTap={settingsPreview ? undefined : onHeroPress}
@@ -441,6 +485,7 @@ export const SummaryCard = React.memo(function SummaryCard({
               ) : (
                 <View style={{ height: hrvSparklineHeight(drawsRhr(hrvSparkline, rhrData)) }} />
               )}
+              {periodButton(HRV_BUTTON_AT)}
             </View>
           ) : null}
 
@@ -457,6 +502,7 @@ export const SummaryCard = React.memo(function SummaryCard({
                   testID={`summary-card-metric-${index}`}
                   layout="row"
                   size="sm"
+                  chartText
                   label={metric.label}
                   value={metric.value}
                   unit={metric.unit}
@@ -480,6 +526,8 @@ interface SummaryCardSkeletonProps {
   heroMetric: string;
   /** Whether the card will hold a sparkline, from the athlete's setting. */
   showSparkline: boolean;
+  /** Whether the sparkline row holds the fatigue lane. */
+  showFatigueLine?: boolean | undefined;
   /** How many supporting metrics the card will show. */
   supportingCount: number;
 }
@@ -493,6 +541,7 @@ interface SummaryCardSkeletonProps {
 export function SummaryCardSkeleton({
   heroMetric,
   showSparkline,
+  showFatigueLine = false,
   supportingCount,
 }: SummaryCardSkeletonProps) {
   const { isDark } = useTheme();
@@ -501,7 +550,7 @@ export function SummaryCardSkeleton({
     ? null
     : isHrvMode
       ? hrvSparklineHeight(true)
-      : FITNESS_SPARKLINE_HEIGHT;
+      : fitnessSparklineHeight(showFatigueLine);
   const metricCount = Math.min(supportingCount, 4);
   return (
     <SkeletonGroup testID="summary-card-skeleton">
@@ -621,13 +670,17 @@ const styles = StyleSheet.create({
   },
   heroValueFixed: {
     ...typography.statsValueLarge,
+    // The width holds while scrubbing, and the slack falls after the digits, not before them.
     minWidth: 38,
-    textAlign: 'right' as const,
+    textAlign: 'left' as const,
+  },
+  figure: {
+    ...typography.captionBold,
   },
   secondaryValueFixed: {
     ...typography.bodyBold,
     minWidth: 30,
-    textAlign: 'right' as const,
+    textAlign: 'left' as const,
     flexShrink: 1,
   },
   secondaryLabel: {
@@ -635,7 +688,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   heroUnit: {
-    ...typography.bodySmall,
+    ...typography.caption,
     letterSpacing: 0,
   },
   secondaryUnit: {
@@ -647,11 +700,14 @@ const styles = StyleSheet.create({
     marginLeft: spacing.xxs,
   },
   heroLabel: {
-    ...typography.bodySmall,
+    ...typography.caption,
   },
   // Sparkline - own row, full width
+  // The plot draws its newest day at the right in every layout direction, so the period button
+  // that sits at that end is laid out left to right with it.
   sparklineRow: {
     marginTop: spacing.xs,
+    direction: 'ltr',
   },
   // Supporting metrics row. The metrics fill the row's height rather than
   // reaching it through slop, which would take the sparkline's taps above them.

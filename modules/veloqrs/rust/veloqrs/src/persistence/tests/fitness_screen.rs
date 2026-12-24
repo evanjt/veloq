@@ -9,6 +9,8 @@
 use super::pooled::{FITNESS_FTP_LOOKBACK_DAYS, fitness_screen_data, load_trend};
 use crate::persistence::PersistentEngine;
 use crate::persistence::fitness::derivations::pooled::{SYNC_PACE_WINDOW_DAYS, ftp_trend_to};
+use crate::persistence::fitness::sport_settings::record_file_thresholds;
+use crate::persistence::library::sources::FfiSourceKind;
 use crate::persistence::wellness::WellnessRow;
 
 const TODAY: &str = "2026-09-05";
@@ -194,12 +196,12 @@ fn the_read_carries_the_set_cycling_ftp_and_running_lthr() {
 }
 
 #[test]
-fn with_no_ride_ftp_set_the_newest_cycling_activity_supplies_it() {
+fn the_read_answers_as_the_thresholds_page_and_no_activity_stands_in() {
     let no_ride_ftp =
         r#"[{"types":["Ride"],"lthr":160},{"types":["Other"],"other":true,"ftp":90,"lthr":150}]"#;
     let no_ride_entry =
         r#"[{"types":["Swim"],"ftp":80},{"types":["Other"],"other":true,"ftp":90,"lthr":150}]"#;
-    for settings in [no_ride_ftp, no_ride_entry] {
+    for (settings, ride_ftp) in [(no_ride_ftp, None), (no_ride_entry, Some(90.0))] {
         let engine = PersistentEngine::in_memory().unwrap();
         engine.set_sport_settings(settings).unwrap();
         ride_with_ftp(&engine, "old", LONG_AGO, "Ride", Some(230));
@@ -211,12 +213,41 @@ fn with_no_ride_ftp_set_the_newest_cycling_activity_supplies_it() {
         let read =
             fitness_screen_data(engine.cold_connection(), TODAY, &SPANS, &windows()).unwrap();
 
-        assert_eq!(read.cycling_ftp_setting, Some(250.0), "{settings}");
-        assert_eq!(
-            read.running_lthr, None,
-            "the entry for unlisted sports holds no running threshold: {settings}"
-        );
+        assert_eq!(read.cycling_ftp_setting, ride_ftp, "{settings}");
+        assert_eq!(read.running_lthr, Some(150.0), "{settings}");
     }
+}
+
+#[test]
+fn with_no_sport_settings_the_read_takes_the_files_ftp_and_threshold_hr() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let ride = crate::fit::FitThresholds {
+        ftp: Some(245.0),
+        ..Default::default()
+    };
+    let run = crate::fit::FitThresholds {
+        threshold_hr: Some(172.0),
+        ..Default::default()
+    };
+    record_file_thresholds(&engine.db, FfiSourceKind::Files, "Ride", RECENT, &ride).unwrap();
+    record_file_thresholds(&engine.db, FfiSourceKind::Files, "Run", RECENT, &run).unwrap();
+
+    let read = fitness_screen_data(engine.cold_connection(), TODAY, &SPANS, &windows()).unwrap();
+
+    assert_eq!(read.cycling_ftp_setting, Some(245.0));
+    assert_eq!(read.running_lthr, Some(172.0));
+}
+
+#[test]
+fn a_threshold_heart_rate_estimated_from_max_is_not_the_running_lthr() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .set_sport_settings(r#"[{"types":["Run"],"max_hr":190}]"#)
+        .unwrap();
+
+    let read = fitness_screen_data(engine.cold_connection(), TODAY, &SPANS, &windows()).unwrap();
+
+    assert_eq!(read.running_lthr, None);
 }
 
 /// One activity with its stored body, its date in wall-clock seconds.
@@ -436,6 +467,89 @@ fn a_curve_names_its_own_span_and_the_other_spans_use_the_stored_speed() {
     assert_eq!(stored.metric_text, "4:23");
 }
 
+/// Scenario: an intervals.icu library with no threshold pace set, a served
+/// pace curve for one span, and recent runs whose own streams carry pace.
+///
+/// Expected behaviour: the span with the served curve reads its critical
+/// speed, labelled as the curve's, and every other span the stored speed.
+/// Nothing is worked out from the runs' own streams as a set pace.
+#[test]
+fn an_intervals_library_with_runs_and_no_set_pace_reads_the_served_critical_speed() {
+    use crate::net::types::StreamDto;
+    let engine = library();
+    crate::persistence::library_sources::add(
+        &engine.db,
+        crate::persistence::library_sources::FfiSourceKind::Intervals,
+        None,
+        Some("athlete-a"),
+        10,
+    )
+    .unwrap();
+    let clock: Vec<f64> = (0..=1500).map(f64::from).collect();
+    let streams = vec![
+        StreamDto {
+            kind: "time".into(),
+            data: clock.iter().copied().map(Some).collect(),
+            data2: None,
+            lists: None,
+        },
+        StreamDto {
+            kind: "distance".into(),
+            // A fast first two minutes, then a steady 4.2 m/s.
+            data: clock
+                .iter()
+                .map(|t| {
+                    Some(if *t <= 120.0 {
+                        t * 5.5
+                    } else {
+                        660.0 + (t - 120.0) * 4.2
+                    })
+                })
+                .collect(),
+            data2: None,
+            lists: None,
+        },
+    ];
+    // The pace a run's streams give is read against the day the screen is
+    // read on, so the runs sit in the days just before it.
+    let recent = chrono::Utc::now().timestamp() - 86_400;
+    for n in 0..3_i64 {
+        let id = format!("run-{n}");
+        let start = recent - n * 86_400;
+        engine
+            .db
+            .execute(
+                "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng,
+                                         start_date, name, distance_meters, duration_secs)
+                 VALUES (?1, 'Run', 0, 0, 0, 0, ?2, ?1, 0, 0)",
+                rusqlite::params![id, start],
+            )
+            .unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
+                                               elapsed_time, elevation_gain, sport_type)
+                 VALUES (?1, ?1, ?2, 0, 0, 0, 0, 'Run')",
+                rusqlite::params![id, start],
+            )
+            .unwrap();
+        crate::persistence::ride_sources::hold_stored_rides(&engine.db);
+        engine.store_trackless_streams(&id, &streams).unwrap();
+    }
+    crate::persistence::fitness::curve_backfill::summarise_owed(&engine.db).unwrap();
+    store_pace_body(&engine, "Run", 30, 3.5);
+
+    let read = fitness_screen_data(engine.cold_connection(), TODAY, &SPANS, &windows()).unwrap();
+
+    let measured = threshold_run(&read, 30).expect("a pace");
+    assert_eq!(measured.speed, 3.5);
+    assert_eq!(measured.source, crate::FfiThresholdPaceSource::Curve);
+    let stored = threshold_run(&read, 90).expect("a pace");
+    assert_eq!(stored.speed, 3.8);
+    assert_eq!(stored.source, crate::FfiThresholdPaceSource::Stored);
+}
+
 #[test]
 fn a_curve_with_no_usable_speed_falls_through_to_the_stored_speed() {
     let engine = library();
@@ -523,4 +637,31 @@ fn the_fitness_screen_read_carries_the_stored_block_layout() {
             .shown
     );
     assert_eq!(read.blocks.len(), before.len());
+}
+
+/// Scenario: the newest eFTP day is Veloq's own estimate and the day it is
+/// compared against came from intervals.icu.
+///
+/// Expected behaviour: the trend names the source of each of its two days, so a
+/// sentence about it credits neither source for the other's day.
+#[test]
+fn the_eftp_trend_names_the_source_of_each_of_its_two_days() {
+    let engine = library();
+    engine
+        .db
+        .execute_batch(
+            "UPDATE wellness SET eftp_from = 'intervals' WHERE date < '2026-09-05';
+             UPDATE wellness SET eftp_from = 'veloq' WHERE date = '2026-09-05';",
+        )
+        .unwrap();
+
+    let read = fitness_screen_data(engine.cold_connection(), TODAY, &SPANS, &windows()).unwrap();
+
+    assert!(read.ftp_trend.latest_computed);
+    assert_eq!(read.ftp_trend.latest_source, None);
+    assert!(!read.ftp_trend.previous_computed);
+    assert_eq!(
+        read.ftp_trend.previous_source,
+        Some(FfiSourceKind::Intervals)
+    );
 }

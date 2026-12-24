@@ -12,7 +12,10 @@
 
 import type { TFunction } from 'i18next';
 
-import { listRestorePoints } from '@/features/settings/lib/backup/restorePoints';
+import {
+  listRestorePoints,
+  plainCopiesBesideSealed,
+} from '@/features/settings/lib/backup/restorePoints';
 import type { BackupEntry, RestoreSource } from '@/features/settings/lib/autobackup/backends';
 
 const t = ((key: string) => key) as unknown as TFunction;
@@ -109,5 +112,26 @@ describe('listRestorePoints', () => {
 
     expect(failed.firstError).toBeNull();
     expect(listed.groups.map((group) => group.entries.map((e) => e.id))).toEqual([['older.zip']]);
+  });
+});
+
+describe('plainCopiesBesideSealed', () => {
+  const group = (id: string, ids: string[]) => ({
+    backend: carrier(id),
+    entries: ids.map((name) => entry(name, '2026-03-14T07:30:05.000Z')),
+  });
+
+  it('counts the plain copies at a destination that also lists a sealed one', () => {
+    const counts = plainCopiesBesideSealed([
+      group('webdav', ['a.sealed', 'b.zip', 'c.zip']),
+      group('folder', ['d.sealed', 'e.sealed']),
+      group('googleDrive', ['f.zip']),
+      group('local', ['g.sealed', 'h.zip']),
+    ]);
+    expect(counts).toEqual({ webdav: 2 });
+  });
+
+  it('is empty when nothing is listed', () => {
+    expect(plainCopiesBesideSealed([group('webdav', [])])).toEqual({});
   });
 });

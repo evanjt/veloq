@@ -173,6 +173,21 @@ describe('the connect page first-open budgets', () => {
     expect(check.sizes.stylesheet).toBe(plain.sizes.stylesheet);
   });
 
+  it('leaves the deferred locale chunks out of the first open', () => {
+    const page = PAGE.replace(
+      '</body>',
+      '<script type="application/json" id="deferred-locale-chunks">{"en-GB":"locales/en-GB.deferred-3.json"}</script></body>'
+    );
+    const plain = run(build(), {});
+    const dir = build({
+      'index.html': page,
+      'locales/en-GB.deferred-3.json': noise('later', 4000),
+    });
+    const check = run(dir, budgetsFor(plain));
+    expect(check.problems).toEqual([]);
+    expect(check.sizes.locale).toBe(plain.sizes.locale);
+  });
+
   it('does not count the other locales, the source maps or the licences', () => {
     const { sizes } = run(build(), {});
     expect(sizes.locale).toBe(size(noise('en', 400)));

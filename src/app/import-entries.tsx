@@ -3,7 +3,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { FfiImportClass } from 'veloqrs';
 import { ScreenSafeAreaView } from '@/shared/ui';
 import { useTheme } from '@/shared/app';
-import { ImportEntries, type EntryFilter } from '@/features/settings';
+import { ImportEntries, importReasonFromToken, type EntryFilter } from '@/features/settings';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
 const FILTERS: readonly EntryFilter[] = [
@@ -40,7 +40,7 @@ function ImportEntriesScreenContent() {
           runId={runId}
           filter={filter}
           year={whole(params.year)}
-          reason={params.reason}
+          reason={importReasonFromToken(params.reason)}
           refusalKind={whole(params.kind) as FfiImportClass | undefined}
         />
       ) : null}

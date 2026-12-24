@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
 import { bodyNamed, useEngineBody, type EngineBodyWait } from '@/shared/native/engineBodies';
-import { useEngineChannel } from '@/shared/native/useEngineChannel';
 import { queryKeys } from '@/shared/query/queryKeys';
 import { fitness, sync, type BestEffortsData } from 'veloqrs';
 
@@ -25,8 +24,6 @@ export interface BestEffortsCurve extends EngineBodyWait {
  */
 export function useBestEfforts(days: number, shown: readonly BestEffortsSport[]) {
   const queryKey = queryKeys.charts.bestEfforts.byDays(days);
-  // A sync landing new activities moves the climb rows.
-  useEngineChannel('activities', queryKeys.charts.bestEfforts.all);
 
   const query = useQuery<BestEffortsData | null>({
     queryKey,

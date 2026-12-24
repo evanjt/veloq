@@ -1,5 +1,6 @@
 use super::*;
 use crate::persistence::init::{FfiInitOutcome, record_init_outcome, record_storage_shortfall};
+use crate::persistence::library::rebuild::{FfiRebuildCause, RebuildFacts};
 use crate::poison::Recover;
 use log::info;
 
@@ -131,6 +132,10 @@ fn persistent_engine_init_locked(db_path: String, mode: EngineOpenMode) -> bool 
         db_path
     );
 
+    if let Some(parent) = std::path::Path::new(&db_path).parent() {
+        veloq_import::walk::set_spill_dir(parent.to_path_buf());
+    }
+
     if let Some(parent) = std::path::Path::new(&db_path).parent()
         && !parent.exists()
     {
@@ -181,14 +186,16 @@ fn persistent_engine_init_locked(db_path: String, mode: EngineOpenMode) -> bool 
         if mode == EngineOpenMode::Push {
             return record_init_outcome(FfiInitOutcome::StorageUnavailable);
         }
-        match reopen_after_quarantine(&db_path) {
+        match reopen_after_quarantine(&db_path, &RebuildFacts::bare(FfiRebuildCause::NoHeader)) {
             Some(engine) => engine,
             None => return record_init_outcome(FfiInitOutcome::StorageUnavailable),
         }
     } else {
+        schema::take_failed_migration();
         let opened = match mode {
             EngineOpenMode::Foreground => PersistentEngine::new(&db_path),
             EngineOpenMode::Push => PersistentEngine::new_for_push(&db_path),
+            EngineOpenMode::Foreign => PersistentEngine::open_foreign(&db_path),
         };
         match opened {
             Ok(engine) => engine,
@@ -230,7 +237,9 @@ fn persistent_engine_init_locked(db_path: String, mode: EngineOpenMode) -> bool 
                 // Corruption or a deterministic open/migration failure: the
                 // same file would fail every launch, bricking the engine
                 // permanently. Quarantine and start fresh.
-                match reopen_after_quarantine(&db_path) {
+                let facts = RebuildFacts::from_error(FfiRebuildCause::OpenFailed, &e)
+                    .in_migration(schema::take_failed_migration());
+                match reopen_after_quarantine(&db_path, &facts) {
                     Some(engine) => engine,
                     None => return record_init_outcome(FfiInitOutcome::StorageUnavailable),
                 }
@@ -241,18 +250,24 @@ fn persistent_engine_init_locked(db_path: String, mode: EngineOpenMode) -> bool 
     // A scheduled check that found damage the open could not see is acted
     // on here, once, before the engine is published. A push or widget open
     // never repairs.
-    if mode == EngineOpenMode::Foreground
-        && library_check::last_check(&engine.db)
+    let damage = if mode == EngineOpenMode::Foreground {
+        library_check::last_check(&engine.db)
             .ok()
             .flatten()
-            .is_some_and(|check| check.damaged)
-    {
+            .filter(|check| check.damaged)
+    } else {
+        None
+    };
+    if let Some(check) = damage {
         log::warn!(
             "veloqrs: [PersistentEngine] The library check found damage in '{}', rebuilding",
             db_path
         );
         drop(engine);
-        engine = match reopen_after_quarantine(&db_path) {
+        engine = match reopen_after_quarantine(
+            &db_path,
+            &RebuildFacts::with_message(FfiRebuildCause::DamageFound, &check.report),
+        ) {
             Some(fresh) => {
                 if let Err(e) = library_check::clear_damaged(&fresh.db) {
                     log::warn!(
@@ -270,9 +285,13 @@ fn persistent_engine_init_locked(db_path: String, mode: EngineOpenMode) -> bool 
         };
     }
 
+    // The install below adds one under the lifecycle lock this open holds, so
+    // work the load starts is stamped with the number its engine will have.
+    engine.install_on_open = Some(engine_install() + 1);
     let loaded = match mode {
         EngineOpenMode::Foreground => engine.load(),
         EngineOpenMode::Push => engine.load_for_push(),
+        EngineOpenMode::Foreign => engine.load_for_push(),
     };
     if let Err(e) = loaded {
         if is_corruption_error(&e) {
@@ -286,10 +305,14 @@ fn persistent_engine_init_locked(db_path: String, mode: EngineOpenMode) -> bool 
             }
             // Close the connection before the quarantine rename.
             drop(engine);
-            engine = match reopen_after_quarantine(&db_path) {
+            engine = match reopen_after_quarantine(
+                &db_path,
+                &RebuildFacts::from_error(FfiRebuildCause::LoadFailed, &e),
+            ) {
                 Some(engine) => engine,
                 None => return record_init_outcome(FfiInitOutcome::StorageUnavailable),
             };
+            engine.install_on_open = Some(engine_install() + 1);
             if let Err(reload_error) = engine.load() {
                 log::error!(
                     "veloqrs: [PersistentEngine] Could not load salvaged data after quarantine: {:?}",
@@ -332,6 +355,12 @@ fn persistent_engine_init_locked(db_path: String, mode: EngineOpenMode) -> bool 
         }
     }
 
+    // Before the publish, so no sync or derived job starts between the open
+    // and the hold on a library that owes its catalogue copy.
+    if mode == EngineOpenMode::Foreground {
+        crate::persistence::library::carry::arm(&engine.db, engine_install() + 1);
+    }
+
     let mut guard = PERSISTENT_ENGINE.lock_recover();
     publish_for_readers(&engine);
     *guard = Some(engine);
@@ -355,9 +384,10 @@ fn persistent_engine_init_locked(db_path: String, mode: EngineOpenMode) -> bool 
 /// before the next sync refills the replaceable data. Keep one quarantined
 /// generation, the oldest, for recovery from anything the damaged file
 /// could not read, and delete nothing until the fresh file has opened.
-fn reopen_after_quarantine(db_path: &str) -> Option<PersistentEngine> {
+fn reopen_after_quarantine(db_path: &str, facts: &RebuildFacts) -> Option<PersistentEngine> {
     reopen_after_quarantine_with(
         db_path,
+        facts,
         |src, dst| std::fs::rename(src, dst),
         PersistentEngine::new,
     )
@@ -368,6 +398,7 @@ fn reopen_after_quarantine(db_path: &str) -> Option<PersistentEngine> {
 /// of either leaves the files under their own names.
 fn reopen_after_quarantine_with(
     db_path: &str,
+    facts: &RebuildFacts,
     rename: impl Fn(&str, &str) -> std::io::Result<()>,
     open: impl FnOnce(&str) -> rusqlite::Result<PersistentEngine>,
 ) -> Option<PersistentEngine> {
@@ -430,10 +461,10 @@ fn reopen_after_quarantine_with(
             } else {
                 engine.salvage_ledger_from(&quarantined_path)
             };
-            // The warning below is the whole record today, and release
-            // keeps it where nobody reads it. This is the same fact where
-            // the app can ask for it.
-            crate::objects::quarantine::record_quarantine(&salvaged);
+            // The warning below is kept where nobody reads it on a release
+            // build. This is the same fact, and its cause, where the app can
+            // ask for it.
+            library_rebuild::record(&engine.db, facts, &quarantined_path, &salvaged);
             log::warn!(
                 "veloqrs: [PersistentEngine] Salvaged {} history rows, {} geometry versions, {} pins, {} user sections, {} intents, {} recordings, {} route names, {} rides from the quarantined database, {} rides read from files lost",
                 salvaged.history,
@@ -446,7 +477,11 @@ fn reopen_after_quarantine_with(
                 salvaged.rides_carried,
                 salvaged.rides_lost
             );
-            prune_quarantine_generations(db_path);
+            // A catalogue copy still to come reads the generation just made,
+            // so the prune waits for the copy's end.
+            if !crate::persistence::library::carry::is_owed(&engine.db) {
+                prune_quarantine_generations(db_path);
+            }
             Some(engine)
         }
         Err(e) => {
@@ -531,7 +566,7 @@ const QUARANTINE_NAME_ATTEMPTS: u64 = 64;
 /// failure; a later one holds only what a fresh file gathered since. Run
 /// only once a quarantine has fully succeeded, so a failed one deletes
 /// nothing.
-fn prune_quarantine_generations(db_path: &str) {
+pub(crate) fn prune_quarantine_generations(db_path: &str) {
     let path = std::path::Path::new(db_path);
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
         return;

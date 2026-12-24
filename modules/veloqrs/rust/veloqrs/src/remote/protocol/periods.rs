@@ -43,8 +43,12 @@ pub struct FfiLinkPeriodTotals {
     pub distance: f64,
     /// Unit: metre.
     pub climb: f64,
+    /// The recorded loads summed, an activity with none adding nothing.
     /// Unit: tss.
     pub load: f64,
+    /// How many of `count` carry no recorded load.
+    /// Unit: count.
+    pub loadless_count: u32,
 }
 
 /// Two windows' totals and the move between them.
@@ -134,7 +138,8 @@ fn window_totals(
     let mut stmt = conn.prepare(
         "SELECT sport_type, COUNT(*), COALESCE(SUM(moving_time), 0),
                 COALESCE(SUM(distance), 0), COALESCE(SUM(elevation_gain), 0),
-                COALESCE(SUM(training_load), 0)
+                COALESCE(SUM(training_load), 0),
+                COALESCE(SUM(training_load IS NULL), 0)
          FROM activity_metrics WHERE date BETWEEN ?1 AND ?2 GROUP BY sport_type",
     )?;
     let rows = stmt.query_map(rusqlite::params![start, end], |row| {
@@ -146,6 +151,7 @@ fn window_totals(
                 distance: row.get(3)?,
                 climb: row.get(4)?,
                 load: row.get(5)?,
+                loadless_count: row.get::<_, i64>(6)? as u32,
             },
         ))
     })?;
@@ -160,6 +166,7 @@ fn window_totals(
         family.distance += totals.distance;
         family.climb += totals.climb;
         family.load += totals.load;
+        family.loadless_count += totals.loadless_count;
     }
     Ok(families)
 }
@@ -173,13 +180,15 @@ fn sum(families: &BTreeMap<String, FfiLinkPeriodTotals>) -> FfiLinkPeriodTotals 
             all.distance += one.distance;
             all.climb += one.climb;
             all.load += one.load;
+            all.loadless_count += one.loadless_count;
             all
         })
 }
 
 /// The five moves, judged as the summary card judges its four: hours to the
 /// tenth, distance in kilometres, climb and load in whole points. Each is
-/// absent when `judged` is false.
+/// absent when `judged` is false, and the load also when the two windows'
+/// shares of activities with no load differ too much to compare.
 fn moves(
     current: &FfiLinkPeriodTotals,
     previous: &FfiLinkPeriodTotals,
@@ -204,7 +213,14 @@ fn moves(
         ),
         stat_trend("weekDistance", (km, prev_km), km, prev_km),
         stat_trend("weekClimb", (climb, prev_climb), climb, prev_climb),
-        stat_trend("weekTss", (load, prev_load), load, prev_load),
+        if crate::persistence::screens::loadless_shares_comparable(
+            (current.count, current.loadless_count),
+            (previous.count, previous.loadless_count),
+        ) {
+            stat_trend("weekTss", (load, prev_load), load, prev_load)
+        } else {
+            None
+        },
     ]
 }
 

@@ -41,6 +41,19 @@ fn the_file_id_type_is_read_from_the_first_message() {
     assert_eq!(file_type(&[0xAB; 64]), None);
 }
 
+/// Scenario: a watch writes its monitoring and metrics files with a message of
+/// another kind ahead of the `file_id`.
+///
+/// Expected behaviour: the type is read from the `file_id` past the leading
+/// messages.
+#[test]
+fn the_file_id_type_is_read_past_leading_messages() {
+    use veloq_import::testkit::led_fit;
+    assert_eq!(file_type(&led_fit(105, 32)), Some(32));
+    assert_eq!(file_type(&led_fit(324, 9)), Some(9));
+    assert_eq!(file_type(&led_fit(105, 4)), Some(4));
+}
+
 /// Scenario: a file declares a developer field in a `field_description`
 /// message, as running-power and trainer-app files do.
 ///
@@ -483,6 +496,7 @@ mod peek_tests {
             utc_offset_secs: activity.utc_offset_secs,
             sport: activity.sport,
             sub_sport: activity.sub_sport,
+            multisport: activity.multisport,
             serial_number: activity.serial_number,
             time_created: activity.time_created,
             records: u32::try_from(activity.samples.len()).unwrap(),
@@ -527,6 +541,8 @@ mod peek_tests {
         let summed = peek(&multisport_of_two_distances()).unwrap();
         assert_eq!(summed.distance, Some(348.0));
         assert_eq!(summed.elapsed_secs, Some(60.0));
+        assert!(summed.multisport);
+        assert!(!peek(&outdoor_ride().to_fit()).unwrap().multisport);
         assert!(peek(&outdoor_ride().to_fit()).unwrap().positioned);
         assert!(!peek(&indoor_ride().to_fit()).unwrap().positioned);
     }

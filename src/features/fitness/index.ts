@@ -53,9 +53,22 @@ export {
   fitnessBlocksOnPage,
   hiddenFitnessBlocks,
 } from './lib/fitnessLayout';
+export {
+  DEFAULT_LINE_SPORT,
+  STRENGTH_SPORT,
+  WEEK_PLAN_TEXT_LIMIT,
+  fillCommand,
+  followShown,
+  lineForm,
+  lineHasContent,
+  saveCommands,
+  type LineForm,
+} from './lib/weekPlanSheet';
+export { lineName, sportName } from './lib/weekPlanView';
 export type { SmoothingSheetInput } from './lib/smoothingSheet';
 export { FitnessHeaderMenu } from './components/FitnessHeaderMenu';
 export { useBestEffortsVisit, useBestEffortsVisits } from './hooks/useBestEffortsVisit';
+export { useHasFitnessSource } from './hooks/useHasFitnessSource';
 export { useCalendarDayPanel } from './hooks/useCalendarDayPanel';
 export type { CalendarPanelCell } from './hooks/useCalendarDayPanel';
 

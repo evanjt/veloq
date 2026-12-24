@@ -10,19 +10,22 @@
  * state but the first pins its primary action in a bar under the scrolling body.
  */
 
-import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
+import type { ParseKeys } from 'i18next';
 import * as Clipboard from 'expo-clipboard';
 import {
   FfiImportClass,
   FfiImportHalt_Tags,
   FfiImportPhase,
   FfiImportRunState,
+  FfiWriterHolder,
   type FfiImportHistoryRun,
   type FfiImportPeriod,
   type FfiImportProgress,
+  type FfiImportReason,
   type FfiImportResult,
 } from 'veloqrs';
 
@@ -38,10 +41,19 @@ import { navigateTab, navigateTo } from '@/shared/app/navigation';
 import { readImportResult } from '@/shared/native/collectionImport';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { routeFromData } from '@/shared/app/entryRoutes';
-import { Button, NavRow, ProgressRow, Row, ScreenScrollView } from '@/shared/ui';
+import {
+  Button,
+  CollapsibleSection,
+  NavRow,
+  PressTarget,
+  ProgressRow,
+  Row,
+  ScreenScrollView,
+} from '@/shared/ui';
 import { colors, darkColors, layout, sequentialRamp, spacing, typography } from '@/theme';
 import { settingsStyles } from './settingsStyles';
 import type { EntryFilter } from './ImportEntries';
+import { importReasonText, importReasonToken } from '../lib/importReasons';
 
 import {
   useImportCollection,
@@ -54,7 +66,20 @@ interface ImportCollectionProps {
   isDark: boolean;
   /** The run an opened file left for the preview, when the screen is opened on one. */
   runId?: number | undefined;
+  /** Open the file picker once on arrival, for a start that chose files already. */
+  pickOnOpen?: boolean | undefined;
 }
+
+/** The line a stopped import reads as, by the kind of halt; the engine's own detail is for a report. */
+const HALT_TEXT = {
+  [FfiImportHalt_Tags.Unreadable]: 'importCollection.haltUnreadable',
+  [FfiImportHalt_Tags.Changed]: 'importCollection.haltChanged',
+  [FfiImportHalt_Tags.EndedTwice]: 'importCollection.haltEndedTwice',
+  [FfiImportHalt_Tags.EndedUnexpectedly]: 'importCollection.haltEndedUnexpectedly',
+  [FfiImportHalt_Tags.NoScan]: 'importCollection.haltNoScan',
+  [FfiImportHalt_Tags.Unstorable]: 'importCollection.unstorable',
+  [FfiImportHalt_Tags.Storage]: 'importCollection.haltStorage',
+} as const satisfies Record<Exclude<FfiImportHalt_Tags, FfiImportHalt_Tags.Cancelled>, ParseKeys>;
 
 type ImportState = 'pick' | 'preparing' | 'preview' | 'running' | 'result';
 
@@ -87,7 +112,7 @@ function shortDate(unix: number): string {
   return formatFullDate(new Date(unix * 1000)); // true-instant: a scanned file's start is stored as UTC
 }
 
-export function ImportCollection({ isDark, runId }: ImportCollectionProps) {
+export function ImportCollection({ isDark, runId, pickOnOpen }: ImportCollectionProps) {
   const { t } = useTranslation();
   const {
     progress,
@@ -96,14 +121,15 @@ export function ImportCollection({ isDark, runId }: ImportCollectionProps) {
     copy,
     scanRead,
     refused,
+    refusedBy,
     lowSpace,
     noFiles,
+    folderUnreadable,
     failure,
     recordPlaced,
     preview,
     history,
     pickFiles,
-    pickArchive,
     pickFolder,
     keptFolder,
     keptFolderGone,
@@ -116,7 +142,19 @@ export function ImportCollection({ isDark, runId }: ImportCollectionProps) {
     finish,
   } = useImportCollection(runId);
   const [viewedRun, setViewedRun] = useState<number | undefined>();
+  const [guideOpen, setGuideOpen] = useState<string | null>(null);
+  const pickedOnOpen = useRef(false);
+  useEffect(() => {
+    if (!pickOnOpen || pickedOnOpen.current) return;
+    pickedOnOpen.current = true;
+    void pickFiles();
+  }, [pickOnOpen, pickFiles]);
   const live = importState({ preview, scanning, running, progress });
+  const refusedText = t(
+    refusedBy === FfiWriterHolder.RecordRestore
+      ? 'importCollection.refusedByRestore'
+      : 'importCollection.refused'
+  );
   const state: ImportState = live === 'pick' && viewedRun !== undefined ? 'result' : live;
   const picking = state === 'pick';
   const text = isDark ? styles.textLight : undefined;
@@ -133,11 +171,13 @@ export function ImportCollection({ isDark, runId }: ImportCollectionProps) {
   );
   const halt = result?.halt ?? progress?.halt;
   const haltText =
-    halt?.tag === FfiImportHalt_Tags.Unreadable
-      ? t('importCollection.unreadable', { reason: halt.inner.reason })
-      : halt?.tag === FfiImportHalt_Tags.Unstorable
-        ? t('importCollection.unstorable')
-        : null;
+    halt && halt.tag !== FfiImportHalt_Tags.Cancelled ? t(HALT_TEXT[halt.tag]) : null;
+
+  // Back to the pick state, where the files are chosen again.
+  const closeResult = () => {
+    setViewedRun(undefined);
+    if (progress) finish();
+  };
 
   const runLabel =
     state === 'preview'
@@ -174,12 +214,6 @@ export function ImportCollection({ isDark, runId }: ImportCollectionProps) {
                 onPress={pickFiles}
               />
               <Button
-                testID="import-collection-archive"
-                label={t('importCollection.chooseArchive')}
-                onPress={pickArchive}
-                variant="secondary"
-              />
-              <Button
                 testID="import-collection-folder"
                 label={t('importCollection.chooseFolder')}
                 onPress={pickFolder}
@@ -200,6 +234,22 @@ export function ImportCollection({ isDark, runId }: ImportCollectionProps) {
                 />
               ) : null}
             </View>
+            <View testID="import-collection-guide" style={styles.guide}>
+              <Text style={[styles.guideHeading, text]}>{t('importCollection.guideTitle')}</Text>
+              <Text style={[styles.line, secondary]}>{t('importCollection.guideIntro')}</Text>
+              {GUIDE_ROWS.map(({ kind, title, steps }) => (
+                <CollapsibleSection
+                  key={kind}
+                  testID={`import-collection-guide-${kind}`}
+                  title={t(title)}
+                  expanded={guideOpen === kind}
+                  onToggle={(open) => setGuideOpen(open ? kind : null)}
+                >
+                  <Text style={[styles.line, secondary]}>{t(steps)}</Text>
+                  <Text style={[styles.line, secondary]}>{t('importCollection.guideZip')}</Text>
+                </CollapsibleSection>
+              ))}
+            </View>
             {keptFolder && keptFolderGone ? (
               <Text testID="import-collection-folder-gone" style={[styles.line, secondary]}>
                 {t('importCollection.folderGone', { name: keptFolder.name })}
@@ -215,9 +265,14 @@ export function ImportCollection({ isDark, runId }: ImportCollectionProps) {
                 {t('importCollection.noFiles')}
               </Text>
             ) : null}
+            {folderUnreadable ? (
+              <Text testID="import-collection-folder-unreadable" style={[styles.line, secondary]}>
+                {t('importCollection.folderGone', { name: folderUnreadable })}
+              </Text>
+            ) : null}
             {refused ? (
               <Text testID="import-collection-refused" style={[styles.line, secondary]}>
-                {t('importCollection.refused')}
+                {refusedText}
               </Text>
             ) : null}
             {failure ? (
@@ -242,7 +297,7 @@ export function ImportCollection({ isDark, runId }: ImportCollectionProps) {
         ) : null}
         {state === 'preview' && refused ? (
           <Text testID="import-collection-refused" style={[styles.line, secondary]}>
-            {t('importCollection.refused')}
+            {refusedText}
           </Text>
         ) : null}
         {state !== 'pick' && failure ? (
@@ -303,18 +358,27 @@ export function ImportCollection({ isDark, runId }: ImportCollectionProps) {
       ) : null}
       {state === 'result' ? (
         <ActionBar>
-          <Button
-            testID="import-collection-done"
-            label={t('common.done')}
-            onPress={() => {
-              setViewedRun(undefined);
-              if (progress) finish();
-            }}
-          />
+          <Button testID="import-collection-done" label={t('common.done')} onPress={closeResult} />
+          {result && wellnessMissed(result) ? (
+            <Button
+              testID="import-collection-wellness-again"
+              label={t('importCollection.wellnessAgain')}
+              onPress={closeResult}
+              variant="secondary"
+            />
+          ) : null}
         </ActionBar>
       ) : null}
     </View>
   );
+}
+
+/**
+ * Whether the run's export files held wellness days it did not store, or were not read to their
+ * end. The day write is an upsert, so importing the files again stores what was missed.
+ */
+function wellnessMissed(result: FfiImportResult): boolean {
+  return result.wellnessFound > result.wellnessDays || result.wellnessUnread;
 }
 
 /** The primary and secondary action of a state, pinned under the scrolling body. */
@@ -411,15 +475,18 @@ function HistoryList({ runs, secondary, text, drop, open }: HistoryListProps) {
       <Text style={[styles.title, text]}>{t('importCollection.historyTitle')}</Text>
       {runs.map((run) => {
         const seen = Object.values(run.outcomes).reduce((sum, n) => sum + n, 0);
-        return (
-          <Pressable
-            key={run.runId}
-            testID={`import-collection-history-${run.runId}`}
-            accessibilityRole={run.confirmed ? 'button' : undefined}
-            disabled={!run.confirmed}
-            onPress={() => open(run.runId)}
-          >
-            <Row>
+        const discard =
+          !run.confirmed && run.state === FfiImportRunState.Previewed ? (
+            <Button
+              testID={`import-collection-history-drop-${run.runId}`}
+              label={t('importCollection.discard')}
+              onPress={() => drop(run.runId)}
+              variant="ghost"
+            />
+          ) : undefined;
+        const summary = (
+          <>
+            <Row action={discard}>
               <Text style={[styles.label, text]}>
                 {run.label ?? t('importCollection.historyUnnamed')}
               </Text>
@@ -433,15 +500,23 @@ function HistoryList({ runs, secondary, text, drop, open }: HistoryListProps) {
                   })
                 : t('importCollection.historyNotImported')}
             </Text>
-            {!run.confirmed && run.state === FfiImportRunState.Previewed ? (
-              <Button
-                testID={`import-collection-history-drop-${run.runId}`}
-                label={t('importCollection.discard')}
-                onPress={() => drop(run.runId)}
-                variant="ghost"
-              />
-            ) : null}
-          </Pressable>
+          </>
+        );
+        // Only a confirmed run is a press target. Discard is never inside one, so a screen reader
+        // reaches it as a control of its own.
+        return run.confirmed ? (
+          <PressTarget
+            key={run.runId}
+            testID={`import-collection-history-${run.runId}`}
+            accessibilityRole="button"
+            onPress={() => open(run.runId)}
+          >
+            {summary}
+          </PressTarget>
+        ) : (
+          <View key={run.runId} testID={`import-collection-history-${run.runId}`}>
+            {summary}
+          </View>
         );
       })}
     </View>
@@ -458,11 +533,15 @@ interface PreviewPanelProps {
 function openEntries(
   runId: number,
   filter: EntryFilter,
-  extra: { year?: number | undefined; reason?: string; kind?: FfiImportClass } = {}
+  extra: {
+    year?: number | undefined;
+    reason?: FfiImportReason | undefined;
+    kind?: FfiImportClass;
+  } = {}
 ) {
   const params: Record<string, string> = { runId: String(runId), filter };
   if (extra.year !== undefined) params.year = String(extra.year);
-  if (extra.reason !== undefined) params.reason = extra.reason;
+  if (extra.reason !== undefined) params.reason = importReasonToken(extra.reason);
   if (extra.kind !== undefined) params.kind = String(extra.kind);
   navigateTo(routeFromData({ pathname: '/import-entries', params }));
 }
@@ -600,7 +679,7 @@ function ResultPanel({
   const copyFailures = () =>
     void Clipboard.setStringAsync(
       result.failures
-        .map((group) => `${group.reason || t('importCollection.noReason')}: ${group.count}`)
+        .map((group) => `${importReasonText(t, group.reason)}: ${group.count}`)
         .join('\n')
     );
 
@@ -638,6 +717,15 @@ function ResultPanel({
           {t('importCollection.resultWellnessDays', { count: result.wellnessDays })}
         </Text>
       ) : null}
+      {wellnessMissed(result) ? (
+        <Text testID="import-collection-result-wellness-missed" style={[styles.line, text]}>
+          {result.wellnessFound > result.wellnessDays
+            ? t('importCollection.resultWellnessNotStored', {
+                count: result.wellnessFound - result.wellnessDays,
+              })
+            : t('importCollection.resultWellnessUnread')}
+        </Text>
+      ) : null}
       {result.stored > 0 ? (
         <NavRow
           testID="import-collection-result-feed"
@@ -651,7 +739,8 @@ function ResultPanel({
           {result.sports.map((sport) => (
             <View key={sport.sport} style={styles.chip}>
               <Text style={[styles.chipText, secondary]}>
-                {sport.sport} {formatDecimal(sport.count, 0)}
+                {t(`activityTypes.${sport.sport}` as never, sport.sport) as string}{' '}
+                {formatDecimal(sport.count, 0)}
               </Text>
             </View>
           ))}
@@ -668,6 +757,20 @@ function ResultPanel({
           />
         ) : null
       )}
+      {result.notActivity > 0 ? (
+        <NavRow
+          testID="import-collection-result-notActivity"
+          title={t('importCollection.classNotActivity')}
+          subtitle={String(result.notActivity)}
+          onPress={() => open('refused', { kind: FfiImportClass.NotActivity })}
+        />
+      ) : null}
+      {result.copies > 0 ? (
+        <Row testID="import-collection-result-copies">
+          <Text style={[styles.label, secondary]}>{t('importCollection.copies')}</Text>
+          <Text style={[styles.value, text]}>{formatDecimal(result.copies, 0)}</Text>
+        </Row>
+      ) : null}
       {result.skipped > 0 ? (
         <NavRow
           testID="import-collection-result-skipped"
@@ -686,7 +789,7 @@ function ResultPanel({
             <NavRow
               key={`${group.reason}-${index}`}
               testID={`import-collection-failure-${index}`}
-              title={group.reason || t('importCollection.noReason')}
+              title={importReasonText(t, group.reason)}
               subtitle={String(group.count)}
               onPress={() =>
                 open('refused', { reason: group.reason, kind: FfiImportClass.Unreadable })
@@ -781,7 +884,7 @@ function PreviewPanel({ preview, secondary, text, isDark }: PreviewPanelProps) {
         const total = periodTotal(bar.counts);
         const press = () => openEntries(preview.runId, 'new', { year: bar.year });
         return (
-          <Pressable
+          <PressTarget
             key={bar.key}
             testID={
               bar.year === undefined
@@ -812,7 +915,7 @@ function PreviewPanel({ preview, secondary, text, isDark }: PreviewPanelProps) {
               </View>
             </View>
             <Text style={[styles.value, text]}>{formatDecimal(total, 0)}</Text>
-          </Pressable>
+          </PressTarget>
         );
       })}
       {rows.map(({ filter, label, count }) =>
@@ -826,6 +929,12 @@ function PreviewPanel({ preview, secondary, text, isDark }: PreviewPanelProps) {
           />
         )
       )}
+      {totals.copies > 0 ? (
+        <Row testID="import-collection-class-copies">
+          <Text style={[styles.label, secondary]}>{t('importCollection.copies')}</Text>
+          <Text style={[styles.value, text]}>{formatDecimal(totals.copies, 0)}</Text>
+        </Row>
+      ) : null}
       {preview.refusals.length > 0 ? (
         <View testID="import-collection-refusals">
           <Text style={[styles.title, text]}>{t('importCollection.refusedTitle')}</Text>
@@ -833,7 +942,7 @@ function PreviewPanel({ preview, secondary, text, isDark }: PreviewPanelProps) {
             <NavRow
               key={`${refusal.kind}-${refusal.reason}`}
               testID={`import-collection-refusal-${index}`}
-              title={refusal.reason}
+              title={importReasonText(t, refusal.reason)}
               subtitle={String(refusal.count)}
               onPress={() =>
                 openEntries(preview.runId, 'refused', {
@@ -850,7 +959,8 @@ function PreviewPanel({ preview, secondary, text, isDark }: PreviewPanelProps) {
           {preview.sports.map((sport) => (
             <View key={sport.sport} style={styles.chip}>
               <Text style={[styles.chipText, secondary]}>
-                {sport.sport} {formatDecimal(sport.count, 0)}
+                {t(`activityTypes.${sport.sport}` as never, sport.sport) as string}{' '}
+                {formatDecimal(sport.count, 0)}
               </Text>
             </View>
           ))}
@@ -860,7 +970,23 @@ function PreviewPanel({ preview, secondary, text, isDark }: PreviewPanelProps) {
   );
 }
 
+/** The kinds of account export the importer reads, by what they hold rather than who makes them. */
+const GUIDE_ROWS: readonly { kind: string; title: ParseKeys; steps: ParseKeys }[] = [
+  {
+    kind: 'activities',
+    title: 'importCollection.guideActivitiesTitle',
+    steps: 'importCollection.guideActivitiesSteps',
+  },
+  {
+    kind: 'device',
+    title: 'importCollection.guideDeviceTitle',
+    steps: 'importCollection.guideDeviceSteps',
+  },
+];
+
 const styles = StyleSheet.create({
+  guide: { paddingTop: spacing.md },
+  guideHeading: { ...typography.bodyBold, paddingHorizontal: spacing.md },
   screen: { flex: 1 },
   body: { flex: 1 },
   header: { ...typography.bodyBold, paddingHorizontal: spacing.md, paddingBottom: spacing.sm },

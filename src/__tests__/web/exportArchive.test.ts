@@ -156,7 +156,15 @@ const summaryOf = (fresh: number) => ({
     summary: {
       runId: 1,
       confirmed: false,
-      totals: { new: fresh, enhances: 0, held: 0, notActivity: 0, unsupported: 0, unreadable: 0 },
+      totals: {
+        new: fresh,
+        enhances: 0,
+        held: 0,
+        notActivity: 0,
+        unsupported: 0,
+        unreadable: 0,
+        copies: 0,
+      },
       possibleDuplicates: 0,
       firstStart: null,
       lastStart: null,
@@ -904,6 +912,36 @@ describe('connectPageTransferWaits', () => {
         for (const ask of asked.filter((one) => one.method === 'import.status')) {
           expect(ask.params).toEqual({ importId: 11 });
         }
+      },
+      LIMIT_MS
+    );
+
+    vaultIt(
+      'follows a library export the phone restores without a preview to its end',
+      async () => {
+        const file = new File([archiveConnectPageTransferWaits(2048)], 'library.zip');
+        const asked: string[] = [];
+        let polls = 0;
+        const session = await linkedSession((method) => {
+          asked.push(method);
+          switch (method) {
+            case 'import.begin':
+              return { result: { importId: 12, offset: 0 } };
+            case 'import.commit':
+              return { result: { jobId: 12 } };
+            case 'import.status':
+              polls += 1;
+              return polls < 3 ? statusOf('running', 0) : statusOf('done', 2);
+            default:
+              return { error: `unknown method: ${method}` };
+          }
+        }, []);
+
+        await session.importArchive(file);
+
+        expect(session.get().upload).toMatchObject({ phase: 'finished', job: { stored: 2 } });
+        expect(asked).not.toContain('import.summary');
+        expect(asked).not.toContain('import.confirm');
       },
       LIMIT_MS
     );

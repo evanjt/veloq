@@ -12,7 +12,7 @@ claims:
     proof: app.json#blockedPermissions
   - says: Android 12 and later scan for Bluetooth sensors with no location grant, and the older Bluetooth permissions stop at Android 11.
     proof: src/plugins/with-android-bluetooth.js#configureManifest
-  - says: The Always location prompt is asked once, on iPhone only, after a ride started from a quick-start surface is running.
+  - says: The Always location prompt is asked once, on iPhone only, after an activity started from a quick-start surface is running.
     proof: src/features/recording/hooks/useAlwaysLocationPrompt.ts#useAlwaysLocationPrompt
   - says: An Android recording is a foreground service on the foreground grant alone, with no background location.
     proof: src/features/recording/hooks/useAlwaysLocationPrompt.ts
@@ -23,7 +23,7 @@ claims:
   - says: The camera scans the QR code of a Nextcloud app password and a link code.
     proof: src/features/settings/components/LinkedDevices.tsx#QrScanner
   - says: Face ID, Touch ID, a fingerprint or the phone's PIN is asked before the recovery key is shown, and to open Veloq when App lock is on.
-    proof: src/features/settings/lib/deviceAuthentication.ts
+    proof: src/shared/app/deviceAuthentication.ts
 ---
 
 Veloq asks for a permission at the moment a feature needs it and not at launch, and it works without the ones you refuse, except where the table says what stops.
@@ -38,15 +38,15 @@ Veloq runs on {{fact os.iosMin}} and later on iPhone, and on Android {{fact os.a
 | Notifications | Yes | Yes | You turn notifications on |
 | Health | Apple Health, read only | Health Connect, read only | You add it as a source |
 | Local network | Yes | Not asked | A computer on your network finds your phone to link |
-| Face ID, fingerprint or PIN | Face ID or Touch ID, else the passcode | Fingerprint or PIN | You show the recovery key, or open Veloq with App lock on |
+| Face ID, fingerprint or PIN | Face ID or Touch ID, else the passcode | Fingerprint or PIN | You show the recovery key, or open Veloq with App lock on. Nothing is asked on a phone with no lock |
 
 A recent iPhone can also require Face ID for any app from its Home Screen. That is the phone's own lock and is separate from Veloq's [App lock](../../../backup-and-privacy/app-lock/).
 
 ## Location
 
-Recording uses it to draw your track, and maps use it to show where you are. On an iPhone, **Always** is optional and asked once, after a ride you started from a quick-start surface is running. If you refuse, every ride started in the app still records on the While Using grant.
+Recording uses it to draw your track, and maps use it to show where you are. On an iPhone, **Always** is optional and asked once, after an activity you started from a quick-start surface is running. If you refuse, every activity started in the app still records on the While Using grant.
 
-Android has no background location in Veloq. A recording is a foreground service that shows a notification for as long as the ride is on, and it runs on the foreground grant alone.
+Android has no background location in Veloq. A recording is a foreground service that shows a notification for as long as the activity is on, and it runs on the foreground grant alone.
 
 ## Bluetooth
 
@@ -58,7 +58,7 @@ For two codes: the QR code of a Nextcloud app password, when you set up a WebDAV
 
 ## Health
 
-On an iPhone Veloq reads workouts from Apple Health, with their routes, heart rate, power, cadence, speed and distance, and with wellness on, resting heart rate, heart rate variability, sleep and weight. On Android, Health Connect gives the same through the read permissions Veloq declares: exercise and its routes, heart rate, power, speed, distance, elevation gained, resting heart rate, heart rate variability, sleep, weight and the older history. Veloq asks to read from either and declares no write.
+On an iPhone Veloq reads workouts from Apple Health, with their routes, heart rate, power, cadence, speed and distance, and with wellness on, resting heart rate, heart rate variability, sleep, weight and steps. On Android, Health Connect gives the same through the read permissions Veloq declares: exercise and its routes, heart rate, power, speed, distance, elevation gained, resting heart rate, heart rate variability, sleep, weight and the older history. Veloq asks to read from either and declares no write.
 
 ## What Veloq asks Android not to have
 

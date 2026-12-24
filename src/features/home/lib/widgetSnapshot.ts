@@ -46,7 +46,7 @@ export const RECORD_PICKER_URL = 'veloq://record';
 const QUICK_START_MARK = 'from=quickstart';
 
 /** What a launcher will show on a long press, and what that list is capped at. */
-export const RECORD_SHORTCUT_LIMIT = 3;
+const RECORD_SHORTCUT_LIMIT = 3;
 
 /**
  * Every key the engine's composer translates. A key left out prints as itself on
@@ -113,10 +113,22 @@ export const WIDGET_STRING_KEYS = [
   'systemSurfaces.spoken.lineChart',
   'systemSurfaces.spoken.twoLineChart',
   'systemSurfaces.spoken.formChart',
+  'systemSurfaces.spoken.change',
+  'systemSurfaces.spoken.changeIn',
   'systemSurfaces.spoken.route',
   'systemSurfaces.spoken.setRecord',
   'systemSurfaces.spoken.body',
   'period.long.1m',
+  // Each period's button label and its spoken name.
+  'period.short.7d',
+  'period.short.1m',
+  'period.short.3m',
+  'period.short.6m',
+  'period.short.1y',
+  'period.long.7d',
+  'period.long.3m',
+  'period.long.6m',
+  'period.long.1y',
   'strength.noWorkouts',
   'strength.notDownloaded',
   // Every plural form any locale gives the count, which the engine picks between.
@@ -129,6 +141,17 @@ export const WIDGET_STRING_KEYS = [
   'time.daysCount_few',
   'time.daysCount_many',
   'time.daysCount_other',
+  // A plot's change over the days it draws, in every plural form.
+  'summaryCardChange.window_one',
+  'summaryCardChange.window_few',
+  'summaryCardChange.window_many',
+  'summaryCardChange.window_other',
+  // A plot's change over the whole of a period, one sentence per period.
+  'summaryCardChange.period.7d',
+  'summaryCardChange.period.1m',
+  'summaryCardChange.period.3m',
+  'summaryCardChange.period.6m',
+  'summaryCardChange.period.1y',
   ...Object.values(MUSCLE_NAME_KEYS),
 ] as const;
 
@@ -243,7 +266,7 @@ const FIRST_SUNDAY = { year: 2023, month: 0, day: 1 };
  * The app locale's weekday and month names and its short date order, read from
  * `Intl`, so the engine writes "Friday" or "5 janv." as the app would.
  */
-export function widgetDateWords(locale: string = getIntlLocale()): DateWords {
+function widgetDateWords(locale: string = getIntlLocale()): DateWords {
   const weekdays = Array.from({ length: 7 }, (_, i) =>
     new Date(FIRST_SUNDAY.year, FIRST_SUNDAY.month, FIRST_SUNDAY.day + i).toLocaleDateString(
       locale,
@@ -264,7 +287,7 @@ export function widgetDateWords(locale: string = getIntlLocale()): DateWords {
  * The app locale's decimal and group separators, read from `Intl`. Empty where
  * the runtime cannot say, and the engine then writes a point and no grouping.
  */
-export function widgetNumberWords(locale: string = getIntlLocale()): NumberWords {
+function widgetNumberWords(locale: string = getIntlLocale()): NumberWords {
   try {
     const format = new Intl.NumberFormat(locale, { minimumFractionDigits: 1 });
     if (typeof format.formatToParts !== 'function') {

@@ -11,7 +11,8 @@ import { Chart } from './charts/Chart';
 import { streamColour, wellnessColour } from './charts/colours';
 import { Lanes } from './charts/Lanes';
 import { wellnessLanes } from './dashboard';
-import { dayText, paceText, unitSystemNow } from './format';
+import { dayText, paceText, unitSystemNow, weightUnit, weightValue } from './format';
+import { THRESHOLD_SPORT_KEYS } from './thresholdSettings';
 import { useQueries, useRead } from './useRead';
 import { Chip, ChipGroup } from './ui';
 import {
@@ -33,11 +34,6 @@ const FIELD_KEYS: Readonly<Record<ChangeField, ParseKeys>> = {
   ftp: 'connectPage.settings.thresholds.fields.ftp',
   thresholdHr: 'connectPage.settings.thresholds.fields.thresholdHr',
   maxHr: 'connectPage.settings.thresholds.fields.maxHr',
-};
-
-const SPORT_KEYS: Readonly<Record<string, ParseKeys>> = {
-  Ride: 'connectPage.settings.thresholds.sports.Ride',
-  Run: 'connectPage.settings.thresholds.sports.Run',
 };
 
 const CHART_HEIGHT = 240;
@@ -63,7 +59,7 @@ function WellnessLanes({ history }: { history: ThresholdHistory }) {
     },
     weight: {
       name: t('connectPage.fitness.weight'),
-      unit: 'kg',
+      unit: weightUnit(),
       colour: 'var(--colour-chart-series)',
     },
   } as const;
@@ -76,7 +72,7 @@ function WellnessLanes({ history }: { history: ThresholdHistory }) {
       lanes={lanes.map((lane) => ({
         key: lane.key,
         ...meta[lane.key as 'restingHr' | 'weight'],
-        values: lane.values,
+        values: lane.key === 'weight' ? lane.values.map(weightValue) : lane.values,
       }))}
       label={t('connectPage.fitness.wellnessLanes')}
       none={t('connectPage.fitness.none')}
@@ -138,7 +134,7 @@ export function ThresholdTimeline({ history, now }: { history: ThresholdHistory;
         <ChipGroup label={t('connectPage.settings.thresholds.history.sport')}>
           {sports.map((entry) => (
             <Chip key={entry} selected={entry === sport} onToggle={() => setChosen(entry)}>
-              {t(SPORT_KEYS[entry] ?? 'connectPage.settings.thresholds.otherSport')}
+              {t(THRESHOLD_SPORT_KEYS[entry] ?? 'connectPage.settings.thresholds.otherSport')}
             </Chip>
           ))}
         </ChipGroup>

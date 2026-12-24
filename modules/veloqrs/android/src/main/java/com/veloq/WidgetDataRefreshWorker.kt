@@ -28,11 +28,11 @@ class WidgetDataRefreshWorker(context: Context, params: WorkerParameters) : Work
     val app = applicationContext
     if (!reconcile(app)) return Result.success()
     val stored = GarminCheckWorker.checkFromWidget(app)
-    if (NativeWidgetSnapshot.begin(app, NativeWidgetSnapshot.credential(app))) {
-      NativeWidgetSnapshot.run(app)
-    } else if (stored) {
-      // No intervals.icu pull to run, but the check stored a ride the widget should show.
-      NativeWidgetSnapshot.current(app)
+    val credential = NativeWidgetSnapshot.credential(app)
+    if (NativeWidgetSnapshot.begin(app, credential)) {
+      NativeWidgetSnapshot.run(app, stored)
+    } else if (WidgetRefreshDecision.drawsLastSyncRows(credential, stored)) {
+      NativeWidgetSnapshot.lastSync(app)
     }
     return Result.success()
   }

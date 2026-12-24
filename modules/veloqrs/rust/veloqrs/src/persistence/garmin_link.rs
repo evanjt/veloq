@@ -30,7 +30,7 @@ use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 
 use super::origin::garmin_id_named;
 use super::ride_door::{self, Arrival, Placed};
-use super::ride_identity::{Existing, RideIdentity, existing_ride_for};
+use super::ride_identity::{Existing, RideIdentity, existing_ride_for, existing_ride_other_than};
 use super::ride_sources::garmin_id_of;
 use super::ride_uploads;
 use super::{PersistentEngine, SourceKind};
@@ -71,6 +71,7 @@ impl Candidate {
     /// The candidate, with the stored rows its start and sport match when it
     /// names no Garmin id.
     fn with_holds(mut self, conn: &Connection, date: i64, raw: &str) -> SqlResult<Self> {
+        let own = self.key.clone();
         if self.names.is_none()
             && let Some(sport) = sport_of(raw)
         {
@@ -81,8 +82,9 @@ impl Candidate {
                 start_utc: start_utc_of(raw),
                 sport,
                 elapsed_secs: elapsed_of(raw),
+                multisport: false,
             };
-            self.holds = match existing_ride_for(conn, &identity)? {
+            self.holds = match existing_ride_other_than(conn, &identity, own.as_deref())? {
                 Existing::Nothing => Vec::new(),
                 Existing::One(key) => vec![key],
                 Existing::Ambiguous(keys) => keys,
@@ -171,6 +173,7 @@ pub fn served_import_of_listed(conn: &Connection, listed: &ListedActivity) -> Sq
             .map_or("Other", |t| crate::sport::from_type_key(&t.type_key))
             .to_string(),
         elapsed_secs: listed.elapsed_duration.map(|s| s.round() as i64),
+        multisport: false,
     };
     let Existing::One(key) = existing_ride_for(conn, &identity)? else {
         return Ok(false);
@@ -254,6 +257,9 @@ fn start_of_stored(conn: &Connection, key: &str) -> SqlResult<Option<i64>> {
 ///
 /// A ride no intervals.icu holder names is never one, since its ride is an
 /// upload or a file of ours and not intervals.icu's import of a Garmin ride.
+/// Each candidate's id is the one its live intervals.icu holder carries, never
+/// the key: a phone recording or a file uploaded to intervals.icu is stored
+/// under a key minted here, which intervals.icu does not know.
 fn stored_pool(conn: &Connection, start: i64) -> SqlResult<Vec<Candidate>> {
     let mut stmt = conn.prepare_cached(
         "SELECT activity_id, raw, date FROM activity_bodies b
@@ -278,7 +284,10 @@ fn stored_pool(conn: &Connection, start: i64) -> SqlResult<Vec<Candidate>> {
         let Some(record) = record_of(&raw) else {
             continue;
         };
-        pool.push(Candidate::of(&key, Some(&key), &record).with_holds(conn, date, &raw)?);
+        let Some(upstream_id) = super::ride_sources::live_intervals_ref(conn, &key) else {
+            continue;
+        };
+        pool.push(Candidate::of(&upstream_id, Some(&key), &record).with_holds(conn, date, &raw)?);
     }
     Ok(pool)
 }
@@ -355,7 +364,7 @@ pub struct UploadOffer {
 /// Give the stored original `key` the intervals.icu id `intervals_id`, as an
 /// upload's answer does.
 fn name_original(conn: &Connection, key: &str, intervals_id: &str) -> SqlResult<()> {
-    if super::ride_sources::intervals_ref_of(conn, key).is_none() {
+    if super::ride_sources::live_intervals_ref(conn, key).is_none() {
         super::ride_sources::link_intervals(
             conn,
             key,
@@ -364,12 +373,6 @@ fn name_original(conn: &Connection, key: &str, intervals_id: &str) -> SqlResult<
         )?;
     }
     clear_unresolved(conn, key)
-}
-
-/// Whether `raw` is a stub that would be stored over the Garmin original
-/// `key`, which has nothing to take from it.
-pub fn stub_for_original(conn: &Connection, key: &str, raw: &str) -> bool {
-    garmin_id_of(conn, key).is_some() && record_of(raw).is_some_and(|r| r.is_held_back())
 }
 
 /// One page of intervals.icu activities as the sync is about to store it.
@@ -425,6 +428,7 @@ pub fn place_incoming(
             start_utc: start_utc_of(entry.raw),
             sport,
             elapsed_secs: elapsed_of(entry.raw),
+            multisport: false,
         });
         let arrival = Arrival {
             kind: SourceKind::Intervals,

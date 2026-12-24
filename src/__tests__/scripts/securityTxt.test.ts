@@ -10,9 +10,10 @@
  * an unreadable one, or no Contact.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileText } from '../__shared__/scriptFixture';
 
 const MODULE = resolve(__dirname, '../../../scripts/lib/securityTxt.mjs');
 const BUILT = '2026-12-22T09:00:00.000Z';
@@ -51,7 +52,7 @@ describe('the security contact file the site publishes', () => {
     inNode<null>(
       `(m.writeWellKnown(${JSON.stringify(dir)}, new Date(${JSON.stringify(BUILT)})), null)`
     );
-    const text = readFileSync(join(dir, '.well-known/security.txt'), 'utf8');
+    const text = fileText(join(dir, '.well-known/security.txt'));
     expect(text).toMatch(/^Contact: mailto:developer@veloq\.fit$/m);
     expect(expiresOf(text).getTime()).toBeGreaterThan(new Date(BUILT).getTime());
   });

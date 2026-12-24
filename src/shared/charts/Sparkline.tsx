@@ -14,7 +14,7 @@ import { ChartSurface } from './ChartSurface';
 import { ChartDot, ReticleMark, ScrubDot } from './ChartMarks';
 import { LINE_CAP, LINE_JOIN, SPARKLINE_RETICLE, chartStroke, dotDisks } from './chartMarks';
 import { seriesSummary, seriesTable, withPeriod, type SummarySeries } from './chartSummary';
-import { sparklinePlacement, sparklineSvg } from './sparklinePlacement';
+import { pointsInSpan, sparklinePlacement, sparklineSvg } from './sparklinePlacement';
 import { useChartColors } from './useChartColors';
 
 /** One point of a sparkline: its value, where it sits for a reader, and its date if it has one. */
@@ -26,6 +26,13 @@ export interface SparklinePoint {
   key?: string;
   /** Any time unit, the same for every point. With dates on every point, points sit by date. */
   date?: number;
+}
+
+export interface SparklineSpan {
+  from: number;
+  /** Open: a point at this date is not in the span. */
+  to: number;
+  color: string;
 }
 
 interface SparklineProps {
@@ -47,6 +54,11 @@ interface SparklineProps {
   showRange?: boolean | undefined;
   /** A lower value sits higher, for a quantity where less is better. */
   invert?: boolean | undefined;
+  /**
+   * Spans of the plot drawn over the line, by date: the points from `from` up to `to` take the
+   * span's colour. Needs dated points.
+   */
+  spans?: readonly SparklineSpan[] | undefined;
   /** What a screen reader speaks, the series' span, latest value and range by default. */
   summary?: string | undefined;
   /** The x column of the Show data table. */
@@ -77,6 +89,7 @@ export const Sparkline = React.memo(function Sparkline({
   color,
   highlightIndex,
   scrubIndex,
+  spans,
   showRange = false,
   invert = false,
   summary,
@@ -98,8 +111,22 @@ export const Sparkline = React.memo(function Sparkline({
       : undefined;
     // Clear of the last point's dot, and of the reticle when one is drawn.
     const pad = highlighted ? SPARKLINE_RETICLE.inner + SPARKLINE_RETICLE.tick : dotDisks().ring;
-    return sparklinePlacement(values, dates, { width, height, pad, invert });
+    return { ...sparklinePlacement(values, dates, { width, height, pad, invert }), dates };
   }, [points, width, height, invert, highlighted]);
+
+  const spanPaths = useMemo(
+    () =>
+      (spans ?? []).map((span) => {
+        const inSpan = pointsInSpan(placement.points, placement.dates, span.from, span.to);
+        const svg = sparklineSvg(inSpan);
+        return {
+          span,
+          lone: inSpan.length === 1 ? inSpan[0] : undefined,
+          path: svg ? Skia.Path.MakeFromSVGString(svg) : null,
+        };
+      }),
+    [spans, placement]
+  );
 
   const path = useMemo(() => {
     const svg = sparklineSvg(placement.points);
@@ -146,6 +173,26 @@ export const Sparkline = React.memo(function Sparkline({
                   strokeCap={LINE_CAP}
                 />
               ) : null}
+              {spanPaths.map(({ span, path: spanPath, lone }) =>
+                spanPath ? (
+                  <Path
+                    key={`${span.from}-${span.to}`}
+                    path={spanPath}
+                    color={span.color}
+                    style="stroke"
+                    strokeWidth={chartStroke.series}
+                    strokeJoin={LINE_JOIN}
+                    strokeCap={LINE_CAP}
+                  />
+                ) : lone ? (
+                  <ChartDot
+                    key={`${span.from}-${span.to}`}
+                    x={lone.x}
+                    y={lone.y}
+                    color={span.color}
+                  />
+                ) : null
+              )}
               {last ? <ChartDot x={last.x} y={last.y} color={lineColor} /> : null}
               <ScrubDot at={scrubbed} color={lineColor} />
               {mark ? (

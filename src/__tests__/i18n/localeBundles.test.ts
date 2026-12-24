@@ -1,7 +1,11 @@
 import { localesToLoad, loadLocale, loadableLocales, ROOT_LOCALE } from '@/i18n/localeBundles';
 import { initialiseI18n, changeLanguage, i18n } from '@/i18n';
+import type { SupportedLocale } from '@/i18n/types';
 import { resolvedLocale } from './resolvedLocale';
 import { createInstance } from 'i18next';
+import acceptedIdenticalJson from './acceptedIdenticalValues.json';
+
+const acceptedIdentical = acceptedIdenticalJson as Record<string, Record<string, string>>;
 
 const PLACEHOLDER_THEN_SIGN = /\{\{\s*\w+\s*\}\}\s?%/;
 
@@ -133,5 +137,117 @@ describe('Italian section rank ordinal', () => {
       interpolation: { escapeValue: false },
     });
     expect(instance.t('sections.rankOrdinal', { count: rank, ordinal: true })).toBe(`${rank}º`);
+  });
+});
+
+describe('Garmin replaced-account notice', () => {
+  /**
+   * Scenario: the notice that another Garmin account's rides stayed had an
+   * English default only, so every other language read English at the moment
+   * it mattered.
+   *
+   * Expected behaviour: a locale that words the intervals.icu notice words the
+   * Garmin one with the same plural forms, each carrying the count.
+   */
+  type Alerts = Record<string, string>;
+  const alertsOf = (locale: SupportedLocale) =>
+    (loadLocale(locale) as { alerts?: Alerts }).alerts ?? ({} as Alerts);
+  const pluralKeys = (alerts: Alerts, stem: string) =>
+    Object.keys(alerts)
+      .filter((key) => key.startsWith(`${stem}_`))
+      .sort();
+
+  const worded = loadableLocales().filter(
+    (locale) => pluralKeys(alertsOf(locale), 'accountReplacedMessage').length > 0
+  );
+
+  it('is worded in the locales that word the intervals.icu notice', () => {
+    expect(worded.length).toBeGreaterThan(10);
+  });
+
+  it.each(worded)('%s words it in the same plural forms, with the count', (locale) => {
+    const alerts = alertsOf(locale);
+    const forms = pluralKeys(alerts, 'accountReplacedMessage').map((key) =>
+      key.replace('accountReplacedMessage', 'garminAccountReplacedMessage')
+    );
+    expect(pluralKeys(alerts, 'garminAccountReplacedMessage')).toEqual(forms);
+    for (const key of forms) expect(alerts[key]).toContain('{{count}}');
+  });
+});
+
+const PLACEHOLDER = /\{\{\s*(\w+)[^}]*\}\}/g;
+
+function placeholderNames(text: string): string[] {
+  return [...new Set([...text.matchAll(PLACEHOLDER)].map((match) => match[1]!))].sort();
+}
+
+function flattenStrings(
+  node: unknown,
+  path: string,
+  into: Map<string, string>
+): Map<string, string> {
+  if (node && typeof node === 'object') {
+    for (const [key, value] of Object.entries(node)) {
+      flattenStrings(value, path ? `${path}.${key}` : key, into);
+    }
+  } else if (typeof node === 'string') {
+    into.set(path, node);
+  }
+  return into;
+}
+
+const COUNT_FREE_PLURAL = /_(zero|one|two)$/;
+
+describe('placeholderParity', () => {
+  /**
+   * Scenario: a translation carries different placeholders from its en-GB source, so a figure the
+   * source states is missing, or a name it never receives prints as raw braces.
+   * Expected behaviour: every string a locale holds names the same placeholders as its en-GB
+   * string. A singular plural form may leave out or add the count, since the form itself says one.
+   */
+
+  const source = flattenStrings(loadLocale(ROOT_LOCALE), '', new Map());
+
+  it.each(loadableLocales().filter((locale) => locale !== ROOT_LOCALE))(
+    '%s names the placeholders its en-GB strings name',
+    (locale) => {
+      const mismatched: string[] = [];
+      for (const [path, text] of flattenStrings(loadLocale(locale), '', new Map())) {
+        const original = source.get(path);
+        if (original === undefined) continue;
+        const ignoreCount = COUNT_FREE_PLURAL.test(path);
+        const names = (value: string) =>
+          placeholderNames(value)
+            .filter((name) => !ignoreCount || name !== 'count')
+            .join();
+        if (names(original) !== names(text)) mismatched.push(path);
+      }
+      expect(mismatched).toEqual([]);
+    }
+  );
+});
+
+describe('identicalValuesListed', () => {
+  /**
+   * Scenario: a full locale holds a string equal to its en-GB source, so an athlete reads English
+   * under a translated screen. Some are real (a brand, a unit, a word the language shares) and are
+   * correct as they are, but only once each is listed with its reason.
+   * Expected behaviour: every string a full locale holds equal to en-GB is listed for that locale
+   * in acceptedIdenticalValues.json. Regional variants are judged by the regional lint, which
+   * requires them to differ from their base, so they are not listed here.
+   */
+
+  const REGIONAL_VARIANTS = new Set(['en-AU', 'en-US', 'es-419', 'es-ES']);
+  const source = flattenStrings(loadLocale(ROOT_LOCALE), '', new Map());
+  const fullLocales = loadableLocales().filter(
+    (locale) => locale !== ROOT_LOCALE && !REGIONAL_VARIANTS.has(locale)
+  );
+
+  it.each(fullLocales)('%s lists each string equal to en-GB', (locale) => {
+    const listed = acceptedIdentical[locale] ?? {};
+    const unlisted = [...flattenStrings(loadLocale(locale), '', new Map())]
+      .filter(([path, text]) => source.get(path) === text && !(path in listed))
+      .map(([path]) => path);
+    expect(unlisted).toEqual([]);
   });
 });

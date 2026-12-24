@@ -197,3 +197,13 @@ for (const name of ['addEventListener', 'removeEventListener']) {
   if (typeof globalThis[name] !== 'function') globalThis[name] = () => undefined;
 }
 if (typeof globalThis.dispatchEvent !== 'function') globalThis.dispatchEvent = () => true;
+
+// A dialog the app raises reaches `Alert.alert` in every suite but the host's own, so a suite can
+// spy it without mounting `DialogHost`. It goes in each test and comes out after it, since a
+// suite may reset modules between tests.
+beforeEach(() => {
+  require('../src/__tests__/__shared__/dialogPresenter').installDialogPresenter();
+});
+afterEach(() => {
+  require('../src/__tests__/__shared__/dialogPresenter').uninstallDialogPresenter();
+});

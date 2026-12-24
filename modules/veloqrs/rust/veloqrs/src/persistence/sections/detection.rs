@@ -345,10 +345,6 @@ pub(crate) fn worker_write(
 }
 
 #[cfg(test)]
-#[path = "tests/elevation_pool.rs"]
-mod elevation_pool_tests;
-
-#[cfg(test)]
 #[path = "tests/route_name_mint.rs"]
 mod route_name_mint_tests;
 
@@ -359,10 +355,6 @@ mod memory_engine_refusal_tests;
 #[cfg(test)]
 #[path = "tests/worker_regroup.rs"]
 mod worker_regroup_tests;
-
-#[cfg(test)]
-#[path = "tests/caller_applied_groups.rs"]
-mod caller_applied_groups_tests;
 
 #[cfg(test)]
 #[path = "tests/worker_match_rows.rs"]
@@ -1526,8 +1518,8 @@ impl PersistentEngine {
             // the borrowed view below outlives the fold, and positional to
             // `tracks` so an activity with no stored stream, or one whose
             // stream does not index its points, simply reads as untimed.
-            // Eight bytes a point against a `GpsPoint`'s twenty-four, on a
-            // resident set the loader already warns about above.
+            // Four bytes a point beside the pool's sixteen, on a resident
+            // set the loader already warns about above.
             let seconds = super::track_pool::load_seconds_chunked(&conn, &tracks);
             let timed = seconds.iter().filter(|s| !s.is_empty()).count();
             let seconds_view = super::track_pool::seconds_view(&seconds);

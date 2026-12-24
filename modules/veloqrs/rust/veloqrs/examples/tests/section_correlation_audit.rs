@@ -13,6 +13,7 @@ fn correlation(result: FfiCorrelation) -> FfiSectionCorrelation {
         reading: "none".to_string(),
         attempts_needed: None,
         demoted: false,
+        hrv_sources: Vec::new(),
     }
 }
 

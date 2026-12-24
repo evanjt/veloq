@@ -52,7 +52,8 @@ export const queryKeys = {
   strength: {
     all: ['strength'] as const,
     exerciseSets: (activityId: string) => ['strength', 'exercise-sets', activityId] as const,
-    exerciseDetail: (category: number) => ['strength', 'exercise-detail', category] as const,
+    exerciseDetail: (category: number, name: number | undefined) =>
+      ['strength', 'exercise-detail', category, name ?? null] as const,
     muscleGroups: (activityId: string) => ['strength', 'muscle-groups', activityId] as const,
     // The whole strength tab, keyed on the period and the window's end: nothing
     // it draws depends on which muscle is selected, so one entry serves a drag
@@ -101,7 +102,10 @@ export const queryKeys = {
 
   calendar: {
     oldestDate: ['oldestActivityDate'] as const,
+    eventsAll: ['calendar-events'] as const,
     events: (today: string) => ['calendar-events', today] as const,
+    todayPlanLinesAll: ['week-plan-today'] as const,
+    todayPlanLines: (today: string) => ['week-plan-today', today] as const,
   },
 } as const;
 

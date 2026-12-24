@@ -384,6 +384,82 @@
       }
     }
   },
+  "background-job-page": {
+    "sha": "08f3b554fc",
+    "build": "08f3b554fc",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "link": "background-jobs/detection",
+          "label": "backgroundJobs.title"
+        }
+      ],
+      "route": "background-jobs/[job]",
+      "title": "backgroundJobs.jobTitle.detection"
+    },
+    "sources": {
+      "src/app/background-jobs/[job].tsx": "e6fd316312828f51aafddbf16cc6a2616788dec1",
+      "src/i18n/locales/en-GB.json": "37a90c5c4bf823c226d86611e015414d60420776",
+      "src/shared/app/screenHeaders.ts": "592d99af9bffece082516436bf8443f681a6c3a6",
+      "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
+    },
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 1080,
+      "bottom": 2340
+    },
+    "picture": "site/src/assets/walks/background-job-page.png",
+    "dark": {
+      "picture": "site/src/assets/walks/background-job-page--dark.png",
+      "build": "08f3b554fc",
+      "bounds": {
+        "left": 0,
+        "top": 0,
+        "right": 1080,
+        "bottom": 2340
+      }
+    }
+  },
+  "background-job-run": {
+    "sha": "08f3b554fc",
+    "build": "08f3b554fc",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "link": "background-jobs/detection/runs/1",
+          "label": "backgroundJobs.run.title"
+        }
+      ],
+      "route": "background-jobs/[job]/runs/[id]",
+      "title": "backgroundJobs.jobTitle.detection"
+    },
+    "sources": {
+      "src/app/background-jobs/[job]/runs/[id].tsx": "b1eedf1d99a0134bf5af3b88bc7d4f4d485a3a09",
+      "src/i18n/locales/en-GB.json": "37a90c5c4bf823c226d86611e015414d60420776",
+      "src/shared/app/screenHeaders.ts": "592d99af9bffece082516436bf8443f681a6c3a6",
+      "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
+    },
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 1080,
+      "bottom": 2340
+    },
+    "picture": "site/src/assets/walks/background-job-run.png",
+    "dark": {
+      "picture": "site/src/assets/walks/background-job-run--dark.png",
+      "build": "08f3b554fc",
+      "bounds": {
+        "left": 0,
+        "top": 0,
+        "right": 1080,
+        "bottom": 2340
+      }
+    }
+  },
   "backup-destinations": {
     "sha": "4529138948",
     "build": "4529138948",
@@ -2328,8 +2404,8 @@
     }
   },
   "settings-thresholds": {
-    "sha": "b9c90616ca",
-    "build": "b9c90616ca",
+    "sha": "943b790d5c",
+    "build": "943b790d5c",
     "theme": "light",
     "walk": {
       "steps": [
@@ -2350,9 +2426,9 @@
     },
     "sources": {
       "src/app/athlete-thresholds.tsx": "a8720b03ff60f7977b2b12baff24d9b05a2fbed0",
-      "src/features/settings/screens/SettingsTabScreen.tsx": "a859d90df0ad40b198f365d361627eb419456a1f",
-      "src/i18n/locales/en-GB.json": "59db7546f097c83ae33cf4917b1c7d9b04ea21b4",
-      "src/shared/app/screenHeaders.ts": "559c55ebb5273a8ecb849a192bad659041b1b419",
+      "src/features/settings/screens/SettingsTabScreen.tsx": "2738954725af86a982cf8b9b630504e53c1804fa",
+      "src/i18n/locales/en-GB.json": "82bfd17fdd1d92b6e71da2fd17080d536857133f",
+      "src/shared/app/screenHeaders.ts": "360c62d45d684bb2c797193276c7776a3e04401f",
       "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
     },
     "bounds": {
@@ -2364,7 +2440,7 @@
     "picture": "site/src/assets/walks/settings-thresholds.png",
     "dark": {
       "picture": "site/src/assets/walks/settings-thresholds--dark.png",
-      "build": "b9c90616ca",
+      "build": "943b790d5c",
       "bounds": {
         "left": 0,
         "top": 0,

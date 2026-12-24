@@ -134,6 +134,11 @@ pub(crate) fn real_clock() -> RwLockReadGuard<'static, ()> {
     clock_mode().read_recover()
 }
 
+/// The waits the recorder has taken since the serial guard was taken.
+pub(crate) fn recorded_pause() -> Duration {
+    Duration::from_nanos(PAUSED_NANOS.load(Ordering::SeqCst))
+}
+
 /// Takes the wait for the recorder when a crate-lock test is running and
 /// reports whether it did.
 pub(crate) fn record_pause(wait: Duration) -> bool {

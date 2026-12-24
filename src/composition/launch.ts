@@ -28,6 +28,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { basemapStore } from 'veloqrs';
 
 import { excludeExistingFromBackup, excludeFromBackup } from '@/shared/native/backupExclusion';
+import { platformRecordUri } from '@/shared/storage/platformRecord';
 import {
   TERRAIN_PREVIEW_DIR,
   discardLegacyTerrainPreviews,
@@ -52,10 +53,7 @@ import {
   sweepIdleBackupFiles,
 } from '@/features/settings';
 import { migrateSettingsToSqlite } from '@/shared/storage/migrateSettingsToSqlite';
-import {
-  forgetLegacyAthleteIdMirror,
-  forgetRetiredCaches,
-} from '@/shared/storage/libraryMirror';
+import { forgetLegacyAthleteIdMirror, forgetRetiredCaches } from '@/shared/storage/libraryMirror';
 import { initialiseI18n } from '@/i18n';
 import { pushNotificationTemplates } from '@/i18n/notificationTemplates';
 import { handExerciseLabels } from '@/i18n/exerciseLabels';
@@ -101,6 +99,23 @@ function excludeDatabaseFromDeviceBackup(): void {
     if (excludeExistingFromBackup(file) === false) {
       console.warn(`[launch] ${file} is not excluded from the device backup`);
     }
+  }
+}
+
+/**
+ * Keep the plain record zip out of the device backup.
+ *
+ * An earlier release wrote it into Documents on every run, and it stays there
+ * until a sealed run replaces it. A backup run that is withheld, or has nothing
+ * due, writes nothing and marks nothing, so the launch marks it on every start.
+ * `excludeExistingFromBackup` marks only a file that is there, so a launch
+ * without one makes no directory.
+ */
+function excludePlatformRecordFromDeviceBackup(): void {
+  const record = platformRecordUri();
+  if (!record) return;
+  if (excludeExistingFromBackup(record) === false) {
+    console.warn(`[launch] ${record} is not excluded from the device backup`);
   }
 }
 
@@ -223,6 +238,7 @@ const STORE_INITIALISERS: readonly [StartupArea, () => Promise<unknown>][] = [
  */
 const PRE_STORE_STEPS: readonly [StartupArea, () => void][] = [
   ['other', excludeDatabaseFromDeviceBackup],
+  ['other', excludePlatformRecordFromDeviceBackup],
   ['maps', openBasemapStore],
   ['maps', openTerrainPreviews],
   ['other', excludeAthleteFoldersFromBackup],

@@ -419,6 +419,7 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
               bestReverseIsRecord,
               highlightedActivityId: navActivityId,
               referenceActivityId: effectiveRepresentativeId,
+              referenceChosen: engineGroup?.representativeChosen,
               showExcluded,
               excludedCount: excludedPoints.length,
               sectionTimeRange: routeTimeRange,

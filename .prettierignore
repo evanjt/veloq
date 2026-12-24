@@ -16,3 +16,4 @@ maplibreRenderer.generated.ts
 .tsbuild/
 **/web/connect/qr.ts
 webTokens.generated.ts
+readable.generated.json

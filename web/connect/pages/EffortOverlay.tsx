@@ -28,7 +28,7 @@ import {
   type Overlay,
   type OverlaySeries,
 } from '../effortOverlay';
-import { distanceUnit, distanceValue, speedUnit, speedValue } from '../format';
+import { distanceUnit, distanceValue, speedUnit, speedValue, climb } from '../format';
 import type { MapOverlay } from '../map/overlayLayers';
 import { inField } from '../router';
 import { Reading } from '../shell/StatePanes';
@@ -80,7 +80,10 @@ const MISSING_REASONS: Readonly<Record<MissingLap['reason'], ParseKeys>> = {
 const CHART_HEIGHT = 180;
 
 /** A series' values as the axis reads them, and the unit its title names. */
-function scaleOf(series: OverlaySeries): {
+function scaleOf(
+  series: OverlaySeries,
+  cadenceUnit: string | null
+): {
   value: (raw: number) => number;
   unit: string | null;
   digits: number;
@@ -89,6 +92,7 @@ function scaleOf(series: OverlaySeries): {
   if (series === 'heartRate') return { value: (raw) => raw, unit: 'bpm', digits: 0 };
   if (series === 'power') return { value: (raw) => raw, unit: 'W', digits: 0 };
   if (series === 'timeGap') return { value: (raw) => raw, unit: 's', digits: 1 };
+  if (series === 'cadence') return { value: (raw) => raw, unit: cadenceUnit, digits: 0 };
   return { value: (raw) => raw, unit: null, digits: 0 };
 }
 
@@ -229,7 +233,7 @@ function OverlayChart({
   const [range, setRange] = useState<IndexRange | null>(null);
   // A new key draws the chart afresh, which is how Escape takes its zoom away.
   const [drawn, setDrawn] = useState(0);
-  const scale = scaleOf(series);
+  const scale = scaleOf(series, overlay.cadenceUnit);
   const name = t(SERIES_NAMES[series]);
 
   const sharesOf = (index: number) => overlay.lines.map((line) => line.shareAt(index));
@@ -325,7 +329,7 @@ function OverlayChart({
                   to: run.to,
                   colour: BAND_COLOURS[run.band],
                 })),
-                format: (metres: number) => `${Math.round(metres)} m`,
+                format: (metres: number) => climb(metres) ?? '',
               },
             }
           : {})}

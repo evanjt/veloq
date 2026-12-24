@@ -542,6 +542,39 @@ describe('webdavBackend', () => {
       expect(sent.filter((r) => r.url.startsWith('http://') && r.authorization)).toEqual([]);
     });
 
+    it('reports a mistyped password as unauthorised and sends nothing to the http form', async () => {
+      const sent = serverFetch((url) =>
+        url.startsWith('https://') ? response(401) : response(207, propfind([]))
+      );
+
+      const outcome = await testWebdavConnection({
+        url: 'http://other.example/dav/',
+        username: 'keeper',
+        password: 'lighthous',
+      });
+
+      expect(outcome).toEqual({ kind: 'unauthorised' });
+      expect(sent.filter((r) => r.url.startsWith('http://'))).toEqual([]);
+    });
+
+    it('reports the status of an https server that passed the probe and then failed the credential', async () => {
+      const sent = serverFetch((url, init) => {
+        if (!url.startsWith('https://')) return response(207, propfind([]));
+        return (init.headers as Record<string, string>).Authorization
+          ? response(503)
+          : response(401);
+      });
+
+      const outcome = await testWebdavConnection({
+        url: 'http://other.example/dav/',
+        username: 'keeper',
+        password: 'lighthouse',
+      });
+
+      expect(outcome).toEqual({ kind: 'status', code: 503 });
+      expect(sent.filter((r) => r.url.startsWith('http://'))).toEqual([]);
+    });
+
     it('falls back to the typed http address, and says so, when https does not answer', async () => {
       const sent = serverFetch((url) => {
         if (url.startsWith('https://')) return new Error('TLS handshake failed');
@@ -603,6 +636,77 @@ describe('webdavBackend', () => {
 
       expect(outcome).toEqual({ kind: 'transport' });
       expect(getWebdavConfig()?.url).toBe(SERVER);
+    });
+
+    /** A rejection the way the platform fetch words a handshake it refused. */
+    const UNTRUSTED_CERTIFICATES = [
+      'fetch failed: javax.net.ssl.SSLHandshakeException: java.security.cert.CertPathValidatorException: Trust anchor for certification path not found.',
+      'fetch failed: javax.net.ssl.SSLPeerUnverifiedException: Hostname other.example not verified',
+      'fetch failed: javax.net.ssl.SSLHandshakeException: java.security.cert.CertificateExpiredException: Certificate expired at Tue Jan 01 00:00:00 GMT 2030',
+      'fetch failed: The certificate for this server is invalid. You might be connecting to a server that is pretending to be “other.example”.',
+    ];
+
+    it.each(UNTRUSTED_CERTIFICATES)(
+      'names a certificate the phone does not trust as its own outcome: %s',
+      async (message) => {
+        serverFetch(() => new Error(message));
+
+        const outcome = await testWebdavConnection({
+          url: 'https://other.example/dav/',
+          username: 'keeper',
+          password: 'lighthouse',
+        });
+
+        expect(outcome).toEqual({ kind: 'certificate' });
+      }
+    );
+
+    it('keeps a handshake that failed for another reason as a connection failure', async () => {
+      serverFetch(
+        () =>
+          new Error('fetch failed: javax.net.ssl.SSLHandshakeException: Connection closed by peer')
+      );
+
+      const outcome = await testWebdavConnection({
+        url: 'https://other.example/dav/',
+        username: 'keeper',
+        password: 'lighthouse',
+      });
+
+      expect(outcome).toEqual({ kind: 'transport' });
+    });
+
+    it('names the certificate when the https form of an http address is refused for it and http does not answer', async () => {
+      const sent = serverFetch((url) =>
+        url.startsWith('https://')
+          ? new Error(UNTRUSTED_CERTIFICATES[0])
+          : new Error('connection refused')
+      );
+
+      const outcome = await testWebdavConnection({
+        url: 'http://other.example/dav/',
+        username: 'keeper',
+        password: 'lighthouse',
+      });
+
+      expect(outcome).toEqual({ kind: 'certificate' });
+      expect(sent.filter((r) => r.url.startsWith('https://') && r.authorization)).toEqual([]);
+    });
+
+    it('reads the typed http address when its https form has a certificate the phone does not trust', async () => {
+      serverFetch((url) =>
+        url.startsWith('https://')
+          ? new Error(UNTRUSTED_CERTIFICATES[0])
+          : response(207, propfind([]))
+      );
+
+      const outcome = await testWebdavConnection({
+        url: 'http://other.example/dav/',
+        username: 'keeper',
+        password: 'lighthouse',
+      });
+
+      expect(outcome).toEqual({ kind: 'ok', url: 'http://other.example/dav/', viaHttps: false });
     });
 
     it('reports a bare address that is not a server address as invalid, before any request', async () => {
@@ -688,6 +792,50 @@ describe('webdavBackend', () => {
 
       expect(await upgradeStoredHttpAddress()).toBeNull();
       expect(sent.filter((r) => r.authorization)).toEqual([]);
+    });
+
+    describe('when backups were written at the stored address', () => {
+      /** https answers the root as WebDAV, and its Veloq folder as `folder` says. */
+      function secureWith(folder: (init: RequestInit) => Response) {
+        return dualServer((init) => {
+          const keyed = (init.headers as Record<string, string>).Authorization;
+          if (!keyed) return response(401);
+          return (init.headers as Record<string, string>).Depth === '1'
+            ? folder(init)
+            : response(207, propfind([]));
+        });
+      }
+
+      it('leaves the stored address alone when the https Veloq folder is missing', async () => {
+        secureWith(() => response(404));
+
+        expect(await upgradeStoredHttpAddress({ holdsBackups: true })).toBeNull();
+        expect(getWebdavConfig()?.url).toBe(PLAIN);
+      });
+
+      it('leaves the stored address alone when the https Veloq folder holds other files', async () => {
+        const sent = secureWith(() =>
+          response(207, propfind(['/dav/Veloq/', '/dav/Veloq/notes.txt']))
+        );
+
+        expect(await upgradeStoredHttpAddress({ holdsBackups: true })).toBeNull();
+        expect(getWebdavConfig()?.url).toBe(PLAIN);
+        expect(sent.filter((r) => r.url.startsWith('http://'))).toEqual([]);
+      });
+
+      it('moves to https once its own Veloq folder lists a backup', async () => {
+        secureWith(() =>
+          response(
+            207,
+            propfind(['/dav/Veloq/', '/dav/Veloq/veloq-backup-2026-03-13-073005.sealed'])
+          )
+        );
+
+        expect(await upgradeStoredHttpAddress({ holdsBackups: true })).toEqual({
+          from: PLAIN,
+          to: SECURE,
+        });
+      });
     });
 
     it('does nothing for a stored https address', async () => {

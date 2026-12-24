@@ -3,13 +3,11 @@ import {
   FfiJobState,
   FfiJobWait,
   FfiSourceKind,
-  SyncState,
   type FfiJobRow,
   type FfiJobRun,
 } from 'veloqrs';
 import {
   jobsMarkRing,
-  markProgress,
   summariseBackgroundJobs,
   type BackgroundJobsContext,
 } from '@/features/settings/lib/backgroundJobsSummary';
@@ -133,72 +131,35 @@ describe('summariseBackgroundJobs', () => {
  * folds out for it, and a state that needs the athlete rests on it after its
  * notice has folded.
  *
- * Expected behaviour: the ring fills by the share done when the work's length
- * is known, turns when it is not, and is absent when nothing runs. Offline
+ * Expected behaviour: the ring turns for as long as work runs, and is absent when nothing runs. Offline
  * rests as a full warning ring, and a stopped job or a source refusing sign-in
  * as a full error ring.
  */
 describe('jobsMarkRing', () => {
   const AT_REST = {
     indicator: 'none',
-    progress: null,
     signInRefused: false,
-    moving: true,
   } as const;
 
-  it('fills by the share done when the running work knows its length', () => {
-    expect(jobsMarkRing({ ...AT_REST, kind: 'running', progress: 0.25 })).toEqual({
-      shape: 'fill',
-      tone: 'progress',
-      fraction: 0.25,
-    });
-    expect(
-      jobsMarkRing({ ...AT_REST, kind: 'refreshing', indicator: 'ring', progress: 0.5 })
-    ).toEqual({ shape: 'fill', tone: 'progress', fraction: 0.5 });
-  });
-
-  it('turns when the running work does not know its length', () => {
-    expect(jobsMarkRing({ ...AT_REST, kind: 'running' })).toEqual({
-      shape: 'spin',
-      tone: 'progress',
-    });
-    expect(jobsMarkRing({ ...AT_REST, kind: 'idle', indicator: 'ring' })).toEqual({
-      shape: 'spin',
-      tone: 'progress',
-    });
-    expect(jobsMarkRing({ ...AT_REST, kind: 'idle', indicator: 'notice' })).toEqual({
-      shape: 'spin',
-      tone: 'progress',
-    });
-  });
-
-  it('holds still when the running work of unknown length has not moved within the window', () => {
-    const still = { shape: 'still', tone: 'progress' };
-    expect(jobsMarkRing({ ...AT_REST, kind: 'running', moving: false })).toEqual(still);
-    expect(jobsMarkRing({ ...AT_REST, kind: 'idle', indicator: 'ring', moving: false })).toEqual(
-      still
-    );
-  });
-
-  it('still fills by the share done when the count has not moved', () => {
-    expect(jobsMarkRing({ ...AT_REST, kind: 'running', progress: 0.25, moving: false })).toEqual({
-      shape: 'fill',
-      tone: 'progress',
-      fraction: 0.25,
-    });
+  it('turns for running work, whether or not its length is known', () => {
+    const spin = { shape: 'spin', tone: 'progress' };
+    expect(jobsMarkRing({ ...AT_REST, kind: 'running' })).toEqual(spin);
+    expect(jobsMarkRing({ ...AT_REST, kind: 'refreshing', indicator: 'ring' })).toEqual(spin);
+    expect(jobsMarkRing({ ...AT_REST, kind: 'idle', indicator: 'ring' })).toEqual(spin);
+    expect(jobsMarkRing({ ...AT_REST, kind: 'idle', indicator: 'notice' })).toEqual(spin);
   });
 
   it('draws no ring when nothing runs and nothing needs the athlete', () => {
     expect(jobsMarkRing({ ...AT_REST, kind: 'idle' })).toEqual({ shape: 'none' });
-    expect(jobsMarkRing({ ...AT_REST, kind: 'paused', progress: 0.5 })).toEqual({
-      shape: 'none',
-    });
+    expect(jobsMarkRing({ ...AT_REST, kind: 'paused' })).toEqual({ shape: 'none' });
   });
 
   it('rests as a full warning ring offline, whatever runs', () => {
-    expect(jobsMarkRing({ ...AT_REST, kind: 'offline', indicator: 'ring', progress: 0.3 })).toEqual(
-      { shape: 'fill', tone: 'warning', fraction: 1 }
-    );
+    expect(jobsMarkRing({ ...AT_REST, kind: 'offline', indicator: 'ring' })).toEqual({
+      shape: 'fill',
+      tone: 'warning',
+      fraction: 1,
+    });
   });
 
   it('rests as a full error ring for a stopped job or a source refusing sign-in', () => {
@@ -206,49 +167,7 @@ describe('jobsMarkRing', () => {
     expect(jobsMarkRing({ ...AT_REST, kind: 'failed' })).toEqual(error);
     expect(jobsMarkRing({ ...AT_REST, kind: 'failed', indicator: 'ring' })).toEqual(error);
     expect(jobsMarkRing({ ...AT_REST, kind: 'idle', signInRefused: true })).toEqual(error);
-    expect(
-      jobsMarkRing({ ...AT_REST, kind: 'running', progress: 0.4, signInRefused: true })
-    ).toEqual(error);
+    expect(jobsMarkRing({ ...AT_REST, kind: 'running', signInRefused: true })).toEqual(error);
   });
 });
 
-describe('markProgress', () => {
-  const SYNCING = { state: SyncState.Syncing, completed: 3, total: 12 };
-
-  it('reads the running job by what it has done of what it set out to do', () => {
-    expect(
-      markProgress([job('detection', { state: FfiJobState.Running, done: 40, total: 200 })], null)
-    ).toBe(0.2);
-    expect(
-      markProgress([job('cutover', { state: FfiJobState.Running, done: 3, total: 4 })], null)
-    ).toBe(0.75);
-  });
-
-  it('averages the running jobs, and knows no length when one of them has none', () => {
-    expect(
-      markProgress(
-        [
-          job('detection', { state: FfiJobState.Running, done: 20, total: 100 }),
-          job('cutover', { state: FfiJobState.Running, done: 3, total: 5 }),
-        ],
-        null
-      )
-    ).toBeCloseTo(0.4);
-    expect(
-      markProgress(
-        [
-          job('detection', { state: FfiJobState.Running, done: 20, total: 100 }),
-          job('cutover', { state: FfiJobState.Running }),
-        ],
-        null
-      )
-    ).toBeNull();
-  });
-
-  it('reads a sync with no job running by its steps, and none before the first is counted', () => {
-    expect(markProgress([job('detection')], SYNCING)).toBe(0.25);
-    expect(markProgress([], { ...SYNCING, completed: 0, total: 0 })).toBeNull();
-    expect(markProgress([], { ...SYNCING, state: SyncState.Idle })).toBeNull();
-    expect(markProgress([], null)).toBeNull();
-  });
-});

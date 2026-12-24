@@ -130,7 +130,7 @@ const ratchet = {
   write: WRITE,
 };
 
-if (WRITE) process.exit(fileCountRatchet(ratchet));
+if (WRITE || process.argv.includes('--lower')) process.exit(fileCountRatchet(ratchet));
 
 if (paperButtons.length > 0) {
   console.error('Paper draws a second button style. Use Button, IconButton or ToggleButton from');

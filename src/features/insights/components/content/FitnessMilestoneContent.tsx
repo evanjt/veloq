@@ -3,7 +3,6 @@ import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
-import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 import { colors, darkColors, layout, spacing, typography, verdictColor, sizes } from '@/theme';
 import { formatEpochDayUtc } from '@/shared/format/format';
 import type { Insight } from '@/types';
@@ -42,7 +41,6 @@ export const FitnessMilestoneContent = React.memo(function FitnessMilestoneConte
 }: FitnessMilestoneContentProps) {
   const { isDark } = useTheme();
   const { t } = useTranslation();
-  const { intervals } = useLibraryOrigin();
   const dataPoints = insight.supportingData?.dataPoints;
   const [currentPoint, previousPoint, changePoint] = dataPoints ?? [];
   if (!currentPoint || !previousPoint) return null;
@@ -64,12 +62,7 @@ export const FitnessMilestoneContent = React.memo(function FitnessMilestoneConte
   const previousDate = previousPoint.date != null ? formatEpochDayUtc(previousPoint.date) : null;
   const currentDate = currentPoint.date != null ? formatEpochDayUtc(currentPoint.date) : null;
   const contextHeading = t(CONTEXT_COPY[kind].heading);
-  // The eFTP sentence credits intervals.icu only in a library that holds its rows.
-  const contextSummary = t(
-    kind === 'power' && !intervals
-      ? 'insights.milestoneSheet.powerSummaryVeloq'
-      : CONTEXT_COPY[kind].summary
-  );
+  const contextSummary = t(CONTEXT_COPY[kind].summary);
 
   const lineColor = isDark ? darkColors.border : colors.border;
   const history = insight.supportingData?.history;

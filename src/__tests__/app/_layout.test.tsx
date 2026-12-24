@@ -18,7 +18,7 @@ import { AppLockGate } from '@/composition/AppLockGate';
 import { initialLockState, useAppLock } from '@/shared/app/appLock';
 import { useAppLockFeed } from '@/shared/app/useAppLockFeed';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
-import type { DeviceUnlockResult } from '@/features/settings/lib/deviceAuthentication';
+import type { DeviceUnlockResult } from '@/shared/app/deviceAuthentication';
 
 jest.mock('expo-router', () =>
   require('../__shared__/moduleVariants').variants('expo-router', [
@@ -786,6 +786,26 @@ describe('_layout', () => {
       expect(useAppLock.getState().locked).toBe(true);
       expect(useRecordingStore.getState().status).toBe('paused');
     });
+
+    vaultIt(
+      'a live strength workout in the engine is offered a way back from the lock screen',
+      async () => {
+        const { strength } = jest.requireMock('veloqrs');
+        strength.getLiveFocusState.mockReturnValue({ startedAt: 1, endedAt: null });
+        try {
+          const result = await open({ initialUrl: '/' });
+          await settleLock();
+
+          expect(result.getByTestId(lockScreen)).toBeTruthy();
+          fireEvent.press(result.getByTestId('app-lock-return'));
+          await settleLock();
+
+          expect(result.getPathname()).toBe('/recording/WeightTraining');
+        } finally {
+          strength.getLiveFocusState.mockReset();
+        }
+      }
+    );
 
     vaultIt('a cancelled prompt leaves the cover and does not ask again', async () => {
       const result = await open({ initialUrl: '/' });

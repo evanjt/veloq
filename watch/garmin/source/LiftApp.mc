@@ -11,44 +11,24 @@ class LiftApp extends Application.AppBase {
     function getInitialView() {
         var field = makeField();
         mField = field;
-        return [field, new Taps(field)];
+        return [field];
     }
 
     // Opened from the activity menu, with full button input. Outside a lift the watch started
     // this on its own, so there is nothing to correct.
     function getSettingsView() {
         var field = mField;
-        if (field == null || !field.mLift.hasPlan()) {
+        if (field != null && !field.mLift.live() && field.mStarts.entries.size() > 0) {
+            return [LiftMenu.starts(field), new StartMenu(field)];
+        }
+        if (field == null || !field.mLift.live()) {
             var empty = new WatchUi.Menu2({ :title => WatchUi.loadResource(Rez.Strings.AppName) });
             empty.addItem(new WatchUi.MenuItem(WatchUi.loadResource(Rez.Strings.NoLift) as String,
                 WatchUi.loadResource(Rez.Strings.WaitingHint) as String, :none, null));
+            empty.addItem(new WatchUi.MenuItem(WatchUi.loadResource(Rez.Strings.Version) as String,
+                FieldVersion.VALUE, :version, null));
             return [empty, new WatchUi.Menu2InputDelegate()];
         }
         return [LiftMenu.main(field), new MainMenu(field)];
-    }
-}
-
-// Where touch is on in the activity, a tap on the left edge undoes a step and one on the right
-// edge repeats it. Nothing needs a tap: LAP and the activity menu do it all.
-class Taps extends WatchUi.InputDelegate {
-    var mField as LiftField;
-
-    function initialize(field as LiftField) {
-        InputDelegate.initialize();
-        mField = field;
-    }
-
-    function onTap(event as ClickEvent) as Boolean {
-        var x = event.getCoordinates()[0];
-        var width = System.getDeviceSettings().screenWidth;
-        if (x < width / 4) {
-            mField.correct(false);
-            return true;
-        }
-        if (x > width * 3 / 4) {
-            mField.correct(true);
-            return true;
-        }
-        return false;
     }
 }

@@ -34,3 +34,10 @@ getrandom = { workspace = true }
 default = []
 # Runs the vault tests: edge cases kept for a release run, ignored otherwise.
 vault = []
+
+[dev-dependencies]
+# A relay served over TLS is tested with a certificate made for the test and a client
+# that trusts only it. The provider is named because the workspace also compiles aws-lc-rs.
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tungstenite = { workspace = true, features = ["rustls-tls-webpki-roots"] }

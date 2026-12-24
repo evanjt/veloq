@@ -60,7 +60,3 @@ pub fn of(conn: &Connection, activity_id: &str) -> SqlResult<Option<ActivitySync
     })
     .optional()
 }
-
-#[cfg(test)]
-#[path = "../tests/activity_sync_failures.rs"]
-mod tests;

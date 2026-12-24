@@ -25,7 +25,7 @@ import { RecordScope, type FfiSeal, type FfiUnplacedRecord, settings } from 'vel
 import { getEngine } from '@/shared/native/engine';
 import { engineErrorTag } from '@/shared/native/engineError';
 import { platformRecordUri } from '@/shared/storage/platformRecord';
-import { excludeExistingFromBackup } from '@/shared/native/backupExclusion';
+import { thisDeviceName, thisInstallId } from '@/features/settings/lib/backup/backupEntryLabel';
 import { inBackupSlot } from '@/features/settings/lib/backup/backupSlot';
 import {
   readBackupSeal,
@@ -59,9 +59,11 @@ import {
 import {
   carriersOwedObjects,
   carryOwedObjects,
+  beginRidePackRun,
   carryStagedPacks,
   carryStagedWellness,
   chooseDeleteAnyway,
+  clearUnownedStaged,
   forgetOwedObjects,
   forgetOwedObjectsOutside,
   holdsObjects,
@@ -72,8 +74,9 @@ import {
   ridePackStagingUri,
   ridePackStopRequested,
 } from './ridePacks';
-import { repairFromCarrierPacks } from './packRepair';
+import { repairFromCarrierPacks, type PackRepairEngine } from './packRepair';
 import { forgetBackupScopes, readBackupScopes, type BackupScopes } from './backupScopes';
+import { backupFileName } from './backends/backupName';
 import { zipFingerprint, type ZipFingerprint } from './zipFingerprint';
 import { toHex } from '@/shared/format/hex';
 import { readBackCopyUri } from '@/shared/storage/cacheFiles';
@@ -89,6 +92,7 @@ import {
   SETTING_LAST_BACKUP,
   SETTING_LAST_FAILURE,
   SETTING_LAST_RECORD_SEALED,
+  SETTING_OBJECT_CARRIERS,
   SETTING_OWED_CARRIERS,
   SETTING_PLATFORM_RECORD_ANSWERED,
   SETTING_RETIRED_BACKEND_ID,
@@ -96,6 +100,7 @@ import {
   anythingOwedDue,
   clearBackupFailure,
   objectFailureId,
+  getDestinationLastBackup,
   getLastBackupTimestamp,
   getOwedCarriers,
   isAutoBackupEnabled,
@@ -107,9 +112,13 @@ import {
   forgetUploadedNames,
   type BackupDestination,
   recordUploadedName,
+  copyInHand,
+  setCopyInHand,
+  SETTING_COPY_IN_HAND,
   carryWebdavStamp,
   stampDestination,
   uploadedPlainNames,
+  writeObjectCarriers,
   writeOwedCarriers,
   writeWaitingOnKey,
 } from './backupLedger';
@@ -170,7 +179,8 @@ export function cleanUpRetiredBackupSettings(): void {
  */
 async function settleCarrier(carrier: BackupCarrier): Promise<void> {
   await carrier.settle?.();
-  const moved = await carrier.upgradeAddress?.();
+  const holdsBackups = carrier.id === 'webdav' && getDestinationLastBackup('webdav') !== null;
+  const moved = await carrier.upgradeAddress?.({ holdsBackups });
   if (moved) carryWebdavStamp(moved.from, moved.to);
 }
 
@@ -192,8 +202,10 @@ export function forgetBackupCarrier(): void {
     SETTING_LAST_RECORD_SEALED,
     SETTING_LAST_FAILURE,
     SETTING_OWED_CARRIERS,
+    SETTING_OBJECT_CARRIERS,
     SETTING_WAITING_ON_KEY,
     SETTING_DESTINATION_STAMPS,
+    SETTING_COPY_IN_HAND,
     SETTING_ICLOUD_ENABLED,
     SETTING_ICLOUD_NOTICE_ANSWERED,
   ]) {
@@ -337,8 +349,8 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
 
   // Nothing leaves the phone unencrypted, and nothing is sealed under a key the
   // athlete cannot recover, so the run writes and sends nothing until then. A
-  // plain record an earlier version left stays on the phone, out of the device
-  // backup, until a sealed run replaces it.
+  // plain record an earlier version left stays on the phone until a sealed run
+  // replaces it; the launch keeps it out of the device backup.
   let read: Awaited<ReturnType<typeof readBackupSeal>>;
   try {
     read = await readBackupSeal();
@@ -352,8 +364,6 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
   // and nothing more is written or sent under the old.
   const startedUnder = readHeldBackupKeyId();
   if (read === SEAL_WITHHELD) {
-    const plain = platformRecordUri();
-    if (plain) excludeExistingFromBackup(plain);
     writeWaitingOnKey(true);
     return WAITING_ON_RECOVERY_KEY;
   }
@@ -376,16 +386,21 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
 
   try {
     const recordPath = platformRecordUri();
-    if (!recordPath) throw new Error('Device documents directory not available');
+    const writtenUri = platformRecordUri(true);
+    if (!recordPath || !writtenUri) throw new Error('Device documents directory not available');
     // The engine seals the record, and the sealed file takes the `.sealed` name
     // and removes the plain zip, so every carrier is handed the sealed file.
     await inBackupSlot(() =>
       libraryMoved()
         ? Promise.resolve()
-        : engine.runRecordBackup(plainPath(recordPath), RecordScope.Automatic, seal)
+        : engine.runRecordBackup(
+            plainPath(recordPath),
+            RecordScope.Automatic,
+            seal,
+            thisDeviceName()
+          )
     );
     if (libraryMoved()) return NOTHING_WRITTEN;
-    const writtenUri = platformRecordUri(true) ?? recordPath;
     // This library wrote the zip, so a later launch never offers it back.
     markPlatformRecordAnswered();
     stampDestination('device', Date.now());
@@ -394,13 +409,20 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
     if (!fileInfo.exists) {
       throw new Error('Record archive was not created');
     }
+    // Carriers name the file they are handed from the caller's word, so the bytes are checked
+    // here, before any carrier takes them.
+    await requireSealedUnder(engine, writtenUri, seal);
     writeWaitingOnKey(false);
     clearBackupFailure(DEVICE_FAILURE_ID);
 
+    const deviceName = thisDeviceName();
+    const installId = thisInstallId();
     const entry: Omit<BackupEntry, 'id'> = {
       timestamp,
       sizeBytes: 'size' in fileInfo ? fileInfo.size || 0 : 0,
       appVersion: APP_VERSION,
+      ...(deviceName ? { deviceName } : {}),
+      ...(installId ? { installId } : {}),
       sealed: true,
     };
 
@@ -472,14 +494,19 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
         anyOwedPassing = true;
         continue;
       }
+      await removeCopyInHand(carrier);
       let backupId = '';
+      const intendedName = backupFileName(entry.timestamp, entry.sealed);
       try {
         if (libraryMoved()) return NOTHING_WRITTEN;
+        if (carrier.deleteBackup) setCopyInHand(carrier.id, intendedName);
         backupId = await carrier.upload(writtenUri, entry);
         if (libraryMoved()) return NOTHING_WRITTEN;
         recordUploadedName(carrier.id, backupId);
         await verifyCarrierCopy(carrier, backupId, sentZip(writtenUri));
+        setCopyInHand(carrier.id, null);
       } catch (error) {
+        if (backupId && !libraryMoved()) await removeCopyInHand(carrier);
         const msg = errorMessage(error);
         log.warn(`Auto-backup to ${carrier.id} failed:`, msg);
         if (libraryMoved()) return NOTHING_WRITTEN;
@@ -502,7 +529,7 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
 
     // A carrier that took no new record, such as iCloud Drive while activity or
     // wellness is on, still holds copies an older build left there.
-    if (anyWritten && seal !== undefined) {
+    if (anyWritten) {
       for (const carrier of backupCarriers) {
         if (carriers[carrier.id]?.status === 'written' || libraryMoved()) continue;
         await removeOlderCopies(carrier, athleteId);
@@ -516,7 +543,7 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
     // The stamp goes first, so a kill between the two writes leaves the older mark.
     if (anyWritten || (!anyOwedPassing && !anyFailed)) {
       writeSettingNow(SETTING_LAST_BACKUP, String(Date.now()));
-      writeSettingNow(SETTING_LAST_RECORD_SEALED, seal === undefined ? '0' : '1');
+      writeSettingNow(SETTING_LAST_RECORD_SEALED, '1');
     }
     if (libraryMoved()) return NOTHING_WRITTEN;
     log.log(`Record backup complete: ${entry.sizeBytes} bytes`);
@@ -543,9 +570,9 @@ async function removeOlderCopies(carrier: BackupCarrier, athleteId: string | nul
   const ownPlain = uploadedPlainNames(carrier.id);
   await removePlainBackups(carrier, ownPlain, athleteId);
   forgetUploadedNames(carrier.id, ownPlain);
-  if (!athleteId || !carrier.removeOlderBuildCopies) return;
+  if (!athleteId || ownPlain.length === 0 || !carrier.removeOlderBuildCopies) return;
   try {
-    await carrier.removeOlderBuildCopies(athleteId);
+    await carrier.removeOlderBuildCopies(athleteId, ownPlain);
   } catch (error) {
     log.warn(`Removing older copies on ${carrier.id} failed:`, errorMessage(error));
   }
@@ -561,20 +588,38 @@ async function removeOlderCopies(carrier: BackupCarrier, athleteId: string | nul
  */
 async function carryRidePacks(
   engine: NonNullable<ReturnType<typeof getEngine>>,
-  seal: FfiSeal | undefined,
+  seal: FfiSeal,
   outcomes: Record<string, CarrierOutcome>,
   libraryMoved: () => boolean,
   scopes: BackupScopes
 ): Promise<string[]> {
   const superseded: string[] = [];
-  if (seal === undefined || !ridePackStagingUri() || libraryMoved()) return superseded;
+  beginRidePackRun();
+  if (!ridePackStagingUri() || libraryMoved()) return superseded;
   if (packRestoreOwed()) return superseded;
   // Objects owed for a scope the athlete has since turned off are not sent.
   await forgetOwedObjectsOutside(scopes, backupCarriers);
   const recipients = backupCarriers.filter((c) => outcomes[c.id]?.status === 'written');
-  const absent = backupCarriers
-    .filter((c) => holdsObjects(c) && outcomes[c.id]?.status !== 'written')
-    .map((c) => c.id);
+  // Only a carrier that is set up is owed what it lacks. One that failed, is offline or could not
+  // be read stays owed, so a destination added later is not owed the months from before.
+  const absent: string[] = [];
+  for (const c of backupCarriers) {
+    const outcome = outcomes[c.id];
+    if (!holdsObjects(c) || outcome?.status === 'written') continue;
+    const setUp =
+      outcome === undefined
+        ? (await c.isAvailable()) || c.unread?.() === true
+        : !(outcome.status === 'skipped' && outcome.reason === 'unavailable');
+    if (setUp) absent.push(c.id);
+  }
+  // A run stages objects only when a carrier that holds them has the record or is set up. Staging
+  // for none seals every month again for nobody and leaves the files behind.
+  if (!recipients.some(holdsObjects) && absent.length === 0) {
+    await clearUnownedStaged();
+    return superseded;
+  }
+  // The engine owes a carrier every month it lacks only once it is named here.
+  writeObjectCarriers([...recipients.filter(holdsObjects).map((c) => c.id), ...absent]);
   if (scopes.activity) {
     try {
       // Before the months are sealed again, so a month holding a damaged part is
@@ -683,7 +728,9 @@ async function holdPacks(
  * this library would replace them with a thinner set.
  */
 function packRestoreOwed(): boolean {
-  return deviceOwedLedger.read() !== null;
+  const waiting = deviceOwedLedger.read();
+  // A debt to a destination that is no longer set up can never be paid, so it holds nothing.
+  return waiting !== null && backupCarriers.some((c) => c.id === waiting.carrierId);
 }
 
 /**
@@ -774,6 +821,9 @@ export async function getRetiredRidesBack(keyId: string, destination: string): P
   const offer = await findPackOffer(restoreEngine, carrier, oldSeal);
   if (!offer) return false;
   await runPackRestore(restoreEngine, carrier, oldSeal, offer);
+  // The ride whose track or series is damaged is skipped by the import as held, so the old packs
+  // repair it under the old seal too.
+  await repairFromCarrierPacks(restoreEngine as unknown as PackRepairEngine, [carrier], oldSeal);
   await removeHeldRetiredSets();
   return true;
 }
@@ -819,6 +869,21 @@ export async function sendHeldObjects(): Promise<void> {
   await performBackup().catch(() => undefined);
 }
 
+/**
+ * Refuse a record file that is not sealed under the key this run started with. A plain zip, or one
+ * sealed under another key, is refused before any carrier is handed it.
+ */
+async function requireSealedUnder(
+  engine: NonNullable<ReturnType<typeof getEngine>>,
+  path: string,
+  seal: FfiSeal
+): Promise<void> {
+  const keyId = await engine.sealedKeyId(plainPath(path));
+  if (!keyId || toHex(keyId) !== toHex(seal.keyId)) {
+    throw new Error("The record archive is not sealed under this run's key, so nothing is sent");
+  }
+}
+
 /** The key id in a record's header, from a copy fetched and deleted again; null when unreadable. */
 async function sealedRecordKeyId(carrier: BackupCarrier, backupId: string): Promise<string | null> {
   const engine = getEngine();
@@ -826,7 +891,7 @@ async function sealedRecordKeyId(carrier: BackupCarrier, backupId: string): Prom
   const copy = await readBackCopyUri(`prune-${carrier.id}-${backupId}`);
   try {
     await carrier.download(backupId, copy);
-    const bytes = await engine.sealedKeyId(copy);
+    const bytes = await engine.sealedKeyId(plainPath(copy));
     return bytes ? toHex(bytes) : null;
   } catch {
     return null;
@@ -846,6 +911,29 @@ async function pruneCarrier(carrier: BackupCarrier, writtenId: string): Promise<
     await carrier.prune(writtenId, (backupId) => sealedRecordKeyId(carrier, backupId));
   } catch (error) {
     log.warn(`Pruning old backups on ${carrier.id} failed:`, errorMessage(error));
+  }
+}
+
+/**
+ * Delete the name a run began writing to a carrier and never read back, so a
+ * short or empty file is not left listed as the newest backup. The name stays
+ * noted when the carrier refuses the delete, and the next run tries again.
+ */
+async function removeCopyInHand(carrier: BackupCarrier): Promise<void> {
+  const name = copyInHand(carrier.id);
+  if (name === null) return;
+  if (!carrier.deleteBackup) {
+    setCopyInHand(carrier.id, null);
+    return;
+  }
+  try {
+    await carrier.deleteBackup(name);
+    setCopyInHand(carrier.id, null);
+  } catch (error) {
+    log.warn(
+      `Could not remove the unverified copy ${name} from ${carrier.id}:`,
+      errorMessage(error)
+    );
   }
 }
 
@@ -894,6 +982,20 @@ export async function onBackupCarrierSignedIn(carrierId: string): Promise<Backup
     return NOTHING_WRITTEN;
   }
   return performBackup();
+}
+
+/**
+ * Whether a destination the athlete has set up holds the objects: the ride packs and the wellness
+ * object. That is a carrier which takes them and is available now. The backup screen words the
+ * activity line and the months still to send from it. iCloud Drive takes the record alone, so it
+ * never counts.
+ */
+export async function destinationHoldsObjects(): Promise<boolean> {
+  for (const carrier of backupCarriers) {
+    await carrier.settle?.();
+    if (holdsObjects(carrier) && (await carrier.isAvailable())) return true;
+  }
+  return false;
 }
 
 /**

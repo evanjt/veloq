@@ -115,6 +115,7 @@ export interface SectionPerformanceSectionProps {
   onOpenLaps?: ((activityId: string) => void) | undefined;
   onSetAsReference?: ((activityId: string) => void) | undefined;
   referenceActivityId?: string | undefined;
+  referenceChosen?: boolean | undefined;
   showExcluded?: boolean | undefined;
   /** The excluded attempts the engine holds back for the range and sport on screen. */
   excludedCount?: number | undefined;
@@ -165,6 +166,7 @@ export function SectionPerformanceSection({
   onOpenLaps,
   onSetAsReference,
   referenceActivityId,
+  referenceChosen,
   showExcluded,
   excludedCount = 0,
   onToggleShowExcluded,
@@ -295,6 +297,7 @@ export function SectionPerformanceSection({
           onOpenLaps={onOpenLaps}
           onSetAsReference={onSetAsReference}
           referenceActivityId={referenceActivityId}
+          referenceChosen={referenceChosen}
           showExcluded={showExcluded}
           excludedCount={excludedCount}
           onToggleShowExcluded={onToggleShowExcluded}

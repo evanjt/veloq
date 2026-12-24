@@ -22,7 +22,7 @@ function node(id: string, bounds: Bounds, desc = '', children: ScreenNode[] = []
 }
 
 const context: StepContext = {
-  labels: (key) => (key === 'login.otherWays' ? ['Other ways to sign in'] : []),
+  labels: (key) => (key === 'login.otherWays' ? ['Other ways in'] : []),
   groups: new Set(),
   tabButton: () => undefined,
 };
@@ -44,7 +44,7 @@ it('still checks the label of a start step that opens no control', () => {
 
   expect(judgeStep({ start: 'login-screen', label: 'login.otherWays' }, [screen], context)).toEqual(
     {
-      problem: 'login-screen does not show login.otherWays (Other ways to sign in)',
+      problem: 'login-screen does not show login.otherWays (Other ways in)',
     }
   );
 });

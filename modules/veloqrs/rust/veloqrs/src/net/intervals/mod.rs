@@ -57,6 +57,16 @@ impl IntervalsSession {
     pub fn into_parts(self) -> (Transport, String) {
         (self.transport, self.athlete_id)
     }
+
+    /// End the athlete's link between intervals.icu and this application with
+    /// the OAuth transport given. It belongs to no athlete's session: the
+    /// token alone names the link.
+    pub(crate) async fn disconnect_app(
+        transport: &Transport,
+        dispatch: Dispatch,
+    ) -> Result<(), NetError> {
+        endpoints::disconnect_app(transport, dispatch).await
+    }
 }
 
 impl Source for IntervalsSession {
@@ -474,6 +484,16 @@ impl SourceWrites for IntervalsSession {
         )
         .await?;
         Ok(listed.into_iter().map(ListedUpload::from).collect())
+    }
+
+    async fn update_activity_description(
+        &self,
+        upstream: &str,
+        description: &str,
+        dispatch: Dispatch,
+    ) -> Result<(), NetError> {
+        endpoints::update_activity_description(&self.transport, upstream, description, dispatch)
+            .await
     }
 
     async fn update_activity_rpe(

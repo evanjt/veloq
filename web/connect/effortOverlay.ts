@@ -4,6 +4,7 @@
 // streams onto one grid; this only places what it answered and resamples nothing.
 
 import { compareColour, MAX_COMPARED } from './compare';
+import { cadenceUnitLabel } from './format';
 import { floatsOf } from './link';
 import type { Methods } from './schema';
 
@@ -84,6 +85,8 @@ export type OverlayLine = {
   colour: string;
   /** The lap was ridden the other way, and its series turned to run from the far end. */
   reverse: boolean;
+  /** The unit the lap's cadence is written in, which its own sport sets. */
+  cadenceUnit: 'rpm' | 'spm';
   /** The series at each grid point along the line from its start; null where it has no sample. */
   values: (number | null)[];
   /** The share of the line's length from its start where the lap is at grid point `at`. */
@@ -109,6 +112,11 @@ export type Overlay = {
   backdrop: Backdrop | null;
   /** A drawn lap was ridden the other way. */
   reverse: boolean;
+  /**
+   * The unit the drawn laps' cadence is written in: both, joined, when a run and a ride share the
+   * read. Null with no lap drawn.
+   */
+  cadenceUnit: string | null;
   missing: MissingLap[];
 };
 
@@ -159,6 +167,7 @@ export function overlayOf(
       name: lap.name,
       colour: lap.colour,
       reverse,
+      cadenceUnit: cadenceUnitLabel(found.cadenceUnit),
       values: reverse ? values.reverse() : values,
       shareAt: (at) => (length > 0 ? clampShare((at * read.gridStepM) / length) : 0),
     });
@@ -169,8 +178,17 @@ export function overlayOf(
     lines,
     backdrop: backdropOf(read),
     reverse: lines.some((line) => line.reverse),
+    cadenceUnit: cadenceUnitOf(lines),
     missing,
   };
+}
+
+/** The distinct cadence units of the lines in a fixed order, joined; null with no line. */
+function cadenceUnitOf(lines: readonly OverlayLine[]): string | null {
+  const units = (['rpm', 'spm'] as const).filter((unit) =>
+    lines.some((line) => line.cadenceUnit === unit)
+  );
+  return units.length ? units.join(' / ') : null;
 }
 
 const pick = (lap: OverlayLap) => ({

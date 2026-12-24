@@ -10,7 +10,7 @@ import { debug } from '@/shared/debug/debug';
 import { requestSyncRefresh } from '@/shared/native/syncRefresh';
 import { isDeviceLowOnSpace } from '@/shared/storage/freeSpace';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
-import { fitness, FfiWeekPlanCommand } from 'veloqrs';
+import { activities, fitness, FfiWeekPlanCommand } from 'veloqrs';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { libraryOriginNow } from '@/shared/app/source/useLibraryOrigin';
 import { keptReason } from '@/features/recording/lib/strengthFinish';
@@ -244,18 +244,19 @@ export function useReviewSave({
               });
             }),
           setAutoUpload: (enabled) => useRecordingPreferences.getState().setAutoUpload(enabled),
-          markSavedToLibrary: (owner, start) =>
-            useRecordingStore.getState().markSavedToLibrary(owner, start),
+          markSavedToLibrary: (owner, session) =>
+            useRecordingStore.getState().markSavedToLibrary(owner, session),
           resetSession: () => useRecordingStore.getState().reset(),
-          clearBackup: (owner, start) =>
-            clearRecordingBackup(owner, { athleteId: owner, startTime: start }),
+          clearBackup: (owner, session) =>
+            clearRecordingBackup(owner, { athleteId: owner, sessionId: session }),
           libraryHolds: holdsRecordingStartingIn,
           writeFit: writeRecordingFit,
           saveRecording,
           writeProvisionalActivity,
+          ownActivityId: (recordingId) => activities.provisionalActivityId(recordingId),
           attachEngineActivity,
           joinWeekPlanLine: (id, activityId) => {
-            fitness.changeWeekPlan(new FfiWeekPlanCommand.Record({ id, activityId }));
+            fitness.changeWeekPlan(FfiWeekPlanCommand.Record.new({ id, activityId }));
           },
           uploadNow: uploadRecordingNow,
           isDeviceLowOnSpace,

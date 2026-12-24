@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import type { FfiPairingAsk } from 'veloqrs';
@@ -9,6 +9,10 @@ import { Button, SheetHeader, SwitchRow } from '@/shared/ui';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
 
 /** The rights the athlete may switch off; read is always granted. */
+// Steps are read from Apple Health only, so the Health Connect wording names none.
+const healthScopeKey = () =>
+  Platform.OS === 'ios' ? 'remoteLink.scopeHealth' : 'remoteLink.scopeHealthAndroid';
+
 const NARROWABLE_RIGHTS = ['edit', 'import', 'delete'] as const;
 type NarrowableRight = (typeof NARROWABLE_RIGHTS)[number];
 
@@ -33,7 +37,8 @@ function grantedRights(ask: FfiPairingAsk, off: ReadonlySet<NarrowableRight>): s
 }
 
 /** The athlete's answer to a pairing ask, with the rights an accept grants. */
-export type PairingAnswer = { accept: true; granted: string[]; once: boolean } | { accept: false };
+export type PairingAnswer =
+  { accept: true; granted: string[]; once: boolean; asNew?: boolean } | { accept: false };
 
 /** The ask the engine reports, with the code the athlete typed when one was typed. */
 export type PairingAsk = FfiPairingAsk & { code?: string };
@@ -87,9 +92,7 @@ export function PairingAskSheet({
         <Text style={[styles.text, { color: palette.textPrimary }]}>
           {t('remoteLink.scopeRead')}
         </Text>
-        <Text style={[styles.text, { color: palette.textPrimary }]}>
-          {t('remoteLink.scopeHealth')}
-        </Text>
+        <Text style={[styles.text, { color: palette.textPrimary }]}>{t(healthScopeKey())}</Text>
         {NARROWABLE_RIGHTS.filter((right) => ask.scope.includes(right)).map((right) => (
           <SwitchRow
             key={right}
@@ -133,6 +136,21 @@ export function PairingAskSheet({
           }
           testID="pairing-ask-link"
         />
+        {ask.renews ? (
+          <Button
+            label={t('remoteLink.linkAsNew')}
+            onPress={() =>
+              onAnswer({
+                accept: true,
+                granted: grantedRights(ask, off),
+                once: ask.onceAble && once,
+                asNew: true,
+              })
+            }
+            variant="ghost"
+            testID="pairing-ask-link-new"
+          />
+        ) : null}
         <Button
           label={t('remoteLink.decline')}
           onPress={() => onAnswer({ accept: false })}

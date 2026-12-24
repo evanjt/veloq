@@ -25,7 +25,7 @@ describe('sourceRows', () => {
   it('lists the account sources and only the file sources that hold activities', () => {
     const rows = sourceRows({
       library: { bySource: [total('garmin', 40), total('files', 3, 1_710_000_000)] } as never,
-      garmin: { status: 'keyNeeded', account: null, pull: null },
+      garmin: { status: 'keyNeeded', account: null, pull: null, removal: null, replaced: null },
       profile: { name: 'Sam' } as never,
     });
     expect(rows.map((row) => row.id)).toEqual(['files', 'intervals', 'garmin']);
@@ -38,7 +38,8 @@ describe('sourceRows', () => {
       newest: 1_710_000_000,
     });
     expect(rows.find((row) => row.id === 'intervals')).toMatchObject({
-      account: 'Sam',
+      state: null,
+      account: null,
       activities: 0,
       newest: null,
     });
@@ -78,7 +79,7 @@ describe('sourceRows', () => {
     const rowsOf = (sources: object[]) =>
       sourceRows({
         library: { bySource: [total('files', 3)], sources } as never,
-        garmin: { status: 'connected', account: '77', pull: null },
+        garmin: { status: 'connected', account: '77', pull: null, removal: null, replaced: null },
         profile: { name: 'Sam' } as never,
       });
     const state = (rows: ReturnType<typeof sourceRows>, id: string) =>
@@ -115,12 +116,70 @@ describe('sourceRows', () => {
           lastErrorReason: 'internal',
         }),
       ]);
-      expect(state(rows, 'garmin')).toEqual({ kind: 'connector', status: 'connected' });
+      expect(state(rows, 'garmin')).toEqual({ kind: 'removed' });
     });
 
     it('gives a files row no sync state, whatever the other sources are doing', () => {
       const rows = rowsOf([entry('intervals', { run: 'running' }), entry('files')]);
       expect(state(rows, 'files')).toEqual({ kind: 'imported' });
+    });
+
+    describe('an account row that is not connected', () => {
+      const rowOf = (id: string, sources: object[], garmin: object | undefined = undefined) =>
+        sourceRows({
+          library: { bySource: [], sources } as never,
+          garmin: garmin as never,
+          profile: { name: 'Sam' } as never,
+        }).find((row) => row.id === id);
+
+      it.each([
+        [
+          'a removed intervals.icu',
+          'intervals',
+          [entry('intervals', { enabled: false, removedAt: 5 })],
+          undefined,
+          { kind: 'removed' },
+          null,
+        ],
+        ['an intervals.icu never added', 'intervals', [], undefined, null, null],
+        [
+          'a connected intervals.icu',
+          'intervals',
+          [entry('intervals')],
+          undefined,
+          { kind: 'connected' },
+          'Sam',
+        ],
+        [
+          'a Garmin key refused',
+          'garmin',
+          [entry('garmin')],
+          { status: 'keyNeeded', account: '77', pull: null, removal: null, replaced: null },
+          { kind: 'connector', status: 'keyNeeded' },
+          '77',
+        ],
+        [
+          'a removed Garmin',
+          'garmin',
+          [entry('garmin', { enabled: false, removedAt: 5 })],
+          { status: 'connected', account: '77', pull: null, removal: null, replaced: null },
+          { kind: 'removed' },
+          null,
+        ],
+        [
+          'a health source whose access was withdrawn',
+          'healthConnect',
+          [entry('healthConnect', { needsAccess: true })],
+          undefined,
+          { kind: 'accessNeeded' },
+          null,
+        ],
+      ])(
+        'gives %s its own state, and an account only while enabled',
+        (_, id, sources, garmin, state, account) => {
+          expect(rowOf(id, sources, garmin)).toMatchObject({ state, account });
+        }
+      );
     });
   });
 });

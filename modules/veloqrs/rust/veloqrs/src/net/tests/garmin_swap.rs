@@ -83,6 +83,8 @@ struct Fake {
     /// The activity's JSON cannot be read, as on a flaky connection.
     json_refused: bool,
     kept_originals: RefCell<Vec<(i64, Vec<u8>)>>,
+    /// The files the library keeps as the activity's served original, in order.
+    served: RefCell<Vec<Vec<u8>>>,
     keep_answer: Result<(), String>,
     rereads: RefCell<u32>,
     /// What the engine remembers of a check, by activity.
@@ -111,6 +113,7 @@ impl Fake {
             read_back_failure: None,
             json_refused: false,
             kept_originals: RefCell::new(Vec::new()),
+            served: RefCell::new(Vec::new()),
             keep_answer: Ok(()),
             rereads: RefCell::new(0),
             remembered: RefCell::new(Default::default()),
@@ -207,6 +210,10 @@ impl SwapLink for Fake {
         self.keep_answer.clone()
     }
 
+    fn keep_served(&self, _id: &str, bytes: &[u8]) {
+        self.served.borrow_mut().push(bytes.to_vec());
+    }
+
     fn reread(&self, _id: &str) {
         *self.rereads.borrow_mut() += 1;
     }
@@ -252,10 +259,45 @@ fn a_swap_whose_write_may_have_landed_keeps_the_earlier_file_when_the_read_back_
 
     let result = replace(&link, "i500");
 
-    assert_eq!(result.outcome, FfiSwapOutcome::Failed, "{result:?}");
+    assert_eq!(result.outcome, FfiSwapOutcome::InDoubt, "{result:?}");
     assert_eq!(*link.held.borrow(), full());
     assert_eq!(std::fs::read(link.kept_path("i500")).unwrap(), thin());
     assert_eq!(state(&link, "i500"), FfiSwapState::Undoable);
+    assert!(link.served.borrow().is_empty());
+}
+
+#[test]
+fn a_landed_swap_keeps_garmins_file_as_the_served_original_and_reads_the_activity_again() {
+    let link = Fake::new(full(), thin());
+
+    assert_eq!(replace(&link, "i500").outcome, FfiSwapOutcome::Replaced);
+
+    assert_eq!(*link.served.borrow(), vec![full()]);
+    assert_eq!(*link.rereads.borrow(), 1);
+}
+
+#[test]
+fn a_swap_that_did_not_land_keeps_no_served_original() {
+    let mut link = Fake::new(full(), thin());
+    *link.answer.borrow_mut() = http(429);
+
+    assert_eq!(replace(&link, "i500").outcome, FfiSwapOutcome::Failed);
+
+    assert!(link.served.borrow().is_empty());
+    assert_eq!(*link.rereads.borrow(), 0);
+}
+
+#[test]
+fn an_undo_keeps_the_earlier_file_as_the_served_original_and_reads_the_activity_again() {
+    let link = Fake::new(full(), thin());
+    replace(&link, "i500");
+    link.served.borrow_mut().clear();
+    let rereads = *link.rereads.borrow();
+
+    assert_eq!(undo(&link, "i500").outcome, FfiSwapOutcome::Restored);
+
+    assert_eq!(*link.served.borrow(), vec![thin()]);
+    assert_eq!(*link.rereads.borrow(), rereads + 1);
 }
 
 #[test]

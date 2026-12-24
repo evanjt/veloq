@@ -13,6 +13,11 @@ export interface StrengthImportSheetInput {
   data: ArrayBuffer;
 }
 
+/** Whether a lift is live, which the watch sheet's plan cell reads against. */
+export interface StrengthWatchSheetInput {
+  lift: boolean;
+}
+
 export type SheetResult<R> = { kind: 'selected'; value: R } | { kind: 'cancelled' };
 
 /**
@@ -33,6 +38,7 @@ export interface SheetContracts {
   'sheets/intervals-adds': { input: null; result: never };
   'sheets/remote-link': { input: Record<string, never>; result: never };
   'sheets/strength-import': { input: StrengthImportSheetInput; result: true };
+  'sheets/strength-watch': { input: StrengthWatchSheetInput; result: never };
   'sheets/webdav': { input: null; result: void };
 }
 

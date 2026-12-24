@@ -119,12 +119,10 @@ export const INSIGHTS_CONFIG: InsightsConfig = {
   recency: {
     // A fresh PR is the strongest signal - tighter window than the default.
     section_pr: { max: ASKED.recentPrWindowDays },
-    // Inverted: we *want* staleness here. The PR has to be old enough to
-    // represent a real opportunity. There is deliberately no upper bound: a
-    // fixed ceiling competes with the seasons, so a climb ridden each summer
-    // is excluded every spring, which is when it is worth suggesting. Bounding
-    // it wants an interval measured against the section's own visit rhythm.
-    stale_pr: { min: ASKED.staleThresholdDays, max: Number.POSITIVE_INFINITY },
+    // The engine offers a record only when fitness rose past its gain inside
+    // the crossing window, so the card is dated by that crossing and the
+    // default window applies. The last-visit minimum is the engine's own rule
+    // (`staleThresholdDays`), not a bound on the card's age.
     // "This week" loses meaning outside the week.
     period_comparison: { max: 7 },
     // A re-cut is news for a fortnight, then it is just the section.

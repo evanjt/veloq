@@ -2,8 +2,6 @@ import { fitness, type FfiWeekPlanLine } from 'veloqrs';
 
 import { readTodayPlanLines } from '@/features/home/lib/todayPlanLines';
 
-jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub').withOverrides());
-
 function line(over: Record<string, unknown>): FfiWeekPlanLine {
   return {
     id: 'l1',

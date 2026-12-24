@@ -50,6 +50,7 @@ fn test_exercise_detail_reads_best_per_session_and_caps_estimate() {
         duration_secs: Some(30.0),
         start_time: None,
         corrected_from: None,
+        side: None,
     };
     engine
         .store_exercise_sets("session-a", &[make_set(0, 70.0, 8), make_set(1, 80.0, 5)])
@@ -58,7 +59,8 @@ fn test_exercise_detail_reads_best_per_session_and_caps_estimate() {
         .store_exercise_sets("session-b", &[make_set(0, 85.0, 12)])
         .unwrap();
 
-    let detail = crate::persistence::screens::exercise_detail_data(&engine.db, 25).unwrap();
+    let detail =
+        crate::persistence::screens::exercise_detail_data(&engine.db, 25, Some(1)).unwrap();
     assert_eq!(detail.sessions.len(), 2);
     assert_eq!(detail.sessions[0].best_set.weight_kg, Some(80.0));
     assert_eq!(
@@ -90,6 +92,7 @@ fn test_exercise_detail_records_name_the_session_of_each_best() {
         duration_secs: Some(30.0),
         start_time: None,
         corrected_from: None,
+        side: None,
     };
     engine
         .store_exercise_sets("session-a", &[make_set(0, 70.0, 8), make_set(1, 80.0, 5)])
@@ -98,7 +101,7 @@ fn test_exercise_detail_records_name_the_session_of_each_best() {
         .store_exercise_sets("session-b", &[make_set(0, 85.0, 12)])
         .unwrap();
 
-    let records = crate::persistence::screens::exercise_detail_data(&engine.db, 25)
+    let records = crate::persistence::screens::exercise_detail_data(&engine.db, 25, Some(1))
         .unwrap()
         .records;
     let best_set = records.best_set.expect("a best set");
@@ -117,7 +120,7 @@ fn test_exercise_detail_records_name_the_session_of_each_best() {
 #[test]
 fn test_exercise_detail_records_are_empty_without_sessions() {
     let engine = crate::persistence::PersistentEngine::in_memory().unwrap();
-    let records = crate::persistence::screens::exercise_detail_data(&engine.db, 25)
+    let records = crate::persistence::screens::exercise_detail_data(&engine.db, 25, Some(1))
         .unwrap()
         .records;
     assert!(records.best_set.is_none());
@@ -177,6 +180,7 @@ fn stored_set(
         duration_secs: duration,
         start_time: None,
         corrected_from: None,
+        side: None,
     }
 }
 
@@ -198,6 +202,7 @@ fn index_set(
         duration_secs: Some(30.0),
         start_time: None,
         corrected_from: None,
+        side: None,
     }
 }
 
@@ -215,7 +220,8 @@ fn test_exercise_detail_session_carries_its_sets_volume_and_count() {
         ],
     )]);
 
-    let detail = crate::persistence::screens::exercise_detail_data(&engine.db, 25).unwrap();
+    let detail =
+        crate::persistence::screens::exercise_detail_data(&engine.db, 25, Some(1)).unwrap();
     let session = &detail.sessions[0];
     let orders: Vec<u32> = session.sets.iter().map(|set| set.set_order).collect();
     assert_eq!(orders, vec![1, 2, 3, 4]);
@@ -257,7 +263,8 @@ fn test_exercise_detail_flags_the_sessions_that_set_a_record_at_the_time() {
         ),
     ]);
 
-    let detail = crate::persistence::screens::exercise_detail_data(&engine.db, 25).unwrap();
+    let detail =
+        crate::persistence::screens::exercise_detail_data(&engine.db, 25, Some(1)).unwrap();
     let flags: Vec<(bool, bool, bool)> = detail
         .sessions
         .iter()
@@ -297,13 +304,13 @@ fn test_exercise_index_lists_an_exercise_done_once_long_ago_with_its_date() {
 }
 
 #[test]
-fn test_exercise_index_makes_one_row_of_a_category_with_the_best_across_names() {
+fn test_exercise_index_makes_one_row_of_a_named_exercise_with_the_best_across_sessions() {
     let engine = index_engine();
     engine
         .store_exercise_sets("old", &[index_set(0, 25, 1, 0, 70.0, 5)])
         .unwrap();
     engine
-        .store_exercise_sets("new", &[index_set(0, 25, 2, 0, 90.0, 3)])
+        .store_exercise_sets("new", &[index_set(0, 25, 1, 0, 90.0, 3)])
         .unwrap();
 
     let index = crate::persistence::screens::exercise_index_data(&engine.db).unwrap();
@@ -355,14 +362,15 @@ fn test_exercise_index_records_equal_the_detail_records_of_the_category() {
         )
         .unwrap();
     engine
-        .store_exercise_sets("mid", &[index_set(0, 25, 2, 0, 85.0, 12)])
+        .store_exercise_sets("mid", &[index_set(0, 25, 1, 0, 85.0, 12)])
         .unwrap();
     engine
         .store_exercise_sets("new", &[index_set(0, 25, 1, 0, 82.5, 4)])
         .unwrap();
 
     let index = crate::persistence::screens::exercise_index_data(&engine.db).unwrap();
-    let detail = crate::persistence::screens::exercise_detail_data(&engine.db, 25).unwrap();
+    let detail =
+        crate::persistence::screens::exercise_detail_data(&engine.db, 25, Some(1)).unwrap();
 
     assert_eq!(index.len(), 1);
     let (row, expected) = (&index[0].detail.records, &detail.records);
@@ -411,6 +419,72 @@ fn test_exercise_index_carries_the_last_eight_one_rep_estimates_oldest_first() {
 }
 
 #[test]
+fn test_exercise_detail_session_estimate_is_the_best_of_its_sets() {
+    let engine = seeded_exercise(&[
+        (
+            "session-a",
+            1000,
+            vec![
+                stored_set(0, 0, Some(3), Some(100.0), None),
+                stored_set(1, 0, Some(8), Some(95.0), None),
+            ],
+        ),
+        (
+            "session-b",
+            2000,
+            vec![stored_set(0, 0, Some(3), Some(100.0), None)],
+        ),
+    ]);
+
+    let detail =
+        crate::persistence::screens::exercise_detail_data(&engine.db, 25, Some(1)).unwrap();
+    let first = &detail.sessions[0];
+    assert_eq!(first.best_set.weight_kg, Some(100.0));
+    assert_eq!(
+        first.estimated_one_rep_max_kg,
+        Some(95.0 * (1.0 + 8.0 / 30.0))
+    );
+    assert!(first.set_one_rep_record);
+
+    let second = &detail.sessions[1];
+    assert_eq!(
+        second.estimated_one_rep_max_kg,
+        Some(100.0 * (1.0 + 3.0 / 30.0))
+    );
+    assert!(!second.set_one_rep_record);
+
+    let one_rep = detail.records.one_rep_max.expect("a one-rep estimate");
+    assert_eq!(one_rep.value, 95.0 * (1.0 + 8.0 / 30.0));
+    assert_eq!(one_rep.activity_id, "session-a");
+    let change = detail.one_rep_max_change.expect("a one-rep change");
+    assert_eq!(
+        change.change_kg,
+        100.0 * (1.0 + 3.0 / 30.0) - 95.0 * (1.0 + 8.0 / 30.0)
+    );
+}
+
+#[test]
+fn test_exercise_detail_session_estimate_comes_from_the_lighter_set_past_ten_reps() {
+    let engine = seeded_exercise(&[(
+        "session-a",
+        1000,
+        vec![
+            stored_set(0, 0, Some(12), Some(85.0), None),
+            stored_set(1, 0, Some(5), Some(80.0), None),
+        ],
+    )]);
+
+    let detail =
+        crate::persistence::screens::exercise_detail_data(&engine.db, 25, Some(1)).unwrap();
+    let session = &detail.sessions[0];
+    assert_eq!(session.best_set.weight_kg, Some(85.0));
+    assert_eq!(
+        session.estimated_one_rep_max_kg,
+        Some(80.0 * (1.0 + 5.0 / 30.0))
+    );
+}
+
+#[test]
 fn test_exercise_detail_keeps_sessions_done_without_weight() {
     let engine = seeded_exercise(&[
         (
@@ -438,7 +512,8 @@ fn test_exercise_detail_keeps_sessions_done_without_weight() {
         ),
     ]);
 
-    let detail = crate::persistence::screens::exercise_detail_data(&engine.db, 25).unwrap();
+    let detail =
+        crate::persistence::screens::exercise_detail_data(&engine.db, 25, Some(1)).unwrap();
     let ids: Vec<&str> = detail
         .sessions
         .iter()
@@ -465,7 +540,88 @@ fn test_exercise_detail_weighted_set_outranks_unweighted_ones_in_a_session() {
             stored_set(2, 0, Some(40), None, None),
         ],
     )]);
-    let detail = crate::persistence::screens::exercise_detail_data(&engine.db, 25).unwrap();
+    let detail =
+        crate::persistence::screens::exercise_detail_data(&engine.db, 25, Some(1)).unwrap();
     assert_eq!(detail.sessions.len(), 1);
     assert_eq!(detail.sessions[0].best_set.weight_kg, Some(20.0));
+}
+
+#[test]
+fn test_exercise_detail_keeps_each_named_exercise_of_a_category_apart() {
+    let engine = index_engine();
+    engine
+        .store_exercise_sets(
+            "old",
+            &[
+                index_set(0, 28, 6, 0, 100.0, 5),
+                index_set(1, 28, 0, 0, 220.0, 5),
+            ],
+        )
+        .unwrap();
+    engine
+        .store_exercise_sets("mid", &[index_set(0, 28, 6, 0, 90.0, 5)])
+        .unwrap();
+
+    let squat = crate::persistence::screens::exercise_detail_data(&engine.db, 28, Some(6)).unwrap();
+    let press = crate::persistence::screens::exercise_detail_data(&engine.db, 28, Some(0)).unwrap();
+
+    let best = squat.records.best_set.as_ref().expect("a best set");
+    assert_eq!(best.best_set.weight_kg, Some(100.0));
+    assert_eq!(squat.sessions.len(), 2);
+    assert_eq!(squat.exercise_name_id, Some(6));
+    assert_eq!(squat.exercise_name, best.best_set.display_name);
+    assert_eq!(press.sessions.len(), 1);
+    assert_eq!(
+        press.records.best_set.unwrap().best_set.weight_kg,
+        Some(220.0)
+    );
+}
+
+#[test]
+fn test_exercise_detail_of_no_name_reads_only_sets_without_one() {
+    let engine = index_engine();
+    let mut unnamed = index_set(0, 28, 0, 0, 60.0, 5);
+    unnamed.exercise_name = None;
+    engine
+        .store_exercise_sets("old", &[unnamed, index_set(1, 28, 6, 0, 100.0, 5)])
+        .unwrap();
+
+    let detail = crate::persistence::screens::exercise_detail_data(&engine.db, 28, None).unwrap();
+
+    assert_eq!(detail.sessions.len(), 1);
+    assert_eq!(detail.exercise_name_id, None);
+    assert_eq!(
+        detail.records.best_set.unwrap().best_set.weight_kg,
+        Some(60.0)
+    );
+}
+
+#[test]
+fn test_exercise_index_makes_a_row_of_each_named_exercise() {
+    let engine = index_engine();
+    engine
+        .store_exercise_sets(
+            "old",
+            &[
+                index_set(0, 28, 6, 0, 100.0, 5),
+                index_set(1, 28, 0, 0, 220.0, 5),
+            ],
+        )
+        .unwrap();
+
+    let index = crate::persistence::screens::exercise_index_data(&engine.db).unwrap();
+
+    assert_eq!(index.len(), 2);
+    let squat = index.iter().find(|row| row.name_id == Some(6)).unwrap();
+    assert_eq!(
+        squat
+            .detail
+            .records
+            .best_set
+            .as_ref()
+            .unwrap()
+            .best_set
+            .weight_kg,
+        Some(100.0)
+    );
 }

@@ -12,7 +12,7 @@ import { RowDivider, RowGroup } from '@/shared/ui/RowGroup';
 import { ScreenRefreshControl } from '@/shared/ui/ScreenRefreshControl';
 import { formatRelativeDate } from '@/shared/format/format';
 import { spacing, layout } from '@/theme';
-import type { Insight, TodayForm } from '@/types';
+import type { Insight } from '@/types';
 import { CONFIRM_HOLD_MS } from '@/shared/ui/holdDurations';
 import { useScrollToTopOnReselect } from '@/shared/ui/tabReselect';
 
@@ -28,8 +28,6 @@ interface InsightsPanelProps {
    * than letting the cards vanish unexplained.
    */
   hrvWithheldSince?: string | null | undefined;
-  /** The newest form reading from the same bundle, null when there is no wellness */
-  form?: TodayForm | null | undefined;
   /** Sections holding a record set this week, by sport, as the engine counts them */
   recentPrCounts?: Readonly<Record<string, number>> | undefined;
   /** The days those records are counted over, named on the count row */
@@ -59,7 +57,6 @@ export const InsightsPanel = React.memo(function InsightsPanel({
   failed,
   onRetry,
   hrvWithheldSince,
-  form = null,
   recentPrCounts,
   recentRecordDays,
   initialInsightId,
@@ -135,7 +132,6 @@ export const InsightsPanel = React.memo(function InsightsPanel({
             <Card variant="flat" padding="none" testID="insights-surface">
               {todayRows(
                 <TodayRows
-                  form={form}
                   recentPrCounts={recentPrCounts}
                   recentRecordDays={recentRecordDays}
                   followed
@@ -171,7 +167,6 @@ export const InsightsPanel = React.memo(function InsightsPanel({
             <>
               {todayRows(
                 <TodayRows
-                  form={form}
                   recentPrCounts={recentPrCounts}
                   recentRecordDays={recentRecordDays}
                   surface

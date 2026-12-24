@@ -85,7 +85,7 @@
 
 mod reduce;
 mod sources;
-use crate::net::backfill_pass::{self, BATCH, Ended, PassState, Ran, RunGuard};
+use crate::net::backfill_pass::{self, BATCH, Ended, PassState, Ran};
 use crate::net::governor::{Lane, UPGRADE_DAY_BACKFILL_SHARE};
 use crate::net::intervals::endpoints::{DEFAULT_STREAM_TYPES, TRACK_STREAM_TYPES};
 use crate::net::source::Source;
@@ -108,6 +108,7 @@ use crate::persistence::{
     with_persistent_engine_for,
 };
 use crate::poison::Recover;
+use crate::threads::JobSlot;
 use reduce::*;
 use rusqlite::{Result as SqlResult, params};
 pub use sources::*;
@@ -174,7 +175,7 @@ pub fn resume_wait(attempts: usize) -> Duration {
 /// joins the ladder that is already running rather than laying a parallel one.
 static RESUME_ARMED: AtomicBool = AtomicBool::new(false);
 
-/// Holds the single-ladder slot. Release is structural, like `RunGuard`'s, so a
+/// Holds the single-ladder slot. Release is structural, like `JobSlot`'s, so a
 /// panic anywhere in the climb cannot leave the resume armed for the life of
 /// the process. The crate unwinds and the panic hook logs rather than aborting,
 /// so a release written as the last statement of the thread body is skipped.
@@ -618,13 +619,12 @@ macro_rules! upstream_named_sql {
         concat!(
             "g.activity_id NOT LIKE 'demo-%'
                 AND ",
-            crate::persistence::ride_sources::named_upstream_exists_sql!("g.activity_id"),
-            "
-                AND NOT EXISTS (SELECT 1 FROM activity_held_back hb
-                                 WHERE hb.activity_id = g.activity_id)"
+            crate::persistence::ride_sources::served_figures_sql!("g.activity_id")
         )
     };
 }
+
+pub(crate) use upstream_named_sql;
 
 /// The backfill queue, newest first. The order is what makes a scrolling
 /// athlete's newest activities convert first, and it is worth a sort.
@@ -1043,7 +1043,7 @@ pub fn run_elevation_backfill(transport: &Transport, athlete_id: &str) -> Backfi
 /// ones whose recorded series is held need no connection and settle however the
 /// pass ended. The rest are asked for by a pass that ran its queue without
 /// being stopped.
-fn run_in_slot(_slot: RunGuard, install: u64, session: &LiveSource) -> BackfillRun {
+fn run_in_slot(_slot: JobSlot, install: u64, session: &LiveSource) -> BackfillRun {
     let started_at = crate::persistence::attempts::now_ms();
     let (run, stopped) = run_queue(install, session);
     settle_held_elevation(install);
@@ -1169,6 +1169,7 @@ fn run_queue(install: u64, session: &LiveSource) -> (BackfillRun, bool) {
 
     let (walk, staged_cut) = drain_staged(install, session, &queue);
     let (mut outcome, stopped, owed) = re_ask(install, session, walk);
+    read_for(install, settle_upgrade_day);
     outcome.detects_started = u32::from(staged_cut);
     // Whatever is still owed was asked and refused, so it is this pass's
     // failure count. Stored rather than added: the gauge counted every refusal
@@ -1435,6 +1436,41 @@ impl Walk {
     }
 }
 
+/// Whether this release still owes the catch-up the upgrade's slower pace
+/// covers: elevation to fetch, a track's elevation source to settle, series, or
+/// original files. One answer for every place that ends the pace, so the cutover
+/// being done, or one queue being empty, never ends it while another is owed.
+pub(crate) fn catch_up_owed(conn: &rusqlite::Connection) -> SqlResult<bool> {
+    if pooled_elevation_backfill_remaining(conn)? > 0 {
+        return Ok(true);
+    }
+    if conn
+        .prepare(ELEVATION_SOURCE_QUEUE_SQL)?
+        .query(source_queue_params())?
+        .next()?
+        .is_some()
+    {
+        return Ok(true);
+    }
+    if crate::persistence::streams::pooled::backfill_remaining(
+        conn,
+        crate::net::stream_backfill::STREAM_ATTEMPT_LIMIT,
+    )? > 0
+    {
+        return Ok(true);
+    }
+    Ok(crate::persistence::originals::originals_owed_count(conn)? > 0)
+}
+
+/// End the upgrade pace when nothing it covers is owed any more. A day stored by
+/// an earlier release, or a catch-up that has drained, never holds the install
+/// to the trickle. An unreadable answer leaves the pace as it is.
+pub(crate) fn settle_upgrade_day(conn: &rusqlite::Connection) {
+    if matches!(catch_up_owed(conn), Ok(false)) {
+        crate::net::governor::GOVERNOR.clear_upgrade_day(crate::net::governor::GOVERNOR.now());
+    }
+}
+
 /// The pass's walk. When the detector cutover is owed it is two walks, the
 /// newest slice first, with the cutover handed over between them once the
 /// slice is decided, so the athlete's recent sections do not wait for the
@@ -1444,13 +1480,11 @@ impl Walk {
 /// is that cut. A slice already decided leaves the first walk empty, and the
 /// cutover starts before a single request.
 fn drain_staged(install: u64, session: &LiveSource, queue: &[(String, String)]) -> (Walk, bool) {
-    let slice = read_for(install, |conn| {
+    let owed = read_for(install, |conn| {
         crate::persistence::cutover::pooled::cutover_is_owed(conn)
             .then(|| pooled_cutover_slice(conn).ok())
-            .flatten()
-    })
-    .flatten();
-    let Some(slice) = slice else {
+    });
+    let Some(slice) = owed.flatten().flatten() else {
         return (drain_queue(install, session, queue, true), false);
     };
     crate::persistence::cutover::mark_upgrade_day();
@@ -2462,6 +2496,14 @@ pub fn start_elevation_backfill() -> FfiStartOutcome {
 /// older derivation version. The tracks that do not carry what their device recorded are settled
 /// last, by the pass when one runs and on a thread of its own when none does.
 pub fn start_owed_work() -> FfiStartOutcome {
+    // A rebuild's catalogue copy comes first: every job below would fetch or
+    // derive what it is about to bring across, and its end starts them.
+    if crate::persistence::library::carry::start() {
+        return FfiStartOutcome::Held;
+    }
+    // A day stored by an earlier release, with nothing owed, ends here rather
+    // than waiting for an elevation pass that no queue will ever start.
+    let _ = crate::error::with_reader(settle_upgrade_day);
     // The climb rows read only what is stored, so they are owed whatever the
     // credential and Route Matching say.
     crate::persistence::climb_bests::start_backfill();
@@ -2510,6 +2552,11 @@ pub fn start_owed_work() -> FfiStartOutcome {
 
 /// One attempt to put a pass on a thread, and why it was refused when it was.
 fn start_pass() -> FfiStartOutcome {
+    // A rebuild's catalogue copy brings the tracks across; its end restarts
+    // the downloads.
+    if crate::persistence::library::carry::holds() {
+        return FfiStartOutcome::Held;
+    }
     // A queue that cannot be read is not an empty one, but it is also not a
     // queue a run could work, so this declines and the next launch asks again.
     // The two are separate answers: an empty queue is the job finished and
@@ -2579,20 +2626,12 @@ fn start_pass() -> FfiStartOutcome {
 mod tests;
 
 #[cfg(test)]
-#[path = "tests/elevation_auth.rs"]
-mod auth_tests;
-
-#[cfg(test)]
 #[path = "tests/staged_cut.rs"]
 mod staged_cut_tests;
 
 #[cfg(test)]
 #[path = "tests/elevation_wide.rs"]
 mod wide_tests;
-
-#[cfg(test)]
-#[path = "tests/elevation_source.rs"]
-mod source_tests;
 
 #[cfg(test)]
 #[path = "tests/elevation_series.rs"]

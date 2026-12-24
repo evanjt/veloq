@@ -115,10 +115,15 @@ pub const NOT_LINKED: &str = "not linked";
 /// The reply that refuses `method` to a device that holds `held`, none when
 /// it may have it. A device that is not linked holds nothing.
 pub fn refusal(held: Option<Scopes>, method: &str) -> Option<String> {
+    refusal_for(held, required(method))
+}
+
+/// The reply that refuses a method needing `needed` to a device that holds
+/// `held`, none when it may have it.
+pub fn refusal_for(held: Option<Scopes>, needed: Scope) -> Option<String> {
     let Some(held) = held else {
         return Some(NOT_LINKED.into());
     };
-    let needed = required(method);
     (!held.allows(needed))
         .then(|| format!("not permitted: this device has no {} scope", needed.word()))
 }

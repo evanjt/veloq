@@ -42,16 +42,23 @@ import { navigateTo } from '@/shared/app/navigation';
 type RecordView = { key: RecordKey; label: string; value: string; date: number };
 
 function ExerciseDetailScreen() {
-  const { category } = useLocalSearchParams<{ category: string }>();
+  const { category, name } = useLocalSearchParams<{ category: string; name?: string }>();
   const exerciseCategory = Number(category);
+  const exerciseName = name === undefined ? undefined : Number(name);
   const readGeneration = useEngineSubscription(['activities', 'fitParsed']);
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const isMetric = useMetricSystem();
   const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: [...queryKeys.strength.exerciseDetail(exerciseCategory), readGeneration],
-    queryFn: () => readExerciseDetailData(exerciseCategory),
-    enabled: Number.isInteger(exerciseCategory) && exerciseCategory >= 0,
+    queryKey: [
+      ...queryKeys.strength.exerciseDetail(exerciseCategory, exerciseName),
+      readGeneration,
+    ],
+    queryFn: () => readExerciseDetailData(exerciseCategory, exerciseName),
+    enabled:
+      Number.isInteger(exerciseCategory) &&
+      exerciseCategory >= 0 &&
+      (exerciseName === undefined || (Number.isInteger(exerciseName) && exerciseName >= 0)),
   });
   const sessions = useMemo(() => data?.sessions ?? [], [data]);
   const trend = useMemo(() => exerciseTrendSamples(sessions), [sessions]);

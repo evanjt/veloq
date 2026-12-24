@@ -30,7 +30,9 @@ if (!token) {
 const account = process.env.CLOUDFLARE_ACCOUNT_ID;
 const zone = process.env.CLOUDFLARE_ZONE_ID;
 if (!account || !zone) {
-  console.log('check-edge-usage: not checked, CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_ZONE_ID must be set');
+  console.log(
+    'check-edge-usage: not checked, CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_ZONE_ID must be set'
+  );
   process.exit(0);
 }
 

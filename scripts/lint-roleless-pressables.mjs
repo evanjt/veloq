@@ -65,7 +65,7 @@ const SPREAD = /\{\s*\.\.\.\w+\s*\}/;
 // A role of none takes the target out of the accessibility tree, so nothing announces it.
 const HIDDEN_ROLE = /\baccessibilityRole=(?:"none"|\{'none'\})/;
 const NAMED = /\baccessibilityLabel\b|\baria-label\b/;
-const TEXT_CHILD = /<[\w.]*Text(?=[\s/>])/;
+const TEXT_CHILD = /<[\w.]*(?:Text|Txt)(?=[\s/>])/;
 const PRESS_TAG = /<\/?(?:TouchableOpacity|Pressable|PressTarget|AnimatedPressable)(?=[\s/>])/g;
 
 /**
@@ -118,6 +118,23 @@ function* pressTargets(text) {
   }
 }
 
+/** Whether a bare `{name}` child is a local constant whose JSX draws text, as `{summary}` does. */
+function namesLocalText(text, children) {
+  for (const [, name] of children.matchAll(/\{\s*(\w+)\s*\}/g)) {
+    const declared = new RegExp(`\\bconst ${name}\\s*=\\s*\\(`).exec(text);
+    if (!declared) continue;
+    let depth = 0;
+    for (let i = declared.index + declared[0].length - 1; i < text.length; i += 1) {
+      if (text[i] === '(') depth += 1;
+      else if (text[i] === ')' && --depth === 0) {
+        if (TEXT_CHILD.test(text.slice(declared.index, i))) return true;
+        break;
+      }
+    }
+  }
+  return false;
+}
+
 /** The lines of press targets that carry a role and give a screen reader nothing to name them by. */
 function unnamedIn(text) {
   const lines = [];
@@ -125,7 +142,7 @@ function unnamedIn(text) {
     if (!tag.includes('accessibilityRole')) continue;
     if (NAMED.test(tag) || SPREAD.test(tag) || HIDDEN_ROLE.test(tag)) continue;
     const own = children();
-    if (own === null || TEXT_CHILD.test(own)) continue;
+    if (own === null || TEXT_CHILD.test(own) || namesLocalText(text, own)) continue;
     lines.push(text.slice(0, at).split('\n').length);
   }
   return lines;
@@ -170,7 +187,7 @@ const ratchet = {
   write: WRITE,
 };
 
-if (WRITE) process.exit(fileCountRatchet(ratchet));
+if (WRITE || process.argv.includes('--lower')) process.exit(fileCountRatchet(ratchet));
 
 if (unnamed.length > 0) {
   console.error('A press target with a role and no name is announced as "button" alone. Give it');

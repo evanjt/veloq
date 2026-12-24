@@ -1,5 +1,4 @@
 import React from 'react';
-import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 import type {
   ActivityRecord,
@@ -10,12 +9,11 @@ import type {
 } from 'veloqrs';
 import { SheetCardScroll, type CardScrollProps } from '@/features/routes';
 import { ComponentErrorBoundary, Divider, DeviceAttribution } from '@/shared/ui';
-import { MetaLine } from '@/shared/ui/Txt';
 import { spacing } from '@/theme';
 import { useActivity } from '../hooks';
 import { useActivityDetailData } from '../hooks/useActivityDetailData';
 import { ActivityGarminSwap } from './ActivityGarminSwap';
-import { ActivityProvenanceLine } from './ActivityProvenance';
+import { ActivityProvenanceLine, type SuppliedPart } from './ActivityProvenance';
 import { HRZonesChart } from './HRZonesChart';
 import { PowerZonesChart } from './PowerZonesChart';
 
@@ -33,8 +31,8 @@ interface ActivityZonesContentProps {
   maxHR?: number | undefined;
   maxHrSource?: FfiMaxHrSource | undefined;
   provenance?: FfiSourceKind | null | undefined;
-  /** Whether Veloq worked out the time in each zone, from the detail screen read. */
-  zonesComputedHere?: boolean | undefined;
+  provenanceWriter?: string | null | undefined;
+  suppliedParts?: readonly SuppliedPart[] | null | undefined;
 }
 
 /**
@@ -52,10 +50,9 @@ export function ActivityZonesContent({
   maxHR,
   maxHrSource,
   provenance,
-  zonesComputedHere = false,
+  provenanceWriter,
+  suppliedParts,
 }: ActivityZonesContentProps) {
-  const { t } = useTranslation();
-  const hasZones = (hrZones?.length ?? 0) > 0 || (powerZones?.length ?? 0) > 0;
   return (
     <>
       {hrZones && hrZones.length > 0 ? (
@@ -86,17 +83,16 @@ export function ActivityZonesContent({
           </ComponentErrorBoundary>
         </View>
       ) : null}
-      {zonesComputedHere && hasZones ? (
-        <MetaLine testID="zones-computed-here" style={styles.computedHere}>
-          {t('activity.provenance.veloqNumbers')}
-        </MetaLine>
-      ) : null}
       {activity.deviceName ? (
         <View style={styles.device}>
           <DeviceAttribution deviceName={activity.deviceName} />
         </View>
       ) : null}
-      <ActivityProvenanceLine provenance={provenance} />
+      <ActivityProvenanceLine
+        provenance={provenance}
+        provenanceWriter={provenanceWriter}
+        suppliedParts={suppliedParts}
+      />
       <ActivityGarminSwap activityId={activityId} />
     </>
   );
@@ -126,7 +122,8 @@ export function ActivityZonesCard({ id, Scroll = SheetCardScroll }: ActivityZone
         maxHR={detail?.maxHR}
         maxHrSource={detail?.maxHrSource}
         provenance={detail?.provenance}
-        zonesComputedHere={detail?.zonesComputedHere}
+        provenanceWriter={detail?.provenanceWriter}
+        suppliedParts={detail?.suppliedParts}
       />
     </Scroll>
   );
@@ -139,6 +136,5 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.sm,
     minHeight: 180,
   },
-  computedHere: { alignSelf: 'center', marginTop: spacing.sm },
   device: { alignItems: 'center', marginTop: spacing.lg, paddingVertical: spacing.sm },
 });

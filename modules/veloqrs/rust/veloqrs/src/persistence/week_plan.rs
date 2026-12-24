@@ -23,6 +23,9 @@ pub const MAX_TEXT_CHARS: usize = 200;
 /// The longest a sport may be, counted in characters after it is trimmed.
 pub const MAX_SPORT_CHARS: usize = 40;
 
+/// The sport of a line that holds a saved workout.
+pub const STRENGTH_SPORT: &str = "WeightTraining";
+
 const DAY_FORMAT: &str = "%Y-%m-%d";
 
 /// One line of the athlete's week plan.
@@ -251,6 +254,12 @@ fn checked(draft: &WeekPlanDraft) -> Result<Checked, String> {
     if text.is_empty() && saved_workout_id.is_none() {
         return Err("a line needs a text or a saved workout".into());
     }
+    // A saved workout is a strength session, so its line is stored as one whatever sport came with it.
+    let sport = if saved_workout_id.is_some() {
+        STRENGTH_SPORT
+    } else {
+        sport
+    };
     Ok(Checked {
         week: iso(week),
         day,

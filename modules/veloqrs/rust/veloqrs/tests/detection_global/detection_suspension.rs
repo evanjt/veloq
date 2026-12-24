@@ -4,8 +4,10 @@
 //! but a rescuing track without elevation cannot rescue it. Halfway through a
 //! backfill a real climb is therefore vetoed as a lift, the spurious section
 //! is written, and it takes a durable ledger id that outlives the backfill.
-//! So a backfill holds a suspension guard and no detection arm may start
-//! while it does.
+//!
+//! This file holds the case of a library the backfill has not started: its
+//! tracks read as outstanding and it is not uniformly elevated, and detection
+//! still runs on it.
 //!
 //! Run: `cargo test --test detection_global -p veloqrs -- detection_suspension::`
 

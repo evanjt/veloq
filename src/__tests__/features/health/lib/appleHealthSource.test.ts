@@ -27,6 +27,7 @@ import {
   registerAppleWellnessReader,
   removeAppleHealth,
 } from '@/features/health/lib/appleHealthSource';
+import { cancelHealthReads } from '@/features/health/lib/healthReadGate';
 import { HealthPermissionWithdrawn } from '@/features/health/lib/healthSourceStamp';
 
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub').withOverrides({}));
@@ -53,6 +54,7 @@ const mockWellnessStore = {
   isEnabled: jest.fn(),
   setEnabled: jest.fn(),
   clear: jest.fn(),
+  restart: jest.fn(),
 };
 const mockAccess = jest.fn();
 jest.mock('@/features/health/lib/appleHealthWellnessNative', () => ({
@@ -78,6 +80,8 @@ jest.mock('@/features/health/lib/appleHealthNative', () => {
       return mockNativeState.present
         ? {
             storeHealthSession: (...a: unknown[]) => mockStoreSession(...a),
+            storeHealthSessions: async (source: unknown, texts: string[]) =>
+              Promise.all(texts.map((text) => mockStoreSession(source, text))),
             removeHealthSession: jest.fn(),
             recentHealthSessions: async () => [],
           }
@@ -95,6 +99,7 @@ jest.mock('@/features/health/lib/appleHealthWellnessState', () => ({
     isEnabled: (...a: unknown[]) => mockWellnessStore.isEnabled(...a),
     setEnabled: (...a: unknown[]) => mockWellnessStore.setEnabled(...a),
     clear: (...a: unknown[]) => mockWellnessStore.clear(...a),
+    restart: (...a: unknown[]) => mockWellnessStore.restart(...a),
   },
 }));
 
@@ -121,6 +126,7 @@ const wellnessPlatform = {
 const wellnessEngine = { upsertHealthPlatformWellness: jest.fn() };
 const engine = {
   storeHealthSession: jest.fn(),
+  storeHealthSessions: jest.fn(async () => [] as unknown[]),
   removeHealthSession: jest.fn(),
   recentHealthSessions: jest.fn(async () => [] as string[]),
 };
@@ -146,7 +152,7 @@ beforeEach(() => {
       });
     return FfiSourceAdd.Added.new();
   });
-  jest.mocked(settings.removeLibrarySource).mockImplementation((kind) => {
+  jest.mocked(settings.removeLibrarySource).mockImplementation(async (kind) => {
     const held = rows.find((r) => r.kind === kind && r.enabled);
     if (held) held.enabled = false;
     return { removed: held !== undefined, ridesLeftUnheld: 0, stillConnected: [] };
@@ -223,6 +229,74 @@ describe('Apple Health as a library source', () => {
     authoriseAppleHealth();
     await removeAppleHealth();
     expect(settings.removeLibrarySource).toHaveBeenCalledWith(FfiSourceKind.AppleHealth);
+    expect(mockStore.clear).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for the engine to finish removing the row before it clears the anchor', async () => {
+    authoriseAppleHealth();
+    let finish: () => void = () => undefined;
+    jest.mocked(settings.removeLibrarySource).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ removed: true, ridesLeftUnheld: 0, stillConnected: [] });
+        })
+    );
+
+    const removal = removeAppleHealth();
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(settings.removeLibrarySource).toHaveBeenCalled();
+    expect(mockStore.clear).not.toHaveBeenCalled();
+
+    finish();
+    await removal;
+    expect(mockStore.clear).toHaveBeenCalledTimes(1);
+  });
+
+  it('stores nothing and saves no anchor for a page read after the wipe cancelled the read', async () => {
+    authoriseAppleHealth();
+    let release!: () => void;
+    platform.readPage.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () =>
+            resolve({ sessions: ['{"recordId":"w1"}'], deleted: [], anchor: 'a1', more: true });
+        })
+    );
+    const read = readAppleHealthIfEnabled();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(platform.readPage).toHaveBeenCalledTimes(1);
+
+    const stopped = cancelHealthReads();
+    release();
+    await stopped;
+
+    expect(await read).toBe(false);
+    expect(engine.storeHealthSessions).not.toHaveBeenCalled();
+    expect(mockStore.save).not.toHaveBeenCalled();
+    expect(platform.readPage).toHaveBeenCalledTimes(1);
+    expect(wellnessEngine.upsertHealthPlatformWellness).not.toHaveBeenCalled();
+    expect(settings.stampSource).not.toHaveBeenCalled();
+  });
+
+  it('removing the source waits for the read and leaves its anchor cleared', async () => {
+    authoriseAppleHealth();
+    let release!: () => void;
+    platform.readPage.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () =>
+            resolve({ sessions: ['{"recordId":"w1"}'], deleted: [], anchor: 'a1', more: false });
+        })
+    );
+    const read = readAppleHealthIfEnabled();
+    await Promise.resolve();
+    await Promise.resolve();
+    const removal = removeAppleHealth();
+    release();
+    await removal;
+    await read;
+    expect(mockStore.save).not.toHaveBeenCalled();
     expect(mockStore.clear).toHaveBeenCalledTimes(1);
   });
 
@@ -327,6 +401,19 @@ describe('Apple Health as a library source', () => {
 });
 
 describe('connectAppleHealth', () => {
+  it('starts both reads over when the athlete allows access, as the sheet may allow more history', async () => {
+    mockHealthAccess.mockResolvedValueOnce(true);
+    await connectAppleHealth();
+    expect(mockStore.clear).toHaveBeenCalled();
+    expect(mockWellnessStore.restart).toHaveBeenCalled();
+    expect(mockWellnessStore.clear).not.toHaveBeenCalled();
+
+    mockStore.clear.mockClear();
+    mockHealthAccess.mockResolvedValueOnce(false);
+    await connectAppleHealth();
+    expect(mockStore.clear).not.toHaveBeenCalled();
+  });
+
   it('adds the source only once the sheet was answered', async () => {
     mockHealthAccess.mockResolvedValueOnce(false);
     expect(await connectAppleHealth()).toBe(false);

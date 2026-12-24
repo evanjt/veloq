@@ -10,12 +10,16 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useActivityWindowRequest } from '@/features/activity/hooks';
 import { useRouteDataSync } from '@/features/routes/hooks/useRouteDataSync';
 import { useSectionHealthCheck } from '@/features/routes/hooks/useSectionHealthCheck';
-import { useStrengthReconnect } from '@/features/strength/hooks/useExerciseSets';
+import {
+  useStrengthRemoteWrites,
+  useStrengthReconnect,
+} from '@/features/strength/hooks/useExerciseSets';
 import {
   useMutatedPreviewTracks,
   useStoredPreviewTracks,
 } from '@/features/activity/hooks/useMapPreviewCoordinates';
 import { athleteDataKeys, queryKeys } from '@/shared/query/queryKeys';
+import { useClosedScreenInvalidation } from '@/shared/query/useClosedScreenInvalidation';
 import { onBackupReconnect, onSyncComplete } from '@/features/settings/lib/autobackup';
 import { installBackupKey } from '@/features/settings/lib/backup/backupKey';
 
@@ -52,9 +56,16 @@ export function GlobalDataSync() {
   // Fill the engine-backed tables and wake their readers when the sync lands.
   useEngineSync(engineSyncHooks);
 
+  // Mark the reads of screens that are closed, so a visit reads what the engine
+  // holds rather than the answer it cached before the change.
+  useClosedScreenInvalidation();
+
   // A FIT download the radio refused announces nothing, so the reconnect edge
   // is the only thing that can wake the sets a strength card cached as empty.
   useStrengthReconnect();
+  // A linked browser changed a workout, and the strength reads cached under
+  // `staleTime: Infinity` would otherwise keep the old sets.
+  useStrengthRemoteWrites();
 
   // A backup copy a carrier could not take while offline goes on the way back.
   useReconnect(onBackupReconnect);

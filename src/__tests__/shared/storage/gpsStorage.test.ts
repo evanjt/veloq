@@ -292,6 +292,27 @@ describe('appStorageSize', () => {
       );
     });
 
+    it('counts a share export held in a folder of its own', async () => {
+      const dirs: Record<string, string[]> = {
+        '/mock/cache/': ['exports'],
+        '/mock/cache/exports/': ['share-k3j2h1g4f5'],
+        '/mock/cache/exports/share-k3j2h1g4f5/': ['Lake loop.gpx'],
+      };
+      mockReadDirectory.mockImplementation(async (path: string) => {
+        const key = path.replace(/^file:\/\//, '');
+        return dirs[key.endsWith('/') ? key : `${key}/`] ?? [];
+      });
+      mockGetInfo.mockImplementation(async (path: string) => {
+        const key = path.replace(/^file:\/\//, '');
+        if (dirs[key.endsWith('/') ? key : `${key}/`]) return { exists: true, isDirectory: true };
+        return key === '/mock/cache/exports/share-k3j2h1g4f5/Lake loop.gpx'
+          ? { exists: true, isDirectory: false, size: 4096 }
+          : { exists: false, isDirectory: false };
+      });
+
+      expect(await getAppStorageSize()).toBe(4096);
+    });
+
     it('keeps the buckets that answered when one throws', async () => {
       mockHeatmapSize.mockImplementation(() => {
         throw new Error('engine not open');

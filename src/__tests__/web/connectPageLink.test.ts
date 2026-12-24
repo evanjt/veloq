@@ -46,7 +46,12 @@ import {
   type State,
 } from '../../../web/connect/link';
 import { feedPageAsk } from '../../../web/connect/feedReads';
-import { PHONE_LOCKED, phoneAway } from '../../../web/connect/notices';
+import {
+  PHONE_LOCKED,
+  PHONE_NO_ANSWER,
+  phoneAway,
+  writeNotice,
+} from '../../../web/connect/notices';
 import { periodAsks } from '../../../web/connect/fitness';
 import { canRetry, isLinking, waitingKey } from '../../../web/connect/connection';
 import * as copyModule from '../../../web/connect/copy';
@@ -858,6 +863,13 @@ describe('connectPageLink', () => {
     });
   });
 
+  describe('a phone that stopped waiting is told in the page’s own words', () => {
+    it('translates the engine’s timeout and leaves other text alone', () => {
+      expect(writeNotice(new Error(PHONE_NO_ANSWER))).toBe('connectPage.notice.phoneNoAnswer');
+      expect(writeNotice(new Error('the phone did not answer, again'))).toBeUndefined();
+    });
+  });
+
   describe('the fitness page asks one read per panel', () => {
     const now = new Date(2026, 2, 15, 9, 30, 0);
 
@@ -1110,7 +1122,7 @@ describe('connectPageLink', () => {
        */
 
       it('opens no further socket after a waiting page closes until it is resumed', async () => {
-        const { session, sockets, clock } = standInSession(PHONE);
+        const { session, sockets, clock } = standInSession(PHONE, true, { relayOnly: true });
         await session.start();
         await settle(() => sockets.length === 1);
         sockets[0].onopen?.();
@@ -1127,7 +1139,7 @@ describe('connectPageLink', () => {
       });
 
       it('mints no further code on a visible pairing page until it is resumed', async () => {
-        const { session, sockets, clock } = standInSession(null);
+        const { session, sockets, clock } = standInSession(null, true, { relayOnly: true });
         await session.start();
         await settle(() => sockets.length === 1);
         sockets[0].onopen?.();
@@ -1143,13 +1155,30 @@ describe('connectPageLink', () => {
         expect(session.get().state.name).toBe('inviting');
       });
 
+      it('dials on the first Try again after a disconnected page has rested', async () => {
+        const { session, sockets, clock } = standInSession(PHONE, true, { relayOnly: true });
+        await session.start();
+        await settle(() => sockets.length === 1);
+        sockets[0].onopen?.();
+        session.dispatch({ type: 'farewell', reason: 'disconnected' });
+        expect(session.get().state).toMatchObject({ name: 'waiting', reason: 'disconnected' });
+        clock.advance(IDLE_REST_MS);
+        await settle(() => session.get().resting);
+        session.retry();
+        await settle(() => !('reason' in session.get().state));
+        clock.advance(0);
+        await settle(() => sockets.length === 2);
+        expect(sockets).toHaveLength(2);
+        expect(session.get().resting).toBe(false);
+      });
+
       it('names the rest in the waiting sentence', () => {
         const waiting = { name: 'waiting', phone: PHONE, attempt: 0 } as const;
         expect(waitingKey(waiting, true)).toBe('connectPage.waiting.resting');
       });
 
       it('does not rest a page whose phone has answered', async () => {
-        const { session, sockets, clock } = standInSession(PHONE);
+        const { session, sockets, clock } = standInSession(PHONE, true, { relayOnly: true });
         await session.start();
         await settle(() => sockets.length === 1);
         sockets[0].onopen?.();
@@ -1486,10 +1515,10 @@ describe('connectPageLink', () => {
       await settle(() => sockets.length === 1);
       sockets[0].onopen?.();
       clock.advance(ADDRESS_REDIAL_MS);
-      await settle(() => peers.length === 2 && peers[1].remoteDescription !== null);
+      await settle(() => peers.length === 4 && peers[2].remoteDescription !== null);
       expect(session.get().state).toMatchObject({ name: 'waiting', route: 'direct' });
-      expect(peers[1].config).toMatchObject({ iceServers: [] });
-      peers[1].channel.onopen?.();
+      expect(peers[2].config).toMatchObject({ iceServers: [] });
+      peers[2].channel.onopen?.();
       expect(session.get().state).toMatchObject({ name: 'connected', setUp: 'direct' });
       expect(sockets[0].closed).toBe(true);
     });
@@ -1520,12 +1549,12 @@ describe('connectPageLink', () => {
       await settle(() => sockets.length === 1);
       sockets[0].onopen?.();
       clock.advance(ADDRESS_REDIAL_MS);
-      await settle(() => peers.length === 2 && peers[1].remoteDescription !== null);
+      await settle(() => peers.length === 4 && peers[2].remoteDescription !== null);
       sockets[0].onmessage?.({ data: JSON.stringify({ type: 'peer' }) });
       expect(session.get().state.name).toBe('waiting');
-      expect(peers).toHaveLength(2);
+      expect(peers).toHaveLength(4);
       clock.advance(DIRECT_LIMIT_MS);
-      await settle(() => peers.length === 3 && peers[2].remoteDescription !== null);
+      await settle(() => peers.length === 6 && peers[4].remoteDescription !== null);
       expect(session.get().state).toMatchObject({ name: 'connecting', held: true });
     });
 

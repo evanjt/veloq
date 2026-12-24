@@ -907,8 +907,26 @@ describe('recordingLibrary', () => {
       await adoptOwnerlessRecordings();
 
       expect([...rows.keys()]).toEqual(['q1']);
-      expect(rows.get('q1')?.athleteId).toBeUndefined();
+      expect(rows.get('q1')?.athleteId).toBe('i296629');
       expect(mockStorage.has('veloq-upload-queue')).toBe(false);
+      expect(mockStorage.has('ownerless_recordings_settled')).toBe(true);
+    });
+
+    it('adopts the legacy upload queue with no account when no intervals.icu source is connected', async () => {
+      mockSources = [{ kind: FfiSourceKind.Files, enabled: true }];
+      const filePath = '/mock/docs/pending_uploads/q1.fit';
+      mockFileStore.set(filePath, 'RklU');
+      mockStorage.set(
+        'veloq-upload-queue',
+        JSON.stringify([
+          { id: 'q1', filePath, activityType: 'Ride', name: 'Queued', createdAt: 1, retryCount: 0 },
+        ])
+      );
+
+      await adoptOwnerlessRecordings();
+
+      expect([...rows.keys()]).toEqual(['q1']);
+      expect(rows.get('q1')?.athleteId).toBeUndefined();
       expect(mockStorage.has('ownerless_recordings_settled')).toBe(true);
     });
 

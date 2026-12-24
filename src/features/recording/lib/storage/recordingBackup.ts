@@ -15,7 +15,8 @@ const log = debug.create('RecordingBackup');
 /** The draft lives in a folder kept out of the device backup; a file replaced in place loses its own mark. */
 const DRAFT_FOLDER = 'recording-drafts/';
 const BACKUP_PATH = documentFile(`${DRAFT_FOLDER}recording_backup.json`);
-const BACKUP_VERSION = 3;
+/** Version 4 names the ride by a session id; earlier versions are named by their start time. */
+const BACKUP_VERSION = 4;
 /** Holds the library id the ownerless backup is being moved to, not an athlete. */
 const OWNERLESS_PENDING_KEY = 'ownerless_recording_backup_pending_library';
 const OWNERLESS_SETTLED_KEY = 'ownerless_recording_backup_settled';
@@ -149,7 +150,8 @@ function parseBackup(value: unknown): RecordingBackup | null {
   if (typeof value !== 'object' || value === null) return null;
   const obj = value as Record<string, unknown>;
   let backup: RecordingBackup;
-  if ((obj.version === BACKUP_VERSION || obj.version === 2) && isCurrentBackup(obj)) {
+  const knownVersion = obj.version === BACKUP_VERSION || obj.version === 3 || obj.version === 2;
+  if (knownVersion && isCurrentBackup(obj)) {
     backup = { ...(obj as unknown as RecordingBackup) };
   } else if (obj.version === 1 && hasCommonFields(obj)) {
     const v1 = obj as unknown as RecordingBackup;
@@ -157,6 +159,7 @@ function parseBackup(value: unknown): RecordingBackup | null {
       activityType: v1.activityType,
       mode: v1.mode,
       status: 'paused',
+      sessionId: v1.startTime,
       startTime: v1.startTime,
       stopTime: null,
       pausedDuration: v1.pausedDuration,
@@ -169,6 +172,7 @@ function parseBackup(value: unknown): RecordingBackup | null {
   } else {
     return null;
   }
+  backup.sessionId = storedSessionId(obj, backup.startTime);
   backup.streams = {
     ...backup.streams,
     altitude: decodeStoredAltitude(backup.streams.altitude, backup.streams.time.length),
@@ -176,7 +180,7 @@ function parseBackup(value: unknown): RecordingBackup | null {
     power: decodeStoredPower(
       backup.streams.power,
       backup.streams.time.length,
-      obj.version === BACKUP_VERSION
+      obj.version === BACKUP_VERSION || obj.version === 3
     ),
   };
   const routeChoice = parseRouteChoice(obj.routeChoice);
@@ -186,6 +190,16 @@ function parseBackup(value: unknown): RecordingBackup | null {
   if (review) backup.review = review;
   else delete backup.review;
   return backup;
+}
+
+/**
+ * The ride a stored backup names. A file written before the id carries none and is named by its
+ * start time, which is the id the ride keeps from the restore on.
+ */
+function storedSessionId(obj: Record<string, unknown>, startTime: number): number {
+  return typeof obj.sessionId === 'number' && Number.isFinite(obj.sessionId)
+    ? obj.sessionId
+    : startTime;
 }
 
 function parseRouteChoice(value: unknown): RecordingBackup['routeChoice'] | null {
@@ -232,6 +246,8 @@ export function buildRecordingBackup(state: {
   athleteId?: string | null;
   activityType: string | null;
   mode: string | null;
+  /** The ride's id; a snapshot without one is named by its start time. */
+  sessionId?: number | null;
   startTime: number | null;
   fixClock?: { offset: number };
   stopTime: number | null;
@@ -262,6 +278,7 @@ export function buildRecordingBackup(state: {
     activityType: activityType as RecordingBackup['activityType'],
     mode: mode as RecordingBackup['mode'],
     status,
+    sessionId: state.sessionId ?? startTime,
     startTime,
     ...(state.fixClock && state.fixClock.offset !== 0
       ? { fixClockOffset: state.fixClock.offset }
@@ -297,7 +314,8 @@ function preservedPath(path: string, slot: number): string {
 /**
  * Moves the file at `path` aside when it holds a readable ride other than
  * `incoming`, so the first write of a new ride does not replace the only copy
- * of an unresolved one. Every ride already set aside stays, in the next free
+ * of an unresolved one. Rides are told apart by session id, since the start
+ * time follows the phone clock being set. Every ride already set aside stays, in the next free
  * slot, up to a bound. Only with every slot taken is the file at `path`
  * replaced as before.
  */
@@ -306,7 +324,7 @@ async function preserveOtherRide(path: string, incoming: RecordingBackup): Promi
   const onDisk = parseBackup(
     safeJsonParse<unknown>(await FileSystem.readAsStringAsync(path), null)
   );
-  if (!onDisk || onDisk.startTime === incoming.startTime) return;
+  if (!onDisk || onDisk.sessionId === incoming.sessionId) return;
   for (let slot = 0; slot < MAX_SET_ASIDE; slot++) {
     const aside = preservedPath(path, slot);
     if ((await FileSystem.getInfoAsync(aside)).exists) continue;
@@ -388,7 +406,7 @@ export async function loadRecordingBackup(
 
 export async function clearRecordingBackup(
   athleteId = recordingOwnerId(),
-  expected?: Pick<RecordingBackup, 'athleteId' | 'startTime'> &
+  expected?: Pick<RecordingBackup, 'athleteId' | 'sessionId'> &
     Partial<Pick<RecordingBackup, 'savedAt'>>
 ): Promise<void> {
   const path = backupPath(athleteId);
@@ -398,10 +416,13 @@ export async function clearRecordingBackup(
       const info = await FileSystem.getInfoAsync(path);
       if (!info.exists) return;
       if (expected) {
-        const current = JSON.parse(await FileSystem.readAsStringAsync(path));
+        const current = parseBackup(
+          safeJsonParse<unknown>(await FileSystem.readAsStringAsync(path), null)
+        );
         if (
+          !current ||
           current.athleteId !== expected.athleteId ||
-          current.startTime !== expected.startTime ||
+          current.sessionId !== expected.sessionId ||
           (expected.savedAt !== undefined && current.savedAt !== expected.savedAt)
         )
           return;
@@ -513,7 +534,7 @@ async function moveAthleteKeyedRide(
     ...Array.from({ length: MAX_SET_ASIDE }, (_, slot) => preservedPath(target, slot)),
   ];
   for (const path of held) {
-    if ((await readRideAt(path))?.startTime === ride.startTime) {
+    if ((await readRideAt(path))?.sessionId === ride.sessionId) {
       await FileSystem.deleteAsync(from, { idempotent: true });
       return;
     }
@@ -617,7 +638,7 @@ async function moveOwnerlessBackup(athleteId: string): Promise<void> {
         // An unreadable file is a copy that was cut short, not a backup in the way.
         if (current) {
           // The same ride means a kill came between the copy and the delete.
-          if (current.athleteId === athleteId && current.startTime === ownerless.startTime) {
+          if (current.athleteId === athleteId && current.sessionId === ownerless.sessionId) {
             await FileSystem.deleteAsync(BACKUP_PATH, { idempotent: true });
           }
           return;

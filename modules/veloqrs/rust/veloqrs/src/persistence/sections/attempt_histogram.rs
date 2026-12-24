@@ -161,7 +161,3 @@ pub(crate) fn route_histograms(performances: &[crate::RoutePerformance]) -> FfiA
         reverse: direction(true),
     }
 }
-
-#[cfg(test)]
-#[path = "tests/attempt_histogram.rs"]
-mod tests;

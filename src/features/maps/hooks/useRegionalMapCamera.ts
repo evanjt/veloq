@@ -154,6 +154,10 @@ export function useRegionalMapCamera({
       settledAfterInitialRef.current = true;
       setHasCameraSettled(true);
 
+      // A fit or camera command made before the first settle was asked for by the athlete's
+      // route into the map, and the opening view must not fly away from it.
+      if (surfaceRef.current?.cameraCommanded?.()) hasAutoRepositionedRef.current = true;
+
       if (!hasAutoRepositionedRef.current && activitiesRef.current.length > 0) {
         const data = initialBoundsRef.current;
         if (data) {
@@ -162,7 +166,7 @@ export function useRegionalMapCamera({
       }
       return;
     }
-  }, [applyPosition]);
+  }, [applyPosition, surfaceRef]);
 
   // Fallback: auto-reposition if activities arrived AFTER the initial settle.
   // The common path fires the camera command synchronously in markUserInteracted above.

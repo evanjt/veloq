@@ -22,7 +22,7 @@
 //! container's: a reader dispatches on it and refuses a version it does not
 //! know, and the version 1 reader stays in the tree for good.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Read, Write};
 
 use serde::{Deserialize, Serialize};
@@ -229,6 +229,10 @@ impl EntryKind {
 pub struct RideEntry {
     pub kind: EntryKind,
     pub bytes: Vec<u8>,
+    /// The source the file came from, for a file held beside the ride's
+    /// original. `None` for a pack that does not say, which a restore reads
+    /// from the file's own content.
+    pub source: Option<String>,
 }
 
 /// One ride in a pack: the key it is known by, where it came from, when it
@@ -270,6 +274,9 @@ struct IndexRide {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     kept_at: Option<i64>,
     kinds: Vec<EntryKind>,
+    /// The source of each file held beside the original, by its entry name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    sources: BTreeMap<String, String>,
 }
 
 /// One pack object as the manifest lists it.
@@ -500,6 +507,11 @@ pub fn write_pack(
             start: ride.start.clone(),
             kept_at: ride.kept_at,
             kinds,
+            sources: ride
+                .entries
+                .iter()
+                .filter_map(|entry| Some((entry.kind.file_name(), entry.source.clone()?)))
+                .collect(),
         });
     }
     let index = Index {
@@ -624,7 +636,12 @@ pub fn read_pack(bytes: &[u8], dek: &Dek) -> Result<Pack, PackError> {
         let mut entries = Vec::with_capacity(ride.kinds.len());
         for kind in ride.kinds {
             let bytes = read_entry(&mut zip, &entry_path(&ride.key, kind), ENTRY_LIMIT)?;
-            entries.push(RideEntry { kind, bytes });
+            let source = ride.sources.get(&kind.file_name()).cloned();
+            entries.push(RideEntry {
+                kind,
+                bytes,
+                source,
+            });
         }
         rides.push(PackRide {
             key: ride.key,

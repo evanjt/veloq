@@ -261,8 +261,65 @@ describe('ProfileAccountSection', () => {
       });
       expect(clearCredentials).not.toHaveBeenCalled();
       expect(alert).toHaveBeenLastCalledWith(
-        'alerts.disconnectFailedTitle',
-        'alerts.failedToDisconnect',
+        'alerts.libraryNotDeletedTitle',
+        'alerts.libraryNotDeletedMessage',
+        undefined,
+        expect.objectContaining({ cancelable: true })
+      );
+    } finally {
+      alert.mockRestore();
+    }
+  });
+
+  it('reports a failed plain sign-out as still signed in, with its own words', async () => {
+    const signOut = jest.fn(async () => {
+      throw new Error('invented sign-out failure');
+    });
+    useAuthStore.setState({ authMethod: 'oauth', signOut });
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    try {
+      await render(<LibraryActionsSection />);
+      await fireEvent.press(screen.getByTestId('settings-logout-button'));
+      await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+      const buttons = alert.mock.calls[0][2];
+      await act(async () => {
+        buttons?.find((b) => b.style === 'destructive')?.onPress?.();
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(alert).toHaveBeenCalledTimes(2));
+      expect(alert).toHaveBeenLastCalledWith(
+        'alerts.notSignedOutTitle',
+        'alerts.stillSignedInMessage',
+        undefined,
+        expect.objectContaining({ cancelable: true })
+      );
+    } finally {
+      alert.mockRestore();
+    }
+  });
+
+  it('says the library was deleted when the wipe finishes and the sign-out after it fails', async () => {
+    const clearCredentials = jest.fn(async () => {
+      throw new Error('invented credential failure');
+    });
+    useAuthStore.setState({ authMethod: 'oauth', clearCredentials });
+    jest.mocked(clearAccountData).mockResolvedValueOnce(undefined);
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    try {
+      await render(<LibraryActionsSection />);
+      await fireEvent.press(screen.getByTestId('settings-logout-clear-button'));
+      await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+      const buttons = alert.mock.calls[0][2];
+      await act(async () => {
+        buttons?.find((b) => b.style === 'destructive')?.onPress?.();
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(clearCredentials).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(alert).toHaveBeenCalledTimes(2));
+      expect(alert).toHaveBeenLastCalledWith(
+        'alerts.notSignedOutTitle',
+        'alerts.libraryDeletedMessage',
         undefined,
         expect.objectContaining({ cancelable: true })
       );
@@ -297,7 +354,9 @@ describe('ProfileAccountSection', () => {
 
     it("offers Show recovery key first when a backup went elsewhere and the key was saved on the athlete's word", async () => {
       const typed = jest.spyOn(backupKey, 'recoveryTypedBack').mockResolvedValue(false);
-      const elsewhere = jest.spyOn(backupLedger, 'hasOffPhoneBackup').mockReturnValue(true);
+      const elsewhere = jest
+        .spyOn(backupLedger, 'offPhonePlacesHoldingBackups')
+        .mockReturnValue(['webdav']);
       try {
         const { alert } = await openConfirm();
         try {
@@ -314,7 +373,9 @@ describe('ProfileAccountSection', () => {
 
     it('keeps Back up first when the recovery key was typed back', async () => {
       const typed = jest.spyOn(backupKey, 'recoveryTypedBack').mockResolvedValue(true);
-      const elsewhere = jest.spyOn(backupLedger, 'hasOffPhoneBackup').mockReturnValue(true);
+      const elsewhere = jest
+        .spyOn(backupLedger, 'offPhonePlacesHoldingBackups')
+        .mockReturnValue(['webdav']);
       try {
         const { alert } = await openConfirm();
         try {
@@ -358,9 +419,16 @@ describe('ProfileAccountSection', () => {
     });
 
     it('counts the activities that come back and those deleted for good from the engine', async () => {
-      jest
-        .mocked(settings.getLibraryState)
-        .mockReturnValue({ rides: { returning: 4, forGood: 3, imported: 0 } } as never);
+      jest.mocked(settings.getLibraryState).mockReturnValue({
+        rides: {
+          returning: 4,
+          fromGarmin: 0,
+          fromHealthStore: 0,
+          recorded: 0,
+          forGood: 3,
+          imported: 0,
+        },
+      } as never);
       try {
         const { alert } = await openConfirm();
         try {
@@ -435,7 +503,7 @@ describe('ProfileAccountSection', () => {
 describe('the library actions name the sources they act on', () => {
   const { Intervals, Garmin, Files } = FfiSourceKind;
   const GARMIN_KEY =
-    'The Garmin key is deleted from this phone, and you will need to make a new one to reconnect.';
+    'The Garmin key is deleted from this phone, and you will need to make a new one to reconnect. The key keeps working at Garmin until you delete it there.';
 
   function hold(providers: FfiProvider[]) {
     jest
@@ -520,9 +588,16 @@ describe('the library actions name the sources they act on', () => {
 
   it('names every source the deletion removes, with the counts', async () => {
     hold([provider(Files), provider(Garmin), provider(Intervals)]);
-    jest
-      .mocked(settings.getLibraryState)
-      .mockReturnValue({ rides: { returning: 4, forGood: 3, imported: 0 } } as never);
+    jest.mocked(settings.getLibraryState).mockReturnValue({
+      rides: {
+        returning: 4,
+        fromGarmin: 0,
+        fromHealthStore: 0,
+        recorded: 0,
+        forGood: 3,
+        imported: 0,
+      },
+    } as never);
 
     const lines = await confirmOf('settings-logout-clear-button', 'oauth');
 

@@ -42,6 +42,9 @@ impl ExportGate {
 }
 
 impl Gate for ExportGate {
+    fn waits_on_phone(&self, _request: &str) -> bool {
+        false
+    }
     fn is_pinned(&self, fingerprint: &str) -> bool {
         self.pinned.iter().any(|pinned| pinned == fingerprint)
     }

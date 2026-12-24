@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use crate::ActivityMetrics;
 use crate::persistence::fitness::derivations::highlights::{self, Effort, GroupView};
 use crate::persistence::fitness::performances::route_performances;
+use crate::persistence::records::{OutingSpan, Outings};
 
 struct Attempt {
     id: String,
@@ -48,6 +49,15 @@ fn metrics_of(attempts: &[Attempt], index: usize) -> impl Fn(&str) -> Option<Act
 }
 
 fn page(attempts: &[Attempt], excluded: &[&str], current: &str) -> crate::RoutePerformanceResult {
+    page_among(attempts, excluded, current, &Outings::none())
+}
+
+fn page_among(
+    attempts: &[Attempt],
+    excluded: &[&str],
+    current: &str,
+    outings: &Outings,
+) -> crate::RoutePerformanceResult {
     let ids: Vec<String> = attempts.iter().map(|a| a.id.clone()).collect();
     let excluded: Vec<String> = excluded.iter().map(|s| s.to_string()).collect();
     route_performances(
@@ -57,6 +67,7 @@ fn page(attempts: &[Attempt], excluded: &[&str], current: &str) -> crate::RouteP
         metrics_of(attempts, 0),
         Some(current),
         None,
+        outings,
     )
 }
 
@@ -68,6 +79,15 @@ fn feed_with_directions(
     attempts: &[Attempt],
     excluded: &[&str],
     match_directions: &[(&str, &str)],
+) -> HashMap<String, bool> {
+    feed_among(attempts, excluded, match_directions, &Outings::none())
+}
+
+fn feed_among(
+    attempts: &[Attempt],
+    excluded: &[&str],
+    match_directions: &[(&str, &str)],
+    outings: &Outings,
 ) -> HashMap<String, bool> {
     let ids: Vec<String> = attempts.iter().map(|a| a.id.clone()).collect();
     let groups = [GroupView {
@@ -94,7 +114,10 @@ fn feed_with_directions(
         &HashMap::new(),
         |id| lookup(id).as_ref().map(Effort::from),
         &ids,
-        0.02,
+        &highlights::HighlightJudging {
+            trend_deadband: 0.02,
+            outings,
+        },
     );
     rows.into_iter()
         .map(|(r, _)| (r.activity_id, r.is_pr))
@@ -103,6 +126,10 @@ fn feed_with_directions(
 
 /// The attempts a feed highlight reports for `current`.
 fn feed_attempts(attempts: &[Attempt], current: &str) -> u32 {
+    feed_attempts_among(attempts, current, &Outings::none())
+}
+
+fn feed_attempts_among(attempts: &[Attempt], current: &str, outings: &Outings) -> u32 {
     let ids: Vec<String> = attempts.iter().map(|a| a.id.clone()).collect();
     let groups = [GroupView {
         group_id: "g",
@@ -116,7 +143,10 @@ fn feed_attempts(attempts: &[Attempt], current: &str) -> u32 {
         &HashMap::new(),
         |id| lookup(id).as_ref().map(Effort::from),
         &ids,
-        0.02,
+        &highlights::HighlightJudging {
+            trend_deadband: 0.02,
+            outings,
+        },
     )
     .into_iter()
     .find(|(row, _)| row.activity_id == current)
@@ -127,6 +157,7 @@ fn feed_attempts(attempts: &[Attempt], current: &str) -> u32 {
 #[test]
 fn partial_match_cannot_take_a_reverse_route_record() {
     let attempts = vec![
+        attempt("reverse_older", "Ride", 10_000.0, 990),
         attempt("reverse_best", "Ride", 10_000.0, 900),
         attempt("reverse_other", "Ride", 10_000.0, 950),
         attempt("overlap", "Ride", 10_000.0, 600),
@@ -135,6 +166,7 @@ fn partial_match_cannot_take_a_reverse_route_record() {
         &attempts,
         &[],
         &[
+            ("reverse_older", "reverse"),
             ("reverse_best", "reverse"),
             ("reverse_other", "reverse"),
             ("overlap", "partial"),
@@ -302,8 +334,138 @@ fn each_direction_judges_its_own_attempts() {
         metrics_of(&attempts, 0),
         Some("f1"),
         None,
+        &Outings::none(),
     );
 
     assert!(is_record(&result, "f1") && is_record(&result, "r2"));
     assert!(!is_record(&result, "f2") && !is_record(&result, "r1"));
+}
+
+/// Scenario: a route attempted twice, the second faster.
+/// Expected behaviour: a pair is not a record. The third attempt can take one.
+#[test]
+fn two_attempts_hold_no_route_record() {
+    let pair = vec![
+        attempt("first", "Ride", 10_000.0, 900),
+        attempt("second", "Ride", 10_000.0, 800),
+    ];
+    assert_eq!(feed(&pair, &["x"]).get("second"), Some(&false));
+
+    let three = vec![
+        attempt("first", "Ride", 10_000.0, 900),
+        attempt("second", "Ride", 10_000.0, 950),
+        attempt("third", "Ride", 10_000.0, 800),
+    ];
+    assert_eq!(feed(&three, &[]).get("third"), Some(&true));
+}
+
+/// The ids given, run at once on one afternoon in one sport family, are copies
+/// of one outing.
+fn one_outing(ids: &[&str]) -> Outings {
+    let spans: Vec<OutingSpan> = ids
+        .iter()
+        .map(|id| OutingSpan {
+            activity_id: id.to_string(),
+            family: "ride".to_string(),
+            start: 1_700_000_000,
+            elapsed: 3_600,
+        })
+        .collect();
+    Outings::from_spans(&spans)
+}
+
+/// Scenario: two copies of one outing tie for the fastest on a route, and an
+/// older, slower outing sits beside them.
+/// Expected behaviour: each copy holds the route record over the older outing;
+/// without the overlap, the same two times are a tie and hold none.
+#[test]
+fn copies_of_one_outing_each_hold_the_route_record_over_a_slower_outing() {
+    let attempts = vec![
+        attempt("oldest", "Ride", 10_000.0, 1_100),
+        attempt("older", "Ride", 10_000.0, 1_000),
+        attempt("copy_a", "Ride", 10_000.0, 900),
+        attempt("copy_b", "Ride", 10_000.0, 900),
+    ];
+    let copies = one_outing(&["copy_a", "copy_b"]);
+
+    let record = |result: &crate::RoutePerformanceResult, id: &str| {
+        result
+            .performances
+            .iter()
+            .find(|p| p.activity_id == id)
+            .is_some_and(|p| p.is_record)
+    };
+    let merged = page_among(&attempts, &[], "copy_a", &copies);
+    assert!(record(&merged, "copy_a") && record(&merged, "copy_b"));
+    assert!(!record(&merged, "older"));
+
+    let marks = feed_among(&attempts, &[], &[], &copies);
+    assert!(marks["copy_a"] && marks["copy_b"]);
+    assert!(!marks["older"]);
+
+    let apart = page(&attempts, &[], "copy_a");
+    assert!(!record(&apart, "copy_a") && !record(&apart, "copy_b"));
+    let tied = feed(&attempts, &[]);
+    assert!(!tied["copy_a"] && !tied["copy_b"]);
+}
+
+/// Scenario: a copy of the fastest outing, slower than its twin, beside a
+/// third outing between the two.
+/// Expected behaviour: the slower copy is no record, and the faster copy's
+/// rival is the third outing, not its own copy.
+#[test]
+fn a_slower_copy_is_no_record_and_the_faster_copy_is_judged_against_other_outings() {
+    let attempts = vec![
+        attempt("oldest", "Ride", 10_000.0, 1_000),
+        attempt("other", "Ride", 10_000.0, 950),
+        attempt("copy_a", "Ride", 10_000.0, 900),
+        attempt("copy_b", "Ride", 10_000.0, 920),
+    ];
+    let copies = one_outing(&["copy_a", "copy_b"]);
+
+    let marks = feed_among(&attempts, &[], &[], &copies);
+
+    assert!(marks["copy_a"]);
+    assert!(!marks["copy_b"]);
+    assert!(!marks["other"]);
+}
+
+/// Expected behaviour: the attempts a route counts take one entry per outing.
+#[test]
+fn copies_of_one_outing_count_as_one_attempt_on_a_route() {
+    let attempts = vec![
+        attempt("older", "Ride", 10_000.0, 1_000),
+        attempt("copy_a", "Ride", 10_000.0, 900),
+        attempt("copy_b", "Ride", 10_000.0, 900),
+    ];
+
+    assert_eq!(feed_attempts(&attempts, "older"), 3);
+    assert_eq!(
+        feed_attempts_among(&attempts, "older", &one_outing(&["copy_a", "copy_b"])),
+        2
+    );
+}
+
+/// Scenario: an outing held as two copies on the fastest time, and one slower
+/// outing, read from the slower outing's page.
+/// Expected behaviour: the route standing counts two attempts and ranks the
+/// slower one second, not third; the copies alone are one attempt.
+#[test]
+fn copies_of_one_outing_count_once_in_the_route_standing() {
+    let attempts = vec![
+        attempt("copy_a", "Ride", 10_000.0, 300),
+        attempt("copy_b", "Ride", 10_000.0, 300),
+        attempt("slower", "Ride", 10_000.0, 320),
+    ];
+    let copies = one_outing(&["copy_a", "copy_b"]);
+
+    let merged = page_among(&attempts, &[], "slower", &copies);
+    assert_eq!(merged.attempt_count, 2);
+    assert_eq!(merged.current_rank, Some(2));
+
+    let alone = page_among(&attempts[..2], &[], "copy_a", &copies);
+    assert_eq!(alone.attempt_count, 1);
+
+    let apart = page(&attempts, &[], "slower");
+    assert_eq!(apart.attempt_count, 3);
 }

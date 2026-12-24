@@ -57,7 +57,7 @@ export function BackupSlide() {
 
   // In place of the buttons, the one line that says why there is nothing to answer.
   const status = awaitingKey
-    ? t('whatsNew.tutorial.backupAwaitingKey')
+    ? t('backup.pausedForKey')
     : autoEnabled
       ? t('whatsNew.tutorial.backupOn')
       : answered === 'never'

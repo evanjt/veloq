@@ -80,6 +80,10 @@ fn grow(delta: isize) {
 
 struct Counting;
 
+#[allow(
+    unsafe_code,
+    reason = "the counting allocator is an unsafe impl of GlobalAlloc"
+)]
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         record(layout.size());
@@ -287,6 +291,7 @@ fn seed_strength(engine: &mut PersistentEngine, activities: usize) {
             duration_secs: Some(30.0),
             start_time: None,
             corrected_from: None,
+            side: None,
         };
         engine
             .store_exercise_sets(&id, &[set(0, 8), set(1, 5)])
@@ -402,6 +407,8 @@ fn activity_detail(v: FfiActivityDetailData) -> Lowered {
         activity_count,
         has_gps_track,
         has_samples,
+        fit_source,
+        fit_kept_from,
         section_count,
         route_groups => |v: &FfiActivityDetailData| v.route_groups.len(),
         representative_signature,
@@ -425,7 +432,6 @@ fn activity_detail(v: FfiActivityDetailData) -> Lowered {
         intervals_id,
         pool_swim,
         hrv_beat_intervals => |v: &FfiActivityDetailData| v.hrv_beat_intervals.len(),
-        estimated_ftp,
         sync_failure,
         held_back,
         stub,
@@ -433,19 +439,20 @@ fn activity_detail(v: FfiActivityDetailData) -> Lowered {
         original_unreadable,
         lost_series => |v: &FfiActivityDetailData| v.lost_series.len(),
         provenance,
+        provenance_writer,
         heatmap_hidden,
+        replaced_climb,
         edits,
         labels => |v: &FfiActivityDetailData| v.labels.len(),
         imagery_sharp,
         terrain_pose,
         terrain_pose_panel,
         figures_origin,
-        figures_computed_here,
         zones_origin,
-        zones_computed_here,
         series_origin,
         series_computed_here,
         server_figures,
+        supplied_parts => |v: &FfiActivityDetailData| v.supplied_parts.len(),
     )
 }
 
@@ -611,11 +618,6 @@ fn fitness(v: FfiFitnessScreenData) -> Lowered {
         season_year,
         season_months => |v: &FfiFitnessScreenData| v.season_months.len(),
         comparisons,
-        counted_imports,
-        uncounted_imports,
-        figures_withheld,
-        fitness_source_change,
-        veloq_scored_rides,
         served_rides,
     )
 }
@@ -666,14 +668,12 @@ fn insights(v: FfiInsightsData) -> Lowered {
         efficiency_trends => |v: &FfiInsightsData| v.efficiency_trends.len(),
         has_strength_data,
         strength_series,
-        form,
         week_over_week,
         week_against_chronic,
         hrv_trend,
         hrv_withheld_since,
         recent_section_changes => |v: &FfiInsightsData| v.recent_section_changes.len(),
         stale_pr_opportunities => |v: &FfiInsightsData| v.stale_pr_opportunities.len(),
-        veloq_scored_rides,
         served_rides,
     )
 }
@@ -727,7 +727,8 @@ fn backup_screen(v: FfiBackupScreenData) -> Lowered {
         months_total,
         resealing,
         wellness_written_at,
-        rides_not_on_intervals,
+        wellness_held,
+        rides_no_source_returns,
         wellness_unprotected => |v: &FfiBackupScreenData| v.wellness_unprotected.len(),
         catch_up,
     )
@@ -765,6 +766,7 @@ fn account(v: FfiAccountScreenData) -> Lowered {
         removed => |v: &FfiAccountScreenData| v.removed.len(),
         addable => |v: &FfiAccountScreenData| v.addable.len(),
         compare,
+        overlap,
     )
 }
 
@@ -835,6 +837,7 @@ fn job_detail(v: FfiJobDetail) -> Lowered {
         failures => |v: &FfiJobDetail| v.failures.len(),
         owed_bytes,
         garmin_pull,
+        rebuilds => |v: &FfiJobDetail| v.rebuilds.len(),
         route_matching_off,
     )
 }
@@ -842,6 +845,7 @@ fn job_detail(v: FfiJobDetail) -> Lowered {
 fn exercise_detail(v: FfiExerciseDetailData) -> Lowered {
     lower!(FfiExerciseDetailData, v;
         exercise_category,
+        exercise_name_id,
         exercise_name,
         sessions => |v: &FfiExerciseDetailData| v.sessions.len(),
         records,
@@ -1214,7 +1218,10 @@ fn reads() -> Vec<(&'static str, Shape, Read)> {
         }),
         ("exercise_detail_data", Shape::Listing, |e, _| {
             measure(
-                || e.exercise_detail_data(25).expect("exercise detail"),
+                || {
+                    e.exercise_detail_data(25, Some(1))
+                        .expect("exercise detail")
+                },
                 exercise_detail,
             )
         }),

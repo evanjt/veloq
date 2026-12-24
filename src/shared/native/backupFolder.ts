@@ -87,6 +87,25 @@ export function isSharedBackupFolder(): boolean {
 }
 
 /**
+ * Whether a folder reference is on this phone's own storage. A picked tree on the
+ * external storage provider under the primary volume is the phone's internal
+ * storage, so a copy there goes with the phone. A removable card or another
+ * provider is not. A null reference is the shared Documents/Veloq, which is on the phone.
+ */
+export function isFolderReferenceOnPhone(reference: string | null): boolean {
+  if (reference === null) return true;
+  return /^content:\/\/com\.android\.externalstorage\.documents\/tree\/primary(%3A|:|$)/i.test(
+    reference
+  );
+}
+
+/** Whether the folder a run writes to is on this phone, the shared folder or a picked one on its storage. */
+export function isBackupFolderOnPhone(): boolean {
+  const held = heldBackupFolder();
+  return held === null ? isSharedBackupFolder() : isFolderReferenceOnPhone(held);
+}
+
+/**
  * What a run writes to: the held folder's reference, the shared folder's path,
  * or null when there is neither.
  */

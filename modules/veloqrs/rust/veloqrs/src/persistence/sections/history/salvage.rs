@@ -3,35 +3,210 @@
 
 use super::*;
 
-/// Copy the rows `select` yields from `src` into `dst` with `insert`, one
-/// at a time, skipping any row that fails to read or write. Returns the
-/// rows written.
-pub(super) fn salvage_rows(
+/// What one read of a table got: the rows it read and the keys it could not.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Reading {
+    pub(super) read: usize,
+    pub(super) unread: usize,
+}
+
+/// The first rowid at or above `from`, or none past the last row. An error
+/// means the page that holds that key range cannot be read.
+fn next_key(stmt: &mut rusqlite::Statement<'_>, from: i64) -> rusqlite::Result<Option<i64>> {
+    stmt.query_row([from], |row| row.get::<_, i64>(0))
+        .map(Some)
+        .or_else(|error| match error {
+            rusqlite::Error::QueryReturnedNoRows => Ok(None),
+            other => Err(other),
+        })
+}
+
+/// The owner of reading a table that may be damaged. A single scan ends at
+/// the first unreadable page and drops every row after it, so each row is
+/// read on its own statement, by key, and one that fails is skipped. Where
+/// the key walk itself fails, the walk resumes at the first key above the
+/// damaged range, found by doubling the step and then halving it. Calls
+/// `each` with the `columns` values of every row that reads and satisfies
+/// `condition` (empty for all rows).
+///
+/// A table without a rowid has no key to walk and is read by one scan.
+pub(super) fn read_rows(
     src: &rusqlite::Connection,
-    dst: &rusqlite::Connection,
-    select: &str,
-    insert: &str,
+    table: &str,
+    list: &str,
     columns: usize,
-) -> usize {
-    let Ok(mut stmt) = src.prepare(select) else {
-        return 0;
-    };
-    let rows = stmt.query_map([], |row| {
+    condition: &str,
+    each: impl FnMut(Vec<rusqlite::types::Value>),
+) -> Reading {
+    walk_rows(src, table, list, columns, condition, i64::MIN, None, each).0
+}
+
+/// `read_rows` from the key `from`, stopping once `limit` keys have been
+/// looked at. Answers what the read got and the key the next piece starts
+/// from, none once the table is read to its end.
+#[allow(clippy::too_many_arguments)]
+fn walk_rows(
+    src: &rusqlite::Connection,
+    table: &str,
+    list: &str,
+    columns: usize,
+    condition: &str,
+    from: i64,
+    limit: Option<usize>,
+    mut each: impl FnMut(Vec<rusqlite::types::Value>),
+) -> (Reading, Option<i64>) {
+    let mut tally = Reading::default();
+    let take = |row: &rusqlite::Row<'_>| {
         (0..columns)
             .map(|i| row.get::<_, rusqlite::types::Value>(i))
             .collect::<Result<Vec<_>, _>>()
-    });
-    let Ok(rows) = rows else { return 0 };
+    };
+    let narrowed = if condition.is_empty() {
+        String::new()
+    } else {
+        format!(" AND ({condition})")
+    };
+    let keyed = src.prepare(&format!(
+        "SELECT rowid FROM {table} WHERE rowid >= ?1 ORDER BY rowid LIMIT 1"
+    ));
+    let one = src.prepare(&format!(
+        "SELECT {list} FROM {table} WHERE rowid = ?1{narrowed}"
+    ));
+    let (Ok(mut keyed), Ok(mut one)) = (keyed, one) else {
+        return (scan_rows(src, table, list, columns, condition, each), None);
+    };
+    let mut from = from;
+    let mut looked = 0usize;
+    loop {
+        if limit.is_some_and(|limit| looked >= limit) {
+            return (tally, Some(from));
+        }
+        looked += 1;
+        match next_key(&mut keyed, from) {
+            Ok(None) => break,
+            Ok(Some(key)) => {
+                match one.query_row([key], take) {
+                    Ok(values) => {
+                        tally.read += 1;
+                        each(values);
+                    }
+                    Err(rusqlite::Error::QueryReturnedNoRows) => {}
+                    Err(_) => tally.unread += 1,
+                }
+                let Some(above) = key.checked_add(1) else {
+                    break;
+                };
+                from = above;
+            }
+            Err(_) => {
+                tally.unread += 1;
+                match first_readable_key(&mut keyed, from) {
+                    Some(above) => from = above,
+                    None => break,
+                }
+            }
+        }
+    }
+    (tally, None)
+}
+
+/// The lowest start above `failed` from which the key walk reads again, or
+/// none when nothing above it does.
+fn first_readable_key(keyed: &mut rusqlite::Statement<'_>, failed: i64) -> Option<i64> {
+    let mut low = i128::from(failed);
+    let mut step: i128 = 1;
+    let high = loop {
+        let probe = low + step;
+        let Ok(probe_key) = i64::try_from(probe) else {
+            return None;
+        };
+        if next_key(keyed, probe_key).is_ok() {
+            break probe;
+        }
+        low = probe;
+        step *= 2;
+    };
+    let mut high = high;
+    while high - low > 1 {
+        let mid = low + (high - low) / 2;
+        let readable = i64::try_from(mid).is_ok_and(|key| next_key(keyed, key).is_ok());
+        if readable {
+            high = mid;
+        } else {
+            low = mid;
+        }
+    }
+    i64::try_from(high).ok()
+}
+
+fn scan_rows(
+    src: &rusqlite::Connection,
+    table: &str,
+    list: &str,
+    columns: usize,
+    condition: &str,
+    mut each: impl FnMut(Vec<rusqlite::types::Value>),
+) -> Reading {
+    let filter = if condition.is_empty() {
+        String::new()
+    } else {
+        format!(" WHERE {condition}")
+    };
+    let Ok(mut stmt) = src.prepare(&format!("SELECT {list} FROM {table}{filter}")) else {
+        return Reading { read: 0, unread: 1 };
+    };
+    let Ok(rows) = stmt.query_map([], |row| {
+        (0..columns)
+            .map(|i| row.get::<_, rusqlite::types::Value>(i))
+            .collect::<Result<Vec<_>, _>>()
+    }) else {
+        return Reading { read: 0, unread: 1 };
+    };
+    let mut tally = Reading::default();
+    for row in rows {
+        match row {
+            Ok(values) => {
+                tally.read += 1;
+                each(values);
+            }
+            Err(_) => {
+                tally.unread += 1;
+                break;
+            }
+        }
+    }
+    tally
+}
+
+/// Copy the rows of `table` that satisfy `condition` from `src` into `dst`
+/// with `insert`, skipping any row that fails to write. Answers the rows
+/// written and what the read got.
+pub(super) fn salvage_rows(
+    src: &rusqlite::Connection,
+    dst: &rusqlite::Connection,
+    table: &str,
+    list: &str,
+    condition: &str,
+    insert: &str,
+    columns: usize,
+) -> (usize, Reading) {
     let mut written = 0;
-    for values in rows.flatten() {
+    let reading = read_rows(src, table, list, columns, condition, |values| {
         if dst
             .execute(insert, rusqlite::params_from_iter(values.iter()))
             .is_ok()
         {
             written += 1;
         }
+    });
+    if reading.unread > 0 {
+        log::warn!(
+            "veloqrs: [salvage] {table}: read {} rows, could not read {} keys",
+            reading.read,
+            reading.unread
+        );
     }
-    written
+    (written, reading)
 }
 
 /// The columns a table carries in BOTH databases, in the destination's order.
@@ -59,33 +234,47 @@ pub(super) fn shared_columns(
         .collect()
 }
 
-/// Copy readable rows of one table across on the shared columns, `filter`
+/// Copy readable rows of one table across on the shared columns, `condition`
 /// narrowing which rows qualify. Returns how many landed.
 pub(super) fn salvage_table(
     src: &rusqlite::Connection,
     dst: &rusqlite::Connection,
     table: &str,
-    filter: &str,
+    condition: &str,
 ) -> usize {
+    salvage_table_read(src, dst, table, condition).0
+}
+
+/// `salvage_table`, with what the read of the source got.
+pub(super) fn salvage_table_read(
+    src: &rusqlite::Connection,
+    dst: &rusqlite::Connection,
+    table: &str,
+    condition: &str,
+) -> (usize, Reading) {
     let columns = shared_columns(src, dst, table);
     if columns.is_empty() {
-        return 0;
+        return (0, Reading::default());
     }
     let list = columns.join(", ");
     let placeholders = question_marks(columns.len());
     salvage_rows(
         src,
         dst,
-        &format!("SELECT {list} FROM {table} {filter}"),
+        table,
+        &list,
+        condition,
         &format!("INSERT OR IGNORE INTO {table} ({list}) VALUES ({placeholders})"),
         columns.len(),
     )
 }
 
+/// Copy every Record, Identity and Device table. Answers, per table, the rows
+/// written and what the read got.
 pub(super) fn salvage_declared_records(
     src: &rusqlite::Connection,
     dst: &rusqlite::Connection,
-) -> std::collections::BTreeMap<&'static str, usize> {
+) -> std::collections::BTreeMap<&'static str, (usize, Reading)> {
     let mut records = std::collections::BTreeMap::new();
     for class in [
         crate::persistence::tables::TableClass::Record,
@@ -93,7 +282,7 @@ pub(super) fn salvage_declared_records(
         crate::persistence::tables::TableClass::Device,
     ] {
         for table in crate::persistence::tables::tables_of(class) {
-            records.insert(table, salvage_table(src, dst, table, ""));
+            records.insert(table, salvage_table_read(src, dst, table, ""));
         }
     }
     records
@@ -124,21 +313,13 @@ pub(super) fn salvage_settings(
     src: &rusqlite::Connection,
     dst: &rusqlite::Connection,
 ) -> (usize, bool) {
-    let readable = src
-        .query_row("SELECT COUNT(*) FROM settings", [], |row| {
-            row.get::<_, i64>(0)
-        })
-        .is_ok();
-    if !readable {
-        return (0, true);
-    }
     let list = chosen_setting_keys()
         .iter()
         .map(|key| format!("'{key}'"))
         .collect::<Vec<_>>()
         .join(", ");
-    let written = salvage_table(src, dst, "settings", &format!("WHERE key IN ({list})"));
-    (written, false)
+    let (written, reading) = salvage_table_read(src, dst, "settings", &format!("key IN ({list})"));
+    (written, reading.unread > 0)
 }
 
 /// The ride-keyed table a derived clear empties whole rather than per ride, so
@@ -153,9 +334,9 @@ pub(super) const UNHELD_RIDE: &str = "activity_id NOT IN (SELECT id FROM activit
 
 /// What a quarantine did with the rides no source serves again.
 #[derive(Debug, Default, Clone, Copy)]
-pub(super) struct RideSalvage {
-    pub(super) carried: usize,
-    pub(super) lost: usize,
+pub(crate) struct RideSalvage {
+    pub(crate) carried: usize,
+    pub(crate) lost: usize,
 }
 
 /// Carry across every ride a derived clear keeps, the complement of
@@ -217,27 +398,20 @@ pub(super) fn read_catalogue(
     } else {
         "NULL"
     };
-    let Ok(mut stmt) = src.prepare(&format!("SELECT {key}, {link} FROM {table}")) else {
-        return false;
-    };
-    let Ok(rows) = stmt.query_map([], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
-    }) else {
-        return false;
-    };
-    let mut whole = true;
-    for row in rows {
-        match row {
-            Ok((id, intervals_id)) => {
-                let _ = dst.execute(
-                    "INSERT OR IGNORE INTO temp.salvage_catalogue (id, intervals_id) VALUES (?1, ?2)",
-                    params![id, intervals_id],
-                );
-            }
-            Err(_) => whole = false,
+    let reading = read_rows(src, table, &format!("{key}, {link}"), 2, "", |values| {
+        use rusqlite::types::Value;
+        let text = |value: Option<&Value>| match value {
+            Some(Value::Text(text)) => Some(text.clone()),
+            _ => None,
+        };
+        if let Some(id) = text(values.first()) {
+            let _ = dst.execute(
+                "INSERT OR IGNORE INTO temp.salvage_catalogue (id, intervals_id) VALUES (?1, ?2)",
+                params![id, text(values.get(1))],
+            );
         }
-    }
-    whole
+    });
+    reading.unread == 0
 }
 
 /// Copy the kept rides and every row keyed on them. Returns the rides that
@@ -305,14 +479,14 @@ pub(super) fn carry_kept_rides(src: &rusqlite::Connection, dst: &rusqlite::Conne
         src,
         dst,
         "activities",
-        "WHERE id IN (SELECT id FROM temp.salvage_kept)",
+        "id IN (SELECT id FROM temp.salvage_kept)",
     );
     for table in children {
         salvage_table(
             src,
             dst,
             table,
-            "WHERE activity_id IN (SELECT id FROM temp.salvage_kept)",
+            "activity_id IN (SELECT id FROM temp.salvage_kept)",
         );
     }
     // What the catalogue wipe of a derived clear leaves of a kept ride: the
@@ -371,4 +545,543 @@ pub(super) fn release_unheld_rides(dst: &rusqlite::Connection) -> usize {
         }
     }
     usize::try_from(lost).unwrap_or(0)
+}
+
+/// What one table's copy got: the rows the fresh file held before the copy
+/// began, the rows written, and what the read got.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct TableCopy {
+    pub(crate) before: usize,
+    pub(crate) written: usize,
+    pub(crate) read: usize,
+    pub(crate) unread: usize,
+}
+
+/// Where the catalogue copy of a library at this build's version stands. It
+/// is written with every piece the copy commits, so a copy the process did
+/// not finish carries on from the last piece that landed.
+#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct CatalogueCopy {
+    /// The quarantined file the rows are read from.
+    pub(crate) from: String,
+    /// The position in `catalogue_tables` of the table being copied.
+    pub(crate) table: usize,
+    /// The key that table's next piece reads from, none before its first.
+    pub(crate) next: Option<i64>,
+    /// Each table's copy, by name, counted from before the first piece.
+    pub(crate) tables: std::collections::BTreeMap<String, TableCopy>,
+}
+
+/// The part a ride's rows in `table` hold, stamped in `ride_parts`.
+const PART_HELD_IN: &[(&str, crate::persistence::ride_parts::Part)] = &[
+    ("gps_tracks", crate::persistence::ride_parts::Part::Track),
+    (
+        "activity_streams",
+        crate::persistence::ride_parts::Part::Series,
+    ),
+];
+
+/// The scheduler's bookkeeping, which the carry leaves behind: a backed-off
+/// attempt at work on rows that did not survive would hold back the fetch
+/// that refills them, and the fresh file's lease generation starts anew.
+const NOT_CARRIED: &[&str] = &["job_attempts", "job_runs", "job_run_log"];
+
+/// The rows a ride owes nothing for once its series are dropped: the record
+/// of past asks would keep a dropped series out of the queue.
+const SERIES_ASKS: &str = "activity_stream_backfill";
+
+/// The tables the catalogue copy brings across, parents first: every synced
+/// and derived table but the scheduler's bookkeeping. The records, identity
+/// and device rows came across inside the open.
+fn catalogue_tables(dst: &rusqlite::Connection) -> Vec<&'static crate::persistence::tables::Table> {
+    use crate::persistence::tables::{TableClass, declared_tables};
+    parents_first(
+        dst,
+        declared_tables()
+            .iter()
+            .filter(|t| matches!(t.class, TableClass::Mirror | TableClass::Derived))
+            .filter(|t| !NOT_CARRIED.contains(&t.name))
+            .collect(),
+    )
+}
+
+/// Copy one piece of a library at this build's version into the fresh file:
+/// up to `limit` keys of the table `copy` stands at, moving it on. Answers
+/// whether every table is copied.
+///
+/// The two files share one schema, so the columns match and the rows the
+/// migrations' data steps wrote are already in this build's shape. A row the
+/// open already carried, a kept ride's, stays as it is.
+pub(crate) fn copy_catalogue_piece(
+    src: &rusqlite::Connection,
+    dst: &rusqlite::Connection,
+    copy: &mut CatalogueCopy,
+    limit: usize,
+) -> bool {
+    let tables = catalogue_tables(dst);
+    // Every table's rows are counted before the first piece, so a row a
+    // trigger writes while another table is copied is not taken for the
+    // open's.
+    if copy.tables.is_empty() {
+        for table in &tables {
+            copy.tables.insert(
+                table.name.to_string(),
+                TableCopy {
+                    before: row_count(dst, table.name).unwrap_or(0),
+                    ..TableCopy::default()
+                },
+            );
+        }
+    }
+    let Some(table) = tables.get(copy.table) else {
+        return true;
+    };
+    let name = table.name;
+    let tally = copy.tables.entry(name.to_string()).or_default();
+    let columns = shared_columns(src, dst, name);
+    let next = if columns.is_empty() {
+        None
+    } else {
+        let list = columns.join(", ");
+        let insert = format!(
+            "INSERT OR IGNORE INTO {name} ({list}) VALUES ({})",
+            question_marks(columns.len())
+        );
+        let mut written = 0;
+        let (reading, next) = walk_rows(
+            src,
+            name,
+            &list,
+            columns.len(),
+            "",
+            copy.next.unwrap_or(i64::MIN),
+            Some(limit),
+            // Only a row that landed counts: one the open already carried is
+            // ignored, and counting it would read as rows a trigger wrote.
+            |values| {
+                if let Ok(landed) = dst.execute(&insert, rusqlite::params_from_iter(values.iter()))
+                {
+                    written += landed;
+                }
+            },
+        );
+        tally.written += written;
+        tally.read += reading.read;
+        tally.unread += reading.unread;
+        crate::persistence::library::carry::count_copied(written);
+        next
+    };
+    match next {
+        Some(key) => copy.next = Some(key),
+        None => {
+            if tally.unread > 0 {
+                log::warn!(
+                    "veloqrs: [salvage] {name}: read {} rows, could not read {} keys",
+                    tally.read,
+                    tally.unread
+                );
+            }
+            copy.table += 1;
+            copy.next = None;
+        }
+    }
+    copy.table >= tables.len()
+}
+
+/// Count every table the copy has not finished as unread, so the end of a
+/// copy that stopped part way owes what it did not bring.
+pub(crate) fn give_up_catalogue_copy(dst: &rusqlite::Connection, copy: &mut CatalogueCopy) {
+    let tables = catalogue_tables(dst);
+    for table in tables.iter().skip(copy.table) {
+        let tally = copy
+            .tables
+            .entry(table.name.to_string())
+            .or_insert_with(|| TableCopy {
+                before: row_count(dst, table.name).unwrap_or(0),
+                ..TableCopy::default()
+            });
+        tally.unread = tally.unread.max(1);
+    }
+    copy.table = tables.len();
+    copy.next = None;
+}
+
+/// End a catalogue copy: leave each gap the read left as a sync or a job sees
+/// it, and let go of every source whose ride the fresh file holds nothing of.
+///
+/// Rows that could not be read are the only gap: a ride that lost a row the
+/// sync gives is cleared of that part so the sync fetches it again, and a
+/// derived table that lost a row is emptied as far as the loss reaches, so
+/// its job derives it again. The store's own version, feed and rebuild rows
+/// stay the fresh file's, and the scheduler's bookkeeping starts empty.
+pub(crate) fn finish_catalogue_copy(
+    src: &rusqlite::Connection,
+    dst: &rusqlite::Connection,
+    copy: &CatalogueCopy,
+) -> rusqlite::Result<RideSalvage> {
+    use crate::persistence::tables::declaration_of;
+    let mut tables = std::collections::BTreeMap::new();
+    let mut before = std::collections::BTreeMap::new();
+    for (name, tally) in &copy.tables {
+        let Some(table) = declaration_of(name) else {
+            continue;
+        };
+        tables.insert(
+            table.name,
+            (
+                tally.written,
+                Reading {
+                    read: tally.read,
+                    unread: tally.unread,
+                },
+            ),
+        );
+        before.insert(table.name, tally.before);
+    }
+    settle_derived_rows(src, dst, &tables, &before);
+    owe_what_was_lost(src, dst, &tables)?;
+    Ok(release_catalogue_copy(dst))
+}
+
+/// End a catalogue copy that has no source to read: let go of every source
+/// whose ride the fresh file holds nothing of, as the salvage of an older
+/// file does.
+pub(crate) fn release_catalogue_copy(dst: &rusqlite::Connection) -> RideSalvage {
+    let lost = release_unheld_rides(dst);
+    RideSalvage {
+        carried: kept_rides_held(dst) + originals_owed_a_rebuild(dst),
+        lost,
+    }
+}
+
+/// `tables` ordered so each comes after every table its foreign keys name,
+/// so a row whose parent was lost is refused rather than left orphaned. A
+/// cycle, which the schema does not have, keeps its declared order.
+fn parents_first(
+    dst: &rusqlite::Connection,
+    tables: Vec<&'static crate::persistence::tables::Table>,
+) -> Vec<&'static crate::persistence::tables::Table> {
+    let parents_of = |name: &str| -> Vec<String> {
+        dst.prepare("SELECT DISTINCT \"table\" FROM pragma_foreign_key_list(?1)")
+            .and_then(|mut stmt| {
+                stmt.query_map([name], |row| row.get::<_, String>(0))
+                    .map(|rows| rows.flatten().filter(|parent| parent != name).collect())
+            })
+            .unwrap_or_default()
+    };
+    let mut waiting: Vec<(&'static crate::persistence::tables::Table, Vec<String>)> = tables
+        .into_iter()
+        .map(|t| (t, parents_of(t.name)))
+        .collect();
+    let mut placed: Vec<&'static crate::persistence::tables::Table> = Vec::new();
+    while !waiting.is_empty() {
+        let before = waiting.len();
+        let mut i = 0;
+        while i < waiting.len() {
+            let ready = waiting[i].1.iter().all(|parent| {
+                placed.iter().any(|t| t.name == parent)
+                    || !waiting.iter().any(|(t, _)| t.name == parent)
+            });
+            if ready {
+                placed.push(waiting.remove(i).0);
+            } else {
+                i += 1;
+            }
+        }
+        if waiting.len() == before {
+            placed.extend(waiting.drain(..).map(|(t, _)| t));
+        }
+    }
+    placed
+}
+
+fn row_count(conn: &rusqlite::Connection, table: &str) -> Option<usize> {
+    conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+        row.get::<_, i64>(0)
+    })
+    .ok()
+    .and_then(|n| usize::try_from(n).ok())
+}
+
+/// Whether a row of another table names a row of `table` as its parent, so
+/// emptying it would take those rows too.
+fn has_dependants(conn: &rusqlite::Connection, table: &str) -> bool {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master m, pragma_foreign_key_list(m.name) f
+                         WHERE m.type = 'table' AND m.name <> ?1 AND f.\"table\" = ?1)",
+        [table],
+        |row| row.get::<_, bool>(0),
+    )
+    .unwrap_or(true)
+}
+
+/// Put back the source's rows of each derived table that read whole and that
+/// held other rows besides the copy's: a queue a trigger fills on every series
+/// written would owe work the source had already done, and a figure the open
+/// derived from the kept rides alone would stand over the source's.
+fn settle_derived_rows(
+    src: &rusqlite::Connection,
+    dst: &rusqlite::Connection,
+    tables: &std::collections::BTreeMap<&'static str, (usize, Reading)>,
+    before: &std::collections::BTreeMap<&'static str, usize>,
+) {
+    use crate::persistence::tables::{TableClass, declaration_of};
+    for (name, (written, reading)) in tables {
+        let Some(table) = declaration_of(name) else {
+            continue;
+        };
+        if table.class != TableClass::Derived
+            || table.record_part.is_some()
+            || reading.unread > 0
+            || row_count(dst, name) == Some(before.get(name).copied().unwrap_or(0) + *written)
+            || has_dependants(dst, name)
+        {
+            continue;
+        }
+        if dst.execute(&format!("DELETE FROM {name}"), []).is_ok() {
+            salvage_table_read(src, dst, name, "");
+        }
+    }
+}
+
+/// The keys of `table`'s rows the copy did not bring across, read from the
+/// source's index on `column` so the damaged table pages are not needed. A
+/// partial index lists only some rows, so it is never the one read. `None`
+/// when no index on the column reads whole, and the loss cannot be placed.
+fn keys_short(
+    src: &rusqlite::Connection,
+    dst: &rusqlite::Connection,
+    table: &str,
+    column: &str,
+) -> Option<std::collections::BTreeSet<String>> {
+    let index: Option<String> = src
+        .prepare(
+            "SELECT l.name FROM pragma_index_list(?1) l
+              WHERE l.partial = 0
+                AND (SELECT i.name FROM pragma_index_info(l.name) i WHERE i.seqno = 0) = ?2
+              ORDER BY l.origin = 'pk', l.name LIMIT 1",
+        )
+        .and_then(|mut stmt| stmt.query_row([table, column], |row| row.get(0)))
+        .ok();
+    let counts = |conn: &rusqlite::Connection,
+                  indexed: Option<&str>|
+     -> rusqlite::Result<std::collections::BTreeMap<String, i64>> {
+        let by = indexed.map_or(String::new(), |index| format!(" INDEXED BY \"{index}\""));
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {column}, COUNT(*) FROM {table}{by}
+              WHERE {column} IS NOT NULL GROUP BY {column}"
+        ))?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, rusqlite::types::Value>(0)?,
+                row.get::<_, i64>(1)?,
+            ))
+        })?;
+        let mut counts = std::collections::BTreeMap::new();
+        for row in rows {
+            if let (rusqlite::types::Value::Text(key), n) = row? {
+                counts.insert(key, n);
+            }
+        }
+        Ok(counts)
+    };
+    let source = counts(src, Some(index?.as_str())).ok()?;
+    let fresh = counts(dst, None).ok()?;
+    Some(
+        source
+            .into_iter()
+            .filter(|(key, n)| fresh.get(key).copied().unwrap_or(0) < *n)
+            .map(|(key, _)| key)
+            .collect(),
+    )
+}
+
+/// Whether a ride keyed `id` in the fresh file is one a sync sends again.
+fn refilled(dst: &rusqlite::Connection, id: &str) -> bool {
+    dst.query_row(
+        &format!(
+            "SELECT EXISTS (SELECT 1 FROM activities a WHERE a.id = ?1 AND {})",
+            crate::persistence::ride_sources::CLEAR_DROPPABLE_SQL
+        ),
+        [id],
+        |row| row.get::<_, bool>(0),
+    )
+    .unwrap_or(false)
+}
+
+/// Drop one ride's rows of `table`, with the stamp of the part they hold.
+fn clear_ride_rows(dst: &rusqlite::Connection, table: &str, id: &str) -> rusqlite::Result<()> {
+    dst.execute(&format!("DELETE FROM {table} WHERE activity_id = ?1"), [id])?;
+    if table == "activity_streams" {
+        dst.execute(
+            &format!("DELETE FROM {SERIES_ASKS} WHERE activity_id = ?1"),
+            [id],
+        )?;
+    }
+    if let Some((_, part)) = PART_HELD_IN.iter().find(|(held, _)| *held == table) {
+        crate::persistence::ride_parts::clear(dst, id, *part)?;
+    }
+    Ok(())
+}
+
+/// The tables keyed by a ride that a sync or a job fills: everything a lost
+/// catalogue row leaves behind.
+fn ride_keyed_tables(src: &rusqlite::Connection, dst: &rusqlite::Connection) -> Vec<&'static str> {
+    use crate::persistence::tables::{TableClass, declared_tables};
+    declared_tables()
+        .iter()
+        .filter(|t| matches!(t.class, TableClass::Mirror | TableClass::Derived))
+        .filter(|t| t.name != "activities")
+        .map(|t| t.name)
+        .filter(|name| {
+            shared_columns(src, dst, name)
+                .iter()
+                .any(|c| c == "activity_id")
+        })
+        .collect()
+}
+
+/// Leave each gap the read left as the sync or a job sees it.
+///
+/// - A lost catalogue row: the ride's other synced and derived rows go too,
+///   so the sync stocks it whole, or the rebuild from its original does. Where
+///   the catalogue's index does not say which rows were lost, every ride with
+///   no catalogue row is treated so, as the salvage of an older file does.
+/// - A synced table keyed by a ride: each ride that lost a row of it is
+///   cleared of that table, so the sync fetches the part again. A ride no
+///   source sends again keeps what was read.
+/// - A derived table keyed by a ride: each ride that lost a row of it is
+///   cleared of it, and its job derives the rows again.
+/// - The detected catalogue, which carries the athlete's own sections: the
+///   detection wipe, which spares them, and detection owed on every ride.
+/// - Any other synced or derived table is emptied for its sync or job.
+///
+/// A record, identity or device row that could not be read is lost, and the
+/// rebuild's report counts it.
+fn owe_what_was_lost(
+    src: &rusqlite::Connection,
+    dst: &rusqlite::Connection,
+    tables: &std::collections::BTreeMap<&'static str, (usize, Reading)>,
+) -> rusqlite::Result<()> {
+    use crate::persistence::tables::{TableClass, declaration_of};
+    let lost = |name: &str| tables.get(name).is_some_and(|(_, r)| r.unread > 0);
+    if lost("activities") {
+        let unlisted: Vec<String> = match keys_short(src, dst, "activities", "id") {
+            Some(keys) => keys.into_iter().collect(),
+            None => {
+                let mut ids = std::collections::BTreeSet::new();
+                for table in ride_keyed_tables(src, dst) {
+                    let mut stmt = dst.prepare(&format!(
+                        "SELECT DISTINCT activity_id FROM {table}
+                          WHERE activity_id NOT IN (SELECT id FROM activities)"
+                    ))?;
+                    let rows = stmt.query_map([], |row| row.get::<_, rusqlite::types::Value>(0))?;
+                    for row in rows {
+                        if let rusqlite::types::Value::Text(id) = row? {
+                            ids.insert(id);
+                        }
+                    }
+                }
+                ids.into_iter().collect()
+            }
+        };
+        for table in ride_keyed_tables(src, dst) {
+            for id in &unlisted {
+                dst.execute(&format!("DELETE FROM {table} WHERE activity_id = ?1"), [id])?;
+            }
+        }
+    }
+    let mut detection_wiped = false;
+    for (name, (_, reading)) in tables {
+        if reading.unread == 0 || *name == "activities" {
+            continue;
+        }
+        let Some(table) = declaration_of(name) else {
+            continue;
+        };
+        let synced = match table.class {
+            TableClass::Mirror => true,
+            TableClass::Derived => false,
+            _ => continue,
+        };
+        if table.record_part.is_some() {
+            if !detection_wiped {
+                crate::persistence::activity::wipe_derived_catalogue(dst)?;
+                dst.execute("DELETE FROM processed_activities", [])?;
+                detection_wiped = true;
+            }
+            continue;
+        }
+        let keyed = shared_columns(src, dst, name)
+            .iter()
+            .any(|c| c == "activity_id");
+        if !keyed {
+            dst.execute(&format!("DELETE FROM {name}"), [])?;
+            continue;
+        }
+        let rides: Vec<String> = match keys_short(src, dst, name, "activity_id") {
+            Some(keys) => keys.into_iter().collect(),
+            None => {
+                let mut stmt = dst.prepare(&format!("SELECT DISTINCT activity_id FROM {name}"))?;
+                let rows = stmt.query_map([], |row| row.get::<_, rusqlite::types::Value>(0))?;
+                let mut ids = Vec::new();
+                for row in rows {
+                    if let rusqlite::types::Value::Text(id) = row? {
+                        ids.push(id);
+                    }
+                }
+                ids
+            }
+        };
+        for id in rides {
+            if !synced || refilled(dst, &id) {
+                clear_ride_rows(dst, name, &id)?;
+            }
+        }
+        log::warn!("veloqrs: [salvage] {name}: rows owed again after a lost read");
+    }
+    Ok(())
+}
+
+/// The rides in the fresh file no source sends again, held by a catalogue row
+/// or a body.
+fn kept_rides_held(dst: &rusqlite::Connection) -> usize {
+    dst.query_row(
+        &format!(
+            "SELECT COUNT(*) FROM (SELECT id FROM activities
+                                    UNION SELECT activity_id FROM activity_bodies) a
+              WHERE NOT {}",
+            crate::persistence::ride_sources::CLEAR_DROPPABLE_SQL
+        ),
+        [],
+        |row| row.get::<_, i64>(0),
+    )
+    .ok()
+    .and_then(|n| usize::try_from(n).ok())
+    .unwrap_or(0)
+}
+
+/// The rows of `sections` the athlete owns, as an SQL condition over the
+/// columns both files carry: any of the three marks a promotion leaves, the
+/// backed-up line counting in either of its columns, matching the predicate
+/// the detection wipe spares and `durable_intent_rows` reads. Empty when the
+/// source has none of the columns. Guarded on the source's own shape: an
+/// older file may lack a column, and one missing name would fail the whole
+/// statement.
+pub(super) fn owned_section_predicate(
+    src: &rusqlite::Connection,
+    dst: &rusqlite::Connection,
+) -> String {
+    let present = shared_columns(src, dst, "sections");
+    [
+        "section_type = 'custom'",
+        "is_user_defined = 1",
+        "original_polyline_blob IS NOT NULL",
+        "original_polyline_json IS NOT NULL",
+    ]
+    .iter()
+    .copied()
+    .filter(|clause| present.iter().any(|c| clause.starts_with(c.as_str())))
+    .collect::<Vec<_>>()
+    .join(" OR ")
 }

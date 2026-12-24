@@ -57,7 +57,7 @@ import { useSyncRefreshNotice } from '@/shared/native/useSyncRefreshNotice';
 import { useTrackStage } from '@/shared/native/useSyncStatus';
 import { spacing } from '@/theme';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
-import { useWellnessSource, wellnessSourceKind } from '@/features/wellness';
+import { trendSourceKind, useWellnessSource, wellnessSourceKind } from '@/features/wellness';
 import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 
 type TabType = 'insights' | 'strength' | 'routes' | 'sections';
@@ -77,7 +77,7 @@ function InsightsScreenContent() {
   });
 
   const { t } = useTranslation();
-  const wellnessKind = wellnessSourceKind(useWellnessSource());
+  const libraryWellnessKind = wellnessSourceKind(useWellnessSource());
   const intervalsServed = useLibraryOrigin().intervals;
   const { isDark } = useTheme();
   const {
@@ -98,12 +98,15 @@ function InsightsScreenContent() {
     insights,
     failed,
     retry,
-    form,
     recentPrCounts,
     markAsSeen,
     hrvWithheldSince,
-    scoredRides,
+    servedRides,
+    hrvSources,
   } = useInsights();
+  // The about text names the sources of the readings the HRV trend used, the library's only
+  // when the read carried no trend.
+  const wellnessKind = trendSourceKind(hrvSources, libraryWellnessKind);
   const [layoutBlocks, setLayoutBlocks] = useState<FfiLayoutBlock[]>(() =>
     settings.screenLayout('insights')
   );
@@ -520,7 +523,6 @@ function InsightsScreenContent() {
         failed={failed}
         onRetry={retry}
         hrvWithheldSince={hrvWithheldSince}
-        form={form}
         recentPrCounts={recentPrCounts}
         recentRecordDays={recentWindow.days}
         initialInsightId={insightId}
@@ -537,7 +539,6 @@ function InsightsScreenContent() {
       failed,
       retry,
       hrvWithheldSince,
-      form,
       recentPrCounts,
       recentWindow,
       insightId,
@@ -681,12 +682,12 @@ function InsightsScreenContent() {
           <InfoButton
             testID="insights-about-button"
             title={t('insights.aboutTitle')}
-            explanation={aboutInsights(t, activeTab, wellnessKind, intervalsServed, scoredRides)}
+            explanation={aboutInsights(t, activeTab, wellnessKind, intervalsServed, servedRides)}
           />
         </TabHeaderActions>
       ),
     }),
-    [isDark, t, activeTab, wellnessKind, intervalsServed, scoredRides]
+    [isDark, t, activeTab, wellnessKind, intervalsServed, servedRides]
   );
 
   // One page per tab, in the tabs' own order. The strip renders page N for

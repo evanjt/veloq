@@ -7,12 +7,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { activities } from 'veloqrs';
 
-import { useEngineChannel } from '@/shared/native/useEngineChannel';
 import { queryKeys } from '@/shared/query/queryKeys';
 
 export function useFeedDateSpan() {
-  useEngineChannel('activities', queryKeys.activities.dateSpan);
-
   return useQuery({
     queryKey: queryKeys.activities.dateSpan,
     // An engine that is not up yet answers undefined, which the query cache refuses, so it reads null.

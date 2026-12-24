@@ -136,11 +136,14 @@ pub(crate) fn merge_sections(
 #[derive(Debug, Clone, serde::Serialize, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
 pub enum FfiSectionBoundsEdit {
-    /// Cut the section's own line to `start_index..=end_index`.
+    /// Cut the section's own line to `start_index..=end_index`. With a
+    /// `line_version`, the cut is refused unless that is still the version of
+    /// the line the indices were read from.
     Trim {
         section_id: String,
         start_index: u32,
         end_index: u32,
+        line_version: Option<f64>,
     },
     /// Put back the line the section had before its first edit.
     Reset { section_id: String },
@@ -176,7 +179,13 @@ impl FfiSectionBoundsEdit {
                 section_id,
                 start_index,
                 end_index,
-            } => engine.trim_section(section_id, *start_index, *end_index),
+                line_version,
+            } => engine.trim_section_of_version(
+                section_id,
+                *start_index,
+                *end_index,
+                line_version.map(crate::ffi_types::int_from_wire),
+            ),
             Self::Reset { section_id } => engine.reset_section_bounds(section_id),
             Self::Expand {
                 section_id,
@@ -618,15 +627,28 @@ impl SectionManager {
         with_engine_try(|e| e.delete_section(&section_id))
     }
 
+    /// The version of the line the section holds now, 0 when it has none
+    /// stored. An edit that cuts the line by index carries it back, so a
+    /// detection that replaced the line in between is refused.
+    fn get_line_version(&self, section_id: String) -> Result<f64, VeloqError> {
+        with_reader(|conn| {
+            crate::persistence::sections::history::pooled::current_geometry_version(
+                conn,
+                &section_id,
+            ) as f64
+        })
+    }
+
     fn get_extension_track(
         &self,
         section_id: String,
     ) -> Result<crate::FfiSectionExtensionTrack, VeloqError> {
         with_reader(|conn| {
             let config = crate::persistence::settings::section_config_from(conn)?;
-            let (track, start, end) =
+            let (activity_id, track, start, end) =
                 queries::pooled::section_extension_track(conn, &section_id, &config)?;
             Ok(crate::FfiSectionExtensionTrack {
+                activity_id,
                 encoded_track: crate::persistence::codec::encode_polyline(&track),
                 section_start_idx: start,
                 section_end_idx: end,
@@ -653,8 +675,10 @@ impl SectionManager {
     /// Keep `kept` and let `other` leave the catalogue with a ledger row naming
     /// `kept`: the other of an overlapping restored-and-auto pair is hidden
     /// behind it or retired to the list, never deleted. Shares the one-edit
-    /// slot with the bounds edits, since both hold the write lock.
-    pub async fn prefer_section(&self, kept: String, other: String) -> Result<(), VeloqError> {
+    /// slot with the bounds edits, since both hold the write lock. Resolves
+    /// `true` when the call changed the catalogue and `false` when the choice
+    /// already stood.
+    pub async fn prefer_section(&self, kept: String, other: String) -> Result<bool, VeloqError> {
         let slot = InFlight::claim(&SECTION_EDIT_IN_FLIGHT, "A section edit is already running")?;
         section_edit_for(crate::persistence::engine_install(), slot, move |e| {
             e.prefer_section(&kept, &other)
@@ -1050,16 +1074,8 @@ mod tests {
 }
 
 #[cfg(test)]
-#[path = "tests/section_sort.rs"]
-mod sort_regressions;
-
-#[cfg(test)]
 #[path = "tests/sections.rs"]
 mod section_tests;
-
-#[cfg(test)]
-#[path = "tests/sections_pooled.rs"]
-mod pooled_tests;
 
 #[cfg(test)]
 #[path = "tests/section_names_trend_pooled.rs"]

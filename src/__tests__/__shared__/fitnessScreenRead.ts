@@ -23,8 +23,6 @@ type Comparisons = FitnessScreenData['comparisons'];
 interface Parts {
   /** Whether a best effort is new since the athlete last opened the best-efforts page. */
   hasNewBestEfforts?: boolean;
-  /** The window of recent days whose fitness moved to intervals.icu's figures. */
-  fitnessSourceChange?: FitnessScreenData['fitnessSourceChange'];
   heatmap?: (firstDay: string, lastDay: string) => HeatmapDay[];
   /**
    * The calendar's first drawn day given the most it may draw, and the older
@@ -52,6 +50,7 @@ export const NO_TOTALS: PeriodStats = {
   totalDuration: 0,
   totalDistance: 0,
   totalTss: 0,
+  loadlessCount: 0,
 };
 
 /** Midnight of a local date, in the engine's wall-clock seconds. */
@@ -212,7 +211,15 @@ export const DEFAULT_FITNESS_BLOCKS = [
 /** The parts the calendar cards do not paint, with nothing in them. */
 export const NO_FITNESS_PARTS = {
   blocks: [],
-  ftpTrend: { lookbackDays: 0, sampleCount: 0, history: [], historyDays: [], changes: [] },
+  ftpTrend: {
+    lookbackDays: 0,
+    sampleCount: 0,
+    history: [],
+    historyDays: [],
+    changes: [],
+    latestComputed: false,
+    previousComputed: false,
+  },
   ftpTrendCoverage: RangeCoverage.NotFetched,
   thresholdPaces: [],
   sportMix: { rides: 0, runs: 0, swims: 0 },
@@ -221,10 +228,6 @@ export const NO_FITNESS_PARTS = {
   decouplingSources: [],
   loadDots: [],
   weeklyHours: [],
-  countedImports: 0,
-  uncountedImports: 0,
-  figuresWithheld: false,
-  veloqScoredRides: 0,
   servedRides: 0,
 };
 
@@ -238,7 +241,6 @@ export function fitnessScreenRead(parts: Parts) {
     return {
       ...NO_FITNESS_PARTS,
       hasNewBestEfforts: parts.hasNewBestEfforts ?? false,
-      ...(parts.fitnessSourceChange ? { fitnessSourceChange: parts.fitnessSourceChange } : {}),
       blocks: DEFAULT_FITNESS_BLOCKS,
       heatmap: parts.heatmap?.(firstDay, w.heatmapLastDay) ?? [],
       calendarFirstDay: firstDay,

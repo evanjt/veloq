@@ -82,7 +82,8 @@ function judgeDay(numbers, limits = DAILY_LIMITS) {
     const ok = numbers.webhook.byStatus[200] ?? 0;
     if (ok === 0) {
       const seen = total(numbers.webhook.byStatus);
-      const answered = seen === 0 ? 'none answered' : `answered ${statusLine(numbers.webhook.byStatus)}`;
+      const answered =
+        seen === 0 ? 'none answered' : `answered ${statusLine(numbers.webhook.byStatus)}`;
       failures.push(
         `the intervals.icu webhook (${WEBHOOK_PATH}) had no 200 in 24 hours, ${count(seen)} posts: ${answered}`
       );
@@ -195,7 +196,12 @@ function numbersFromGraphQL(data, { webhookOnZone }) {
   const zone = data?.viewer?.zones?.[0] ?? {};
   const kv = Array.isArray(account.kv) ? account.kv : null;
   const kvCount = (action) =>
-    kv === null ? null : sumOf(kv.filter((row) => row.dimensions.actionType === action), (row) => row.sum.requests);
+    kv === null
+      ? null
+      : sumOf(
+          kv.filter((row) => row.dimensions.actionType === action),
+          (row) => row.sum.requests
+        );
 
   const webhook = webhookOnZone ? statusMap(zone.webhook) : null;
   const signIn = statusMap(zone.signIn);

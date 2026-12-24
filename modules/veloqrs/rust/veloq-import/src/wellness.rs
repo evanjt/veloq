@@ -12,6 +12,7 @@
 //! earlier one, and a missing value never blanks one already read.
 
 use crate::walk::{self, WalkError};
+use crate::wellness_fit::FitWellness;
 use chrono::{NaiveDate, NaiveDateTime};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -80,7 +81,7 @@ const DATE_KEY: &[u8] = b"\"calendarDate\"";
 
 /// The longest night read as sleep. Longer windows hold stages no night can,
 /// a light stage of a whole day among them.
-const MAX_NIGHT_SECS: f64 = 16.0 * 3_600.0;
+pub(crate) const MAX_NIGHT_SECS: f64 = 16.0 * 3_600.0;
 
 /// Records inside records, counting the file's top level.
 const MAX_DEPTH: u32 = 4;
@@ -95,10 +96,12 @@ struct Slot {
     weighed_at: Option<NaiveDateTime>,
 }
 
-/// The wellness days read so far, by date.
+/// The wellness days read so far, by date: the export's JSON records, and the
+/// FIT files that fill the days and figures the JSON lacks.
 #[derive(Debug, Clone, Default)]
 pub struct Wellness {
     days: BTreeMap<NaiveDate, Slot>,
+    fit: FitWellness,
 }
 
 impl Wellness {
@@ -118,25 +121,48 @@ impl Wellness {
         held || self.days.len() != before
     }
 
-    /// The number of days read.
-    pub fn len(&self) -> usize {
-        self.days.len()
+    /// Read one FIT file's wellness into the days held, when it is a file of
+    /// a wellness type. Returns whether it held any. Any other file is not
+    /// decoded past its first message.
+    pub fn add_fit(&mut self, bytes: &[u8]) -> bool {
+        self.fit.add(bytes)
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.days.is_empty()
-    }
-
-    /// The days read, oldest first.
+    /// The days read, oldest first. Where the JSON and the FIT files both
+    /// give a figure of a day, the JSON's leads; sleep and its score, and a
+    /// weight and its body fat, are taken as pairs.
     pub fn into_days(self) -> Vec<WellnessDay> {
-        self.days
-            .into_values()
-            .map(|slot| {
+        let mut days: BTreeMap<NaiveDate, WellnessDay> = self
+            .days
+            .into_iter()
+            .map(|(date, slot)| {
                 let mut day = slot.day;
                 day.vo2max = day.vo2max.or(slot.cycling_vo2max);
-                day
+                (date, day)
             })
-            .collect()
+            .collect();
+        for (date, fit) in self.fit.into_days() {
+            let day = days.entry(date).or_insert_with(|| WellnessDay {
+                date: date.format("%Y-%m-%d").to_string(),
+                ..WellnessDay::default()
+            });
+            day.steps = day.steps.or(fit.steps());
+            day.resting_hr = day.resting_hr.or(fit.resting_hr.map(|(_, bpm)| bpm));
+            day.hrv_rmssd = day.hrv_rmssd.or(fit.hrv.map(|(_, ms)| ms));
+            if day.sleep_secs.is_none()
+                && let Some((_, (secs, score))) = fit.sleep
+            {
+                day.sleep_secs = Some(secs);
+                day.sleep_score = score;
+            }
+            if day.weight_kg.is_none()
+                && let Some((_, (kg, body_fat))) = fit.weight
+            {
+                day.weight_kg = Some(kg);
+                day.body_fat = body_fat;
+            }
+        }
+        days.into_values().filter(WellnessDay::has_figure).collect()
     }
 
     /// Every record under the arrays and objects around them. A record is not
@@ -332,9 +358,11 @@ fn moment_of(value: &Value) -> Option<NaiveDateTime> {
     }
 }
 
-/// Read the wellness days the export at `root` holds, with the error that
-/// stopped the walk early, if one did. What was read before it is kept.
-pub fn read(root: &Path) -> (Vec<WellnessDay>, Option<WalkError>) {
+/// Read the wellness days the JSON files of the export at `root` hold, with
+/// the error that stopped the walk early, if one did. What was read before it
+/// is kept. The export's FIT files are read in the walk of its rides, through
+/// [`Wellness::add_fit`].
+pub fn read(root: &Path) -> (Wellness, Option<WalkError>) {
     let mut wellness = Wellness::default();
     let mut read = 0;
     let walked = walk::walk_indexes(root, &mut |name, bytes| {
@@ -346,7 +374,7 @@ pub fn read(root: &Path) -> (Vec<WellnessDay>, Option<WalkError>) {
             wellness.add_file(bytes);
         }
     });
-    (wellness.into_days(), walked.err())
+    (wellness, walked.err())
 }
 
 #[cfg(test)]
@@ -554,5 +582,128 @@ mod tests {
         for (scenario, files, expected) in cases {
             assert_eq!(read_files(&files), expected, "{scenario}");
         }
+    }
+
+    /// Scenario: an athlete ten hours east of UTC exports a monitoring file,
+    /// two nights of sleep, a night of HRV and a weighing as FIT files, beside
+    /// JSON that holds some of the same days.
+    /// Expected behaviour: each FIT figure lands on the local day it belongs
+    /// to, in stored units, and fills only what the JSON lacks.
+    #[test]
+    fn export_fit_files_fill_the_days_the_json_lacks() {
+        use crate::testkit::{FitField as F, FitMessage as M, fit_of, fit_time, not_activity_fit};
+        const EAST: i64 = 10 * 3_600;
+        let at = |d: u32, h: u32, m: u32| {
+            NaiveDate::from_ymd_opt(2026, 3, d)
+                .unwrap()
+                .and_hms_opt(h, m, 0)
+                .unwrap()
+                .and_utc()
+                .timestamp()
+                - EAST
+        };
+        let walking = |unix: i64, steps: u64| {
+            M::new(55, vec![F::timestamp(unix), F::u8(5, 6), F::u32(3, steps)])
+        };
+        let monitoring = fit_of(
+            32,
+            &[
+                M::new(
+                    103,
+                    vec![
+                        F::timestamp(at(2, 0, 0)),
+                        F::u32(0, fit_time(at(2, 0, 0) + EAST)),
+                    ],
+                ),
+                walking(at(2, 8, 0), 1_000),
+                walking(at(2, 20, 0), 8_000),
+                M::new(
+                    55,
+                    vec![F::timestamp(at(2, 18, 0)), F::u8(5, 1), F::u32(3, 2_000)],
+                ),
+                M::new(
+                    211,
+                    vec![F::timestamp(at(2, 23, 0)), F::u8(0, 52), F::u8(1, 47)],
+                ),
+                walking(at(3, 9, 0), 500),
+            ],
+        );
+        let hrv = fit_of(
+            68,
+            &[M::new(
+                370,
+                vec![
+                    F::timestamp(at(2, 6, 30)),
+                    F::u16(0, 70 * 128),
+                    F::u16(1, 8_000),
+                ],
+            )],
+        );
+        let level = |unix: i64, level: u64| M::new(275, vec![F::timestamp(unix), F::u8(0, level)]);
+        let first_night = fit_of(49, &[level(at(2, 23, 0), 2), level(at(3, 6, 0), 1)]);
+        let second_night = fit_of(
+            49,
+            &[
+                level(at(3, 23, 0), 2),
+                level(at(4, 1, 0), 3),
+                level(at(4, 3, 0), 4),
+                level(at(4, 5, 0), 1),
+                level(at(4, 5, 30), 2),
+                level(at(4, 6, 30), 1),
+                M::new(346, vec![F::timestamp(at(4, 6, 30)), F::u8(6, 78)]),
+            ],
+        );
+        let weighing = fit_of(
+            9,
+            &[M::new(
+                30,
+                vec![
+                    F::timestamp(at(4, 7, 0)),
+                    F::u16(0, 7_250),
+                    F::u16(1, 1_850),
+                ],
+            )],
+        );
+
+        let mut wellness = Wellness::default();
+        for file in [&hrv, &first_night, &second_night, &weighing, &monitoring] {
+            assert!(wellness.add_fit(file), "a wellness FIT is read");
+        }
+        for other in [
+            not_activity_fit(4),
+            not_activity_fit(44),
+            b"not a fit".to_vec(),
+        ] {
+            assert!(!wellness.add_fit(&other), "another file adds nothing");
+        }
+        wellness.add_file(
+            br#"[{"calendarDate":"2026-03-02","totalSteps":9999},
+                 {"calendarDate":"2026-03-03","deepSleepSeconds":7200,"lightSleepSeconds":12800,"sleepWindowConfirmationType":"ENHANCED_CONFIRMED_FINAL","sleepScores":{"overallScore":70}}]"#,
+        );
+
+        assert_eq!(
+            wellness.into_days(),
+            vec![
+                WellnessDay {
+                    steps: Some(9_999),
+                    resting_hr: Some(47.0),
+                    hrv_rmssd: Some(62.5),
+                    ..day("2026-03-02")
+                },
+                WellnessDay {
+                    steps: Some(500),
+                    sleep_secs: Some(20_000),
+                    sleep_score: Some(70.0),
+                    ..day("2026-03-03")
+                },
+                WellnessDay {
+                    sleep_secs: Some(25_200),
+                    sleep_score: Some(78.0),
+                    weight_kg: Some(72.5),
+                    body_fat: Some(18.5),
+                    ..day("2026-03-04")
+                },
+            ]
+        );
     }
 }

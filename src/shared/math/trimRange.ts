@@ -6,6 +6,8 @@
  * same way.
  */
 
+import { spacing } from '@/theme';
+
 export type TrimBound = 'start' | 'end';
 
 /** The fewest points a section can hold, which the engine refuses a bounds edit below. */
@@ -71,7 +73,7 @@ export type RangeScale = 'linear' | 'log';
 /** The span is cut into this many steps. */
 export const RANGE_BAR_STEPS = 1000;
 /** Two handles stay at least this far apart, in dp, so each keeps a touch area of its own. */
-export const RANGE_HANDLE_GAP = 8;
+const RANGE_HANDLE_GAP = spacing.sm;
 /** Where a logarithmic span that starts at zero begins, as a fraction of its top. */
 const LOG_FLOOR_FRACTION = 1e-3;
 

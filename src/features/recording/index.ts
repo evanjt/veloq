@@ -48,6 +48,7 @@ export {
   useActivityNameGeneration,
 } from './hooks/useActivityNameGeneration';
 export { restClock, restOptions } from './lib/strengthRest';
+export { followLiveLiftOnWatch } from './lib/liftWatch';
 export { useActivitySummary } from './hooks/useActivitySummary';
 export type { ActivitySummary } from './hooks/useActivitySummary';
 export { useAlwaysLocationPrompt } from './hooks/useAlwaysLocationPrompt';
@@ -117,6 +118,7 @@ export { installRecordingSession, type SensorSessionPort } from './lib/recording
 export { discardReviewedRecording } from './lib/discardReview';
 export { resumeStoppedRecording } from './lib/resumeStoppedRecording';
 export { sessionReturnRoute } from './lib/sessionReturnRoute';
+export { useSessionReturnRoute } from './hooks/useSessionReturnRoute';
 export { shareRecordingFit } from './lib/shareRecordingFit';
 export { recordingBackAction } from './lib/recordingBackAction';
 export {
@@ -160,6 +162,7 @@ export {
   type KeypadState,
 } from './lib/keypadEntry';
 export { StrengthImportSheet } from './components/StrengthImportSheet';
+export { StrengthWatchSheet } from './components/StrengthWatchSheet';
 export { StrengthSetSheet } from './screens/StrengthSetSheet';
 export { RecordingDataFieldsScreen } from './screens/RecordingDataFieldsScreen';
 

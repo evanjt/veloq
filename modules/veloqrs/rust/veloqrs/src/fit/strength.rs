@@ -104,6 +104,14 @@ impl SetSide {
         }
     }
 
+    /// The word a stored set names its side with.
+    pub fn stored(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Right => "right",
+        }
+    }
+
     /// The side a stored set names, `left` or `right`.
     pub fn from_stored(side: Option<&str>) -> Option<Self> {
         match side {
@@ -526,6 +534,30 @@ mod tests {
         assert_eq!(rows(&file), rows(&session().to_fit()));
         let plain = parse_fit_set_sides(&session().to_fit()).unwrap();
         assert_eq!(plain, vec![None; 5]);
+    }
+
+    /// Scenario: a one-arm row done left then right is read as the library reads every
+    /// strength file.
+    ///
+    /// Expected behaviour: each parsed set carries the side its file named, and a set that
+    /// named none, or a file with no side field at all, carries none.
+    #[test]
+    fn a_parsed_set_carries_the_side_its_file_names() {
+        let sides = |file: &[u8]| {
+            parse_fit_strength_sets(file)
+                .unwrap()
+                .iter()
+                .map(|set| set.side)
+                .collect::<Vec<_>>()
+        };
+        let mut sided = session();
+        sided.sets[0].side = Some(SetSide::Left);
+        sided.sets[2].side = Some(SetSide::Right);
+        assert_eq!(
+            sides(&sided.to_fit()),
+            vec![Some(SetSide::Left), None, Some(SetSide::Right), None, None]
+        );
+        assert_eq!(sides(&session().to_fit()), vec![None; 5]);
     }
 
     #[test]

@@ -123,29 +123,63 @@ pub enum FfiSourceRun {
     },
 }
 
-/// A connected source that failed, and why.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+/// A connected source that failed, why, and when it last answered in full.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiSourceFailure {
     pub kind: FfiSourceKind,
     pub reason: FfiSyncErrorReason,
+    /// When this source last answered in full, none if it never has. The
+    /// library's newest answer is on `FfiLibraryState`, and may be another
+    /// source's.
+    /// Unit: epoch_second.
+    pub last_success_at: Option<f64>,
 }
 
-/// What a wipe of the library does to its rides: how many a connected source
-/// sends again, how many are deleted for good, and how many came from an
-/// imported file.
+/// What a wipe of the library does to each ride, each ride in one fate:
+/// recorded here and kept, back from intervals.icu, back from Garmin, back
+/// from the phone's health store, or deleted for good. A ride held by an
+/// imported file is also counted apart.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiRideFates {
-    /// Rides a connected source that sends whole rides again holds.
+    /// Rides a connected intervals.icu source holds that were not recorded
+    /// here.
     /// Unit: count.
     pub returning: u32,
-    /// Rides no such source holds: a wipe deletes them for good.
+    /// Rides a connected Garmin key holds that intervals.icu does not and
+    /// that were not recorded here: the Garmin pull brings them back.
+    /// Unit: count.
+    pub from_garmin: u32,
+    /// Rides a connected Health Connect or Apple Health source holds that no
+    /// intervals.icu or Garmin source does and that were not recorded here.
+    /// The health store sends them again only as far back as the phone lets
+    /// the app read it, which the engine cannot see, so a surface that counts
+    /// them says so.
+    /// Unit: count.
+    pub from_health_store: u32,
+    /// Rides recorded on this phone. A wipe keeps the recording and clears the
+    /// edits and labels made on it.
+    /// Unit: count.
+    pub recorded: u32,
+    /// Rides none of those holds: a wipe deletes them for good.
     /// Unit: count.
     pub for_good: u32,
     /// Rides an imported file holds, connected or not.
     /// Unit: count.
     pub imported: u32,
+}
+
+impl FfiRideFates {
+    /// The fates when no credential is held to send the rides again: none
+    /// returns, and a wipe deletes them for good.
+    pub const fn without_refill(self) -> Self {
+        Self {
+            returning: 0,
+            for_good: self.for_good + self.returning,
+            ..self
+        }
+    }
 }
 
 /// What the library's sources say together.
@@ -200,6 +234,16 @@ pub fn library_state(sources: &[FfiLibrarySourceEntry], holds_a_ride: bool) -> F
     let mut reads = false;
     for source in sources.iter().filter(|source| source.enabled) {
         reads |= is_read(source.kind);
+        if source.state == FfiSourceState::SignInNeeded {
+            // An enabled row with no credential cannot run, and says so
+            // however the last run ended.
+            state.failed.push(FfiSourceFailure {
+                kind: source.kind,
+                reason: FfiSyncErrorReason::Unauthorized,
+                last_success_at: source.last_success_at,
+            });
+            continue;
+        }
         if let Some(at) = source.last_success_at
             && state.last_success_at.is_none_or(|newest| at > newest)
         {
@@ -221,6 +265,7 @@ pub fn library_state(sources: &[FfiLibrarySourceEntry], holds_a_ride: bool) -> F
                     state.failed.push(FfiSourceFailure {
                         kind: source.kind,
                         reason,
+                        last_success_at: source.last_success_at,
                     });
                 }
             }
@@ -455,6 +500,70 @@ pub fn add(
     }
 }
 
+/// Connect the source of `kind` with the account a key it holds belongs to,
+/// as [`add`] does, and make the row's checkpoints that account's. A different
+/// account replaces the first and `add` clears them. A row that named no
+/// account has checkpoints no account can vouch for, so they are cleared too:
+/// that costs listings only, as rides already held are not fetched again. An
+/// account the key does not name leaves a row that names one as it is.
+pub fn connect_account(
+    conn: &Connection,
+    kind: FfiSourceKind,
+    scheme: FfiSourceScheme,
+    account_ref: Option<&str>,
+    now: i64,
+) -> rusqlite::Result<FfiSourceAdd> {
+    let held_blank = get(conn, kind)?.is_some_and(|row| {
+        row.account_ref
+            .as_deref()
+            .is_none_or(|account| account.trim().is_empty())
+    });
+    let added = add(conn, kind, Some(scheme), account_ref, now)?;
+    if held_blank && !matches!(added, FfiSourceAdd::Replaced { .. }) {
+        conn.execute(
+            "UPDATE library_sources SET cursor_json = NULL WHERE kind = ?1",
+            [kind.as_str()],
+        )?;
+    }
+    Ok(added)
+}
+
+/// Whether the connected source of `kind` names no account.
+pub fn names_no_account(conn: &Connection, kind: FfiSourceKind) -> rusqlite::Result<bool> {
+    Ok(get(conn, kind)?.is_some_and(|row| {
+        row.enabled
+            && row
+                .account_ref
+                .as_deref()
+                .is_none_or(|account| account.trim().is_empty())
+    }))
+}
+
+/// Name the account a kept key belongs to on a connected source that names
+/// none, as an upgraded library's row does until another key connects. A row
+/// that names an account, a removed row, a missing row and a key that names no
+/// account are left as they are. Says whether the row was written.
+pub fn name_blank_account(
+    conn: &Connection,
+    kind: FfiSourceKind,
+    account_ref: Option<&str>,
+    now: i64,
+) -> rusqlite::Result<bool> {
+    let account_ref = account_ref.map(str::trim).filter(|a| !a.is_empty());
+    if account_ref.is_none() || !names_no_account(conn, kind)? {
+        return Ok(false);
+    }
+    let scheme = get(conn, kind)?.and_then(|row| row.scheme);
+    connect_account(
+        conn,
+        kind,
+        scheme.unwrap_or(FfiSourceScheme::PersonalKey),
+        account_ref,
+        now,
+    )?;
+    Ok(true)
+}
+
 fn add_in_savepoint(
     conn: &Connection,
     kind: FfiSourceKind,
@@ -489,6 +598,22 @@ fn add_in_savepoint(
              WHERE kind = ?1 AND account_ref = ?2 AND gone_at IS NULL",
             params![kind.as_str(), previous, now],
         )?;
+        // The days the first account served are shown below every connected
+        // source and name none, so each is resolved again now rather than at
+        // its next write.
+        let departing: Vec<String> = if kind == FfiSourceKind::Intervals {
+            let dates = conn
+                .prepare_cached("SELECT date FROM wellness_intervals WHERE departed_at IS NULL")?
+                .query_map([], |row| row.get(0))?
+                .collect::<rusqlite::Result<Vec<String>>>()?;
+            conn.execute(
+                "UPDATE wellness_intervals SET departed_at = ?1 WHERE departed_at IS NULL",
+                [now],
+            )?;
+            dates
+        } else {
+            Vec::new()
+        };
         conn.execute(
             "UPDATE library_sources
              SET scheme = ?2, account_ref = ?3, added_at = ?4, enabled = 1,
@@ -501,6 +626,10 @@ fn add_in_savepoint(
                 incoming,
                 now
             ],
+        )?;
+        crate::persistence::wellness_store::resolve_dates(
+            conn,
+            departing.iter().map(String::as_str),
         )?;
         return Ok(FfiSourceAdd::Replaced {
             previous_account: previous,
@@ -573,27 +702,48 @@ pub struct FfiSourceRemoval {
     pub still_connected: Vec<FfiSourceKind>,
 }
 
-/// What a wipe does to each ride, read from `ride_holders`. A ride returns when
-/// a connected holder of a kind that sends whole rides again holds it, and is
-/// deleted for good otherwise.
+/// What a wipe does to each ride, read from `ride_holders`: kept when recorded
+/// here and a recording with a stored FIT file still names it, since a wipe
+/// rebuilds a ride only from that file, back from intervals.icu, from Garmin or
+/// from the health store while a connected holder of that kind holds it, and
+/// deleted for good otherwise. One fate per ride, in that order, so a recording
+/// is kept whoever else holds it.
 pub fn ride_fates(conn: &Connection) -> rusqlite::Result<FfiRideFates> {
-    let kind = FfiSourceKind::Intervals;
-    debug_assert!(crate::persistence::ride_sources::refills_whole_ride(kind));
+    debug_assert!(crate::persistence::ride_sources::refills_whole_ride(
+        FfiSourceKind::Intervals
+    ));
     conn.query_row(
-        "SELECT
-           (SELECT count(*) FROM activities a WHERE EXISTS (
-               SELECT 1 FROM ride_holders h
-               WHERE h.activity_id = a.id AND h.connected AND h.kind = ?1)),
-           (SELECT count(*) FROM activities a WHERE NOT EXISTS (
-               SELECT 1 FROM ride_holders h
-               WHERE h.activity_id = a.id AND h.connected AND h.kind = ?1)),
+        "WITH fate AS (
+           SELECT
+             EXISTS (SELECT 1 FROM ride_holders h
+                     WHERE h.activity_id = a.id AND h.kind = 'phone')
+             AND EXISTS (SELECT 1 FROM recordings r
+                     WHERE r.engine_activity_id = a.id AND r.fit_path <> '') AS recorded,
+             EXISTS (SELECT 1 FROM ride_holders h
+                     WHERE h.activity_id = a.id AND h.connected AND h.kind = 'intervals') AS icu,
+             EXISTS (SELECT 1 FROM ride_holders h
+                     WHERE h.activity_id = a.id AND h.connected AND h.kind = 'garmin') AS garmin,
+             EXISTS (SELECT 1 FROM ride_holders h
+                     WHERE h.activity_id = a.id AND h.connected
+                       AND h.kind IN ('health_connect', 'apple_health')) AS health
+           FROM activities a)
+         SELECT
+           (SELECT count(*) FROM fate WHERE NOT recorded AND icu),
+           (SELECT count(*) FROM fate WHERE NOT recorded AND NOT icu AND garmin),
+           (SELECT count(*) FROM fate WHERE NOT recorded AND NOT icu AND NOT garmin AND health),
+           (SELECT count(*) FROM fate WHERE recorded),
+           (SELECT count(*) FROM fate
+             WHERE NOT recorded AND NOT icu AND NOT garmin AND NOT health),
            (SELECT count(DISTINCT activity_id) FROM ride_holders WHERE kind = 'files')",
-        [kind],
+        [],
         |row| {
             Ok(FfiRideFates {
                 returning: row.get(0)?,
-                for_good: row.get(1)?,
-                imported: row.get(2)?,
+                from_garmin: row.get(1)?,
+                from_health_store: row.get(2)?,
+                recorded: row.get(3)?,
+                for_good: row.get(4)?,
+                imported: row.get(5)?,
             })
         },
     )
@@ -642,16 +792,74 @@ pub(crate) fn rides_by_holder(conn: &Connection) -> rusqlite::Result<Vec<HeldRid
         .collect())
 }
 
+/// Two connected kinds that ride on the same days and share almost no ride.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[uniffi(name = "FfiSourceOverlap")]
+#[serde(rename_all = "camelCase")]
+pub struct SourceOverlap {
+    /// Days on which both kinds hold a ride.
+    /// Unit: count.
+    pub shared_days: u32,
+    /// Rides intervals.icu holds on those days.
+    /// Unit: count.
+    pub intervals_rides: u32,
+    /// Rides Garmin holds on those days.
+    /// Unit: count.
+    pub garmin_rides: u32,
+    /// Rides both hold, of those days' rides.
+    /// Unit: count.
+    pub shared_rides: u32,
+}
+
+/// Whether the connected intervals.icu and Garmin sources cover the same days
+/// without agreeing on the rides: on the days both hold a ride, fewer than one
+/// in five of the smaller side's rides is held by both. `None` while either is
+/// not connected, while they share no day, or when they agree.
+pub fn unmatched_overlap(conn: &Connection) -> rusqlite::Result<Option<SourceOverlap>> {
+    let overlap = conn.query_row(
+        "WITH held AS (
+           SELECT h.activity_id, i.start_local / 86400 AS day,
+                  max(h.kind = 'intervals') AS icu, max(h.kind = 'garmin') AS garmin
+           FROM ride_holders h
+           JOIN ride_identity i ON i.activity_id = h.activity_id
+           WHERE h.connected AND h.kind IN ('intervals', 'garmin')
+           GROUP BY h.activity_id),
+         shared_day AS (
+           SELECT day FROM held GROUP BY day HAVING max(icu) AND max(garmin))
+         SELECT (SELECT count(*) FROM shared_day),
+                coalesce(sum(icu), 0), coalesce(sum(garmin), 0),
+                coalesce(sum(icu AND garmin), 0)
+         FROM held WHERE day IN (SELECT day FROM shared_day)",
+        [],
+        |row| {
+            Ok(SourceOverlap {
+                shared_days: row.get(0)?,
+                intervals_rides: row.get(1)?,
+                garmin_rides: row.get(2)?,
+                shared_rides: row.get(3)?,
+            })
+        },
+    )?;
+    let smaller = overlap.intervals_rides.min(overlap.garmin_rides);
+    Ok((overlap.shared_days > 0 && overlap.shared_rides * 5 < smaller).then_some(overlap))
+}
+
 /// Remove the source of `kind`: disconnect it, forget the profile values and
-/// dated thresholds it supplied and answer what the library holds after. It
-/// keeps every other row: no ride, day or series is deleted, and the
-/// checkpoints in `cursor_json` stay, so a source added back resumes. Stopping the source's run and forgetting
+/// dated thresholds it supplied and answer what the library holds after, with
+/// the dates whose shown wellness day changed. It keeps every other row: no
+/// ride, day or series is deleted, and the checkpoints in `cursor_json` stay,
+/// so a source added back resumes. Stopping the source's run and forgetting
 /// the credential the engine holds is the caller's, before this writes.
-pub fn remove_source(
+///
+/// The days change when the source was the one wellness came from alone: the
+/// choice is cleared and every day resolves again, which reads every day the
+/// library holds, so a caller on a thread that must not block runs this off it
+/// and announces the days.
+pub fn remove_source_days(
     conn: &Connection,
     kind: FfiSourceKind,
     now: i64,
-) -> rusqlite::Result<FfiSourceRemoval> {
+) -> rusqlite::Result<(FfiSourceRemoval, Vec<String>)> {
     let rides_left_unheld = rides_by_holder(conn)?
         .into_iter()
         .find(|held| held.kind == kind && held.also.is_none())
@@ -659,16 +867,30 @@ pub fn remove_source(
     let removed = remove(conn, kind, now)?;
     crate::persistence::profile::forget_source(conn, kind)?;
     crate::persistence::fitness::sport_settings::forget_source(conn, kind)?;
+    let changed_days = crate::persistence::wellness_order::forget_source(conn, kind)?;
     let still_connected = list(conn)?
         .into_iter()
         .filter(|entry| entry.enabled)
         .map(|entry| entry.kind)
         .collect();
-    Ok(FfiSourceRemoval {
-        removed,
-        rides_left_unheld: if removed { rides_left_unheld } else { 0 },
-        still_connected,
-    })
+    Ok((
+        FfiSourceRemoval {
+            removed,
+            rides_left_unheld: if removed { rides_left_unheld } else { 0 },
+            still_connected,
+        },
+        changed_days,
+    ))
+}
+
+/// [`remove_source_days`] for a caller that has no announcement to make.
+#[cfg(test)]
+pub fn remove_source(
+    conn: &Connection,
+    kind: FfiSourceKind,
+    now: i64,
+) -> rusqlite::Result<FfiSourceRemoval> {
+    remove_source_days(conn, kind, now).map(|(removal, _)| removal)
 }
 
 /// The checkpoint `key` a source keeps in its row, or `None` when it has
@@ -862,6 +1084,9 @@ pub struct FfiWellnessSource {
     /// Whether that source serves the self-report figures (soreness, fatigue,
     /// mood, motivation). False when no source serves wellness.
     pub self_report: bool,
+    /// Whether any stored day holds a served ctl or atl, whatever the state of
+    /// the source that served it. The fitness chart draws from these days.
+    pub fitness_held: bool,
 }
 
 /// The kinds with a wellness writer and whether each serves self-report, in
@@ -889,6 +1114,15 @@ fn newest_held_day(conn: &Connection, kind: FfiSourceKind) -> rusqlite::Result<O
             |row| row.get(0),
         )
     }
+}
+
+/// Whether any stored day holds a served ctl or atl.
+fn fitness_held(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM wellness_intervals WHERE ctl IS NOT NULL OR atl IS NOT NULL)",
+        [],
+        |row| row.get(0),
+    )
 }
 
 /// The one owner of which kinds serve wellness, in the order they win when
@@ -922,6 +1156,7 @@ pub fn wellness_source(conn: &Connection) -> rusqlite::Result<FfiWellnessSource>
         available: kind.is_some(),
         kind,
         self_report: intervals_enabled || intervals_held,
+        fitness_held: fitness_held(conn)?,
     })
 }
 

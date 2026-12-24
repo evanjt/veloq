@@ -1,0 +1,28 @@
+# Restore a sealed backup with its activities, part 1 of 3: start with files only.
+# A fresh install, entered through Start without an account, so the library is
+# the athlete's own and not the demo's, which makes a new recovery key on every
+# launch. The driver, scripts/restore-backup-run.sh, shares the rides in once
+# this has finished.
+# Companion flows: restore-backup-seal.yaml, restore-backup-restore.yaml.
+
+appId: ${APP_ID}
+tags:
+  - tier5
+  - pack-settings
+---
+- launchApp:
+    clearState: true
+    stopApp: true
+
+- extendedWaitUntil:
+    visible:
+      id: "login-start-without-account-button"
+    timeout: 60000
+
+- tapOn:
+    id: "login-start-without-account-button"
+
+- extendedWaitUntil:
+    visible:
+      id: "import-collection-screen"
+    timeout: 30000

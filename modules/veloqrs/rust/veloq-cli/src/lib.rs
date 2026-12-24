@@ -9,6 +9,8 @@
 //! when the phone leaves the front the command says so on one line and carries
 //! on when it comes back.
 
+#![forbid(unsafe_code)]
+
 pub mod agent;
 pub mod args;
 pub mod commands;

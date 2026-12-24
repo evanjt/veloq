@@ -8,15 +8,18 @@
  */
 
 import React from 'react';
-import { Alert, Platform, StyleSheet, type AlertButton } from 'react-native';
+import { Alert, Keyboard, Platform, StyleSheet, type AlertButton } from 'react-native';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import {
+  FfiCallKind,
   FfiProviderAction,
   FfiProviderState,
   FfiPullTrigger,
+  FfiDataKind,
   FfiSourceKind,
   FfiSourceScheme,
   FfiSyncErrorReason,
+  FfiUpdateTiming,
   settings,
   sync,
   type FfiProvider,
@@ -30,12 +33,22 @@ import { useAuthStore } from '@/shared/app/AuthStore';
 import { registerHealthPullers } from '@/shared/native/pullSources';
 import { takeLoginEntrySection } from '@/shared/app/loginEntrySection';
 import * as health from '@/features/health';
-import { colors } from '@/theme';
+import { colors, layout } from '@/theme';
 import { useUploadPermissionStore } from '@/features/recording/light';
 import { formatClockOrDate } from '@/shared/format/format';
 import { accountScreen, provider, removal, removedProvider } from '../__shared__/accountScreen';
 
-jest.mock('veloqrs', () => require('../__shared__/veloqrsStub'));
+const mockValidate = jest.fn();
+const mockReleasePush = jest.fn(async (..._args: unknown[]) => {});
+jest.mock('@/shared/app/AuthStore', () => ({
+  ...jest.requireActual('@/shared/app/AuthStore'),
+  releasePushRegistration: (...args: unknown[]) => mockReleasePush(...args),
+}));
+jest.mock('veloqrs', () =>
+  require('../__shared__/veloqrsStub').withOverrides({
+    validateCredentials: (...args: unknown[]) => mockValidate(...args),
+  })
+);
 const mockRequestAccess = jest.fn(async () => true);
 const mockOffered = { value: false };
 const mockInstalled = { value: true };
@@ -57,6 +70,11 @@ jest.mock('@/features/settings/hooks/useGarminOffer', () => ({
 const mockStartOAuth = jest.fn(async () => undefined);
 jest.mock('@/features/auth', () => ({
   useOAuthLogin: () => ({ handleOAuthLogin: mockStartOAuth, isLoading: false }),
+  ApiKeyLoginForm: jest.requireActual('@/features/auth/components/ApiKeyLoginForm').ApiKeyLoginForm,
+  replaceApiKey: (key: string) =>
+    jest.requireActual('@/features/auth/lib/replaceApiKey').replaceApiKey(key),
+  busyTime: (ms: number) => String(ms),
+  INTERVALS_URLS: { developerSettings: 'https://intervals.example/settings' },
   switchToApiKeySignIn: (deps: unknown) =>
     jest.requireActual('@/features/auth/lib/signOut').switchToApiKeySignIn(deps),
 }));
@@ -120,10 +138,13 @@ function garmin(more: Partial<FfiProvider> = {}): FfiProvider {
 
 let library: FfiProvider[];
 let removed: FfiRemovedProvider[];
-const removeSource = jest.fn(async (kind: FfiSourceKind) => {
-  library = library.filter((held) => held.kind !== kind);
-  removed = [...removed, removedProvider(kind)];
-});
+const removeSource = jest.fn(
+  async (kind: FfiSourceKind, _options?: { endRemoteAccess?: boolean }) => {
+    library = library.filter((held) => held.kind !== kind);
+    removed = [...removed, removedProvider(kind)];
+    return { remoteAccessEnded: true };
+  }
+);
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -148,6 +169,11 @@ beforeEach(() => {
     removeSource,
   });
 });
+
+/** The colour the row's leading icon is drawn in. */
+function iconColour(row: ReturnType<typeof screen.getByTestId>): string {
+  return within(row).UNSAFE_getByProps({ testID: 'row-leading' }).props.color;
+}
 
 function confirmLastDialog(): void {
   const buttons: AlertButton[] = alertSpy.mock.calls.at(-1)?.[2] ?? [];
@@ -242,12 +268,87 @@ it('shows the time a paused source resumes', () => {
   );
 });
 
+it('draws a warning on a row that waits on the athlete, with what to do in place of its time', () => {
+  library = [
+    intervals({ lastReadAt: 1_700_000_500 }),
+    garmin({ state: FfiProviderState.KeyNeeded.new(), actions: OWED, lastReadAt: 1_700_000_500 }),
+    provider(FfiSourceKind.HealthConnect, {
+      state: FfiProviderState.AccessNeeded.new(),
+      actions: OWED,
+      lastReadAt: 1_700_000_500,
+    }),
+  ];
+  render(<SourcesList />);
+
+  const garminRow = screen.getByTestId('source-row-garmin');
+  expect(garminRow).toHaveTextContent('sources.keyNeededLine:{"state":"garmin.keyNeeded"}', {
+    exact: false,
+  });
+  expect(garminRow).not.toHaveTextContent('sources.stateLastAnswered', { exact: false });
+  expect(iconColour(garminRow)).toBe(colors.warningText);
+
+  const healthRow = screen.getByTestId('source-row-healthConnect');
+  expect(healthRow).toHaveTextContent('sources.accessNeededLine:{"state":"sources.needsAccess"}', {
+    exact: false,
+  });
+  expect(healthRow).not.toHaveTextContent('sources.stateLastAnswered', { exact: false });
+  expect(iconColour(healthRow)).toBe(colors.warningText);
+});
+
+it('draws a connected row and a paused row without a warning, and keeps the time of each', () => {
+  library = [
+    intervals({ lastReadAt: 1_700_000_500 }),
+    garmin({
+      state: FfiProviderState.Paused.new({ resumesAtMs: 1_700_003_600_000 }),
+      lastReadAt: 1_700_000_500,
+    }),
+  ];
+  render(<SourcesList />);
+
+  const intervalsRow = screen.getByTestId('source-row-intervals');
+  expect(intervalsRow).toHaveTextContent('sources.stateLastAnswered', { exact: false });
+  expect(iconColour(intervalsRow)).not.toBe(colors.warningText);
+  const garminRow = screen.getByTestId('source-row-garmin');
+  expect(garminRow).toHaveTextContent('sources.stateLastAnswered', { exact: false });
+  expect(iconColour(garminRow)).not.toBe(colors.warningText);
+});
+
+it('names each account on its row once a second kind has joined', () => {
+  library = [
+    intervals({ account: 'i100001', lastReadAt: 1_700_000_500 }),
+    garmin({ account: 'garmin:55', lastReadAt: 1_700_000_500 }),
+  ];
+  render(<SourcesList />);
+
+  expect(screen.getByTestId('source-row-intervals')).toHaveTextContent('sources.accountLine', {
+    exact: false,
+  });
+  expect(screen.getByTestId('source-row-intervals')).toHaveTextContent('i100001', {
+    exact: false,
+  });
+  expect(screen.getByTestId('source-row-garmin')).toHaveTextContent('garmin:55', {
+    exact: false,
+  });
+});
+
+it('names no account on a row whose provider reads none', () => {
+  library = [intervals({ lastReadAt: 1_700_000_500 })];
+  render(<SourcesList />);
+
+  expect(screen.getByTestId('source-row-intervals')).not.toHaveTextContent('sources.accountLine', {
+    exact: false,
+  });
+});
+
 it('lists a removed source with no error line and nothing to remove', () => {
   library = [library[0]!];
   removed = [removedProvider(FfiSourceKind.Garmin, { lastReadAt: 1_700_000_500 })];
   render(<Sources />);
 
   expect(screen.getByTestId('source-state-garmin')).toHaveTextContent('sources.removed');
+  expect(screen.getByTestId('source-row-garmin')).toHaveTextContent('sources.removedKeeps', {
+    exact: false,
+  });
   expect(screen.getByTestId('source-success-garmin')).toBeTruthy();
   expect(screen.queryByTestId('source-error-garmin')).toBeNull();
   expect(screen.queryByTestId('source-remove-garmin')).toBeNull();
@@ -289,31 +390,203 @@ describe('using an API key from an intervals.icu source', () => {
     ];
   });
 
-  it('ends an OAuth session through the API key switch and opens the key form', async () => {
-    useAuthStore.setState({ authMethod: 'oauth' });
-    render(<Sources />);
+  describe('the API key sheet, over a live session', () => {
+    const setCredentials = jest.fn(async () => {});
 
-    await act(async () => {
-      fireEvent.press(screen.getByTestId('source-use-key-intervals'));
+    beforeEach(() => {
+      useAuthStore.setState({ authMethod: 'oauth', accessToken: 'invented-token', setCredentials });
+      mockValidate.mockResolvedValue({ kind: FfiCallKind.Ok, id: 'i4242', status: 200 });
     });
 
-    await waitFor(() => expect(clearCredentials).toHaveBeenCalledTimes(1));
-    expect(exitFilesMode).not.toHaveBeenCalled();
-    expect(takeLoginEntrySection()).toBe('apiKey');
-    expect(removeSource).not.toHaveBeenCalled();
+    async function openSheet() {
+      render(<Sources />);
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('source-use-key-intervals'));
+      });
+    }
+
+    async function submit(key: string) {
+      fireEvent.changeText(screen.getByTestId('login-apikey-input'), key);
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('login-apikey-button'));
+      });
+    }
+
+    it('opens the key form without asking to sign out or touching the session', async () => {
+      await openSheet();
+
+      expect(screen.getByTestId('login-apikey-input')).toBeTruthy();
+      expect(alertSpy).not.toHaveBeenCalled();
+      expect(clearCredentials).not.toHaveBeenCalled();
+      expect(takeLoginEntrySection()).toBeNull();
+      expect(useAuthStore.getState()).toMatchObject({ isAuthenticated: true, authMethod: 'oauth' });
+    });
+
+    it('lifts the sheet by the keyboard height, and drops it when the keyboard goes', async () => {
+      const listeners = new Map<string, ((event: unknown) => void)[]>();
+      const addListener = jest.spyOn(Keyboard, 'addListener').mockImplementation(((
+        name: string,
+        listener: (event: unknown) => void
+      ) => {
+        listeners.set(name, [...(listeners.get(name) ?? []), listener]);
+        return { remove: () => {} };
+      }) as never);
+      const emit = (name: string, event: unknown) =>
+        act(() => (listeners.get(name) ?? []).forEach((listener) => listener(event)));
+      await openSheet();
+      const inset = () =>
+        StyleSheet.flatten(screen.getByTestId('api-key-sheet-lift').props.style).paddingBottom ?? 0;
+      expect(inset()).toBe(0);
+
+      emit('keyboardDidShow', { endCoordinates: { height: 300, screenY: 500 } });
+      expect(inset()).toBeGreaterThanOrEqual(300);
+
+      emit('keyboardDidHide', {});
+      expect(inset()).toBe(0);
+      addListener.mockRestore();
+    });
+
+    it('leaves the session as it was when the athlete cancels', async () => {
+      await openSheet();
+      fireEvent.press(screen.getByTestId('api-key-sheet-cancel'));
+
+      expect(screen.queryByTestId('login-apikey-input')).toBeNull();
+      expect(mockValidate).not.toHaveBeenCalled();
+      expect(setCredentials).not.toHaveBeenCalled();
+      expect(clearCredentials).not.toHaveBeenCalled();
+    });
+
+    it('changes nothing when intervals.icu refuses the key', async () => {
+      mockValidate.mockResolvedValue({ kind: FfiCallKind.Unauthorized, id: null, status: 401 });
+      await openSheet();
+      await submit('invented-bad-key');
+
+      expect(mockValidate).toHaveBeenCalledWith('api_key', 'invented-bad-key');
+      expect(screen.getByTestId('login-apikey-error')).toBeTruthy();
+      expect(setCredentials).not.toHaveBeenCalled();
+      expect(clearCredentials).not.toHaveBeenCalled();
+      expect(takeLoginEntrySection()).toBeNull();
+      expect(useAuthStore.getState()).toMatchObject({
+        isAuthenticated: true,
+        authMethod: 'oauth',
+        accessToken: 'invented-token',
+      });
+    });
+
+    it('changes nothing when the check cannot reach intervals.icu', async () => {
+      mockValidate.mockResolvedValue({ kind: FfiCallKind.Http, id: null, status: 503 });
+      await openSheet();
+      await submit('invented-key');
+
+      expect(screen.getByTestId('login-apikey-error')).toBeTruthy();
+      expect(setCredentials).not.toHaveBeenCalled();
+      expect(useAuthStore.getState().accessToken).toBe('invented-token');
+    });
+
+    it('refuses a key that belongs to another athlete', async () => {
+      mockValidate.mockResolvedValue({ kind: FfiCallKind.Ok, id: 'i9999', status: 200 });
+      await openSheet();
+      await submit('invented-key');
+
+      expect(screen.getByTestId('login-apikey-error')).toBeTruthy();
+      expect(setCredentials).not.toHaveBeenCalled();
+    });
+
+    it('replaces the token with the accepted key and signs in with no sign-out step', async () => {
+      await openSheet();
+      await submit('  invented-good-key ');
+
+      await waitFor(() =>
+        expect(setCredentials).toHaveBeenCalledWith('invented-good-key', 'i4242')
+      );
+      expect(clearCredentials).not.toHaveBeenCalled();
+      expect(exitFilesMode).not.toHaveBeenCalled();
+      expect(takeLoginEntrySection()).toBeNull();
+      await waitFor(() => expect(screen.queryByTestId('login-apikey-input')).toBeNull());
+    });
+
+    it('releases the push registration while the sign-in can still prove it, before the swap', async () => {
+      const order: string[] = [];
+      mockReleasePush.mockImplementationOnce(async () => {
+        order.push(`release:${useAuthStore.getState().authMethod}`);
+      });
+      setCredentials.mockImplementationOnce(async () => {
+        order.push('swap');
+      });
+      await openSheet();
+      await submit('invented-good-key');
+
+      await waitFor(() => expect(setCredentials).toHaveBeenCalled());
+      expect(mockReleasePush).toHaveBeenCalledWith({ credentialEnds: true });
+      expect(order).toEqual(['release:oauth', 'swap']);
+    });
+
+    it('releases nothing when the key is refused', async () => {
+      mockValidate.mockResolvedValue({ kind: FfiCallKind.Unauthorized, id: null, status: 401 });
+      await openSheet();
+      await submit('invented-bad-key');
+
+      expect(mockReleasePush).not.toHaveBeenCalled();
+    });
+
+    it('opens from the add sheet the same way', async () => {
+      library = [library[1]!];
+      render(<AddSourceSheet />);
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('source-add-intervals-key'));
+      });
+
+      expect(screen.getByTestId('login-apikey-input')).toBeTruthy();
+      expect(alertSpy).not.toHaveBeenCalled();
+    });
   });
 
-  it('keeps the files exit for a Garmin session, whose sign-out would disconnect Garmin', async () => {
-    useAuthStore.setState({ authMethod: 'garmin' });
-    render(<Sources />);
+  describe('the API key sheet, over a Garmin session', () => {
+    const setCredentials = jest.fn(async () => {});
 
-    await act(async () => {
-      fireEvent.press(screen.getByTestId('source-use-key-intervals'));
+    beforeEach(() => {
+      setCredentials.mockClear();
+      useAuthStore.setState({
+        authMethod: 'garmin',
+        athleteId: 'garmin:invented-account',
+        setCredentials,
+      });
+      mockValidate.mockResolvedValue({ kind: FfiCallKind.Ok, id: 'i4242', status: 200 });
     });
 
-    await waitFor(() => expect(exitFilesMode).toHaveBeenCalledTimes(1));
-    expect(clearCredentials).not.toHaveBeenCalled();
-    expect(takeLoginEntrySection()).toBe('apiKey');
+    async function openAndSubmit(key: string) {
+      render(<Sources />);
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('source-use-key-intervals'));
+      });
+      expect(exitFilesMode).not.toHaveBeenCalled();
+      expect(alertSpy).not.toHaveBeenCalled();
+      fireEvent.changeText(screen.getByTestId('login-apikey-input'), key);
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('login-apikey-button'));
+      });
+    }
+
+    it('leaves the session signed in when the key is refused', async () => {
+      mockValidate.mockResolvedValue({ kind: FfiCallKind.Unauthorized, id: null, status: 401 });
+      await openAndSubmit('invented-bad-key');
+
+      expect(screen.getByTestId('login-apikey-error')).toBeTruthy();
+      expect(setCredentials).not.toHaveBeenCalled();
+      expect(exitFilesMode).not.toHaveBeenCalled();
+      expect(clearCredentials).not.toHaveBeenCalled();
+      expect(takeLoginEntrySection()).toBeNull();
+    });
+
+    it('adds the accepted key without a sign-out, whatever the garmin id was', async () => {
+      await openAndSubmit('invented-good-key');
+
+      await waitFor(() =>
+        expect(setCredentials).toHaveBeenCalledWith('invented-good-key', 'i4242')
+      );
+      expect(exitFilesMode).not.toHaveBeenCalled();
+      expect(clearCredentials).not.toHaveBeenCalled();
+    });
   });
 });
 
@@ -361,6 +634,41 @@ it('says before removing a source which of its rides the others hold and what is
 });
 
 /**
+ * Scenario: intervals.icu is removed from a library that also holds Garmin, with
+ * planned workouts stored from today on and recordings waiting to upload.
+ *
+ * Expected behaviour: the confirm names what stops, how many planned workouts
+ * are hidden and how many recordings are refused. A source that stops nothing
+ * draws none of the three.
+ */
+it('says before removing a source what stops, what is hidden and what is refused', () => {
+  const { Calendar, Search, WriteBack, RemotePush, LocalNotify } = FfiDataKind;
+  library = [
+    intervals({
+      removal: removal([[FfiSourceKind.Garmin, 4]], 0, false, {
+        stops: [Calendar, Search, WriteBack, RemotePush, LocalNotify],
+        hiddenPlanned: 6,
+        waitingUploads: 2,
+      }),
+    }),
+    garmin({ state: FfiProviderState.KeyNeeded.new() }),
+  ];
+  render(<Sources />);
+
+  fireEvent.press(screen.getByTestId('source-remove-intervals'));
+  expect(alertSpy.mock.calls[0]![1]?.split('\n').filter(Boolean)).toEqual([
+    'sources.removeMessage',
+    '• sources.removeStops:{"things":"sources.stops.calendar, sources.stops.search, sources.stops.writeBack, sources.stops.remotePush"}',
+    '• sources.removeHiddenPlanned:{"count":6}',
+    '• sources.removeWaitingUploads:{"count":2}',
+    '• sources.removeShared:{"count":4,"name":"sources.kind.garmin"}',
+  ]);
+
+  fireEvent.press(screen.getByTestId('source-remove-garmin'));
+  expect(alertSpy.mock.calls[1]![1]).toBe('sources.removeMessage\n\ngarmin.removeKey');
+});
+
+/**
  * Scenario: the provider screen of a source holding 340 rides another source
  * also holds and 12 that only it holds.
  *
@@ -391,6 +699,53 @@ it('draws removal as a text row with the counts of what it keeps and deletes', (
   expect(within(counts).getByText('• sources.removeProfile')).toBeTruthy();
 });
 
+/**
+ * Scenario: the page of an intervals.icu source signed in by OAuth, which pushes
+ * its changes, and the page of a Garmin source the engine pulls.
+ *
+ * Expected behaviour: each page names the data its source brings and when the
+ * source updates the library.
+ */
+vaultIt('names what a source brings and when it updates on its own page', () => {
+  library = [
+    intervals({
+      scheme: FfiSourceScheme.Oauth,
+      brings: [
+        FfiDataKind.Activities,
+        FfiDataKind.Wellness,
+        FfiDataKind.Calendar,
+        FfiDataKind.RemotePush,
+      ],
+      updates: FfiUpdateTiming.Push,
+    }),
+    garmin({
+      brings: [FfiDataKind.Activities, FfiDataKind.Wellness],
+      updates: FfiUpdateTiming.Pull,
+    }),
+  ];
+  render(<Sources />);
+
+  const intervalsPage = screen.getByTestId('source-detail-intervals');
+  expect(
+    within(intervalsPage).getByText(
+      'sources.whatItBrings:{"things":"sources.brings.activities, sources.brings.wellness, sources.brings.calendar"}'
+    )
+  ).toBeTruthy();
+  expect(
+    within(intervalsPage).getByText('sources.updates:{"when":"sources.updateWhen.push"}')
+  ).toBeTruthy();
+
+  const garminPage = screen.getByTestId('source-detail-garmin');
+  expect(
+    within(garminPage).getByText(
+      'sources.whatItBrings:{"things":"sources.brings.activities, sources.brings.wellness"}'
+    )
+  ).toBeTruthy();
+  expect(
+    within(garminPage).getByText('sources.updates:{"when":"sources.updateWhen.pull"}')
+  ).toBeTruthy();
+});
+
 it('asks once, then removes Garmin and leaves intervals.icu listed with the session alive', async () => {
   render(<Sources />);
 
@@ -402,7 +757,7 @@ it('asks once, then removes Garmin and leaves intervals.icu listed with the sess
     confirmLastDialog();
   });
 
-  expect(removeSource).toHaveBeenCalledWith(FfiSourceKind.Garmin);
+  expect(removeSource).toHaveBeenCalledWith(FfiSourceKind.Garmin, { endRemoteAccess: false });
   expect(screen.getByTestId('source-row-intervals')).toBeTruthy();
   expect(screen.getByTestId('source-state-garmin')).toHaveTextContent('sources.removed');
   // The list reads again when its screen comes back into view.
@@ -413,6 +768,19 @@ it('asks once, then removes Garmin and leaves intervals.icu listed with the sess
   expect(mockNavigate).toHaveBeenCalledWith('/sheets/add-source');
   expect(mockNavigate).not.toHaveBeenCalledWith('/garmin-connector');
   expect(useAuthStore.getState().isAuthenticated).toBe(true);
+});
+
+vaultIt('opens the add-a-source sheet for a removed intervals.icu source, not its screen', () => {
+  library = [library[1]!];
+  removed = [removedProvider(FfiSourceKind.Intervals, { scheme: FfiSourceScheme.ApiKey })];
+  render(<SourcesList />);
+
+  fireEvent.press(screen.getByTestId('source-row-intervals'));
+  expect(mockNavigate).toHaveBeenCalledWith('/sheets/add-source');
+  expect(mockNavigate).not.toHaveBeenCalledWith({
+    pathname: '/source/[kind]',
+    params: { kind: 'intervals' },
+  });
 });
 
 it('opens the add-a-source sheet from its one add row', () => {
@@ -434,12 +802,52 @@ describe('the Garmin line on the Sources list', () => {
     render(<SourcesList />);
 
     expect(screen.getByTestId('sources-link-intervals')).toBeTruthy();
+    expect(
+      StyleSheet.flatten(screen.getByTestId('sources-link-intervals-frame').props.style)
+        .marginHorizontal
+    ).toBe(layout.screenPadding);
   });
 
   it('draws no line when the offer is not the link', () => {
     render(<SourcesList />);
 
     expect(screen.queryByTestId('sources-link-intervals')).toBeNull();
+  });
+});
+
+describe('the overlap line on the Sources list', () => {
+  const overlap = { sharedDays: 6, intervalsRides: 6, garminRides: 6, sharedRides: 0 };
+  const withOverlap = (found: typeof overlap | undefined) =>
+    jest.mocked(settings.getAccountScreenData).mockImplementation((offers) => ({
+      ...accountScreen(offers, library, removed),
+      ...(found === undefined ? {} : { overlap: found }),
+    }));
+
+  it('names both accounts and the way to remove a source when the engine reports an overlap', () => {
+    library = [intervals({ account: 'i4242' }), garmin({ account: 'garmin-7' })];
+    withOverlap(overlap);
+    render(<SourcesList />);
+
+    const line = screen.getByTestId('sources-overlap');
+    expect(line).toBeTruthy();
+    expect(screen.getByText(/"first":"i4242"/)).toBeTruthy();
+    expect(screen.getByText(/"second":"garmin-7"/)).toBeTruthy();
+    expect(screen.getByText(/sources\.overlapBody/)).toBeTruthy();
+  });
+
+  it('names the kinds when an account is not known', () => {
+    library = [intervals(), garmin()];
+    withOverlap(overlap);
+    render(<SourcesList />);
+
+    expect(screen.getByText(/"first":"sources\.kind\.intervals"/)).toBeTruthy();
+  });
+
+  it('draws no line when the engine reports none', () => {
+    withOverlap(undefined);
+    render(<SourcesList />);
+
+    expect(screen.queryByTestId('sources-overlap')).toBeNull();
   });
 });
 
@@ -460,9 +868,64 @@ describe('the add-a-source sheet', () => {
     for (const id of ['intervals', 'files'] as const) {
       const row = screen.getByTestId(`source-add-${id}`);
       expect(within(row).getByText(`sources.kind.${id}`)).toBeTruthy();
-      expect(within(row).getByText(`sources.addDetail.${id}`)).toBeTruthy();
+      expect(within(row).getByText(new RegExp(`sources\\.addDetail\\.${id}`))).toBeTruthy();
     }
     expect(screen.queryByText(/^sources\.add:/)).toBeNull();
+  });
+
+  it('names the calendar and push an addable source brings, and nothing it does not', () => {
+    library = [library[1]!];
+    const withAdds = (adds: FfiDataKind[]) =>
+      jest.mocked(settings.getAccountScreenData).mockImplementation((offers) => {
+        const data = accountScreen(offers, library, removed);
+        const set = data.compare.now;
+        return {
+          ...data,
+          compare: {
+            now: set,
+            adding: data.addable.map(({ kind }) => ({
+              kind,
+              set,
+              adds: kind === FfiSourceKind.Intervals ? adds : [],
+            })),
+          },
+        };
+      });
+
+    withAdds([FfiDataKind.Calendar, FfiDataKind.RemotePush]);
+    const first = render(<AddSourceSheet />);
+    const row = screen.getByTestId('source-add-intervals');
+    expect(within(row).getByText(/sources\.addBrings\.calendar/)).toBeTruthy();
+    expect(within(row).getByText(/sources\.addBrings\.push/)).toBeTruthy();
+    first.unmount();
+
+    withAdds([]);
+    render(<AddSourceSheet />);
+    const bare = screen.getByTestId('source-add-intervals');
+    expect(within(bare).queryByText(/sources\.addBrings/)).toBeNull();
+  });
+
+  it('says what intervals.icu replaces when another source is connected', () => {
+    library = [library[1]!];
+    render(<AddSourceSheet />);
+    expect(
+      within(screen.getByTestId('source-add-intervals')).getByText(/sources\.addEffect\.intervals/)
+    ).toBeTruthy();
+  });
+
+  it('draws every line of an add row, so the replace line is never cut off', () => {
+    library = [library[1]!];
+    render(<AddSourceSheet />);
+    const text = within(screen.getByTestId('source-add-intervals')).getByText(
+      /sources\.addEffect\.intervals/
+    );
+    expect(text.props.numberOfLines).toBeUndefined();
+  });
+
+  it('says no effect when nothing is connected yet', () => {
+    library = [];
+    render(<AddSourceSheet />);
+    expect(screen.queryByText(/sources\.addEffect/)).toBeNull();
   });
 
   it('lists Garmin only in a demo', () => {
@@ -492,6 +955,33 @@ describe('the add-a-source sheet', () => {
     fireEvent.press(screen.getByTestId('source-add-files'));
     expect(mockGoBack).toHaveBeenCalledTimes(1);
     expect(mockNavigate).toHaveBeenCalledWith('/import-collection');
+  });
+
+  vaultIt('offers a sign-in and an API key to a removed intervals.icu source', async () => {
+    const exitFilesMode = jest.fn(async () => {});
+    library = [library[1]!];
+    removed = [removedProvider(FfiSourceKind.Intervals, { scheme: FfiSourceScheme.Oauth })];
+    useAuthStore.setState({ authMethod: 'garmin', exitFilesMode });
+    render(<AddSourceSheet />);
+
+    fireEvent.press(screen.getByTestId('source-add-intervals'));
+    expect(mockStartOAuth).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('source-add-intervals-key'));
+    });
+    expect(screen.getByTestId('login-apikey-input')).toBeTruthy();
+    expect(exitFilesMode).not.toHaveBeenCalled();
+    expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  vaultIt('lists the API key choice first for a removed intervals.icu key source', () => {
+    library = [library[1]!];
+    removed = [removedProvider(FfiSourceKind.Intervals, { scheme: FfiSourceScheme.ApiKey })];
+    render(<AddSourceSheet />);
+
+    const order = screen.getAllByTestId(/^source-add-intervals/).map((row) => row.props.testID);
+    expect(order).toEqual(['source-add-intervals-key', 'source-add-intervals']);
   });
 
   it('closes once the source it was asked for is connected', () => {
@@ -620,6 +1110,7 @@ jest.mock('@/features/health', () => ({
   pullHealthConnect: jest.fn(),
   requestHealthConnectAccess: () => mockRequestAccess(),
   healthConnectInstalled: () => mockIsInstalled(),
+  healthConnectHistoryHeld: async () => null,
   enableAppleWellness: () => mockEnableWellness(),
   disableAppleWellness: () => mockDisableWellness(),
   isAppleWellnessOn: () => mockWellnessOn(),
@@ -779,6 +1270,10 @@ describe('a restored health source that has no access on this phone', () => {
     });
     expect(settings.addLibrarySource).not.toHaveBeenCalled();
     expect(screen.getByTestId('source-allow-healthConnect')).toBeTruthy();
+    expect(screen.getByTestId('sources-error')).toHaveTextContent('sources.accessRefused');
+    expect(
+      StyleSheet.flatten(screen.getByTestId('sources-error-frame').props.style).marginHorizontal
+    ).toBe(layout.screenPadding);
   });
 
   it('asks for a permission withdrawn since the last read on tap', async () => {
@@ -930,4 +1425,47 @@ describe('the backup notice before a health permission request', () => {
     expect(alertSpy).toHaveBeenCalledTimes(1);
     expect(mockConnect).not.toHaveBeenCalled();
   });
+});
+
+it('asks to end intervals.icu access for an OAuth source and warns that other phones lose it', async () => {
+  library = [intervals({ scheme: FfiSourceScheme.Oauth })];
+  render(<Sources />);
+
+  fireEvent.press(screen.getByTestId('source-remove-intervals'));
+  const message = alertSpy.mock.calls[0]![1];
+  expect(message?.split('\n').filter(Boolean)).toContain('sources.removeEndsAccess');
+
+  await act(async () => {
+    confirmLastDialog();
+  });
+  expect(removeSource).toHaveBeenCalledWith(FfiSourceKind.Intervals, { endRemoteAccess: true });
+});
+
+it('keeps the present confirm and sends nothing for an API key intervals.icu source', async () => {
+  library = [intervals({ scheme: FfiSourceScheme.ApiKey })];
+  render(<Sources />);
+
+  fireEvent.press(screen.getByTestId('source-remove-intervals'));
+  expect(alertSpy.mock.calls[0]![1]).toBe('sources.removeMessage');
+
+  await act(async () => {
+    confirmLastDialog();
+  });
+  expect(removeSource).toHaveBeenCalledWith(FfiSourceKind.Intervals, { endRemoteAccess: false });
+});
+
+it('shows a notice when the removal could not end the access at intervals.icu', async () => {
+  library = [intervals({ scheme: FfiSourceScheme.Oauth })];
+  removeSource.mockImplementationOnce(async (kind) => {
+    library = library.filter((held) => held.kind !== kind);
+    removed = [...removed, removedProvider(kind)];
+    return { remoteAccessEnded: false };
+  });
+  render(<Sources />);
+
+  fireEvent.press(screen.getByTestId('source-remove-intervals'));
+  await act(async () => {
+    confirmLastDialog();
+  });
+  expect(screen.getByText('sources.removeAccessNotEnded')).toBeTruthy();
 });

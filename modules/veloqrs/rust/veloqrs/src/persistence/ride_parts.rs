@@ -13,7 +13,7 @@ use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 
 use super::derivation;
 use super::origin::{ActivityOrigin, origin_of as key_origin_of};
-use super::source_kind::Origin;
+use super::source_kind::{Origin, SourceKind};
 
 /// One part of a ride a source gives as a whole.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -32,11 +32,15 @@ pub enum Part {
     ServerFigures,
     /// The exercise sets.
     Strength,
+    /// What a ride's own file says of it: its name, notes, device and the
+    /// totals measured from it. Stamped when a join gives it; a ride no join
+    /// gave it holds it from the source of its track or series.
+    Body,
 }
 
 impl Part {
     /// Every part, in declaration order.
-    pub const ALL: [Part; 7] = [
+    pub const ALL: [Part; 8] = [
         Part::Track,
         Part::Series,
         Part::Laps,
@@ -44,6 +48,7 @@ impl Part {
         Part::Zones,
         Part::ServerFigures,
         Part::Strength,
+        Part::Body,
     ];
 
     /// The word the table stores.
@@ -57,6 +62,7 @@ impl Part {
             Part::Zones => "zones",
             Part::ServerFigures => "server_figures",
             Part::Strength => "strength",
+            Part::Body => "body",
         }
     }
 
@@ -202,6 +208,25 @@ pub fn origins_of(conn: &Connection, id: &str) -> SqlResult<Vec<Stamped>> {
         .collect::<SqlResult<Vec<_>>>()?;
     held.sort_by_key(|stamped| stamped.part);
     Ok(held)
+}
+
+/// Each part of the ride `id` a source gave, with that source, in [`Part`]
+/// order. A part Veloq worked out, a part the ride holds from no one and the
+/// server's body are left out, so a source that supplied nothing is named for
+/// nothing.
+///
+/// # Errors
+///
+/// Fails when the table cannot be read.
+pub fn supplied_by(conn: &Connection, id: &str) -> SqlResult<Vec<(Part, SourceKind)>> {
+    Ok(origins_of(conn, id)?
+        .into_iter()
+        .filter(|stamped| stamped.part != Part::ServerFigures)
+        .filter_map(|stamped| match stamped.origin {
+            Origin::Source(kind) => Some((stamped.part, kind)),
+            Origin::Veloq => None,
+        })
+        .collect())
 }
 
 /// The SQL condition true for a `ride_parts` row owed a re-derivation: written

@@ -480,13 +480,13 @@ function StrengthPane({
             }}
             columns={exerciseColumns}
             rows={exerciseSorted}
-            rowKey={(row) => String(row.category)}
-            href={(row) => write({ screen: 'exercise', id: String(row.category), query: [] })}
+            rowKey={(row) => row.id}
+            href={(row) => write({ screen: 'exercise', id: row.id, query: [] })}
             selectable
             bulkActions={[
               compareAction<ExerciseRow>(t, {
                 max: MAX_EXERCISES,
-                href: (chosen) => exerciseCompareHref(chosen.map((row) => String(row.category))),
+                href: (chosen) => exerciseCompareHref(chosen.map((row) => row.id)),
               }),
             ]}
             {...sorted('strength-exercises', exerciseOrder, EXERCISE_ORDER, [

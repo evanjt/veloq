@@ -2,11 +2,11 @@
 
 use super::queue::{
     abort_notify, download_abort_requested, download_cancelled, increment_run_download_progress,
-    run_priority, track_lane, wait_out_interactive_runs,
+    run_priority, track_dispatch, wait_out_interactive_runs,
 };
 use crate::elapsed_ms;
 use crate::net::LiveSource;
-use crate::net::governor::Lane;
+use crate::net::governor::{Dispatch, Lane};
 use crate::net::source::Source;
 use crate::net::transport::{NetError, Transport};
 use crate::net::types::{StreamDto, parse_streams};
@@ -182,7 +182,7 @@ impl ActivityFetcher {
             return;
         }
 
-        let lane = track_lane(run_priority(run));
+        let dispatch = track_dispatch(run_priority(run));
         let total = activity_ids.len() as u32;
         let wide_ids = Arc::new(wide_ids);
         let wide_bytes = Arc::new(AtomicU32::new(0));
@@ -249,7 +249,7 @@ impl ActivityFetcher {
                     let dispatch_time = start_time.elapsed();
 
                     let wide = wide_ids.contains(&id);
-                    let result = Self::fetch_single_track(session, &id, &id, wide, lane).await;
+                    let result = Self::fetch_single_track(session, &id, &id, wide, dispatch).await;
                     if result.error.as_deref() == Some("unauthorized") {
                         unauthorized.store(true, Ordering::Release);
                     }
@@ -371,7 +371,7 @@ impl ActivityFetcher {
         activity_id: &str,
         upstream: &str,
         wide: bool,
-        lane: Lane,
+        dispatch: Dispatch,
     ) -> ActivityMapResult {
         let req_start = Instant::now();
 
@@ -391,7 +391,7 @@ impl ActivityFetcher {
         } else {
             crate::net::intervals::endpoints::TRACK_STREAM_TYPES
         };
-        let bytes = match source.streams_bytes(upstream, types, lane.into()).await {
+        let bytes = match source.streams_bytes(upstream, types, dispatch).await {
             Ok(b) => b,
             // Unauthorized is worth naming: it means the whole batch will fail
             // the same way, and the sync service turns it into a re-login.

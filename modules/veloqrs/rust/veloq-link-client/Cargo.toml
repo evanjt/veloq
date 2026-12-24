@@ -28,6 +28,10 @@ tungstenite = { version = "0.30", optional = true, features = ["rustls-tls-webpk
 rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
 qrcode = { version = "0.15", optional = true, default-features = false, features = ["std"] }
 
+# The computer's host name, which the system gives where no environment variable does.
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["std", "system"] }
+
 [[example]]
 name = "link_flow"
 required-features = ["relay"]

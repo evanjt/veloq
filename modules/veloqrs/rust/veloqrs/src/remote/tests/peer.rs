@@ -69,6 +69,10 @@ impl Gate for TestGate {
     fn requires_sealed(&self, _fingerprint: &str) -> bool {
         self.sealed_only
     }
+    fn waits_on_phone(&self, request: &str) -> bool {
+        serde_json::from_str::<serde_json::Value>(request)
+            .is_ok_and(|ask| ask["method"] == "ask_phone")
+    }
     fn answer(&self, _presented: &str, _local: &str, request: &str) -> String {
         let reply = self.reply(request);
         self.answered.fetch_add(1, Ordering::SeqCst);
@@ -105,7 +109,7 @@ impl TestGate {
     fn reply(&self, request: &str) -> String {
         if let Ok(ask) = serde_json::from_str::<serde_json::Value>(request) {
             match ask["method"].as_str() {
-                Some("sleep") => {
+                Some("sleep" | "ask_phone") => {
                     std::thread::sleep(Duration::from_millis(
                         ask["params"]["ms"].as_u64().unwrap(),
                     ));
@@ -516,6 +520,34 @@ fn some_channel() -> ChannelId {
     let id = change.add_channel("library".into());
     let _ = change.apply();
     id
+}
+
+fn ask_phone(id: u64, ms: u64) -> String {
+    serde_json::json!({ "id": id, "method": "ask_phone", "protocol": 3, "params": { "ms": ms } })
+        .to_string()
+}
+
+/// Scenario: more asks wait on the phone's app than the pool has workers.
+/// Expected behaviour: a plain read of another connection is still answered
+/// within a second, because an ask that waits on the app holds no worker.
+#[test]
+fn asks_waiting_on_the_phone_leave_the_workers_free() {
+    let _held = WORKERS.lock_recover();
+    let gate = TestGate::pinning(None);
+    let (waiting, _waiting_replies) = Conn::new(gate.clone(), "presented", "local");
+    let (reading, replies) = Conn::new(gate, "other", "local");
+    let pool = Pool::shared().expect("a pool");
+    let channel = some_channel();
+    for id in 1..=3u64 {
+        assert!(waiting.submit(&pool, channel, Some(id), &ask_phone(id, 3000)));
+    }
+    assert!(reading.submit(&pool, channel, Some(9), &echo(9)));
+    let reply = replies
+        .recv_timeout(Duration::from_secs(1))
+        .expect("the plain read is answered while the phone is asked");
+    assert!(matches!(reply.1, Answer::Text(ref text) if text.contains("echoed")));
+    waiting.close();
+    reading.close();
 }
 
 /// Scenario: a browser asks for large replies and never reads them, so every

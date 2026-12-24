@@ -4,6 +4,7 @@ import { fitnessTarget } from '@/shared/app/fitnessEntry';
 import { SETUP_SLIDES, type SetupSlide } from '../../lib/tour/tourOffer';
 import type { ExperimentalSurface } from '../../lib/experimental';
 import { ROUTES_LIST_ROUTE, SECTIONS_LIST_ROUTE } from '../../lib/insightsListRoutes';
+import type { BackupScopes } from '../../lib/autobackup/backupScopes';
 
 /** A slide of an experimental feature names it in `experimental`, and shows only while it is on. */
 interface SlideContent extends ExperimentalSurface {
@@ -11,6 +12,8 @@ interface SlideContent extends ExperimentalSurface {
   titleKey: string;
   /** i18n key for slide body text */
   bodyKey: string;
+  /** Picks the body line from the facts in place of `bodyKey`. */
+  bodyFor?: (facts: BodyFacts) => string;
   /** MaterialCommunityIcons icon name */
   icon: string;
   /** The picture drawn below the text. Every slide has one, so none shows an empty field. */
@@ -28,12 +31,36 @@ interface SlideContent extends ExperimentalSurface {
 export interface SlideFacts {
   /** Automatic backup is on and the recovery key is not saved. */
   backupKeyUnsaved: boolean | null;
+  /**
+   * The Garmin sign-in can serve this athlete: no intervals.icu account is connected, or the
+   * account syncs Garmin.
+   */
+  garminSignInUseful: boolean | null;
 }
 
 /** Whether a slide's condition holds. A slide with no condition always holds. */
 export function slideHolds(slide: WhatsNewSlideDefinition, facts: SlideFacts): boolean {
   if (slide.when === undefined) return true;
   return facts[slide.when] === true;
+}
+
+/** The facts a slide's body line is picked from. */
+export interface BodyFacts {
+  backupScopes: BackupScopes;
+}
+
+/** The body line a slide shows: `bodyFor` when it picks one, else `bodyKey`. */
+export function slideBodyKey(slide: WhatsNewSlideDefinition, facts: BodyFacts): string {
+  return slide.bodyFor ? slide.bodyFor(facts) : slide.bodyKey;
+}
+
+/** The backup line for what this install carries. Each scope it leaves out is named as left out. */
+export function backupBodyKey({ backupScopes }: BodyFacts): string {
+  const { activity, wellness } = backupScopes;
+  if (activity && wellness) return 'whatsNew.v030.backupBodyOn';
+  if (activity) return 'whatsNew.v030.backupBodyActivities';
+  if (wellness) return 'whatsNew.v030.backupBodyWellness';
+  return 'whatsNew.v030.backupBodyOff';
 }
 
 /**
@@ -93,7 +120,8 @@ const FITNESS: WhatsNewSlideDefinition = {
 
 const BACKUP: WhatsNewSlideDefinition = {
   titleKey: 'whatsNew.v030.backupTitle',
-  bodyKey: 'whatsNew.v030.backupBody',
+  bodyKey: 'whatsNew.v030.backupBodyOff',
+  bodyFor: backupBodyKey,
   icon: 'cloud-upload-outline',
   showMeRoute: '/backup-settings',
   showMeTip: 'whatsNew.v030.backupTip',
@@ -200,10 +228,20 @@ const CHANGES: WhatsNewSlideDefinition = {
   },
 };
 
+const SOURCES: WhatsNewSlideDefinition = {
+  titleKey: 'whatsNew.v050.sourcesTitle',
+  bodyKey: 'whatsNew.v050.sourcesBody',
+  icon: 'database-plus-outline',
+  get Component() {
+    return require('./ReleasePictures').SourcesPicture;
+  },
+};
+
 const GARMIN_SIGN_IN: WhatsNewSlideDefinition = {
   titleKey: 'whatsNew.v050.garminSignInTitle',
   bodyKey: 'whatsNew.v050.garminSignInBody',
   icon: 'watch-variant',
+  when: 'garminSignInUseful',
   get Component() {
     return require('./ReleasePictures').GarminSignInPicture;
   },
@@ -218,6 +256,15 @@ const BACKUP_KEY: WhatsNewSlideDefinition = {
   when: 'backupKeyUnsaved',
   get Component() {
     return require('./ReleasePictures').BackupKeyPicture;
+  },
+};
+
+const CHANGES_050: WhatsNewSlideDefinition = {
+  titleKey: 'whatsNew.v050.changesTitle',
+  bodyKey: 'whatsNew.v050.changesBody',
+  icon: 'information-outline',
+  get Component() {
+    return require('./ChangesSlide').ChangesSlide050;
   },
 };
 
@@ -325,12 +372,14 @@ export const WHATS_NEW_SLIDES: Record<string, WhatsNewSlideDefinition[]> = {
   '0.4.0': [NOTIFICATIONS, GARMIN, RECORDING, LOOK, MAPS_WIDGETS, SECTIONS_REBUILT, CHANGES],
   '0.5.0': [
     BACKUP_KEY,
+    SOURCES,
     GARMIN_SIGN_IN,
     STRENGTH_RECORDING,
     LIBRARY_FILES,
     LINKED_BROWSER,
     POINT_SHEET,
     FIT_COURSE,
+    CHANGES_050,
   ],
 };
 

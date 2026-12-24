@@ -66,6 +66,9 @@ pub fn summarise_session(sets: Vec<FfiExerciseSet>) -> FfiExerciseSession {
         total_volume_kg,
         total_duration_secs,
         phone_recorded: false,
+        uploaded: false,
+        replacement_owed: false,
+        replacement_parked: None,
     }
 }
 
@@ -288,15 +291,17 @@ pub fn exercises_by_muscle(
         has_primary: bool,
     }
 
-    let mut by_muscle: std::collections::HashMap<String, std::collections::HashMap<u16, ExAgg>> =
-        std::collections::HashMap::new();
+    let mut by_muscle: std::collections::HashMap<
+        String,
+        std::collections::HashMap<(u16, Option<u16>), ExAgg>,
+    > = std::collections::HashMap::new();
 
     for (activity_id, set) in sets {
         for muscle in muscles::exercise_muscle_groups(set.exercise_category) {
             let agg = by_muscle
                 .entry(muscle.slug.to_string())
                 .or_default()
-                .entry(set.exercise_category)
+                .entry((set.exercise_category, set.exercise_name))
                 .or_insert(ExAgg {
                     total_sets: 0.0,
                     total_reps: 0.0,
@@ -321,11 +326,12 @@ pub fn exercises_by_muscle(
         .map(|(slug, exercise_map)| {
             let mut exercises: Vec<crate::FfiExerciseSummary> = exercise_map
                 .into_iter()
-                .map(|(category, agg)| {
+                .map(|((category, name), agg)| {
                     let activity_count = agg.activity_ids.len() as u32;
                     crate::FfiExerciseSummary {
-                        exercise_name: muscles::exercise_display_name(category, None),
+                        exercise_name: muscles::exercise_display_name(category, name),
                         exercise_category: category,
+                        exercise_name_id: name,
                         total_sets: agg.total_sets,
                         total_reps: agg.total_reps,
                         volume_kg: agg.volume_kg,
@@ -655,6 +661,7 @@ mod tests {
                 duration_secs: None,
                 start_time: None,
                 corrected_from: None,
+                side: None,
             },
         )
     }
@@ -714,6 +721,26 @@ mod tests {
             .find(|m| m.muscle_slug == slug)
             .expect("a muscle the sets reached is a row")
             .exercises
+    }
+
+    #[test]
+    fn a_muscle_lists_each_named_exercise_of_a_category_apart() {
+        let mut sets: Vec<_> = (0..3).map(|i| a_set(i, 0)).collect();
+        sets[0].1.exercise_name = Some(0);
+        sets[1].1.exercise_name = Some(1);
+        sets[2].1.exercise_name = Some(1);
+
+        let exercises = exercises_by_muscle(&sets);
+        let mut rows: Vec<_> = for_muscle(&exercises, "deltoids")
+            .iter()
+            .map(|row| (row.exercise_name_id, row.total_sets))
+            .collect();
+        rows.sort_by_key(|row| row.0);
+
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].0, Some(0));
+        assert_eq!(rows[1].0, Some(1));
+        assert!(rows[1].1 > rows[0].1);
     }
 
     #[test]

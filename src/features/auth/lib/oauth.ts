@@ -91,7 +91,6 @@ interface PendingFlow {
   startedAt: number;
 }
 
-
 /** Read by this app alone, never by an extension, so it needs no shared group. */
 const PENDING_FLOW_KEYCHAIN_OPTIONS: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,

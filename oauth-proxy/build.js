@@ -10,6 +10,7 @@
 // lockfile and its wrangler config. A readme or a note under oauth-proxy/ moves
 // nothing that runs, so it does not move the hash.
 
+const { Buffer } = require('node:buffer');
 const { createHash } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { readFileSync } = require('node:fs');

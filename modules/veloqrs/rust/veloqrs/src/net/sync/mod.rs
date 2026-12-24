@@ -94,9 +94,6 @@ mod bulk_bodies_tests;
 mod sync_window_tests;
 
 #[cfg(test)]
-#[path = "tests/sync_coverage.rs"]
-mod sync_coverage_tests;
-#[cfg(test)]
 #[path = "tests/sync_refused.rs"]
 mod sync_refused_tests;
 
@@ -147,12 +144,6 @@ mod sync_writes_source_tests;
 #[cfg(test)]
 #[path = "tests/sync_tests.rs"]
 mod tests;
-
-/// The same fixtures are asserted in `src/__tests__/lib/startDateParity.test.ts`.
-/// A change to either parser fails on both sides rather than drifting.
-#[cfg(test)]
-#[path = "tests/start_date_parity_tests.rs"]
-mod start_date_parity_tests;
 
 /// An on-demand body lands on a Rust thread that cannot reach the listener map.
 ///

@@ -34,7 +34,7 @@ const ACCENTED = new Map(
 const PROTECTED = /(\{\{[^}]*\}\}|\$t\([^)]*\)|<\/?[A-Za-z0-9]+\s*\/?>)/;
 
 /** One string in the pseudo-locale. An empty string stays empty, so a deliberate blank is not filled. */
-export function pseudoLocalise(text: string): string {
+function pseudoLocalise(text: string): string {
   if (text.length === 0) return text;
   const accented = text
     .split(PROTECTED)

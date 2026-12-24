@@ -1,5 +1,6 @@
 import React from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
+import { controlHeight, iconSize } from '@/theme';
 import { fireEvent, render, act } from '@testing-library/react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import {
@@ -715,6 +716,57 @@ describe('BackgroundJobsHeaderItem count badge', () => {
     }
     expect(clipping.map((host) => host.props.testID ?? host.type)).toEqual([]);
   });
+
+  it('overhangs the glyph by no more than the room inside the button square', async () => {
+    mockRows([job('detection', { state: FfiJobState.Running, done: 3, total: 10 })]);
+    const tree = await render(<BackgroundJobsHeaderItem />);
+
+    const style = StyleSheet.flatten(tree.getByTestId('background-jobs-header-count').props.style);
+    const room = (controlHeight.button - iconSize.md) / 2;
+    expect(-(style.right as number)).toBeLessThanOrEqual(room);
+    expect(-(style.top as number)).toBeLessThanOrEqual(room);
+  });
+});
+
+/**
+ * Scenario: the jobs mark goes from idle to running and back.
+ *
+ * Expected behaviour: the circle is one size in both states, so the tick and the running arrows
+ * read as one mark changing, and the count is drawn while the ring turns.
+ */
+describe('BackgroundJobsHeaderItem circle', () => {
+  beforeAll(() => {
+    useVariant('veloqrs', 2);
+    useVariant('@/features/settings/hooks/useBackgroundJobs', 0);
+    useVariant('@/shared/native/engine', 0);
+    useVariant('@/features/routes', 0);
+    useVariant('@/shared/app/navigation', 1);
+  });
+
+  beforeEach(() => {
+    mockUseNetwork.mockReturnValue({ isOnline: true, offlineIndicator: 'none' });
+    mockUseSyncHealth.mockReturnValue(IDLE_SYNC_HEALTH);
+    mockUseSyncStatus.mockReturnValue(null);
+    mockUseReduceMotion.mockReturnValue(false);
+  });
+
+  function ringSize(tree: Awaited<ReturnType<typeof render>>) {
+    const style = StyleSheet.flatten(tree.getByTestId('background-jobs-header-ring').props.style);
+    return { width: style.width, height: style.height };
+  }
+
+  it('is the same size idle and running, and draws the count while it turns', async () => {
+    mockRows([job('detection')]);
+    const idle = await render(<BackgroundJobsHeaderItem />);
+    const idleSize = ringSize(idle);
+    expect(idle.queryByTestId('background-jobs-header-count')).toBeNull();
+    await idle.unmount();
+
+    mockRows([job('detection', { state: FfiJobState.Running, done: 3, total: 10 })]);
+    const running = await render(<BackgroundJobsHeaderItem />);
+    expect(ringSize(running)).toEqual(idleSize);
+    expect(running.getByTestId('background-jobs-header-count')).toHaveTextContent('1');
+  });
 });
 
 const getJobDetailData = jest.mocked(settings.getJobDetailData);
@@ -737,6 +789,7 @@ function detail(over: Partial<FfiJobDetail> = {}): FfiJobDetail {
     limits: {},
     runs: [],
     failures: [],
+    rebuilds: [],
     routeMatchingOff: false,
     ...over,
   };
@@ -963,6 +1016,50 @@ describe('BackgroundJobPage', () => {
     expect(tree.getByTestId('background-job-run-2-duration')).toHaveTextContent(/2:00/);
     expect(tree.queryByTestId('background-job-run-1-duration')).toBeNull();
     expect(tree.getByTestId('background-job-run-1')).toBeTruthy();
+  });
+
+  it('draws each kept rebuild as a run line, naming what it could not read', async () => {
+    const report = (over: object) => ({
+      history: 0,
+      geometry: 0,
+      pins: 0,
+      sections: 0,
+      intents: 0,
+      recordings: 0,
+      routeNames: 0,
+      ridesCarried: 0,
+      ridesLost: 0,
+      settings: 0,
+      settingsUnread: false,
+      anythingLost: false,
+      ...over,
+    });
+    const rebuild = (at: number, salvaged: object) =>
+      ({
+        at,
+        cause: 'damageFound',
+        message: '',
+        build: '0.5.0',
+        quarantinedFile: 'library.db.quarantined',
+        salvaged: report(salvaged),
+      }) as never;
+    getJobDetailData.mockReturnValue(
+      detail({
+        row: { ...detail().row, job: 'libraryCheck' },
+        rebuilds: [
+          rebuild(1_700_000_200_000, { anythingLost: true, sectionsUnread: 2 }),
+          rebuild(1_700_000_100_000, {}),
+        ],
+      })
+    );
+    const tree = await render(<BackgroundJobPage job="libraryCheck" />);
+
+    expect(tree.getByTestId('background-job-rebuild-1700000100000')).toHaveTextContent(
+      /Library rebuilt, everything kept/
+    );
+    expect(tree.getByTestId('background-job-rebuild-1700000200000')).toHaveTextContent(
+      /Library rebuilt, 2 of your own sections could not be read/
+    );
   });
 
   it('says on each run why it ended and what it left, and opens the run when pressed', async () => {

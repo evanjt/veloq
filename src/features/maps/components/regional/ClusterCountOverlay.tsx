@@ -62,10 +62,7 @@ const COUNT_HEIGHT = denseExtent(typography.caption.fontSize, 1.4);
  * embeds its bundle with `__DEV__` false, and a Metro session, where it is
  * true, is a developer's.
  */
-export function clusterOverlayNeeded(options: {
-  visible: boolean;
-  screenReaderOn: boolean;
-}): boolean {
+function clusterOverlayNeeded(options: { visible: boolean; screenReaderOn: boolean }): boolean {
   return options.visible || options.screenReaderOn;
 }
 

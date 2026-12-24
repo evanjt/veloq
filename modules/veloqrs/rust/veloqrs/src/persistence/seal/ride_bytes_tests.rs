@@ -13,6 +13,7 @@ use crate::net::types::ActivityCensusEntry;
 use crate::persistence::PersistentEngine;
 use crate::persistence::activities::pooled::census_owed_count;
 use crate::persistence::codec;
+use crate::persistence::export::FitSource;
 use crate::persistence::originals::keep_original;
 use crate::persistence::seal::pack::EntryKind;
 use rusqlite::params;
@@ -523,21 +524,40 @@ fn exported_fit(engine: &PersistentEngine, key: &str) -> crate::persistence::exp
     crate::persistence::export::activity_fit_file_from(&engine.db, key).unwrap()
 }
 
-#[test]
-fn the_exported_file_is_cut_where_the_gpx_is_cut_by_the_privacy_trim() {
-    let engine = engine();
-    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
-    export_privacy(&engine, 46.2, 7.35, 150.0);
+fn export_zone_seed(engine: &PersistentEngine, seed: u64) {
+    engine
+        .set_setting(
+            crate::persistence::settings_keys::EXPORT_ZONE_SEED,
+            &seed.to_string(),
+        )
+        .unwrap();
+}
 
-    let crate::persistence::export::ActivityFit::Ready(file) = exported_fit(&engine, "i100") else {
+fn exported_pair(
+    engine: &PersistentEngine,
+) -> (
+    veloq_import::fit::FitActivity,
+    crate::persistence::export::GpxFile,
+) {
+    let crate::persistence::export::ActivityFit::Ready(file) = exported_fit(engine, "i100") else {
         panic!("the trim leaves a track");
     };
     let gpx = crate::persistence::export::activity_gpx_file_from(&engine.db, "i100").unwrap();
     let crate::persistence::export::ActivityGpx::Ready(gpx) = gpx else {
         panic!("the trim leaves a track");
     };
+    (crate::fit::parse_fit_activity(&file.content).unwrap(), gpx)
+}
 
-    let activity = crate::fit::parse_fit_activity(&file.content).unwrap();
+#[test]
+fn the_exported_file_is_cut_where_the_gpx_is_cut_by_the_privacy_trim() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    export_privacy(&engine, 46.2, 7.35, 150.0);
+    export_zone_seed(&engine, 1);
+
+    let (activity, gpx) = exported_pair(&engine);
+
     assert_eq!(
         activity.samples.len(),
         gpx.content.matches("<trkpt").count()
@@ -548,6 +568,32 @@ fn the_exported_file_is_cut_where_the_gpx_is_cut_by_the_privacy_trim() {
     let first = activity.samples[0].position.expect("a fix");
     assert!((first.0 - 46.202).abs() < 1e-5);
     assert_eq!(activity.samples[47].timestamp - activity.start_unix, 47);
+}
+
+/// The zone's seed is random on purpose, so whatever it draws, the FIT and
+/// the GPX keep the same points and none lies inside the radius.
+#[test]
+fn whatever_the_zone_draws_the_fit_and_the_gpx_agree_and_keep_nothing_inside_the_radius() {
+    for seed in 0..40u64 {
+        let engine = engine();
+        seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+        export_privacy(&engine, 46.2, 7.35, 150.0);
+        export_zone_seed(&engine, seed);
+
+        let (activity, gpx) = exported_pair(&engine);
+
+        assert_eq!(
+            activity.samples.len(),
+            gpx.content.matches("<trkpt").count(),
+            "seed {seed}"
+        );
+        for point in activity.samples.iter().filter_map(|s| s.position) {
+            assert!(
+                crate::persistence::haversine_distance_meters(point.0, point.1, 46.2, 7.35) > 150.0,
+                "seed {seed}"
+            );
+        }
+    }
 }
 
 /// Scenario: a ride keeps its original FIT file. Expected behaviour: the export is that file's
@@ -737,6 +783,73 @@ fn a_ride_with_samples_and_no_track_offers_fit_and_not_gpx() {
         exported_fit(&engine, "i100"),
         crate::persistence::export::ActivityFit::Ready(_)
     ));
+}
+
+/// Scenario: a ride has a kept original FIT file. Expected behaviour: the export read names the
+/// kept original while that file is what the export hands out, and names the rebuilt file once
+/// the privacy trim cuts the track, and a ride with no original is rebuilt.
+#[test]
+fn the_fit_export_names_the_kept_original_or_the_rebuilt_file() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    engine
+        .set_setting(
+            crate::persistence::settings_keys::EXPORT_PRIVACY_RADIUS_M,
+            "0",
+        )
+        .unwrap();
+    assert_eq!(fit_source(&engine, "i100"), Some(FitSource::Rebuilt));
+
+    seed_kept_original(&engine, "i100", "fit", &crate::fit::recorded_ride_fit());
+    assert_eq!(fit_source(&engine, "i100"), Some(FitSource::Kept));
+
+    export_privacy(&engine, 46.2, 7.35, 150.0);
+    assert_eq!(fit_source(&engine, "i100"), Some(FitSource::Rebuilt));
+}
+
+fn fit_source(engine: &PersistentEngine, key: &str) -> Option<FitSource> {
+    crate::persistence::export::activity_export_sources(&engine.db, key).fit_source
+}
+
+fn fit_kept_from(engine: &PersistentEngine, key: &str) -> Option<crate::persistence::SourceKind> {
+    crate::persistence::export::activity_export_sources(&engine.db, key).fit_kept_from
+}
+
+/// Scenario: an athlete with no intervals.icu account imports a FIT file, and another ride keeps
+/// the file a Garmin account served. Expected behaviour: the export read names the source each
+/// kept original came from, so the sheet never credits intervals.icu with an imported file, and
+/// names none once the export hands out a rebuilt file in its place.
+#[test]
+fn the_kept_fit_export_names_the_source_its_original_came_from() {
+    use crate::persistence::SourceKind;
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    seed_synced_ride(&engine, "i200", "2023-11-14T10:05:00Z");
+    engine
+        .set_setting(
+            crate::persistence::settings_keys::EXPORT_PRIVACY_RADIUS_M,
+            "0",
+        )
+        .unwrap();
+    assert_eq!(fit_kept_from(&engine, "i100"), None);
+
+    seed_kept_original(&engine, "i100", "fit", &crate::fit::recorded_ride_fit());
+    crate::persistence::originals::keep_original(
+        &engine.db,
+        "i200",
+        SourceKind::Garmin,
+        "fit",
+        &crate::fit::recorded_ride_fit(),
+        10,
+    )
+    .unwrap();
+    assert_eq!(fit_source(&engine, "i100"), Some(FitSource::Kept));
+    assert_eq!(fit_kept_from(&engine, "i100"), Some(SourceKind::Files));
+    assert_eq!(fit_kept_from(&engine, "i200"), Some(SourceKind::Garmin));
+
+    export_privacy(&engine, 46.2, 7.35, 150.0);
+    assert_eq!(fit_source(&engine, "i100"), Some(FitSource::Rebuilt));
+    assert_eq!(fit_kept_from(&engine, "i100"), None);
 }
 
 #[test]

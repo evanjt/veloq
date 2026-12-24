@@ -7,6 +7,7 @@ import { goBack } from '@/shared/app/navigation';
 import { Button, Row, SheetHeader, SheetScrollView, Txt } from '@/shared/ui';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { PURPOSES, writePurpose } from '@/features/settings';
+import { runSettingCommand } from '@/shared/storage/settingsStorage';
 import { layout, spacing } from '@/theme';
 
 /**
@@ -20,7 +21,7 @@ function PurposeSheetContent() {
   const [state, setState] = useState(() => settings.getPurposeState());
 
   const write = useCallback((name: string) => {
-    writePurpose(name);
+    if (!runSettingCommand(() => writePurpose(name))) return;
     setState(settings.getPurposeState());
   }, []);
 

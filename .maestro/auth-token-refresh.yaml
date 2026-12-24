@@ -1,40 +1,20 @@
-# Auth Token Refresh Flow
+# Sign-out round trip from demo
 #
-# Exercises the session-expiry / token-invalidation handling that fires when
-# an OAuth token is rejected (401) by intervals.icu, or when an API key is
-# revoked. The app's AuthStore.handleSessionExpired() clears credentials and
-# the login screen surfaces a `sessionExpired` banner (in `login.tsx`).
+# The name is older than the flow. This does NOT exercise session expiry.
+# It signs out through Settings, Account and the Leave confirmation, lands on
+# the login screen, and enters demo again, checking the way out and back in
+# shows no NaN or undefined and does not crash.
 #
-# -----------------------------------------------------------------------------
-# WHAT THIS FLOW TESTS
-# -----------------------------------------------------------------------------
-# The user-visible symptom of a token refresh failure is identical to an
-# explicit logout: credentials are cleared, the login screen is shown, and the
-# user must re-authenticate. This flow verifies that the full credential-clear
-# → login-screen → re-login cycle works without NaN/undefined/crash.
+# Expiry is a different path. A rejected token or key reaches
+# `AuthStore.handleSessionExpired()` through the sync service's `authExpired`
+# state, and that path does not call `clearCredentials()` when another source
+# is connected: it keeps the library and the source's row, drops only the
+# credential, and the row reads as needing a sign-in. Signing out is not a
+# proxy for it. Demo has no token to reject, so expiry has flows of its own
+# that start with no account and use the development build's links to seed
+# the sources and park the engine in the rejected state:
+# `session-rejected-one-source.yaml` and `session-rejected-two-sources.yaml`.
 #
-# In demo mode the OAuth session-expiry code path can't be exercised directly
-# because there is no real token to invalidate. We use the manual logout
-# button (settings → account → sign out) as the session-expiry proxy, since
-# both code paths ultimately call `clearCredentials()` on the AuthStore.
-#
-# -----------------------------------------------------------------------------
-# INSTRUMENTATION MISSING FOR A HIGHER-FIDELITY TEST
-# -----------------------------------------------------------------------------
-# To simulate a real token-expiry event in E2E, we'd need ONE of:
-#   1. A dev-only deep-link `veloq://debug/expire-session` that calls
-#      `useAuthStore.getState().handleSessionExpired('token_expired')`. None
-#      exists as of 2026-04-18 (grep: `handleSessionExpired` is only called
-#      from the API client's 401 interceptor).
-#   2. A mocked intervals.icu that returns 401 on demand. Our demo fixtures
-#      don't hit the network so this isn't wired up.
-#   3. An OAuth end-to-end test with a live CLIENT_ID/PROXY_URL. OAuth is
-#      unblocked in constants.ts but the E2E runner has no test account.
-#
-# Adding (1), a dev-only session-expiry deep-link, is the cheapest step and
-# would upgrade this flow from "logout-as-proxy" to "real session expiry".
-# -----------------------------------------------------------------------------
-
 appId: ${APP_ID}
 tags:
   - tier2
@@ -67,8 +47,8 @@ onFlowComplete:
     text: "NaN"
 
 # Navigate to settings → account sub-screen → logout button
-# This is the closest thing to a forced session invalidation we have without
-# a dev-only deep-link (see comment block above).
+# Signing out, not expiry: the expiry flows are named in the comment block
+# above.
 - runFlow:
     file: helpers/navigate-to-settings.yaml
 

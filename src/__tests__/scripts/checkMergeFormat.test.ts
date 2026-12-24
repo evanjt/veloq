@@ -5,7 +5,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -14,6 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { gitFreeEnv } from '../__shared__/gitFixture';
+import { fileText } from '../__shared__/scriptFixture';
 
 const REPO = join(__dirname, '../../..');
 const CRATE = 'modules/veloqrs/rust/veloqrs';
@@ -206,14 +206,14 @@ describe('landedRangeGates', () => {
     it('are neither judged nor blamed, so the landing goes through', () => {
       expect(said.output).not.toMatch(/neighbour\.ts/);
       expect(said.status).toBe(0);
-      expect(readFileSync(join(fx.root, 'src/landed.ts'), 'utf8')).toBe('export const a = 1;\n');
+      expect(fileText(join(fx.root, 'src/landed.ts'))).toBe('export const a = 1;\n');
     });
 
     it('stay as that session left them', () => {
       expect(git(fx.root, fx.env, 'diff', '--cached', '--name-only').trim()).toBe(
         'src/neighbour.ts'
       );
-      expect(readFileSync(join(fx.root, 'src/neighbour.ts'), 'utf8')).toBe(UNTIDY);
+      expect(fileText(join(fx.root, 'src/neighbour.ts'))).toBe(UNTIDY);
     });
   });
 });

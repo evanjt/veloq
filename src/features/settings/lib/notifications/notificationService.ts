@@ -7,9 +7,16 @@ import {
   linkWakeOf,
   openTappedPush,
   pushDataAthleteId,
+  pushDataLibraryId,
   tapTargetFromPushData,
 } from '@/features/insights/light';
-import { isForSignedInAthlete, pushTapRoute, routeFromData } from '@/shared/app/entryRoutes';
+import { getLibraryId } from '@/features/auth/light';
+import {
+  isForOpenLibrary,
+  isForSignedInAthlete,
+  pushTapRoute,
+  routeFromData,
+} from '@/shared/app/entryRoutes';
 import { ensureCredentialsHydrated, getStoredCredentials } from '@/shared/app/AuthStore';
 import { isRestAlertData, REST_ALERT_ID } from '@/shared/app/restAlert';
 import {
@@ -22,6 +29,7 @@ import {
   RECORDED_CHANNEL_ID,
   ensureActivityChannels,
 } from './activityChannels';
+import { isBackupKeyReminderData } from './backupKeyReminderEvent';
 import type { PermissionOutcome } from '@/shared/app/permissions';
 
 const log = debug.create('Notification');
@@ -41,8 +49,19 @@ const LINK_CHANNEL_ID = 'veloq-link';
 /** One tray entry per link: a repeat wake replaces it under the same identifier. */
 const LINK_WAKE_PREFIX = 'link-wake-';
 
+/** The event a link notice carries, which a tap opens the linked device's page for. */
+export const LINK_NOTICE_EVENT = 'LINK_NOTICE';
+
+/** One notice per linked device, under its id, scheduled a day after the link. */
+const LINK_NOTICE_PREFIX = 'link-notice-';
+
+const LINK_NOTICE_DELAY_SECONDS = 24 * 60 * 60;
+
 /** The route a tap on a link wake opens, which joins every linked room as it comes to front. */
 const LINKED_DEVICES_ROUTE = '/linked-devices';
+
+/** The route a tap on the recovery key reminder opens, where the lead action is saving the key. */
+const BACKUP_ROUTE = '/backup-settings';
 
 /** The record entry, which leads to the workout the rest belongs to. */
 const RECORD_ROUTE = '/record';
@@ -159,12 +178,13 @@ export interface InsightNotificationData {
 }
 
 /**
- * The entry's data with the athlete signed in now, which is who it is about.
- * A tap reads it back, so an entry that outlives a wipe opens nothing in the
- * next athlete's library.
+ * The entry's data stamped with the id of the library open now, which is what
+ * it is about. A files library that adds Garmin has no athlete to stamp, so the
+ * athlete cannot name it. A wipe mints a new id, so an entry that outlives it
+ * opens nothing.
  */
-function forSignedInAthlete(data?: InsightNotificationData): Record<string, unknown> {
-  return { ...data, athleteId: getStoredCredentials().athleteId };
+async function forOpenLibrary(data?: InsightNotificationData): Promise<Record<string, unknown>> {
+  return { ...data, libraryId: await getLibraryId() };
 }
 
 /**
@@ -185,7 +205,7 @@ export async function presentActivityNotification(
     content: {
       title,
       body,
-      data: forSignedInAthlete(data),
+      data: await forOpenLibrary(data),
       priority: 'default',
     },
     trigger: delaySeconds ? afterSeconds(CHANNEL_ID, delaySeconds) : immediatelyOn(CHANNEL_ID),
@@ -210,6 +230,65 @@ export async function presentLinkWakeNotification(
     content: { title: words.title, body: words.body, data, priority: 'default' },
     trigger: immediatelyOn(LINK_CHANNEL_ID),
   });
+}
+
+/** The device a link notice is about, none for any other entry. */
+function linkNoticeDevice(data: unknown): string | null {
+  if (typeof data !== 'object' || data === null) return null;
+  const { event_type: event, device } = data as Record<string, unknown>;
+  return event === LINK_NOTICE_EVENT && typeof device === 'string' ? device : null;
+}
+
+/**
+ * Schedule the notice for a device the athlete has just linked or renewed: one
+ * local post, a day ahead, on the link channel. Its identifier is the device's,
+ * so a renewal replaces the notice already waiting. Nothing is scheduled unless
+ * notifications are allowed, as for the wake fallback.
+ */
+export async function scheduleLinkNotice(
+  deviceId: string,
+  words: { title: string; body: string }
+): Promise<void> {
+  if ((await readNotificationPermission()) !== 'granted') return;
+  await Notifications.scheduleNotificationAsync({
+    identifier: `${LINK_NOTICE_PREFIX}${deviceId}`,
+    content: {
+      title: words.title,
+      body: words.body,
+      data: { event_type: LINK_NOTICE_EVENT, device: deviceId },
+      priority: 'default',
+    },
+    trigger: afterSeconds(LINK_CHANNEL_ID, LINK_NOTICE_DELAY_SECONDS),
+  });
+}
+
+/** Take one device's link notice out of the schedule, when the device is removed. */
+export async function cancelLinkNotice(deviceId: string): Promise<void> {
+  try {
+    await Notifications.cancelScheduledNotificationAsync(`${LINK_NOTICE_PREFIX}${deviceId}`);
+  } catch (error) {
+    log.warn('Could not cancel the link notice:', error);
+  }
+}
+
+/**
+ * Take the link notices of every device not in `listed` out of the schedule.
+ * A device unlinked by its own computer, or lapsed, is seen only when the list
+ * is read again, so the list calls this each time it reads.
+ */
+export async function keepLinkNotices(listed: readonly string[]): Promise<void> {
+  try {
+    const keep = new Set(listed.map((id) => `${LINK_NOTICE_PREFIX}${id}`));
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    await Promise.all(
+      scheduled
+        .map((request) => request.identifier)
+        .filter((id) => id.startsWith(LINK_NOTICE_PREFIX) && !keep.has(id))
+        .map((id) => Notifications.cancelScheduledNotificationAsync(id))
+    );
+  } catch (error) {
+    log.warn('Could not take the link notices of removed devices down:', error);
+  }
 }
 
 /**
@@ -239,7 +318,7 @@ export async function dismissLinkWakeNotifications(room?: string): Promise<void>
  *
  * Best-effort, so a wipe that cannot reach the tray still empties the library.
  * An entry that survives opens nothing, because a tap routes only for the
- * athlete signed in now.
+ * library or the athlete open now.
  */
 export async function dismissAllNotifications(): Promise<void> {
   await Promise.all([
@@ -291,15 +370,34 @@ function deliveryKey(response: Notifications.NotificationResponse): string {
  * messages arrive under `body`, so the direct read was `undefined` and the tap
  * went nowhere.
  *
- * A tap routes only when the entry names the athlete signed in now. The tray
- * can outlive the library it came from, when a wipe's dismissal fails or a
- * push arrives before the previous athlete's token is unregistered, and an
- * entry that names nobody predates the stamp. Either opens the app where it
- * is rather than another athlete's activity in this library.
+ * A tap routes only when the entry belongs to the library open now, or names the
+ * athlete signed in now. The app's own entries name their library, and a server
+ * push names its athlete. The tray can outlive the library it came from, when a
+ * wipe's dismissal fails or a push arrives before the previous athlete's token
+ * is unregistered, and an entry that names nobody predates the stamp. Either
+ * opens the app where it is rather than another athlete's activity in this
+ * library.
+ *
+ * The open library is passed in because reading it is async: the engine may be
+ * closed on a cold start, when the mirror answers.
  *
  * Exported so the four shapes can be tested against it.
  */
-export function routeFromNotificationData(data: unknown): void {
+export function routeFromNotificationData(data: unknown, openLibrary?: string | null): void {
+  const noticed = linkNoticeDevice(data);
+  if (noticed !== null) {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- A background push only posts a notification and never loads navigation.
+    const { router } = require('expo-router') as typeof import('expo-router');
+    router.navigate(`${LINKED_DEVICES_ROUTE}/${encodeURIComponent(noticed)}`);
+    return;
+  }
+  // The reminder names nothing of the athlete's: a tap opens the backup screen.
+  if (isBackupKeyReminderData(data)) {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- A background push only posts a notification and never loads navigation.
+    const { router } = require('expo-router') as typeof import('expo-router');
+    router.navigate(BACKUP_ROUTE);
+    return;
+  }
   // A wake names no athlete and no activity: the tap only opens Linked
   // devices, and coming to front joins every linked room.
   if (linkWakeOf(data)) {
@@ -325,9 +423,13 @@ export function routeFromNotificationData(data: unknown): void {
     }
     target.path = allowed;
   }
-  const signedIn = getStoredCredentials().athleteId;
-  if (!isForSignedInAthlete(pushDataAthleteId(data), signedIn)) {
-    log.log('Tap is not for the athlete signed in, opening the app where it is');
+  const libraryNamed = pushDataLibraryId(data);
+  const owned =
+    libraryNamed !== undefined
+      ? isForOpenLibrary(libraryNamed, openLibrary)
+      : isForSignedInAthlete(pushDataAthleteId(data), getStoredCredentials().athleteId);
+  if (!owned) {
+    log.log('Tap is not for the library or athlete open now, opening the app where it is');
     return;
   }
   log.log('Notification tap routing to:', target.path);
@@ -353,7 +455,7 @@ async function routeTappedPush(data: unknown): Promise<void> {
     log.log('Tap carries a sealed push that does not open, opening the app where it is');
     return;
   }
-  routeFromNotificationData(opened);
+  routeFromNotificationData(opened, await getLibraryId());
 }
 
 /** Clears the tap dedupe set. Tests only, so one case cannot leak into the next. */
@@ -372,7 +474,7 @@ export function setupNotificationResponseHandler(): Notifications.Subscription {
     handledResponseIds.add(key);
     const data = response.notification.request.content.data;
     log.log('Tap data:', JSON.stringify(data));
-    // The athlete check reads the credential, which a tap can beat to memory.
+    // The checks read the library and the credential, which a tap can beat to memory.
     void ensureCredentialsHydrated().then(() => routeTappedPush(data));
   });
 }

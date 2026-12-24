@@ -46,7 +46,7 @@ export function isUnnamed(sensor: { id: string; name: string }): boolean {
 }
 
 /** The last four characters of the device id, enough to tell two of one model apart. */
-export function shortSensorId(id: string): string {
+function shortSensorId(id: string): string {
   return id
     .replace(/[^0-9a-z]/gi, '')
     .slice(-4)

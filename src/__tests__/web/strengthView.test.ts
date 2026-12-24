@@ -1,5 +1,7 @@
 import {
+  exerciseId,
   exerciseMuscles,
+  exerciseOf,
   SESSION_COLUMNS,
   SESSION_DEFAULT,
   sessionFirstDescending,
@@ -7,9 +9,14 @@ import {
 } from '../../../web/connect/strengthView';
 import { nextOrder, orderRows } from '../../../web/connect/tableOrder';
 
-const entry = (exerciseCategory: number, isPrimary: boolean) => ({
+const entry = (
+  exerciseCategory: number,
+  isPrimary: boolean,
+  exerciseNameId: number | null = null
+) => ({
   exerciseName: `exercise ${exerciseCategory}`,
   exerciseCategory,
+  exerciseNameId,
   totalSets: 1,
   totalReps: 1,
   volume: 1,
@@ -54,11 +61,37 @@ const ids = (order: Parameters<typeof orderRows>[1]) =>
 
 describe('exerciseMuscles', () => {
   it('lists the targeted muscles first, then the assisted, keeping the engine’s order', () => {
-    expect(exerciseMuscles(groups, 7)).toEqual([
+    expect(exerciseMuscles(groups, { category: 7, name: null })).toEqual([
       { slug: 'chest', primary: true },
       { slug: 'triceps', primary: false },
       { slug: 'deltoids', primary: false },
     ]);
+  });
+});
+
+describe('an exercise of a category', () => {
+  it('is told from the other exercises of its category by its name', () => {
+    const named = [
+      { muscleSlug: 'quads', exercises: [entry(28, true, 6), entry(28, false, 0)] },
+      { muscleSlug: 'glutes', exercises: [entry(28, true, 0)] },
+    ];
+    expect(exerciseMuscles(named, { category: 28, name: 6 })).toEqual([
+      { slug: 'quads', primary: true },
+    ]);
+    expect(exerciseMuscles(named, { category: 28, name: 0 })).toEqual([
+      { slug: 'glutes', primary: true },
+      { slug: 'quads', primary: false },
+    ]);
+    expect(exerciseMuscles(named, { category: 28, name: null })).toEqual([]);
+  });
+
+  it('is written to a route id and read back from it', () => {
+    expect(exerciseId({ category: 28, name: 6 })).toBe('28.6');
+    expect(exerciseId({ category: 28, name: null })).toBe('28');
+    expect(exerciseOf('28.6')).toEqual({ category: 28, name: 6 });
+    expect(exerciseOf('28')).toEqual({ category: 28, name: null });
+    for (const bad of [null, '', 'x', '-1', '28.', '28.x', '1.2.3', '70000', '28.70000'])
+      expect(exerciseOf(bad)).toBeNull();
   });
 });
 

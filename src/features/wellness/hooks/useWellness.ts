@@ -18,7 +18,6 @@ import { queryKeys } from '@/shared/query/queryKeys';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 import { getEngine } from '@/shared/native/engine';
-import { useEngineChannel } from '@/shared/native/useEngineChannel';
 import { BODY_STORED_CHANNEL, payloadKind } from '@/shared/native/engineChannels';
 import type { FormZone, WellnessData } from '@/types';
 import { fitness, RangeCoverage, type WellnessDay, type WellnessDays } from 'veloqrs';
@@ -26,20 +25,6 @@ import type { TimeRange } from '@/shared/app/timeRange';
 import { TIME } from '@/shared/app/time';
 
 export type { TimeRange };
-
-/**
- * Refetch the wellness queries when wellness lands, and not before.
- *
- * This followed the `activities` channel, because nothing announced wellness at
- * all. That channel fires per synced page, measured five times in the first
- * 4.5 s of a launch, while wellness is written once, so all three consumers
- * re-read and re-parsed their whole window four times over for no change.
- * `sync_wellness` now announces through `store_body`, so the kind is what to
- * follow.
- */
-function useWellnessInvalidation(): void {
-  useEngineChannel(BODY_STORED_CHANNEL, queryKeys.wellness.all, 'wellness');
-}
 
 export function timeRangeToDays(range: TimeRange): number {
   return PERIOD_DAYS[range];
@@ -181,8 +166,6 @@ export function useWellnessGeneration(): number {
 export function useWellness(range: TimeRange = '3m') {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
 
-  useWellnessInvalidation();
-
   return useQuery({ ...wellnessWindowQuery(range, isAuthenticated), select: selectDays });
 }
 
@@ -251,8 +234,6 @@ export function useWellnessDays(
 ): ReadonlyMap<string, WellnessData> | null {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
 
-  useWellnessInvalidation();
-
   const { data } = useQuery({
     queryKey: queryKeys.wellness.byRange('window', oldest, newest),
     queryFn: () => readWellness(oldest, newest),
@@ -278,8 +259,6 @@ export function useWellnessDays(
 export function useWellnessCoverage(range: TimeRange = '3m'): RangeCoverage {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
 
-  useWellnessInvalidation();
-
   const { data } = useQuery({
     ...wellnessWindowQuery(range, isAuthenticated),
     select: selectCoverage,
@@ -290,8 +269,6 @@ export function useWellnessCoverage(range: TimeRange = '3m'): RangeCoverage {
 // Used for showing Form (CTL/ATL/TSB) on activity detail pages.
 export function useWellnessForDate(date: string | undefined) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
-
-  useWellnessInvalidation();
 
   return useQuery<WellnessData | null>({
     queryKey: queryKeys.wellness.byDate(date),

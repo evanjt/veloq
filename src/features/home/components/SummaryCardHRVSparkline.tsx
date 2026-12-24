@@ -4,7 +4,6 @@ import { GestureDetector } from 'react-native-gesture-handler';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { chartStyles, typography, spacing } from '@/theme';
-import { ChartLabel } from '@/shared/charts/ChartLabel';
 import { summarySeriesColor } from '../lib/summaryMetricColour';
 import {
   ChartCrosshair,
@@ -14,6 +13,7 @@ import {
   useChartGestures,
   type SparklinePoint,
 } from '@/shared/charts';
+import { PERIOD_LABEL_KEYS, type SpanPeriod } from '@/shared/app/period';
 import { DENSE_TEXT_SCALE, denseExtent } from '@/shared/ui/DenseText';
 import { FitText } from '@/shared/ui/FitText';
 import { Stack } from '@/shared/ui';
@@ -44,6 +44,8 @@ interface SummaryCardHRVSparklineProps {
   /** Beside each series: whether that day had a reading of its own. */
   hrvRead?: boolean[] | undefined;
   rhrRead?: boolean[] | undefined;
+  /** The span the series cover, named in the data table. */
+  period?: SpanPeriod | undefined;
   width: number;
   onScrub?: ((values: ScrubValues | null) => void) | undefined;
   onTap?: (() => void) | undefined;
@@ -65,6 +67,7 @@ export const SummaryCardHRVSparkline = memo(function SummaryCardHRVSparkline({
   rhrData,
   hrvRead,
   rhrRead,
+  period = '1m',
   width,
   onScrub,
   onTap,
@@ -148,7 +151,7 @@ export const SummaryCardHRVSparkline = memo(function SummaryCardHRVSparkline({
 
   const labelStyle = [chartStyles.chartLabelStrong, isDark && chartStyles.chartLabelStrongDark];
   const scrubbed = scrubIndex >= 0 ? scrubIndex : undefined;
-  const rangeLabel = t('units.daysShort', { days: hrvData.length });
+  const rangeLabel = t(PERIOD_LABEL_KEYS.short[period]);
   const row = (
     key: 'hrv' | 'rhr',
     points: SparklinePoint[],
@@ -183,9 +186,6 @@ export const SummaryCardHRVSparkline = memo(function SummaryCardHRVSparkline({
         {row('hrv', hrvPoints, formatHrv, t('units.ms'))}
         {rhrPoints ? row('rhr', rhrPoints, formatRhr, t('units.bpm')) : null}
 
-        {/* Time range label */}
-        <ChartLabel style={styles.rangeLabel}>{rangeLabel}</ChartLabel>
-
         <ChartCrosshair style={crosshairStyle} topOffset={0} bottomOffset={0} />
       </View>
     </GestureDetector>
@@ -199,10 +199,5 @@ const styles = StyleSheet.create({
   },
   label: {
     width: LABEL_WIDTH,
-  },
-  rangeLabel: {
-    position: 'absolute',
-    bottom: '100%',
-    right: spacing.xxs,
   },
 });

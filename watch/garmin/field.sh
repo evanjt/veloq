@@ -1,8 +1,8 @@
 #!/bin/bash
 # Builds, tests and photographs the lift data field with the Connect IQ SDK.
 #
-#   FIELD_APP=list field.sh build|test   the sets-ahead field in list/, built the same way
 #   field.sh build              compile every product in the manifest, then package bin/veloq-lift.iq
+#   field.sh release [device]   compile one release build (default fenix7pro), which a test build cannot stand in for
 #   field.sh test [device...]   run the unit tests in the simulator (default fenix7pro)
 #   field.sh shots DIR [device...]  screenshot each state into DIR (default fr255s fenix7pro fenix847mm)
 #   field.sh memory [device...] peak memory of a 30-set lift (default the 128 KB products)
@@ -13,13 +13,24 @@
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-APP="$HERE${FIELD_APP:+/$FIELD_APP}"
+APP="$HERE"
 REAL_HOME="${FIELD_REAL_HOME:-$HOME}"
 SDK="$(cat "$REAL_HOME/.Garmin/ConnectIQ/current-sdk.cfg" 2> /dev/null)"
 KEY="${GARMIN_DEVELOPER_KEY:-$REAL_HOME/.Garmin/developer_key.der}"
 export PATH="${SDK%/}/bin:$PATH"
 cmd="${1:-}"
 shift || true
+
+# A field cannot read its manifest, so the version its menu shows is a constant, and a build
+# whose constant differs from the manifest is refused. A field with no such constant has no menu.
+if [ "$cmd" = build ] && [ -f "$APP/source/Version.mc" ]; then
+    manifest_version="$(sed -n 's/.*<iq:application [^>]* version="\([^"]*\)".*/\1/p' "$APP/manifest.xml")"
+    shown_version="$(sed -n 's/.*const VALUE = "\([^"]*\)".*/\1/p' "$APP/source/Version.mc")"
+    if [ -z "$manifest_version" ] || [ "$manifest_version" != "$shown_version" ]; then
+        echo "Error: manifest.xml version '$manifest_version' differs from source/Version.mc '$shown_version'."
+        exit 1
+    fi
+fi
 
 if ! command -v monkeyc > /dev/null; then
     echo "Error: no Connect IQ SDK. Install one with the SDK manager."
@@ -70,15 +81,33 @@ if [ "$cmd" = build ]; then
         fi
     done
     [ "$failed" -eq 0 ] || exit 1
-    monkeyc -f "$APP/monkey.jungle" -e -r -o "$APP/bin/veloq-${FIELD_APP:-lift}.iq" -y "$KEY" -w || exit 1
-    echo "Packaged $APP/bin/veloq-${FIELD_APP:-lift}.iq"
+    monkeyc -f "$APP/monkey.jungle" -e -r -o "$APP/bin/veloq-lift.iq" -y "$KEY" -w || exit 1
+    echo "Packaged $APP/bin/veloq-lift.iq"
+    exit 0
+fi
+
+# The release build of one product. The test build compiles the test helpers in and the release
+# build leaves them out, so only this compile catches a release-only break such as an untagged
+# function that calls a helper. Its output goes to a scratch directory, not bin/.
+if [ "$cmd" = release ]; then
+    device="${1:-fenix7pro}"
+    out="$(mktemp -d)"
+    if ! compile monkey.jungle "$device" "$out/$device.prg" -r > "$out/build.log" 2>&1 ||
+        grep -q 'ERROR' "$out/build.log"; then
+        cat "$out/build.log"
+        rm -rf "$out"
+        echo "Error: the release build does not compile for $device"
+        exit 1
+    fi
+    rm -rf "$out"
+    echo "ok $device"
     exit 0
 fi
 
 case "$cmd" in
     test | shots | memory) ;;
     *)
-        sed -n '2,10p' "$0"
+        sed -n '2,11p' "$0"
         exit 2
         ;;
 esac
@@ -202,9 +231,26 @@ if [ "$cmd" = test ]; then
     [ $# -gt 0 ] || set -- fenix7pro
     for device in "$@"; do
         echo "Testing on $device..."
-        compile monkey.jungle "$device" "$SCRATCH/test.prg" -t || exit 1
-        timeout 120 monkeydo "$SCRATCH/test.prg" "$device" -t | tee "$SCRATCH/result.txt"
-        if ! grep -Eq '^PASSED \(passed=[0-9]+, failed=0, errors=0\)' "$SCRATCH/result.txt"; then
+        # The engine's message files, and the fixtures that read them, are test-only: neither is in a build.
+        {
+            printf 'base.resourcePath = $(base.resourcePath);%s\n' "$HERE/test-resources"
+            printf 'base.sourcePath = $(base.sourcePath);%s\n' "$HERE/test-helpers"
+        } > "$SCRATCH/test.jungle"
+        # A test build that reports an error is refused even when the compiler exits 0.
+        if ! compile "monkey.jungle;$SCRATCH/test.jungle" "$device" "$SCRATCH/test.prg" -t > "$SCRATCH/compile.log" 2>&1 ||
+            grep -q 'ERROR' "$SCRATCH/compile.log"; then
+            cat "$SCRATCH/compile.log"
+            echo "Error: the tests do not compile for $device"
+            exit 1
+        fi
+        # The simulator sometimes ends without a result line. That run is tried once more. A run
+        # that printed a result is final, so a failed test is never tried again.
+        for attempt in 1 2; do
+            timeout 120 monkeydo "$SCRATCH/test.prg" "$device" -t | tee "$SCRATCH/result.txt"
+            grep -Eq '^(PASSED|FAILED)' "$SCRATCH/result.txt" && break
+            [ "$attempt" = 1 ] && echo "No result line from the simulator on $device, trying once more."
+        done
+        if ! grep -Eq '^PASSED \(passed=[1-9][0-9]*, failed=0, errors=0\)' "$SCRATCH/result.txt"; then
             echo "Unit tests failed on $device"
             tail -20 "$SCRATCH/sim.log"
             exit 1

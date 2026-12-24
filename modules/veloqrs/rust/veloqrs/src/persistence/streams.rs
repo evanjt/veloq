@@ -402,6 +402,33 @@ impl PersistentEngine {
         index: SeriesIndex,
         origin: Option<Origin>,
     ) -> SqlResult<()> {
+        self.write_streams_as(activity_id, raw, index, origin, None)
+    }
+
+    /// [`Self::write_activity_streams`] for readings a second recording fills
+    /// where the ride held none: each row names `filled.0` and the lag
+    /// `filled.1` it was read at, and the stamp of the ride's series stays with
+    /// what gave the rest of them.
+    pub(super) fn write_filled_streams(
+        &self,
+        activity_id: &str,
+        raw: &[StreamDto],
+        index: SeriesIndex,
+        filled: (Origin, i64),
+    ) -> SqlResult<()> {
+        self.write_streams_as(activity_id, raw, index, None, Some(filled))
+    }
+
+    /// The write behind both. A row written with no `filled` is its ride's own
+    /// reading, so rewriting one clears what filled it before.
+    fn write_streams_as(
+        &self,
+        activity_id: &str,
+        raw: &[StreamDto],
+        index: SeriesIndex,
+        origin: Option<Origin>,
+        filled: Option<(Origin, i64)>,
+    ) -> SqlResult<()> {
         let packed = pack_activity_streams(raw, index);
         let wrote = !packed.is_empty();
         if index == SeriesIndex::Track && wrote {
@@ -440,13 +467,23 @@ impl PersistentEngine {
                 )?;
             }
             self.db.execute(
-                "INSERT INTO activity_streams (activity_id, kind, data, sample_count, updated_at)
-                 VALUES (?, ?, ?, ?, strftime('%s', 'now'))
+                "INSERT INTO activity_streams
+                    (activity_id, kind, data, sample_count, updated_at, filled_from, filled_lag)
+                 VALUES (?, ?, ?, ?, strftime('%s', 'now'), ?, ?)
                  ON CONFLICT(activity_id, kind) DO UPDATE SET
                     data = excluded.data,
                     sample_count = excluded.sample_count,
-                    updated_at = excluded.updated_at",
-                params![activity_id, kind, blob, samples as i64],
+                    updated_at = excluded.updated_at,
+                    filled_from = excluded.filled_from,
+                    filled_lag = excluded.filled_lag",
+                params![
+                    activity_id,
+                    kind,
+                    blob,
+                    samples as i64,
+                    filled.map(|(from, _)| from.as_str()),
+                    filled.map(|(_, lag)| lag)
+                ],
             )?;
             // A new series may cover the traversals the old one left empty.
             let cleared = match kind {

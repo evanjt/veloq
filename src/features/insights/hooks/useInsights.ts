@@ -7,13 +7,11 @@ import { useEngineSubscription } from '@/shared/native/useEngineSubscription';
 import { useStableBy } from '@/shared/app/useStableBy';
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
 import { useWellness } from '@/features/wellness';
-import { localizeFormText } from '@/shared/format/number';
 
 import { useInsightsStore, computeInsightFingerprint, diffInsights } from '../store';
 import { computeInsightsFromData, fetchInsightsDataFromEngine } from '../lib/computeInsightsData';
-import type { Insight, TodayForm } from '../types';
-import type { FormZone } from '@/types';
-import type { ScoredRides } from '../lib/aboutCopy';
+import type { Insight } from '../types';
+import type { FfiSourceKind } from 'veloqrs';
 
 /** What `useWellness` hands back, without reaching into another feature for the row type. */
 type WellnessArray = ReturnType<typeof useWellness>['data'];
@@ -40,15 +38,14 @@ const RECOMPUTE_SETTLE_MS = 400;
  *
  * `useWellness` hands back a new array on every background refetch, which
  * `refetchOnWindowFocus` makes often, and a fresh reference would recompute
- * every insight. Only the length and the latest day's four numbers decide
- * anything downstream, so they are the key. `undefined` is not an empty
- * library: one is "nothing loaded yet" and the other "nothing recorded".
+ * every insight. Every day's id and figures are the key, not only the latest:
+ * a sync can correct an earlier HRV reading, and that must reach the insights
+ * too. `undefined` is not an empty library: one is "nothing loaded yet" and the
+ * other "nothing recorded".
  */
 function wellnessKey(data: WellnessArray): string {
   if (data === undefined) return 'none';
-  const last = data[data.length - 1];
-  if (!last) return `${data.length}|empty`;
-  return `${data.length}|${last.id}|${last.ctl}|${last.atl}|${last.hrv}`;
+  return data.map((d) => `${d.id}|${d.ctl}|${d.atl}|${d.hrv}`).join(';');
 }
 
 export function useInsights(): {
@@ -57,8 +54,6 @@ export function useInsights(): {
   failed: boolean;
   /** Reads the insights again after a failure */
   retry: () => void;
-  /** The newest form reading out of the same bundle, null without wellness */
-  form: TodayForm | null;
   /** Sections holding a record set this week, by sport, counted by the engine */
   recentPrCounts: Record<string, number>;
   hasNewInsights: boolean;
@@ -68,8 +63,10 @@ export function useInsights(): {
    * trend was withheld because the window went stale.
    */
   hrvWithheldSince: string | null;
-  /** The recent rides by who worked their figures out, null until the read answers */
-  scoredRides: ScoredRides | null;
+  /** The recent rides intervals.icu served the figures of, null until the read answers */
+  servedRides: number | null;
+  /** The sources that gave the HRV trend's readings, undefined when the read carried no trend */
+  hrvSources: FfiSourceKind[] | undefined;
 } {
   const { t } = useTranslation();
   const trigger = useEngineSubscription(['activities', 'sections']);
@@ -101,7 +98,7 @@ export function useInsights(): {
   const markSeenStore = useInsightsStore((s) => s.markSeen);
   const hasNewInsights = useInsightsStore((s) => s.hasNewInsights);
 
-  // Get wellness data for form/TSB (from TanStack Query, not FFI)
+  // Wellness changes recompute the insights (from TanStack Query, not FFI)
   const { data: wellnessData } = useWellness('1m');
 
   // Only update when the latest CTL/ATL values actually change: the reason is
@@ -114,10 +111,10 @@ export function useInsights(): {
   const [failed, setFailed] = useState(false);
   const [retryTrigger, setRetryTrigger] = useState(0);
   const retry = useCallback(() => setRetryTrigger((n) => n + 1), []);
-  const [form, setForm] = useState<TodayForm | null>(null);
   const [recentPrCounts, setRecentPrCounts] = useState<Record<string, number>>({});
   const [hrvWithheldSince, setHrvWithheldSince] = useState<string | null>(null);
-  const [scoredRides, setScoredRides] = useState<ScoredRides | null>(null);
+  const [servedRides, setServedRides] = useState<number | null>(null);
+  const [hrvSources, setHrvSources] = useState<FfiSourceKind[] | undefined>(undefined);
   const isMountedRef = useRef(true);
 
   useEffect(() => {
@@ -162,20 +159,12 @@ export function useInsights(): {
           hasComputedRef.current = true;
           setInsights(result.insights);
           setFailed(result.failed);
-          setForm(
-            data.form
-              ? {
-                  zone: (data.form.formZone as FormZone | undefined) ?? null,
-                  text: localizeFormText(data.form.formText),
-                  asPercent: data.form.formAsPercent,
-                }
-              : null
-          );
           setRecentPrCounts(
             Object.fromEntries((data.recentPrCounts ?? []).map((c) => [c.sportType, c.count]))
           );
           setHrvWithheldSince(data.hrvWithheldSince ?? null);
-          setScoredRides({ scored: data.veloqScoredRides, served: data.servedRides });
+          setHrvSources(data.hrvTrend?.sources);
+          setServedRides(data.servedRides);
         }
       });
     };
@@ -191,28 +180,30 @@ export function useInsights(): {
     };
   }, [trigger, focusTrigger, retryTrigger, stableWellness, t, isMetric]);
 
-  // Stabilise reference -- only update when insight IDs actually change
-  const stableInsights = useStableBy(insights, insights.map((i) => i.id).join(','));
-
   // The fingerprint and the diff are computed once and both the annotated list
   // and the flag below read them. They were written to a ref inside this memo,
   // which a discarded render also writes, so the effect could read a fingerprint
-  // the committed tree never had.
+  // the committed tree never had. `insights` is replaced only by the settled
+  // recompute above, so its reference is already the one to read; keying it on
+  // the ids kept a card's old figures and units on screen.
   const annotated = useMemo(() => {
-    if (stableInsights.length === 0) {
-      return { insights: stableInsights, fingerprint: '', changed: new Set<string>() };
+    if (insights.length === 0) {
+      return { insights, fingerprint: '', changed: new Set<string>() };
     }
-    const fingerprint = computeInsightFingerprint(stableInsights);
+    const fingerprint = computeInsightFingerprint(insights);
     const changed =
       fingerprint === lastSeenFingerprint
         ? new Set<string>()
-        : diffInsights(stableInsights, lastSeenFingerprint);
-    const insights =
-      changed.size === 0
-        ? stableInsights
-        : stableInsights.map((i) => (changed.has(i.id) ? { ...i, isNew: true } : i));
-    return { insights, fingerprint, changed };
-  }, [stableInsights, lastSeenFingerprint]);
+        : diffInsights(insights, lastSeenFingerprint);
+    // The fingerprint alone says what the athlete has not yet seen. A generator's
+    // own flag outlives the visit that marked it seen, so a card in the seen
+    // fingerprint is never new, whatever the generator says.
+    const annotatedList = insights.map((i) => {
+      const isNew = changed.has(i.id);
+      return i.isNew === isNew ? i : { ...i, isNew };
+    });
+    return { insights: annotatedList, fingerprint, changed };
+  }, [insights, lastSeenFingerprint]);
 
   const annotatedInsights = annotated.insights;
 
@@ -236,11 +227,11 @@ export function useInsights(): {
     insights: annotatedInsights,
     failed,
     retry,
-    form,
     recentPrCounts,
     hasNewInsights,
     markAsSeen,
     hrvWithheldSince,
-    scoredRides,
+    servedRides,
+    hrvSources,
   };
 }

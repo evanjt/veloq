@@ -165,9 +165,3 @@ export function stackedOn(points: readonly GeoJSON.Feature[]): GeoJSON.Feature[]
   }
   return stacked;
 }
-
-/** Re-export the constants so tests and call sites stay in sync with spec. */
-export const CLUSTER_ZOOM_CONSTANTS = {
-  STACKED_LEAF_SPAN_DEG,
-  SMALL_CLUSTER_LEAF_COUNT,
-} as const;

@@ -9,7 +9,7 @@ use veloq_link::client::{Connection, Error, Hello, offered_addresses};
 use veloq_link::driver::Connector;
 use veloq_link::endpoints::Endpoints;
 use veloq_link::request::Farewell;
-use veloq_link_client::flow::{Settings, browse, pair_asking, reconnect_kept};
+use veloq_link_client::flow::{Name, Settings, browse, pair_asking, reconnect_kept};
 use veloq_link_client::relay::Relay;
 use veloq_link_client::saved::Saved;
 
@@ -73,14 +73,11 @@ impl Reach {
             self.stun.as_deref().or(env.stun.as_deref()),
         )
         .map_err(|e| e.to_string())?;
-        let host = std::env::var("HOSTNAME")
-            .or_else(|_| std::env::var("COMPUTERNAME"))
-            .unwrap_or_else(|_| "a computer".into());
         let settings = Settings {
             addresses: offered_addresses,
             resolve_stun: veloq_link_client::flow::resolve_stun,
             wait: ASK_WAIT,
-            name: format!("veloq on {host}"),
+            name: Name::OnThisComputer("veloq"),
             version: env!("CARGO_PKG_VERSION").into(),
             phone_address: self.phone,
             direct_only: self.direct_only,
@@ -183,11 +180,72 @@ pub fn pair(
     Ok(hello)
 }
 
+/// The rights an agent asks for, and the most it may hold.
+pub const AGENT_SCOPE: &[&str] = &["read"];
+
+/// The product the agent names itself by on the phone. The phone lists it apart
+/// from the command, so each can be removed alone.
+pub const AGENT_PRODUCT: &str = "veloq agent";
+
+/// Where the agent's pairing is kept: beside the command's, in a file of its own.
+#[must_use]
+pub fn agent_path(state: &Path) -> PathBuf {
+    state.with_file_name("agent-pairing.json")
+}
+
+/// The agent's pairing at `path`, which the agent serves on only when it asked
+/// to read alone.
+///
+/// # Errors
+///
+/// When there is none, or it asked for more than reading. Both name the command
+/// that pairs the agent.
+pub fn load_agent(path: &Path) -> Result<Saved, String> {
+    let saved = Saved::load(path)?.ok_or_else(|| {
+        format!(
+            "This computer has no agent pairing: run `veloq agent --pair` first ({} holds none).",
+            path.display()
+        )
+    })?;
+    if saved.scope != AGENT_SCOPE {
+        return Err(format!(
+            "The agent's pairing at {} asks for more than read: run `veloq agent --pair` to pair it reading alone.",
+            path.display()
+        ));
+    }
+    Ok(saved)
+}
+
+/// The command's settings, named as the agent on the phone.
+#[must_use]
+pub fn as_agent(settings: Settings) -> Settings {
+    Settings {
+        name: Name::OnThisComputer(AGENT_PRODUCT),
+        ..settings
+    }
+}
+
+/// Link the agent to the phone, asking to read alone, and keep its pairing at
+/// `path` in place of the one there.
+///
+/// # Errors
+///
+/// As [`pair`].
+pub fn pair_agent(
+    relay: &mut dyn Relay,
+    settings: Settings,
+    now: i64,
+    path: &Path,
+    show: impl FnOnce(&str),
+) -> Result<Hello, String> {
+    pair(relay, &as_agent(settings), now, AGENT_SCOPE, path, show)
+}
+
 #[cfg(test)]
 mod tests {
     use std::net::IpAddr;
 
-    use serde_json::Value;
+    use serde_json::{Value, json};
     use veloq_link::client::Identity;
     use veloq_link::driver::{Driver, Options};
 
@@ -234,6 +292,7 @@ mod tests {
                 secret: [7; 32],
                 phone: "sha-256 00".into(),
                 phone_addresses: Vec::new(),
+                scope: Vec::new(),
             };
             let link = Link::new(
                 Answers(Error::Lost(Some(reason))),
@@ -248,5 +307,68 @@ mod tests {
             );
             assert_eq!(copy.exists(), kept, "{reason:?}");
         }
+    }
+
+    /// Scenario: an agent's pairing file holds a pairing that asked for more than
+    /// reading, as one `veloq pair --state` pointed at it would, or holds none
+    /// that names its rights.
+    /// Expected behaviour: only a pairing that asked to read alone serves, and
+    /// each refusal names `veloq agent --pair`.
+    #[test]
+    fn the_agent_serves_only_a_pairing_that_asked_to_read_alone() {
+        for (scope, serves) in [
+            (vec!["read"], true),
+            (vec!["read", "edit"], false),
+            (vec!["read", "import"], false),
+            (Vec::new(), false),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = agent_path(&dir.path().join("pairing.json"));
+            let saved = Saved {
+                identity: Identity::generate().unwrap(),
+                secret: [7; 32],
+                phone: "sha-256 00".into(),
+                phone_addresses: Vec::new(),
+                scope: scope.iter().map(|word| (*word).to_owned()).collect(),
+            };
+            saved.save(&path).unwrap();
+            let result = load_agent(&path);
+            assert_eq!(result.is_ok(), serves, "{scope:?}");
+            if let Err(words) = result {
+                assert!(words.contains("veloq agent --pair"), "{words}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_agent_without_a_pairing_is_told_how_to_pair_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = agent_path(&dir.path().join("pairing.json"));
+        let words = load_agent(&path).err().expect("no pairing serves");
+        assert!(words.contains("veloq agent --pair"), "{words}");
+    }
+
+    /// Scenario: the agent pairs, and the phone shows its invitation to scan.
+    /// Expected behaviour: the invitation asks for reading alone, and the agent
+    /// names itself apart from the command on the phone.
+    #[test]
+    fn the_agent_invitation_asks_to_read_alone_under_its_own_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = agent_path(&dir.path().join("pairing.json"));
+        let mut invitation = None;
+        let result = pair_agent(
+            &mut Answers(Error::Setup("no relay in a test".into())),
+            settings(),
+            0,
+            &path,
+            |text| invitation = Some(text.to_owned()),
+        );
+        assert!(result.is_err());
+        let invitation: Value = serde_json::from_str(&invitation.unwrap()).unwrap();
+        assert_eq!(invitation["scope"], json!(["read"]));
+        assert_eq!(
+            as_agent(settings()).name,
+            Name::OnThisComputer("veloq agent")
+        );
     }
 }

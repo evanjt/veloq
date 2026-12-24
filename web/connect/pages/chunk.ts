@@ -4,6 +4,7 @@
 
 import { lazy, type ComponentType } from 'react';
 
+import { whenDeferredNamespaces } from '../i18n';
 import { browserEnvironment, healFailedLoad } from '../loader';
 import { loadSheet, type DeferredSheet } from '../sheets';
 import type { PageProps } from './types';
@@ -44,7 +45,8 @@ export function pageChunk(
       throw new ChunkLoadError({ cause });
     }));
   return {
-    Component: lazy(fetchOnce),
+    // Drawn after the deferred namespaces, which the preload does not wait for: it starts before the locale.
+    Component: lazy(() => fetchOnce().then(async (page) => (await whenDeferredNamespaces(), page))),
     preload: () =>
       fetchOnce().then(
         () => undefined,

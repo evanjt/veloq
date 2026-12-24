@@ -243,7 +243,7 @@ export type MoverRow = {
   figures: { r: number; n: number; low: number; high: number } | null;
 };
 
-/** The efficiency trend as the engine sent it: its load, its change and interval, and its effort counts. */
+/** The efficiency trend as the engine sent it: its load, its change and interval, its effort counts and the dates they span. */
 export type EfficiencyRow = {
   sportType: string;
   /** The pace the efforts are moved to, in seconds per kilometre, for a trend matched on pace. */
@@ -255,6 +255,9 @@ export type EfficiencyRow = {
   effortCount: number;
   /** Efforts still missing before a change is stated, 0 from eight. */
   effortsNeeded: number;
+  /** The oldest and newest effort in the range on view, as wall-clock seconds. */
+  firstDate: number | null;
+  lastDate: number | null;
 };
 
 /**
@@ -340,6 +343,8 @@ export function panelsOf(
         hrChangeIntervalBpm: trend.hrChangeIntervalBpm,
         effortCount: trend.effortCount,
         effortsNeeded: trend.effortsNeeded,
+        firstDate: trend.points[0]?.date ?? null,
+        lastDate: trend.points[trend.points.length - 1]?.date ?? null,
       }
     : null;
   return { years, splits, movesWith, efficiency };

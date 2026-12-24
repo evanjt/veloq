@@ -15,6 +15,7 @@ import {
   type MapSheetCardRegistry,
 } from '@/shared/app/MapSheetCards';
 import type { MapSheetCardParams } from '@/shared/app/mapSheetHost';
+import { parseComparedBlocks } from '@/shared/format/efficiencyBlocks';
 import { RouteCalendarCard, SectionCalendarCard } from './DetailCalendarCard';
 import { RouteDetailCard } from './RouteDetailCard';
 import { SectionDetailCard } from './SectionDetailCard';
@@ -26,7 +27,14 @@ function RouteCard({ id, params }: MapSheetCardProps) {
 }
 
 function SectionCard({ id, params }: MapSheetCardProps) {
-  return <SectionDetailCard id={id} activityId={params.activityId} origin={params.origin} />;
+  return (
+    <SectionDetailCard
+      id={id}
+      activityId={params.activityId}
+      origin={params.origin}
+      compared={parseComparedBlocks(params.baselineFrom, params.recentFrom)}
+    />
+  );
 }
 
 function ActivityCard({ id, params }: MapSheetCardProps) {

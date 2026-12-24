@@ -4,14 +4,14 @@
 //!
 //! Expected behaviour: one read answers a day for every day of the window in
 //! order, each activity on its local day, each week's totals the sum of its
-//! activities and the figures `insights.data` reads for the same week, a
-//! planned event and the activity that answered it naming each other, and a
-//! window past the cap refused.
+//! activities and the figures `insights.data` reads for the same week, and a
+//! planned event and the activity that answered it naming each other.
 
 use chrono::NaiveDate;
 
 use super::pooled::calendar_screen_data;
 use crate::persistence::PersistentEngine;
+use crate::persistence::source_kind::SourceKind;
 use crate::types::ActivityMetrics;
 use crate::{
     FfiCalendarGrain, FfiCalendarScreen, FfiCalendarScreenAsk, FfiInsightsParams, FfiTimestampRange,
@@ -361,4 +361,62 @@ fn a_planned_workout_and_the_activity_that_answered_it_name_each_other() {
     assert_eq!(screen.weeks[5].planned_duration, 7_200.0);
     assert_eq!(screen.planned_window.as_ref().unwrap().oldest, "2026-01-14");
     assert_eq!(screen.planned_window.as_ref().unwrap().newest, "2026-02-12");
+}
+
+/// A ride the library keys under `key`, on 14 January, that the intervals.icu
+/// id `intervals_id` names: the way a ride recorded or imported on the device
+/// reaches the library once the source has uploaded it.
+fn held_ride(engine: &mut PersistentEngine, key: &str, source: SourceKind, intervals_id: &str) {
+    engine
+        .set_activity_metrics(vec![ride(key, at("2026-01-14", "08:00:00"), 3_600, 55.0)])
+        .unwrap();
+    crate::persistence::ride_sources::record(&engine.db, key, source, "", key, 0).unwrap();
+    crate::persistence::ride_sources::hold_for_test(&engine.db, key, intervals_id);
+}
+
+#[test]
+fn a_planned_workout_names_the_key_of_the_ride_its_intervals_id_is_held_under() {
+    let cases = [
+        ("local-ride", SourceKind::Phone),
+        ("src-garmin-9001", SourceKind::Garmin),
+        ("file-digest", SourceKind::Files),
+        ("health-session", SourceKind::HealthConnect),
+    ];
+    for (key, source) in cases {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        held_ride(&mut engine, key, source, "i900");
+        plan(
+            &mut engine,
+            &[workout(7001, "2026-01-14", 3_600, 55, Some("i900"))],
+        );
+        let screen = read(&engine, &ask(FIRST, LAST, FfiCalendarGrain::Days));
+        let day = screen.days.iter().find(|d| d.date == "2026-01-14").unwrap();
+
+        assert_eq!(
+            day.events[0].paired_activity_id.as_deref(),
+            Some(key),
+            "{key}: the event names the library key"
+        );
+        assert_eq!(day.activities[0].id, key, "{key}");
+        assert_eq!(
+            day.activities[0].planned_event_id,
+            Some(7001.0),
+            "{key}: the activity names the event"
+        );
+    }
+}
+
+#[test]
+fn a_paired_id_nothing_holds_leaves_both_sides_unpaired() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    held_ride(&mut engine, "local-ride", SourceKind::Phone, "i900");
+    plan(
+        &mut engine,
+        &[workout(7001, "2026-01-14", 3_600, 55, Some("i901"))],
+    );
+    let screen = read(&engine, &ask(FIRST, LAST, FfiCalendarGrain::Days));
+    let day = screen.days.iter().find(|d| d.date == "2026-01-14").unwrap();
+
+    assert_eq!(day.events[0].paired_activity_id.as_deref(), Some("i901"));
+    assert_eq!(day.activities[0].planned_event_id, None);
 }

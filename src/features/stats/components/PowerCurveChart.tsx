@@ -13,6 +13,7 @@ import { formatDurationHuman, formatEnergy, formatPower, powerParts } from '@/sh
 import { getCurrentLanguage } from '@/i18n';
 import { formatWeightRounded } from '@/shared/format/weight';
 import { CurveStates, curveStateOf } from './CurveStates';
+import { phoneWorkedNote } from '../lib/curveRecords';
 import { ChartReadout, ToggleButton } from '@/shared/ui';
 import { formatDecimal } from '@/shared/format';
 
@@ -37,7 +38,7 @@ let axisLabels: { language: string; labels: PlacedLabel[] } | null = null;
  * locale's units. Kept per language, so the chart's label placement sees the
  * same array on every render until the language changes.
  */
-export function powerCurveAxisLabels(): PlacedLabel[] {
+function powerCurveAxisLabels(): PlacedLabel[] {
   const language = getCurrentLanguage();
   if (!axisLabels || axisLabels.language !== language) {
     axisLabels = {
@@ -73,7 +74,6 @@ const MODEL_LABELS: Record<string, string> = {
   MORTON_3P: '3P',
   FFT_CURVES: 'FFT',
   ECP: 'ECP',
-  CP_LINEAR: 'CP',
 };
 
 /** The value apart from its unit, for the readout's stat. */
@@ -106,6 +106,7 @@ export const PowerCurveChart = React.memo(function PowerCurveChart({
   const lineColor = color ?? chartColors.powerCurve;
 
   const { data: curve, isPlaceholderData, ...query } = usePowerCurve({ sport, days });
+  const phoneNote = phoneWorkedNote(curve);
 
   // Per kilogram is the one comparison that survives a change of body weight.
   // Offered only when the body carried the series, and never persisted: it is
@@ -241,13 +242,15 @@ export const PowerCurveChart = React.memo(function PowerCurveChart({
         </View>
       ) : null}
 
-      {curve?.source === 'veloq' ? (
+      {phoneNote ? (
         <Text
           maxFontSizeMultiplier={DENSE_TEXT_SCALE}
           testID="power-curve-source"
           style={styles.sourceNote}
         >
-          {t('stats.curveWorkedOutOnPhone')}
+          {t(
+            phoneNote === 'whole' ? 'stats.curveWorkedOutOnPhone' : 'stats.curveSomePointsOnPhone'
+          )}
         </Text>
       ) : null}
 

@@ -13,6 +13,10 @@
 #[cfg(feature = "sockets")]
 pub mod addresses;
 #[cfg(target_vendor = "apple")]
+#[allow(
+    unsafe_code,
+    reason = "CryptoKit's AES-GCM is called through the Swift bridge's C entry points"
+)]
 pub mod aes_gcm;
 pub mod digest;
 pub mod discovery;

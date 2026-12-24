@@ -62,6 +62,7 @@ jest.mock('expo-task-manager', () => ({
 
 function backup(status: RecordingBackup['status']): RecordingBackup {
   return {
+    sessionId: 1,
     status,
     activityType: 'Ride',
     mode: 'gps',

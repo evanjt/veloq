@@ -73,7 +73,7 @@ export function WhatsNewCardView({
       ]}
     >
       <OfferLine>{t('whatsNew.updateCardBody', { count: slideCount })}</OfferLine>
-      {backupWaiting ? <OfferLine>{t('whatsNew.tutorial.backupAwaitingKey')}</OfferLine> : null}
+      {backupWaiting ? <OfferLine>{t('backup.pausedForKey')}</OfferLine> : null}
     </OfferCard>
   );
 }

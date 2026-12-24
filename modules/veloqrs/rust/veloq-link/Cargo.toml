@@ -15,13 +15,16 @@ client = ["sockets", "dep:getrandom"]
 # the client share.
 sockets = ["dep:str0m", "dep:mio", "dep:if-addrs", "dep:socket2"]
 # The portable relay: the room rules and a WebSocket server that applies them.
-relay = ["dep:tungstenite"]
+relay = ["dep:tungstenite", "dep:rustls", "dep:rustls-pki-types"]
 # Finds phones announcing the link on the local network by DNS service
 # discovery. The phone announces through the platform's own service, so the
 # engine never builds this.
 discover = ["dep:mdns-sd"]
-# Runs the known-answer tests that are kept for a release run.
-vault = []
+
+# Unsafe code is denied across the crate. The two modules that call a platform's C
+# entry points allow it, so the allows are the list of unsafe code in the crate.
+[lints.rust]
+unsafe_code = "deny"
 
 [dependencies]
 argon2 = { workspace = true }
@@ -31,6 +34,10 @@ serde_json = { workspace = true, features = ["raw_value"] }
 subtle = "2.6"
 getrandom = { workspace = true, optional = true }
 tungstenite = { workspace = true, optional = true }
+# TLS for a relay given a certificate. The provider is named because the workspace
+# also compiles aws-lc-rs, and with two providers rustls will not choose one.
+rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pki-types = { version = "1.14", optional = true, features = ["std"] }
 if-addrs = { version = "0.15", optional = true }
 mio = { version = "1.2", optional = true, default-features = false, features = ["net", "os-poll"] }
 # The multicast DNS socket the phone answers its private names on, which binds

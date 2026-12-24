@@ -3,6 +3,7 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import { requestDeviceApproval } from '@/features/settings/lib/deviceApproval';
 
 jest.mock('expo-local-authentication', () => ({
+  ...jest.requireActual('expo-local-authentication'),
   SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC: 2 },
 }));
 

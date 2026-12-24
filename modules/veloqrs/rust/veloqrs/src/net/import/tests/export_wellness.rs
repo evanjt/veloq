@@ -24,11 +24,55 @@ fn intervals_day(date: &str, resting_hr: f64) -> crate::persistence::wellness::W
     }
 }
 
+/// A FIT file of one night's sleep: light from `fell` to `woke` (UTC), with
+/// its score.
+fn night(fell: &str, woke: &str, score: u64) -> Vec<u8> {
+    use veloq_import::testkit::{FitField as F, FitMessage as M, fit_of};
+    let unix = |at: &str| {
+        chrono::DateTime::parse_from_rfc3339(at)
+            .unwrap()
+            .timestamp()
+    };
+    fit_of(
+        49,
+        &[
+            M::new(275, vec![F::timestamp(unix(fell)), F::u8(0, 2)]),
+            M::new(275, vec![F::timestamp(unix(woke)), F::u8(0, 1)]),
+            M::new(346, vec![F::timestamp(unix(woke)), F::u8(6, score)]),
+        ],
+    )
+}
+
+/// A FIT file of one night's HRV, the night's RMSSD stored as ms × 128.
+fn hrv_night(at: &str, rmssd_x128: u64) -> Vec<u8> {
+    use veloq_import::testkit::{FitField as F, FitMessage as M, fit_of};
+    let unix = chrono::DateTime::parse_from_rfc3339(at)
+        .unwrap()
+        .timestamp();
+    fit_of(
+        68,
+        &[M::new(370, vec![F::timestamp(unix), F::u16(1, rmssd_x128)])],
+    )
+}
+
 /// An account export as it arrives: the daily summaries, sleep, health status
 /// and weighings in their families' folders, VO2max among the metrics, and
-/// the rides in a zip of uploaded files.
+/// the rides in a zip of uploaded files beside the watch's sleep and HRV
+/// files. The FIT files hold a night the JSON holds too, a night it lacks,
+/// and a day of HRV it lacks.
 fn account_export(dir: &Path) -> std::path::PathBuf {
-    let uploads = zip_of(&[("ride-one.fit", ride_at(0))]);
+    let uploads = zip_of(&[
+        ("ride-one.fit", ride_at(0)),
+        (
+            "sleep-one.fit",
+            night("2026-03-31T23:00:00Z", "2026-04-01T04:00:00Z", 60),
+        ),
+        (
+            "sleep-two.fit",
+            night("2026-04-01T23:00:00Z", "2026-04-02T05:00:00Z", 80),
+        ),
+        ("hrv-three.fit", hrv_night("2026-04-03T07:00:00Z", 7_000)),
+    ]);
     let summaries = r#"[
         {"calendarDate":"2026-04-01","totalSteps":12000,"restingHeartRate":47,"currentDayRestingHeartRate":51},
         {"calendarDate":"2026-04-02","totalSteps":8000,"restingHeartRate":47,"currentDayRestingHeartRate":49}
@@ -77,11 +121,12 @@ fn account_export(dir: &Path) -> std::path::PathBuf {
 /// rate for one day hands over an account export holding two days of
 /// wellness and one ride.
 ///
-/// Expected behaviour: the preview counts the two days and stores nothing,
+/// Expected behaviour: the preview counts the three days and stores nothing,
 /// confirming stores the ride and the days under files, the result reports
 /// the days, and the wellness read shows the file's sleep, HRV, weight, steps
 /// and VO2max, with intervals.icu leading where both hold a resting heart
-/// rate.
+/// rate. The FIT files fill the night and the HRV the JSON lacks, and the
+/// JSON's night leads the FIT's.
 #[test]
 fn an_account_exports_wellness_is_stored_under_files_and_shown() {
     let _serial = crate::test_globals::serial_global_state();
@@ -100,7 +145,7 @@ fn an_account_exports_wellness_is_stored_under_files_and_shown() {
     let summary = test_engine(install, |e| FfiImportSummary::read(&e.db, run_id))
         .unwrap()
         .expect("the scan's summary");
-    assert_eq!(summary.wellness_days, 2, "the preview counts the days");
+    assert_eq!(summary.wellness_days, 3, "the preview counts the days");
     let before = test_engine(install, |e| e.get_wellness_days("2026-04-01", "2026-04-01"))
         .unwrap()
         .unwrap();
@@ -112,11 +157,16 @@ fn an_account_exports_wellness_is_stored_under_files_and_shown() {
     let result = test_engine(install, |e| FfiImportResult::read(&e.db, run_id))
         .unwrap()
         .expect("the run's result");
-    assert_eq!(result.wellness_days, 2, "the result reports the days");
-    let days = test_engine(install, |e| e.get_wellness_days("2026-04-01", "2026-04-02"))
+    assert_eq!(result.wellness_days, 3, "the result reports the days");
+    assert_eq!(
+        result.wellness_found, 3,
+        "the result reports the days found"
+    );
+    assert!(!result.wellness_unread, "every wellness file was read");
+    let days = test_engine(install, |e| e.get_wellness_days("2026-04-01", "2026-04-03"))
         .unwrap()
         .unwrap();
-    assert_eq!(days.len(), 2, "{days:#?}");
+    assert_eq!(days.len(), 3, "{days:#?}");
     let first = &days[0];
     assert_eq!(first.resting_hr, Some(51.0), "the day's own resting HR");
     assert_eq!(first.resting_hr_source, Some(FfiSourceKind::Files));
@@ -134,4 +184,71 @@ fn an_account_exports_wellness_is_stored_under_files_and_shown() {
     assert_eq!(second.resting_hr_source, Some(FfiSourceKind::Intervals));
     assert_eq!(second.vo2max, Some(53.0));
     assert_eq!(second.vo2max_source, Some(FfiSourceKind::Files));
+    assert_eq!(second.sleep_secs, Some(21_600.0), "the FIT night fills");
+    assert_eq!(second.sleep_score, Some(80.0));
+    assert_eq!(second.sleep_source, Some(FfiSourceKind::Files));
+    let third = &days[2];
+    assert_eq!(third.hrv, Some(7_000.0 / 128.0), "FIT HRV is ms × 128");
+    assert_eq!(third.hrv_source, Some(FfiSourceKind::Files));
+}
+
+/// Scenario: an athlete hands over an account export holding two days of
+/// wellness and one ride, and the database refuses the days when the import
+/// writes them.
+///
+/// Expected behaviour: the ride is stored, and the result reports no wellness
+/// days stored beside the two the file held, so the screen can say the days
+/// were not stored. Importing the file again once the database takes the
+/// days stores them, and that result reports them stored.
+#[test]
+fn a_refused_wellness_write_is_not_reported_as_stored() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_wellness_refused.db");
+    let install = crate::persistence::engine_install();
+    let files = TempDir::new().unwrap();
+    let archive = account_export(files.path());
+
+    let scanned = scan_of(install, &archive, Origin::Picker);
+    let run_id = scanned.scan.run_id;
+    test_engine(install, |e| {
+        e.db.execute_batch(
+            "CREATE TRIGGER refuse_file_wellness BEFORE INSERT ON wellness_upstream
+             BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+        )
+    })
+    .unwrap()
+    .unwrap();
+
+    let progress = confirmed(install, run_id);
+
+    assert_eq!(progress.stored, 1, "{progress:#?}");
+    let result = test_engine(install, |e| FfiImportResult::read(&e.db, run_id))
+        .unwrap()
+        .expect("the run's result");
+    assert_eq!(
+        result.wellness_days, 0,
+        "no day was stored, so the result claims none"
+    );
+    assert_eq!(
+        result.wellness_found, 3,
+        "the result keeps the days the file held beside those stored"
+    );
+
+    test_engine(install, |e| {
+        e.db.execute_batch("DROP TRIGGER refuse_file_wellness;")
+    })
+    .unwrap()
+    .unwrap();
+    let again = scan_of(install, &archive, Origin::Picker).scan.run_id;
+    confirmed(install, again);
+
+    let repaired = test_engine(install, |e| FfiImportResult::read(&e.db, again))
+        .unwrap()
+        .expect("the second run's result");
+    assert_eq!(repaired.wellness_days, 3, "{repaired:#?}");
+    assert_eq!(repaired.wellness_found, 3, "{repaired:#?}");
+    let days = test_engine(install, |e| e.get_wellness_days("2026-04-01", "2026-04-03"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(days.len(), 3, "importing again stores the days: {days:#?}");
 }

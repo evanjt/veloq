@@ -10,6 +10,7 @@ import { crosshair, seriesRange, type ChartData } from '../chart';
 import {
   totalClock,
   distanceUnit,
+  cadenceUnitLabel,
   distanceValue,
   elapsed,
   km,
@@ -131,7 +132,7 @@ function laneSpecs(): LaneSpec[] {
 
 /** The lanes with cadence in the unit the sport records it in: rpm for revolutions, spm for steps and strokes. */
 export function lanesFor(cadenceUnit: FfiCadenceUnit | undefined) {
-  const unit = cadenceUnit === undefined || cadenceUnit === 'rpm' ? 'rpm' : 'spm';
+  const unit = cadenceUnitLabel(cadenceUnit);
   return laneSpecs().map((lane) => (lane.key === 'cadence' ? { ...lane, unit } : lane));
 }
 
@@ -308,6 +309,7 @@ export function ActivityLanes(props: {
         ))}
       </ChipGroup>
       {data.noElevation ? <p className="note">{t('activityDetail.noElevation')}</p> : null}
+      {data.elevationOwed ? <p className="note">{t('activityDetail.elevationOwed')}</p> : null}
       <div id="activity-lanes">
         {lanes.length === 0 ? (
           <EmptyState title={t('connectPage.activity.noStreamsShown')} />

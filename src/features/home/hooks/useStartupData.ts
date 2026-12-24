@@ -45,7 +45,7 @@ interface StartupResult {
 }
 
 /** The metrics row for decoding the feed's preview tracks. */
-export const DECODE_PREVIEW_TRACKS = 'decode.previewTracks';
+const DECODE_PREVIEW_TRACKS = 'decode.previewTracks';
 
 export function buildPreviewTracks(
   rawTracks: readonly PreviewTrackRecord[]

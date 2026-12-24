@@ -1,5 +1,5 @@
 //! What the feed's summary card shows: its hero, whether the hero draws its
-//! sparkline, and the supporting metrics beside it.
+//! sparkline, the period its plot covers, and the supporting metrics beside it.
 //!
 //! The choice is stored under one settings key and decoded here, so the card,
 //! its settings page and every widget placed with no choice of its own read
@@ -38,17 +38,52 @@ pub const METRICS: &[&str] = &[
 /// How many supporting metrics the card draws beside its hero.
 pub const SUPPORTING_MAX: usize = 4;
 
+/// The periods the card's plot steps through, in the Fitness page's order,
+/// each under the app's period id with the trailing days it covers.
+pub const PERIODS: [(&str, u32); 5] = [("7d", 7), ("1m", 30), ("3m", 90), ("6m", 180), ("1y", 365)];
+
+/// Where [`DEFAULT_PERIOD`] sits in [`PERIODS`].
+const DEFAULT_PERIOD_AT: usize = 1;
+
+/// The period the card opens on, one month, and the one an unknown id reads as.
+pub const DEFAULT_PERIOD: &str = PERIODS[DEFAULT_PERIOD_AT].0;
+
+/// The longest period, which is how much of each line the widget snapshot carries.
+pub const LONGEST_PERIOD_DAYS: u32 = PERIODS[PERIODS.len() - 1].1;
+
+/// `period` as an id the card offers with its days, or the default's entry
+/// for one it does not.
+fn period_entry(period: &str) -> (&'static str, u32) {
+    PERIODS
+        .iter()
+        .copied()
+        .find(|(id, _)| *id == period)
+        .unwrap_or(PERIODS[DEFAULT_PERIOD_AT])
+}
+
+/// `period` as an id the card offers, or the default for one it does not.
+pub fn period_id(period: &str) -> &'static str {
+    period_entry(period).0
+}
+
+/// The days `period` covers, or the default's for one the card does not offer.
+pub fn period_days(period: &str) -> u32 {
+    period_entry(period).1
+}
+
 /// The card an athlete who has chosen nothing sees.
 pub fn default_choice() -> SummaryPrefs {
     SummaryPrefs {
         enabled: true,
         hero_metric: "fitness".to_string(),
         show_sparkline: true,
+        show_fatigue_line: false,
         supporting_metrics: vec![
             "ftp".to_string(),
             "weekHours".to_string(),
             "weight".to_string(),
         ],
+        period: DEFAULT_PERIOD.to_string(),
     }
 }
 
@@ -58,7 +93,8 @@ pub fn default_choice() -> SummaryPrefs {
 /// hero or supporting metric the card does not know, makes the whole value
 /// unreadable, since a value no build wrote is not a choice anyone made. A
 /// known metric that cannot be the hero becomes fitness, the hero every build
-/// has offered.
+/// has offered. The period is the exception: builds up to 0.4.1 stored none,
+/// so a period missing or unknown reads as the default and the rest stands.
 pub fn decode(json: &str) -> Option<SummaryPrefs> {
     let value: serde_json::Value = serde_json::from_str(json).ok()?;
     let object = value.as_object()?;
@@ -71,6 +107,7 @@ pub fn decode(json: &str) -> Option<SummaryPrefs> {
     };
     let enabled = flag("enabled", fallback.enabled)?;
     let show_sparkline = flag("showSparkline", fallback.show_sparkline)?;
+    let show_fatigue_line = flag("showFatigueLine", fallback.show_fatigue_line)?;
 
     let hero = match object.get("heroMetric") {
         None => fallback.hero_metric.clone(),
@@ -89,17 +126,24 @@ pub fn decode(json: &str) -> Option<SummaryPrefs> {
             .collect::<Option<Vec<_>>>()?,
         Some(_) => return None,
     };
+    let period = object
+        .get("period")
+        .and_then(serde_json::Value::as_str)
+        .map_or(DEFAULT_PERIOD, period_id);
 
     Some(settle(SummaryPrefs {
         enabled,
         hero_metric: hero,
         show_sparkline,
+        show_fatigue_line,
         supporting_metrics: supporting,
+        period: period.to_string(),
     }))
 }
 
 /// The choice held to what the card can draw: a hero it offers, each
-/// supporting metric known and listed once, and no more of them than it draws.
+/// supporting metric known and listed once, no more of them than it draws, and
+/// a period it steps through.
 pub fn settle(choice: SummaryPrefs) -> SummaryPrefs {
     let hero_metric = if HERO_METRICS.contains(&choice.hero_metric.as_str()) {
         choice.hero_metric
@@ -119,7 +163,9 @@ pub fn settle(choice: SummaryPrefs) -> SummaryPrefs {
         enabled: choice.enabled,
         hero_metric,
         show_sparkline: choice.show_sparkline,
+        show_fatigue_line: choice.show_fatigue_line,
         supporting_metrics,
+        period: period_id(&choice.period).to_string(),
     }
 }
 

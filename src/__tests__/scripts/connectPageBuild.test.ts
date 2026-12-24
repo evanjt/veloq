@@ -47,10 +47,16 @@ function linksOf(pagePath: string): URL[] {
 
 const ROOTConnectPageSelfHost = join(__dirname, '../../..');
 
-type Step = { run?: string; uses?: string; with?: { files?: string } };
+type Step = {
+  run?: string;
+  uses?: string;
+  with?: { files?: string; name?: string; path?: string };
+};
 
 const yaml = require('js-yaml') as {
-  load: (source: string) => { jobs: { cli: { steps: Step[] }; release: { steps: Step[] } } };
+  load: (source: string) => {
+    jobs: Record<'cli' | 'connect-zip' | 'attest' | 'release', { steps: Step[] }>;
+  };
 };
 
 const dirs: string[] = [];
@@ -256,15 +262,21 @@ describe('connectPageSelfHost', () => {
       const workflow = yaml.load(
         readFileSync(join(ROOTConnectPageSelfHost, '.github/workflows/release.yml'), 'utf8')
       );
-      const steps = workflow.jobs.release.steps;
-      const packaged = steps.some((step) =>
-        /scripts\/package-connect-page\.mjs/.test(step.run ?? '')
+      // A job with no write access builds the zip, the attest job collects it with the other
+      // release files, and the publishing job attaches everything it collected.
+      const zipSteps = workflow.jobs['connect-zip'].steps;
+      const packageStep = zipSteps.find((s) =>
+        /scripts\/package-connect-page\.mjs/.test(s.run ?? '')
       );
-      expect(packaged).toBe(true);
-      const publish = steps.find((s) => s.uses?.includes('action-gh-release'));
+      expect(packageStep?.run).toMatch(/veloq-connect-/);
+      const collected = workflow.jobs.attest.steps.some(
+        (s) => s.with?.name === 'connect-zip' && s.with?.path === 'release'
+      );
+      expect(collected).toBe(true);
+      const publish = workflow.jobs.release.steps.find((s) =>
+        s.uses?.includes('action-gh-release')
+      );
       expect(publish?.with?.files).toContain('release/*');
-      const packageStep = steps.find((s) => /package-connect-page/.test(s.run ?? ''))!;
-      expect(packageStep.run).toMatch(/release\/veloq-connect-/);
     });
 
     it('packages the page before the veloq command builds, so a release build embeds it', () => {

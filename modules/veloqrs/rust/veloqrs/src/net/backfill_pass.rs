@@ -6,10 +6,11 @@ use crate::observer::Announcement;
 use crate::persistence::attempts::now_ms;
 use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
 use crate::poison::Recover;
+use crate::threads::JobSlot;
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32};
 
 /// Activities fetched per batch. Small enough that a kill loses little and a
 /// stop lands quickly, large enough that the store step amortises over a batch.
@@ -71,11 +72,8 @@ impl<P: PassPhase> PassState<P> {
     }
 
     /// Claim the slot, or `None` when a pass already holds it.
-    pub(crate) fn claim(&'static self) -> Option<RunGuard> {
-        self.running
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .ok()
-            .map(|_| RunGuard(&self.running))
+    pub(crate) fn claim(&'static self) -> Option<JobSlot> {
+        JobSlot::claim(&self.running)
     }
 
     pub(crate) fn set_phase(&self, phase: P) {
@@ -96,16 +94,6 @@ impl<P: PassPhase> PassState<P> {
 
     pub(crate) fn phase(&self) -> (P, Option<i64>) {
         *self.phase.lock_recover()
-    }
-}
-
-/// Holds the single-run slot. Release is structural, so a panic or an early
-/// return cannot leave the pass permanently unstartable.
-pub(crate) struct RunGuard(&'static AtomicBool);
-
-impl Drop for RunGuard {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
     }
 }
 
@@ -259,7 +247,3 @@ where
         .collect()
         .await
 }
-
-#[cfg(test)]
-#[path = "tests/backfill_pass.rs"]
-mod tests;

@@ -2,10 +2,14 @@
 // and the export that asks for it and saves the answer. The activity page's menu and the recording
 // page's header both read this, so each activity format is asked the same way wherever it is offered.
 
+import type { TFunction } from 'i18next';
+
 import { fitToSave, gpxToSave, type ActivityFitAnswer, type ActivityGpxAnswer } from './activity';
 import { failedOutcome, type ExportOutcome } from './exportOutcome';
 import { saveBytes, saveText } from './download';
 import type { QueryClient } from './query';
+import type { FfiSourceKind, FitSource } from './schema';
+import { ACCOUNT_SOURCES, SOURCE_NAMES } from './sources';
 
 export type ActivityFormat = 'gpx' | 'fit';
 
@@ -53,6 +57,22 @@ export function activityExports(
     gpx: pick('gpx', facts.hasGpsTrack, 'noTrack'),
     fit: pick('fit', facts.hasSamples, 'noSamples'),
   };
+}
+
+/**
+ * The line that says what a FIT file is, by where it comes from. A kept original from an account
+ * names that account; one the athlete imported or the phone recorded is the original file, with
+ * no account to credit, as is one from a phone too old to say where it came from.
+ */
+export function fitSourceLine(
+  fitSource: FitSource,
+  keptFrom: FfiSourceKind | null | undefined,
+  t: TFunction
+): string {
+  if (fitSource === 'rebuilt') return t('export.fitSourceRebuilt');
+  return keptFrom && ACCOUNT_SOURCES.has(keptFrom)
+    ? t('export.fitSourceKept', { source: t(SOURCE_NAMES[keptFrom]) })
+    : t('export.fitSourceOriginal');
 }
 
 /** `activityExports` for a phone, reading which methods it lists. */

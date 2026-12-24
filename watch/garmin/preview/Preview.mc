@@ -64,7 +64,7 @@ class PreviewField extends LiftField {
         var presses = state == DONE ? 15 : (state == RESTING || state == RESTING_OPEN || state == SHARED_RESTING ? 3 : 4);
         for (var i = 0; i < presses; i++) { mLift.forward(LiftField.now() - 30, 131); }
         if (state == SENDING || state == SILENT) {
-            queue(mLift.reps(7, LiftField.now()));
+            queue(mLift.reps(7, LiftField.now(), mLift.lastSet()));
             queue(mLift.forward(LiftField.now(), 131));
             mLift.back(LiftField.now());
             queue(mLift.forward(LiftField.now(), 131));
@@ -102,7 +102,7 @@ class PreviewField extends LiftField {
             LiftField.onUpdate(dc);
         }
         if (mState == MEMORY) {
-            var menus = [LiftMenu.main(self), LiftMenu.sets(self), LiftMenu.reps(mLift)];
+            var menus = [LiftMenu.main(self), LiftMenu.sets(self), LiftMenu.reps(mLift, mLift.lastSet() as Array)];
             measure();
             menus = null;
         }

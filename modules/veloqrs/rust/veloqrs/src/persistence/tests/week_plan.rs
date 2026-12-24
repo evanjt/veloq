@@ -650,3 +650,18 @@ fn a_line_stored_before_the_yes_existed_opens_unaccepted() {
         .unwrap();
     assert_eq!(follow, 0);
 }
+
+#[test]
+fn a_line_holding_a_saved_workout_is_stored_as_strength() {
+    let with_workout = WeekPlanDraft {
+        saved_workout_id: Some("upper-b".into()),
+        ..draft(Some(TUESDAY), "Ride", "")
+    };
+    assert_eq!(checked(&with_workout).unwrap().sport, STRENGTH_SPORT);
+    assert_eq!(
+        checked(&draft(Some(TUESDAY), "Ride", "Easy"))
+            .unwrap()
+            .sport,
+        "Ride"
+    );
+}

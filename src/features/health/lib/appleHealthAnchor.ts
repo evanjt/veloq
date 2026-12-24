@@ -1,6 +1,8 @@
 import { getSetting, removeSetting, setSetting } from '@/shared/storage';
 import type { AppleAnchorStore } from './appleHealthSync';
 
+const OLDEST_KEY = 'apple_health.oldest_workout';
+
 /**
  * An anchor saved by a read that carries every series starts with this. One
  * without it was saved before that, when the workouts it passed were stored
@@ -22,5 +24,13 @@ export const appleHealthAnchorStore: AppleAnchorStore & {
     return stored?.startsWith(SERIES_READ) ? stored.slice(SERIES_READ.length) : null;
   },
   save: (anchor) => setSetting('apple_health.anchor', SERIES_READ + anchor),
-  clear: () => removeSetting('apple_health.anchor'),
+  loadOldest: async () => {
+    const stored = Number(await getSetting(OLDEST_KEY));
+    return Number.isFinite(stored) && stored > 0 ? stored : null;
+  },
+  saveOldest: (unix) => setSetting(OLDEST_KEY, String(unix)),
+  clear: async () => {
+    await removeSetting('apple_health.anchor');
+    await removeSetting(OLDEST_KEY);
+  },
 };

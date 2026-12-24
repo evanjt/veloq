@@ -2,15 +2,10 @@
 //! known by the digest the phone knows it by, and the ones the phone lacks
 //! packed into one archive to send.
 
-use std::collections::HashSet;
-use std::fs::File;
-use std::io::Write;
-use std::ops::ControlFlow;
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
-use veloq_import::file_digest;
-use veloq_import::walk::{Entry, walk, walk_only};
-use zip::write::SimpleFileOptions;
+pub use veloq_import::scan::Sent;
 
 /// One ride file found on this computer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,131 +43,102 @@ pub fn scan(paths: &[PathBuf]) -> Result<Scan, String> {
     };
     let mut seen = HashSet::new();
     for (root, path) in paths.iter().enumerate() {
-        let mut visit = |index: u64, entry: Entry| {
-            match entry {
-                Entry::Fit { name, bytes } | Entry::OtherFormat { name, bytes } => match bytes {
-                    Ok(bytes) => {
-                        let sha256 = file_digest(&bytes);
-                        if seen.insert(sha256.clone()) {
-                            found.files.push(Local {
-                                root,
-                                index,
-                                name,
-                                sha256,
-                            });
-                        }
-                    }
-                    Err(reason) => found.unreadable.push((name, reason)),
-                },
-                Entry::Skipped { .. } => {}
-            }
-            ControlFlow::Continue(())
-        };
-        walk(path, 0, &mut visit)
-            .map(drop)
+        let scanned = veloq_import::scan::scan(std::slice::from_ref(path))
             .map_err(|e| format!("{}: {}", path.display(), e.0))?;
+        for file in scanned.files {
+            if seen.insert(file.sha256.clone()) {
+                found.files.push(Local {
+                    root,
+                    index: file.index,
+                    name: file.name,
+                    sha256: file.sha256,
+                });
+            }
+        }
+        found.unreadable.extend(scanned.unreadable);
     }
     Ok(found)
 }
 
-/// The name an entry is stored under in the archive sent: below the path it
-/// was found in, and without a `.gz`, since the walk hands its bytes inflated.
-fn sent_name(root: &Path, many: bool, name: &str) -> String {
-    let name = match name.len().checked_sub(3) {
-        Some(stem) if name[stem..].eq_ignore_ascii_case(".gz") => &name[..stem],
-        _ => name,
-    };
-    match root.file_name() {
-        Some(base) if many => format!("{}/{name}", base.to_string_lossy()),
-        _ => name.to_owned(),
-    }
-}
-
-/// One file written into the archive sent.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Packed {
-    /// The digest of its bytes, as [`Local::sha256`].
-    pub sha256: String,
-    /// Its name in the archive, which no other entry has and which the phone
-    /// names a failure by.
-    pub name: String,
-}
-
 /// Write the files of `scan` that `wanted` names into a zip at `out`, each
-/// read again from its path. Answers what was written.
+/// read again from its path, with the index files of the paths beside them so
+/// the phone names the rides as their export did. Answers what was written.
 ///
 /// # Errors
 ///
 /// When the zip cannot be written, a path cannot be walked again, or a file
 /// changed since it was scanned.
-pub fn pack(scan: &Scan, wanted: &[&Local], out: &Path) -> Result<Vec<Packed>, String> {
-    let file = File::create(out).map_err(|e| e.to_string())?;
-    let mut zip = zip::ZipWriter::new(file);
-    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-    let many = scan.roots.len() > 1;
-    let mut names = HashSet::new();
-    let mut written = Vec::new();
-    for (root, path) in scan.roots.iter().enumerate() {
-        let here: Vec<&Local> = wanted.iter().copied().filter(|l| l.root == root).collect();
-        if here.is_empty() {
-            continue;
-        }
-        let indexes: HashSet<u64> = here.iter().map(|local| local.index).collect();
-        let mut failure = None;
-        let mut visit = |index: u64, entry: Entry| {
-            let (Entry::Fit { name, bytes } | Entry::OtherFormat { name, bytes }) = entry else {
-                return ControlFlow::Continue(());
-            };
-            let Some(local) = here.iter().find(|local| local.index == index) else {
-                return ControlFlow::Continue(());
-            };
-            let outcome = bytes.and_then(|bytes| {
-                if file_digest(&bytes) != local.sha256 {
-                    return Err(format!("{name} changed while it was being imported"));
-                }
-                let mut stored = sent_name(path, many, &name);
-                while !names.insert(stored.clone()) {
-                    stored = format!("{}-{stored}", names.len());
-                }
-                zip.start_file(stored.clone(), options)
-                    .map_err(|e| e.to_string())?;
-                zip.write_all(&bytes).map_err(|e| e.to_string())?;
-                Ok(stored)
-            });
-            match outcome {
-                Ok(name) => {
-                    written.push(Packed {
-                        sha256: local.sha256.clone(),
-                        name,
-                    });
-                    ControlFlow::Continue(())
-                }
-                Err(reason) => {
-                    failure = Some(reason);
-                    ControlFlow::Break(())
-                }
-            }
-        };
-        walk_only(path, 0, &|index| indexes.contains(&index), &mut visit)
-            .map(drop)
-            .map_err(|e| format!("{}: {}", path.display(), e.0))?;
-        if let Some(reason) = failure {
-            return Err(reason);
-        }
-    }
-    zip.finish().map_err(|e| e.to_string())?;
-    Ok(written)
+pub fn pack(scan: &Scan, wanted: &[&Local], out: &Path) -> Result<Vec<Sent>, String> {
+    let wanted: HashSet<&str> = wanted.iter().map(|local| local.sha256.as_str()).collect();
+    let held: BTreeSet<String> = scan
+        .files
+        .iter()
+        .filter(|local| !wanted.contains(local.sha256.as_str()))
+        .map(|local| local.sha256.clone())
+        .collect();
+    let scanned = veloq_import::scan::Scanned {
+        files: scan
+            .files
+            .iter()
+            .map(|local| veloq_import::scan::Local {
+                root: local.root,
+                index: local.index,
+                name: local.name.clone(),
+                sha256: local.sha256.clone(),
+                size: 0,
+            })
+            .collect(),
+        ..veloq_import::scan::Scanned::default()
+    };
+    veloq_import::scan::pack(&scan.roots, &scanned, &held, out)
+        .map(|packed| packed.sent)
+        .map_err(|e| e.0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn ride(tag: u8) -> Vec<u8> {
+        let mut bytes = vec![14, 0x10, 0, 0, 0, 0, 0, 0, b'.', b'F', b'I', b'T', 0, 0];
+        bytes.extend(std::iter::repeat_n(tag, 64));
+        bytes
+    }
+
+    /// Scenario: an export folder holds an `activities.csv` beside two rides,
+    /// and the phone lacks one of them.
+    ///
+    /// Expected behaviour: the archive sent holds that ride and the index
+    /// beside it, so the phone names the ride as the export did.
     #[test]
-    fn a_gzipped_file_is_sent_under_its_inflated_name_below_its_folder() {
-        let root = Path::new("/rides/club");
-        assert_eq!(sent_name(root, false, "a/ride.fit.GZ"), "a/ride.fit");
-        assert_eq!(sent_name(root, true, "ride.gpx"), "club/ride.gpx");
-        assert_eq!(sent_name(root, false, "gz"), "gz");
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn the_archive_sent_carries_the_index_beside_the_rides() {
+        let dir = tempfile::tempdir().unwrap();
+        let export = dir.path().join("export");
+        std::fs::create_dir_all(export.join("activities")).unwrap();
+        std::fs::write(
+            export.join("activities.csv"),
+            b"Activity ID,Filename\n1,activities/1.fit\n",
+        )
+        .unwrap();
+        std::fs::write(export.join("activities/1.fit"), ride(1)).unwrap();
+        std::fs::write(export.join("activities/2.fit"), ride(2)).unwrap();
+
+        let found = scan(&[export]).unwrap();
+        let wanted: Vec<&Local> = found
+            .files
+            .iter()
+            .filter(|f| f.name.ends_with("1.fit"))
+            .collect();
+        let out = dir.path().join("send.zip");
+        let sent = pack(&found, &wanted, &out).unwrap();
+
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
+        let mut names: Vec<String> = (0..zip.len())
+            .map(|at| zip.by_index(at).unwrap().name().unwrap().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, vec!["activities.csv", "activities/1.fit"]);
     }
 }

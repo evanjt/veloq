@@ -69,6 +69,7 @@ const props = {
   onStep: jest.fn(),
   onAdjustRest: jest.fn(),
   onNextSet: jest.fn(),
+  onPreviousSet: jest.fn(),
   onNextExercise: jest.fn(),
   onFinish: jest.fn(),
   onAddExercise: jest.fn(),
@@ -87,6 +88,7 @@ function focus(overrides: Partial<FfiFocusState> = {}): FfiFocusState {
     current,
     previous: { exerciseCategory: 5, setsDone: 3, setCount: 3 },
     next: { exerciseCategory: 23, setsDone: 0, setCount: 4 },
+    canPreviousSet: true,
     canNextSet: true,
     canNextExercise: true,
     sessionVolumes: [],
@@ -116,6 +118,24 @@ describe('StrengthFocusView', () => {
     );
     expect(none.queryByTestId('strength-focus-next-set')).toBeNull();
     expect(none.queryByTestId('strength-focus-next-exercise')).toBeNull();
+  });
+
+  it('goes back a set from its button, hides it at the first set, and says Reopen on a done set', () => {
+    const onPreviousSet = jest.fn();
+    const view = render(
+      <StrengthFocusView {...props} focus={focus()} onPreviousSet={onPreviousSet} />
+    );
+    fireEvent.press(view.getByTestId('strength-focus-previous-set'));
+    expect(onPreviousSet).toHaveBeenCalledTimes(1);
+    expect(view.getByTestId('strength-focus-advance')).toHaveTextContent('strength.nowBar.endSet');
+
+    const first = render(<StrengthFocusView {...props} focus={focus({ canPreviousSet: false })} />);
+    expect(first.queryByTestId('strength-focus-previous-set')).toBeNull();
+
+    const done = render(<StrengthFocusView {...props} focus={focus()} setDone />);
+    expect(done.getByTestId('strength-focus-advance')).toHaveTextContent(
+      'strength.nowBar.reopenSet'
+    );
   });
 
   it('shows the set in hand with the previous and next exercise', () => {
@@ -266,5 +286,39 @@ describe('StrengthFocusView', () => {
     expect(getByText('strength.nowBar.allDone')).toBeTruthy();
     fireEvent.press(getByTestId('strength-focus-finish'));
     expect(onFinish).toHaveBeenCalledTimes(1);
+  });
+
+  it('collapses back to the full lift from its button, and leaves the set in hand alone', () => {
+    const onClose = jest.fn();
+    const onAdvance = jest.fn();
+    const onStep = jest.fn();
+    const view = render(
+      <StrengthFocusView
+        {...props}
+        focus={focus()}
+        onClose={onClose}
+        onAdvance={onAdvance}
+        onStep={onStep}
+      />
+    );
+    const collapse = view.getByTestId('strength-focus-collapse');
+    expect(collapse.props.accessibilityLabel).toBe('strength.focus.close');
+    fireEvent.press(collapse);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onAdvance).not.toHaveBeenCalled();
+    expect(onStep).not.toHaveBeenCalled();
+  });
+
+  it('still collapses when no set is left to show', () => {
+    const onClose = jest.fn();
+    const { getByTestId } = render(
+      <StrengthFocusView
+        {...props}
+        focus={without(focus({ phase: FfiFocusPhase.Finished }), 'current')}
+        onClose={onClose}
+      />
+    );
+    fireEvent.press(getByTestId('strength-focus-collapse'));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

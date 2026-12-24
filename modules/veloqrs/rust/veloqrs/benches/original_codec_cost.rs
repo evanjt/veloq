@@ -26,7 +26,7 @@ use veloq_import::fit_raw::RawFit;
 use veloqrs::PersistentEngine;
 use veloqrs::persistence::fit_columns;
 use veloqrs::persistence::originals::{
-    keep_fuller, keep_original, original_of, original_unreadable, stored_original_of,
+    keep_fuller, keep_original, original_of, original_unreadable, replaces, stored_original_of,
 };
 
 struct Counting;
@@ -34,6 +34,10 @@ struct Counting;
 static LIVE: AtomicUsize = AtomicUsize::new(0);
 static PEAK: AtomicUsize = AtomicUsize::new(0);
 
+#[allow(
+    unsafe_code,
+    reason = "the counting allocator is an unsafe impl of GlobalAlloc"
+)]
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         let live = LIVE.fetch_add(layout.size(), Ordering::Relaxed) + layout.size();
@@ -253,6 +257,13 @@ fn main() {
         if let Some(last) = other.last_mut() {
             *last ^= 0xFF;
         }
+        // The comparison alone, over two files that differ: it must come under
+        // two milliseconds on a one-hour file.
+        row(
+            "replaces, two differing files",
+            time(|| replaces(&bytes, &other)),
+            raw,
+        );
         row(
             "keep_fuller, a differing file",
             time(|| {

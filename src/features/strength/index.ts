@@ -6,6 +6,7 @@ import type {
 } from '@/features/strength/components/RecordedSetSheet';
 import type { FfiExercisePickerRow } from 'veloqrs';
 
+export { RecordedSetSheet } from './components/RecordedSetSheet';
 export { BodyPairWithLoupe } from './components/BodyPairWithLoupe';
 export { ExercisePicker, type ExercisePickerSheetInput } from './components/ExercisePicker';
 export { ExerciseTable } from './components/ExerciseTable';

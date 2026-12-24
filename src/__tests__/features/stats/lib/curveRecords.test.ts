@@ -9,7 +9,7 @@
  * chart.
  */
 
-import { paceCurveOf, powerCurveOf } from '@/features/stats/lib/curveRecords';
+import { paceCurveOf, phoneWorkedNote, powerCurveOf } from '@/features/stats/lib/curveRecords';
 import type { PaceCurveRow, PowerCurveRow } from 'veloqrs';
 
 const ACTIVITY = {
@@ -40,7 +40,8 @@ const POWER: PowerCurveRow = {
   endDate: '2026-09-06T00:00:00',
   days: 91,
   fetchedAt: 1_757_000_000_000,
-  source: 'veloq',
+  source: 'intervals',
+  localPoints: 3,
 };
 
 const PACE: PaceCurveRow = {
@@ -59,7 +60,8 @@ const PACE: PaceCurveRow = {
   endDate: '2026-09-06T00:00:00',
   days: 91,
   fetchedAt: 1_757_000_000_000,
-  source: 'veloq',
+  source: 'intervals',
+  localPoints: 2,
 };
 
 describe('a power curve on its way to the chart', () => {
@@ -88,6 +90,10 @@ describe('a power curve on its way to the chart', () => {
     expect(curve.activities?.i2).toEqual(ACTIVITY);
   });
 
+  it('keeps how many points the phone worked out', () => {
+    expect(curve.localPoints).toBe(3);
+  });
+
   it('carries a curve with none of the extras rather than nothing', () => {
     const bare = powerCurveOf({
       sport: 'Ride',
@@ -97,6 +103,7 @@ describe('a power curve on its way to the chart', () => {
       activities: {},
       fetchedAt: 0,
       source: 'intervals',
+      localPoints: 0,
     });
 
     expect(bare.watts).toEqual([500]);
@@ -123,5 +130,25 @@ describe('a pace curve on its way to the chart', () => {
 
   it('keeps the source activities the same way', () => {
     expect(curve.activities?.i2.startDateLocal).toBe('2026-07-02T07:00:00');
+  });
+
+  it('keeps how many points the phone worked out', () => {
+    expect(curve.localPoints).toBe(2);
+  });
+});
+
+describe('the note a curve chart prints for points the phone worked out', () => {
+  it('names a curve the phone worked out whole', () => {
+    expect(phoneWorkedNote({ source: 'veloq', localPoints: 0 })).toBe('whole');
+  });
+
+  it('names a server curve that holds points the phone worked out', () => {
+    expect(phoneWorkedNote({ source: 'intervals', localPoints: 3 })).toBe('some');
+  });
+
+  it('draws no note for a server curve with no point from this phone', () => {
+    expect(phoneWorkedNote({ source: 'intervals', localPoints: 0 })).toBeNull();
+    expect(phoneWorkedNote({ source: 'intervals' })).toBeNull();
+    expect(phoneWorkedNote(undefined)).toBeNull();
   });
 });

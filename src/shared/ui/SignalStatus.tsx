@@ -54,7 +54,7 @@ const LEVEL_TONES: Record<SignalLevel, PaletteTone> = {
  * chip or a line and a notice of one tone show one tint, and each mark is
  * measured on it in `TINT_GROUNDS`. Idle is the surface, edged.
  */
-export function signalGround(level: SignalLevel, isDark: boolean): NoticePalette {
+function signalGround(level: SignalLevel, isDark: boolean): NoticePalette {
   return noticePalette(LEVEL_TONES[level], isDark);
 }
 

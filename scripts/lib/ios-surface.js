@@ -78,7 +78,9 @@ function iosSurfaceOf({ info, entitlements, bundleId = null }) {
       if (key === 'get-task-allow' && raw === true) taskAllow.push(bundle);
     }
   }
-  const schemes = (info.CFBundleURLTypes ?? []).flatMap((t) => t.CFBundleURLSchemes ?? []);
+  const schemes = (info.CFBundleURLTypes ?? [])
+    .flatMap((t) => t.CFBundleURLSchemes ?? [])
+    .map(mask);
   return {
     entitlements: [...new Set(lines)].sort(),
     backgroundModes: [...new Set(info.UIBackgroundModes ?? [])].sort(),
@@ -183,14 +185,56 @@ function signerProblems(output, expected) {
   return problems;
 }
 
+/** Numeric order of dotted build-tools versions, newest first. */
+function newestFirst(a, b) {
+  const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = b.split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pb[i] || 0) - (pa[i] || 0);
+    if (d) return d;
+  }
+  return 0;
+}
+
+/**
+ * The `apksigner` to run: the newest under `$ANDROID_HOME/build-tools` (or
+ * `$ANDROID_SDK_ROOT`), since a runner puts none of them on PATH, else the
+ * bare name for PATH to resolve.
+ */
+function apkSignerCommand() {
+  for (const sdk of [process.env.ANDROID_HOME, process.env.ANDROID_SDK_ROOT]) {
+    if (!sdk) continue;
+    const tools = path.join(sdk, 'build-tools');
+    let versions = [];
+    try {
+      versions = fs.readdirSync(tools).sort(newestFirst);
+    } catch {
+      continue;
+    }
+    for (const version of versions) {
+      const candidate = path.join(tools, version, 'apksigner');
+      if (fs.existsSync(candidate)) return candidate;
+    }
+  }
+  return 'apksigner';
+}
+
 /** The signing certificates of an APK, read with `apksigner`. */
 function apkSignerOutput(apk) {
+  const command = apkSignerCommand();
   try {
-    return execFileSync('apksigner', ['verify', '--print-certs', apk], {
+    return execFileSync(command, ['verify', '--print-certs', apk], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
+      // The PATH this process holds, so a bare name resolves where the lookup above looked.
+      env: process.env,
     });
   } catch (error) {
+    if (error.code === 'ENOENT') {
+      throw new BuildRecordError(
+        `apksigner was not found under ANDROID_HOME/build-tools or on PATH, so ${apk} was not verified`
+      );
+    }
     throw new BuildRecordError(`apksigner could not verify ${apk}: ${error.message}`);
   }
 }

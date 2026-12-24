@@ -16,7 +16,12 @@ import {
   type PlatformKeyOpener,
   type RecoveryKeyOpener,
 } from '../platformKey';
-import { deviceOwedLedger, type OwedPackLedger, type OwedParts } from './owedPackLedger';
+import {
+  SETTING_RIDES_RELEASED,
+  deviceOwedLedger,
+  type OwedPackLedger,
+  type OwedParts,
+} from './owedPackLedger';
 import {
   findPackOffer,
   runPackRestore,
@@ -110,7 +115,13 @@ export async function offerRestoredPacks(args: {
     );
     if (!seal) return null;
     const offer = await findPackOffer(engine, carrier, seal, files);
-    return offer ? { seal, offer } : null;
+    if (!offer) return null;
+    // Owed from the moment it is made, so closing the app before the answer does not lose it.
+    // A hold from a pack run is kept as it is, since declining that one lets rides go.
+    if (!owed.read()?.held) {
+      owed.write({ carrierId: carrier.id, entryId, consented: false, ...keyIdOf(seal) });
+    }
+    return { seal, offer };
   } catch {
     owed.write({ carrierId: carrier.id, entryId, consented: false });
     // empty-on-error: the key or the carrier did not answer, and the offer is owed until both do.
@@ -123,20 +134,59 @@ function keyIdOf(seal: FfiSeal): { keyId: string } | Record<string, never> {
   return seal.keyId ? { keyId: toHex(seal.keyId) } : {};
 }
 
-/** The engine setting that counts a key's carrier rides deleted, which a pack run reads. */
-const SETTING_RIDES_RELEASED = '__pack_rides_released';
+/**
+ * Clear an offer made beside a restored record that holds no pack run and was not agreed to: no
+ * rides are let go, but it is no longer owed, so pack backups go on. Returns whether it cleared.
+ */
+export function clearUnheldOffer(owed: OwedPackLedger = deviceOwedLedger): boolean {
+  const waiting = owed.read();
+  if (!waiting || waiting.held || waiting.consented) return false;
+  owed.write(null);
+  return true;
+}
 
 /**
  * Decline the restore offered for a pack run held for rides the library lacks: the athlete lets
  * those rides go, so the engine counts them deleted and the run is no longer held. Returns whether
- * the rides were let go. The offer stays owed when the engine refuses the write.
+ * the rides were let go. An offer that holds no run is cleared and lets none go. The offer stays owed when the engine refuses the write.
  */
 export function declineHeldPacks(owed: OwedPackLedger = deviceOwedLedger): boolean {
   const waiting = owed.read();
+  if (clearUnheldOffer(owed)) return false;
   if (!waiting?.held || !waiting.keyId) return false;
   if (!writeSettingNow(SETTING_RIDES_RELEASED, waiting.keyId)) return false;
   owed.write(null);
   return true;
+}
+
+/** The destination an owed restore waits on, once its record's key is not held. */
+export interface OwedRestoreAwaitingKey {
+  carrierId: string;
+}
+
+/**
+ * The owed restore that cannot resume because no held key opens its record, or null. Only a
+ * known key id can be known missing, and a destination no longer set up holds nothing.
+ */
+export async function owedRestoreAwaitingKey(args: {
+  carriers: Pick<RecordCarrier, 'id'>[];
+  owed?: OwedPackLedger;
+  holdsKey?: (keyId: string) => Promise<boolean>;
+}): Promise<OwedRestoreAwaitingKey | null> {
+  const waiting = (args.owed ?? deviceOwedLedger).read();
+  if (!waiting?.keyId) return null;
+  if (!args.carriers.some((c) => c.id === waiting.carrierId)) return null;
+  if (await (args.holdsKey ?? holdsAnyKey)(waiting.keyId)) return null;
+  return { carrierId: waiting.carrierId };
+}
+
+/**
+ * Give up the owed restore: the athlete will not enter its key. A hold from a pack run lets its
+ * rides go as declining it does, any other entry is cleared.
+ */
+export function discardOwedRestore(owed: OwedPackLedger = deviceOwedLedger): void {
+  if (owed.read()?.held) declineHeldPacks(owed);
+  else owed.write(null);
 }
 
 type PackRestoreProgressListener = (progress: PackRestoreProgress) => void;
@@ -204,8 +254,17 @@ async function runAcceptedOffer(args: {
       return true;
     }
   };
-  // A run taken up again keeps what the last one left owed until this one says otherwise.
-  const kept = previous?.consented && previous.parts ? { parts: previous.parts } : {};
+  // A run taken up again keeps what the last one left owed until this one says otherwise. Another
+  // carrier's or record's parts are not this offer's, and parts the offer is not narrowed by would
+  // leave months out of it.
+  const kept =
+    previous?.consented &&
+    previous.parts &&
+    previous.carrierId === carrier.id &&
+    previous.entryId === entryId &&
+    offerWithin(pending.offer, previous.parts)
+      ? { parts: previous.parts }
+      : {};
   owed.write({
     carrierId: carrier.id,
     entryId,
@@ -246,6 +305,14 @@ async function runAcceptedOffer(args: {
   // The packs stored rides after the record settled, so every read taken before them is stale.
   await queryClient.invalidateQueries();
   return summary;
+}
+
+/** Whether an offer asks for nothing beyond what the parts name. */
+function offerWithin(offer: PackOffer, parts: OwedParts): boolean {
+  return (
+    offer.packs.every((pack) => parts.months.includes(pack.month)) &&
+    (!offer.activity || parts.activity)
+  );
 }
 
 /** The offer cut down to the parts the ledger names. */
@@ -305,7 +372,12 @@ export async function resumeOwedPackOffer(args: {
   const { engine, carriers, files, owed = deviceOwedLedger } = args;
   const waiting = owed.read();
   const carrier = waiting && carriers.find((c) => c.id === waiting.carrierId);
-  if (!waiting || !carrier) return null;
+  if (!waiting) return null;
+  if (!carrier) {
+    // A destination the athlete has dropped can never answer, so the debt to it ends.
+    if (!waiting.held) owed.write(null);
+    return null;
+  }
   // A record whose key is known and not held would only be downloaded to be refused.
   if (waiting.keyId && !(await (args.holdsKey ?? holdsAnyKey)(waiting.keyId))) return null;
   const uri = await args.restoreCopy(`pack-owed-${Date.now()}`);

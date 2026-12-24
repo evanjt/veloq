@@ -12,7 +12,7 @@
 //! listener.
 
 use std::collections::HashMap;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
@@ -226,6 +226,52 @@ impl Drop for Server {
 /// What a relay tells its operator as devices come and go.
 pub type Observer = Arc<dyn Fn(Notice) + Send + Sync>;
 
+/// The certificate chain and key a relay serves `wss` with.
+#[derive(Clone)]
+pub struct Tls(Arc<rustls::ServerConfig>);
+
+impl Tls {
+    /// Read a PEM certificate chain and a PEM private key. The error names what is wrong.
+    pub fn from_pem(cert: &[u8], key: &[u8]) -> Result<Tls, String> {
+        use rustls_pki_types::pem::PemObject;
+        use rustls_pki_types::{CertificateDer, PrivateKeyDer};
+        let chain = CertificateDer::pem_slice_iter(cert)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("the certificate file is not PEM certificates: {e}"))?;
+        if chain.is_empty() {
+            return Err("the certificate file holds no certificate".to_owned());
+        }
+        let key = PrivateKeyDer::from_pem_slice(key)
+            .map_err(|e| format!("the key file is not a PEM private key: {e}"))?;
+        let config = rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .map_err(|e| e.to_string())?
+        .with_no_client_auth()
+        .with_single_cert(chain, key)
+        .map_err(|e| format!("the certificate and key do not go together: {e}"))?;
+        Ok(Tls(Arc::new(config)))
+    }
+}
+
+/// A connection a room is served over, which can bound how long one read waits.
+trait Wire: Read + Write {
+    fn set_slice(&self, slice: Duration) -> std::io::Result<()>;
+}
+
+impl Wire for TcpStream {
+    fn set_slice(&self, slice: Duration) -> std::io::Result<()> {
+        self.set_read_timeout(Some(slice))
+    }
+}
+
+impl Wire for rustls::StreamOwned<rustls::ServerConnection, TcpStream> {
+    fn set_slice(&self, slice: Duration) -> std::io::Result<()> {
+        self.sock.set_read_timeout(Some(slice))
+    }
+}
+
 /// Serve rooms on `listener` from background threads.
 pub fn serve(listener: TcpListener) -> std::io::Result<Server> {
     serve_observed(listener, Arc::new(|_| {}))
@@ -233,6 +279,15 @@ pub fn serve(listener: TcpListener) -> std::io::Result<Server> {
 
 /// [`serve`], reporting each seat taken and each meeting to `observe`.
 pub fn serve_observed(listener: TcpListener, observe: Observer) -> std::io::Result<Server> {
+    serve_with(listener, observe, None)
+}
+
+/// [`serve_observed`], over TLS when given a certificate.
+pub fn serve_with(
+    listener: TcpListener,
+    observe: Observer,
+    tls: Option<Tls>,
+) -> std::io::Result<Server> {
     let address = listener.local_addr()?;
     listener.set_nonblocking(true)?;
     let stop = Arc::new(AtomicBool::new(false));
@@ -246,9 +301,20 @@ pub fn serve_observed(listener: TcpListener, observe: Observer) -> std::io::Resu
                     Ok((stream, _)) => {
                         let rooms = rooms.clone();
                         let observe = observe.clone();
-                        let _ = std::thread::Builder::new()
-                            .name("relay-peer".into())
-                            .spawn(move || seat(stream, &rooms, &observe));
+                        let tls = tls.clone();
+                        let _ = std::thread::Builder::new().name("relay-peer".into()).spawn(
+                            move || match tls {
+                                None => seat(stream, &rooms, &observe),
+                                Some(Tls(config)) => {
+                                    let Ok(connection) = rustls::ServerConnection::new(config)
+                                    else {
+                                        return;
+                                    };
+                                    let stream = rustls::StreamOwned::new(connection, stream);
+                                    seat(stream, &rooms, &observe);
+                                }
+                            },
+                        );
                     }
                     Err(error) if error.kind() == ErrorKind::WouldBlock => {
                         std::thread::sleep(Duration::from_millis(20));
@@ -267,7 +333,16 @@ pub fn serve_forever(listener: TcpListener) -> std::io::Result<()> {
 
 /// [`serve_forever`], reporting to `observe`.
 pub fn serve_forever_observed(listener: TcpListener, observe: Observer) -> std::io::Result<()> {
-    let _server = serve_observed(listener, observe)?;
+    serve_forever_with(listener, observe, None)
+}
+
+/// [`serve_forever_observed`], over TLS when given a certificate.
+pub fn serve_forever_with(
+    listener: TcpListener,
+    observe: Observer,
+    tls: Option<Tls>,
+) -> std::io::Result<()> {
+    let _server = serve_with(listener, observe, tls)?;
     loop {
         std::thread::park();
     }
@@ -281,7 +356,7 @@ fn refuse(status: StatusCode) -> ErrorResponse {
 
 const SLICE: Duration = Duration::from_millis(50);
 
-fn seat(stream: TcpStream, rooms: &Mutex<Rooms>, observe: &Observer) {
+fn seat<S: Wire>(stream: S, rooms: &Mutex<Rooms>, observe: &Observer) {
     let mut room = String::new();
     // The handshake callback's error type is the library's, and it is large.
     #[allow(clippy::result_large_err)]
@@ -296,7 +371,7 @@ fn seat(stream: TcpStream, rooms: &Mutex<Rooms>, observe: &Observer) {
     let Ok(mut socket) = tungstenite::accept_hdr(stream, admit) else {
         return;
     };
-    if socket.get_ref().set_read_timeout(Some(SLICE)).is_err() {
+    if socket.get_ref().set_slice(SLICE).is_err() {
         return;
     }
     let (tx, inbox): (Sender<Out>, Receiver<Out>) = mpsc::channel();

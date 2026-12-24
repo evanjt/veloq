@@ -85,34 +85,32 @@ pub(super) fn stop_if_cancelled(cancel: &AtomicBool) -> Result<(), String> {
     Ok(())
 }
 
-/// A staged record zip sealed as a record container, in memory.
+/// The record zip bytes sealed as a record container, in memory.
 pub(super) fn seal_record_zip(
-    plain: &tempfile::NamedTempFile,
+    plaintext: &[u8],
     sealing: &super::super::seal::Sealing,
     rng: &mut dyn super::super::seal::Randomness,
 ) -> Result<Vec<u8>, String> {
-    let plaintext = std::fs::read(plain.path()).map_err(|e| e.to_string())?;
-    super::super::seal::seal(&plaintext, super::super::seal::Kind::Record, sealing, rng)
+    super::super::seal::seal(plaintext, super::super::seal::Kind::Record, sealing, rng)
         .map_err(|e| e.to_string())
 }
 
-/// The sealed container of a staged record zip, in a file beside its
+/// The sealed container of a record zip held in memory, in a file beside its
 /// destination, ready to replace it.
 pub(super) fn stage_sealed_record(
-    plain: &tempfile::NamedTempFile,
+    plaintext: &[u8],
     sealing: &super::super::seal::Sealing,
     sealed_path: &Path,
 ) -> Result<tempfile::NamedTempFile, String> {
-    let sealed = seal_record_zip(plain, sealing, &mut super::super::seal::OsRandom)?;
+    let sealed = seal_record_zip(plaintext, sealing, &mut super::super::seal::OsRandom)?;
     let mut temporary = record_temporary(sealed_path)?;
     std::io::Write::write_all(temporary.as_file_mut(), &sealed).map_err(|e| e.to_string())?;
     temporary.as_file().sync_all().map_err(|e| e.to_string())?;
     Ok(temporary)
 }
 
-/// The record `payload` as the sealed container a record backup writes, built
-/// in `scratch` and returned as bytes. The plain zip it is sealed from is
-/// removed with the scratch directory.
+/// The record `payload` as the sealed container a record backup writes,
+/// returned as bytes. The plain zip it is sealed from stays in memory.
 ///
 /// # Errors
 ///
@@ -121,38 +119,29 @@ pub(crate) fn sealed_record_bytes(
     payload: &RecordPayload,
     sealing: &super::super::seal::Sealing,
     rng: &mut dyn super::super::seal::Randomness,
-    scratch: &Path,
 ) -> Result<Vec<u8>, String> {
-    let staged = stage_record_zip(payload, &scratch.join("record.zip").to_string_lossy())?;
-    seal_record_zip(&staged, sealing, rng)
+    seal_record_zip(&record_zip_bytes(payload)?, sealing, rng)
 }
 
 /// Publish under the engine lock so a wipe either removes or refuses the file.
 /// A stop that lands while the lock is awaited drops the temporary unrenamed,
 /// so the destination keeps whatever it held before.
 ///
-/// With `seal`, the record goes out as a sealed container under the
-/// destination's `.sealed` name and the plain zip of that name is removed once
-/// the sealed file is in place, so no plain copy of a sealed library is left
-/// beside it.
+/// The record goes out as a sealed container under the destination's `.sealed`
+/// name and the plain zip of that name is removed once the sealed file is in
+/// place, so no plain copy of a sealed library is left beside it.
 pub(super) fn write_record_zip_for(
     install: u64,
     payload: &RecordPayload,
     path: &str,
     cancel: &AtomicBool,
-    seal: Option<&super::super::seal::Sealing>,
+    sealing: &super::super::seal::Sealing,
 ) -> Result<(), String> {
-    let staged = stage_record_zip(payload, path)?;
-    let Some(sealing) = seal else {
-        return publish_record(install, cancel, || {
-            staged.persist(path).map(|_| ()).map_err(|e| e.to_string())
-        });
-    };
+    let plaintext = record_zip_bytes(payload)?;
     let sealed_path = PathBuf::from(record_output_path(path, true));
-    let sealed = stage_sealed_record(&staged, sealing, &sealed_path)?;
-    let plaintext = std::fs::read(staged.path()).map_err(|e| e.to_string())?;
+    let sealed = stage_sealed_record(&plaintext, sealing, &sealed_path)?;
     check_sealed_record(sealed.path(), &plaintext, sealing)?;
-    drop(staged);
+    drop(plaintext);
     publish_record(install, cancel, || {
         sealed.persist(&sealed_path).map_err(|e| e.to_string())?;
         if sealed_path != Path::new(path) {
@@ -393,7 +382,7 @@ pub(super) fn write_record_from_database(
     dest_path: &str,
     scope: RecordScope,
     cancel: &AtomicBool,
-    seal: Option<&super::super::seal::Sealing>,
+    sealing: &super::super::seal::Sealing,
 ) -> Result<(), String> {
     stop_if_cancelled(cancel)?;
     let payload = {
@@ -412,7 +401,81 @@ pub(super) fn write_record_from_database(
         payload
     };
     stop_if_cancelled(cancel)?;
-    write_record_zip_for(install, &payload, dest_path, cancel, seal)
+    write_record_zip_for(install, &payload, dest_path, cancel, sealing)
+}
+
+/// Settings that belong to a connection and not to the file, applied to every
+/// connection that reads a file from outside the app: the file's own schema
+/// code is not trusted, its cells are bounds-checked, and nothing is
+/// memory-mapped.
+pub(in crate::persistence) fn harden_foreign_connection(db: &Connection) -> rusqlite::Result<()> {
+    db.set_db_config(
+        rusqlite::config::DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA,
+        false,
+    )?;
+    db.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
+    db.pragma_update(None, "cell_size_check", "ON")?;
+    db.query_row("PRAGMA mmap_size = 0", [], |_| Ok(()))
+}
+
+/// Make a copy of an outside file safe to hand to the engine: refuse one whose
+/// structure is damaged or that holds a view or a virtual table, and drop every
+/// trigger, since none of the author's can be told from the app's own by name.
+/// Constraint violations alone do not refuse it, so a slightly damaged backup
+/// that converts today still does.
+fn sanitise_foreign_copy(copy_path: &Path) -> Result<(), String> {
+    let db = Connection::open(copy_path).map_err(|e| e.to_string())?;
+    harden_foreign_connection(&db).map_err(|e| e.to_string())?;
+    let mut check = db
+        .prepare("PRAGMA quick_check")
+        .map_err(|e| e.to_string())?;
+    let findings: Vec<String> = check
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<_, _>>()
+        .map_err(|e| e.to_string())?;
+    drop(check);
+    let structural = findings.iter().any(|line| {
+        line != "ok"
+            && !line.starts_with("NULL value in ")
+            && !line.starts_with("CHECK constraint failed")
+    });
+    if structural {
+        return Err("The backup file is damaged".to_string());
+    }
+    let mut stored = db
+        .prepare(
+            "SELECT type, name, sql FROM sqlite_master WHERE type IN ('view', 'trigger', 'table')",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows: Vec<(String, String, Option<String>)> = stored
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<_, _>>()
+        .map_err(|e| e.to_string())?;
+    drop(stored);
+    let mut triggers = Vec::new();
+    for (kind, name, sql) in rows {
+        match kind.as_str() {
+            "view" => return Err("The backup file holds a view".to_string()),
+            "table"
+                if sql.as_deref().is_some_and(|sql| {
+                    sql.trim_start()
+                        .to_uppercase()
+                        .starts_with("CREATE VIRTUAL")
+                }) =>
+            {
+                return Err("The backup file holds a virtual table".to_string());
+            }
+            "trigger" => triggers.push(name),
+            _ => {}
+        }
+    }
+    for name in triggers {
+        db.execute_batch(&format!("DROP TRIGGER \"{}\"", name.replace('"', "\"\"")))
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 /// Migrate an older SQLite backup in a temporary copy, then export its record.
@@ -428,8 +491,10 @@ pub(crate) fn convert_legacy_database(source_path: &str, dest_path: &str) -> Res
         .map_err(|e| e.to_string())?;
     drop(backup);
     drop(copy);
-    let engine = PersistentEngine::new(copy_path.to_str().ok_or("Invalid temporary path")?)
-        .map_err(|e| e.to_string())?;
+    sanitise_foreign_copy(&copy_path)?;
+    let engine =
+        PersistentEngine::open_foreign(copy_path.to_str().ok_or("Invalid temporary path")?)
+            .map_err(|e| e.to_string())?;
     let payload = collect_record_payload(&engine.db)?;
     write_record_zip(&payload, dest_path)
 }
@@ -450,7 +515,7 @@ impl PersistentEngine {
         scope: RecordScope,
         install: u64,
         cancel: Arc<AtomicBool>,
-        seal: Option<super::super::seal::Sealing>,
+        seal: super::super::seal::Sealing,
     ) -> super::super::BackupHandle {
         let source_path = self.db_path.clone();
         let dest_path = dest_path.to_string();
@@ -462,7 +527,7 @@ impl PersistentEngine {
                 &dest_path,
                 scope,
                 &cancel,
-                seal.as_ref(),
+                &seal,
             );
             let _ = tx.send(result);
         });

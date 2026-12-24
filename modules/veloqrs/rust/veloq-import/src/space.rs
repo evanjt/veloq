@@ -13,25 +13,12 @@ pub const FREE_SPACE_MARGIN: u64 = 256 * 1024 * 1024;
 /// that cannot be read.
 #[cfg(unix)]
 pub fn free_space(root: &Path) -> Option<u64> {
-    use std::os::unix::ffi::OsStrExt;
     let mut probe = root;
     while !probe.exists() {
         probe = probe.parent()?;
     }
-    let path = std::ffi::CString::new(probe.as_os_str().as_bytes()).ok()?;
-    let mut stat = std::mem::MaybeUninit::<libc::statvfs>::zeroed();
-    // SAFETY: `path` is a valid NUL-terminated string and `stat` is a writable
-    // `statvfs` the call fills on success.
-    if unsafe { libc::statvfs(path.as_ptr(), stat.as_mut_ptr()) } != 0 {
-        return None;
-    }
-    // SAFETY: statvfs returned 0, so the struct is initialised.
-    let stat = unsafe { stat.assume_init() };
-    // The fields are `u64` on 64-bit targets and `u32` on 32-bit ones, so the
-    // conversion is a no-op on some targets and widening on the rest.
-    #[allow(clippy::useless_conversion)]
-    let (blocks, block_bytes) = (u64::from(stat.f_bavail), u64::from(stat.f_frsize));
-    Some(blocks.saturating_mul(block_bytes))
+    let stat = rustix::fs::statvfs(probe).ok()?;
+    Some(stat.f_bavail.saturating_mul(stat.f_frsize))
 }
 
 #[cfg(not(unix))]

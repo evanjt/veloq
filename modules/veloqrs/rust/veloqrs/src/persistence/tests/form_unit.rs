@@ -212,20 +212,80 @@ fn the_wellness_read_carries_absolute_form_when_the_athlete_reads_it_so() {
     }
 }
 
+/// Scenario: the newest day holds a resting heart rate, or one load, because
+/// the phone wrote the day before fitness synced, and the days before it hold
+/// both loads.
+///
+/// Expected behaviour: one reading answers for fitness, fatigue and form on
+/// the card, the widget and the end of the sparkline: the
+/// newest day holding both, dated as such. The newest day still speaks for the
+/// figures it does hold, and no load is read as zero.
 #[test]
-fn todays_insight_form_is_in_the_athletes_unit() {
-    let engine = engine_with(Some(r#"{"id":"i1","icu_form_as_percent":true}"#));
+fn a_newest_day_missing_a_load_reads_the_newest_day_with_both() {
+    for (ctl, atl) in [(None, None), (Some(70.0), None), (None, Some(30.0))] {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        engine
+            .upsert_wellness(&[
+                day("2026-03-01", Some(60.0), Some(52.0)),
+                day("2026-03-02", Some(62.0), Some(55.0)),
+                WellnessRow {
+                    resting_hr: Some(48.0),
+                    ..day("2026-03-03", ctl, atl)
+                },
+            ])
+            .unwrap();
+
+        let widget = pooled::widget_summary(&engine.db);
+        assert_eq!(
+            (widget.fitness, widget.fatigue, widget.form),
+            (Some(62.0), Some(55.0), Some(7.0))
+        );
+        assert_eq!(
+            (widget.fitness_previous, widget.form_previous),
+            (Some(60.0), Some(8.0))
+        );
+        assert_eq!(
+            widget.load_previous_date,
+            Some(super::date_epoch("2026-03-01"))
+        );
+        assert_eq!(widget.rhr, Some(48.0));
+
+        let summary = pooled::summary(&engine.db);
+        assert_eq!(summary.fitness, Some(62.0));
+        assert_eq!(summary.form, Some(7.0));
+        assert_eq!(summary.form_text.as_deref(), Some("+7"));
+
+        let lines = pooled::sparklines_to(&engine.db, 7, "2026-03-03")
+            .unwrap()
+            .unwrap();
+        assert_eq!(lines.fitness, vec![60, 62, 62]);
+        assert_eq!(lines.fatigue, vec![52, 55, 55]);
+        assert_eq!(lines.form, vec![8, 7, 7]);
+    }
+}
+
+/// Scenario: no day in the library holds both loads, as every day of a library
+/// with no load from any source, or with only one, does.
+///
+/// Expected behaviour: there is no form reading, rather than one of zero
+/// fitness and zero fatigue.
+#[test]
+fn a_library_with_no_day_holding_both_loads_is_no_reading() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
     engine
-        .db
-        .execute("DELETE FROM wellness WHERE date > '2026-03-01'", [])
+        .upsert_wellness(&[
+            day("2026-03-01", Some(50.4), None),
+            WellnessRow {
+                hrv: Some(55.0),
+                ..day("2026-03-05", None, Some(20.0))
+            },
+        ])
         .unwrap();
 
-    let form = pooled::latest_form(&engine.db, "2026-03-01", "2026-03-31").unwrap();
-
-    assert!(form.form_as_percent);
-    assert_eq!(form.form, Some(20.0));
-    assert_eq!(form.form_zone.as_deref(), Some("fresh"));
-    assert_eq!(form.form_text.as_deref(), Some("+20%"));
-    assert_eq!(form.ctl, 50.4);
-    assert_eq!(form.atl, 39.6);
+    let widget = pooled::widget_summary(&engine.db);
+    assert_eq!(
+        (widget.fitness, widget.fatigue, widget.form),
+        (None, None, None)
+    );
+    assert_eq!(widget.hrv, Some(55.0));
 }

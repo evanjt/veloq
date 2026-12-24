@@ -21,11 +21,13 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
+import { landingMode } from './lib/baselineRatchet.mjs';
 import { orphanFindings, orphanReportText } from './lib/engineOrphans.mjs';
 import { indexedSources as readIndex } from './lib/indexedSources.mjs';
 import {
   CLIENT_UNREACHED_ALLOWED,
   OWNED_ELSEWHERE,
+  pruneAllowList,
   areaOf,
   type AreaSurface,
   assignedBindings,
@@ -312,13 +314,38 @@ function clientRefusal(rows: [string, number][]): string[] {
       'read is a second reader of that fact waiting for its next caller.'
     );
   }
-  if (stale.length > 0) {
+  if (stale.length > 0 && !landingMode()) {
     if (out.length > 0) out.push('');
     out.push('CLIENT_UNREACHED_ALLOWED lists methods that are now called or gone:');
     for (const method of stale) out.push(`  - ${method}`);
     out.push('', 'Remove each entry, or the next method to lose its caller hides behind it.');
   }
   return out;
+}
+
+/** Drops the allow-list rows the tree no longer needs, and names the file for the lander. */
+function lowerAllowLists(): void {
+  const file = path.join(REPO, 'scripts/lib/ffiUsage.ts');
+  const before = fs.readFileSync(file, 'utf-8');
+  const usage = report();
+  const owned = ownedElsewhereProblems(
+    new Map(usage.map((u) => [u.key, u.reach])),
+    OWNED_ELSEWHERE
+  );
+  const client = clientReachProblems(new Map(clientReport()), CLIENT_UNREACHED_ALLOWED).stale;
+  const after = pruneAllowList(
+    pruneAllowList(before, 'OWNED_ELSEWHERE', owned),
+    'CLIENT_UNREACHED_ALLOWED',
+    client
+  );
+  if (after === before) return;
+  fs.writeFileSync(file, after);
+  console.log(`${file}\tffi-reach`);
+}
+
+if (process.argv.includes('--lower')) {
+  lowerAllowLists();
+  process.exit(0);
 }
 
 if (process.argv.includes('--orphans')) {
@@ -390,7 +417,10 @@ if (process.argv.includes('--json')) {
     )
   );
   process.exit(
-    (unlisted.length > 0 || staleOwned.length > 0) && process.argv.includes('--check') ? 1 : 0
+    (unlisted.length > 0 || (staleOwned.length > 0 && !landingMode())) &&
+      process.argv.includes('--check')
+      ? 1
+      : 0
   );
 }
 
@@ -415,7 +445,7 @@ if (process.argv.includes('--check')) {
       'scripts/lib/ffiUsage.ts with the reason it has no caller here.'
     );
   }
-  if (staleOwned.length > 0) {
+  if (staleOwned.length > 0 && !landingMode()) {
     if (refusals.length > 0) refusals.push('');
     refusals.push(
       'OWNED_ELSEWHERE lists exports that are now called, delegated or gone:',

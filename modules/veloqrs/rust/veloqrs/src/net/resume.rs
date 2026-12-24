@@ -264,6 +264,12 @@ pub(crate) fn pending_wake() -> Option<DateTime<Utc>> {
     SLEEPER.due.lock_recover().at
 }
 
+/// Forget any pending wake, so a test starts from none.
+#[cfg(test)]
+pub(crate) fn clear_pending_wake() {
+    SLEEPER.due.lock_recover().at = None;
+}
+
 /// Holds the sleeper thread's claim on the schedule. However the thread body
 /// leaves, by a return or by an unwind out of a resume, the drop clears the
 /// flag under the lock, unless a wake was asked for meanwhile. That wake is

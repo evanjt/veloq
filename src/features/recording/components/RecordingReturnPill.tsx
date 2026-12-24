@@ -27,6 +27,7 @@ import { formatDuration } from '@/shared/format/format';
 import { useEngineOpenCount } from '@/shared/native/useEngineReady';
 import { FloatingPill } from '@/shared/ui/FloatingPill';
 import { sessionReturnRoute } from '@/features/recording/lib/sessionReturnRoute';
+import { onStrengthWatchOutcome } from '@/features/recording/lib/strengthWatch';
 import type { RecordingStatus } from '../types';
 
 /**
@@ -60,8 +61,9 @@ export function RecordingReturnPill() {
 }
 
 /**
- * The live strength workout's pill: its clock, or the rest running. The workout is edited only on
- * its own screens, so the engine's focus read is taken again on each move to another screen.
+ * The live strength workout's pill: its clock, or the rest running. The phone edits the workout
+ * only on its own screens, so the engine's focus read is taken again on each move to another
+ * screen, and again on each change the watch makes while the pill shows.
  */
 function StrengthReturnPill({ pathname }: { pathname: string }) {
   const { t } = useTranslation();
@@ -73,6 +75,7 @@ function StrengthReturnPill({ pathname }: { pathname: string }) {
     const read = setTimeout(() => setFocus(strength.getLiveFocusState()), 0);
     return () => clearTimeout(read);
   }, [pathname, opened]);
+  useEffect(() => onStrengthWatchOutcome(() => setFocus(strength.getLiveFocusState())), []);
   const nowMs = useClock(!!focus && focus.endedAt == null);
   if (!focus) return null;
 

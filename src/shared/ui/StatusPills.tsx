@@ -38,18 +38,6 @@ export function useOfflineNotice(): StatusNotice | null {
 }
 
 /**
- * The offline notice as a standalone pill: while the provider's indicator is
- * the pill, after the offline reading's delay and until its hold ends.
- */
-export function OfflinePill() {
-  const { offlineIndicator } = useNetwork();
-  const notice = useOfflineNotice();
-
-  if (offlineIndicator !== 'pill' || notice === null) return null;
-  return <FloatingPill {...notice} />;
-}
-
-/**
  * The first connected source whose last run was refused its sign-in, or null
  * while every source signs in. It needs the athlete, so it folds out of the
  * jobs mark once and then rests on the mark as its error ring.
@@ -109,7 +97,7 @@ export function usePausedSync(): { until: number; source: FfiSourceKind | null }
 }
 
 /** The paused sync's notice, while the sync waits out its pause. */
-export function usePausedNotice(): StatusNotice | null {
+function usePausedNotice(): StatusNotice | null {
   const { t } = useTranslation();
   const paused = usePausedSync();
 

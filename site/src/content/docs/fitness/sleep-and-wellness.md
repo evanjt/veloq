@@ -32,12 +32,12 @@ If nothing gives Veloq wellness data, the card is not there at all. Pick a range
 
 Four things can supply wellness: intervals.icu, a Garmin connection, Health Connect on Android, and Apple Health on iPhone and iPad. For each day, Veloq takes each figure from the **first source in your order that has that figure**. HRV can come from Garmin while weight comes from intervals.icu on the same day. Weight also reads the activity files you have imported, after the four sources.
 
-By default the order is intervals.icu, Garmin, Health Connect, Apple Health. With two or more connectors on, a **{{label sources.wellnessOrder.title}}** control appears on the Account screen. Move a connector up or down, or choose **{{label sources.wellnessOrder.only}}**.
+By default the order is intervals.icu, Garmin, Health Connect, Apple Health. With two or more connectors on, a **{{label sources.wellnessOrder.title}}** control appears on the Account screen. Move a connector up or down, or set **{{label sources.wellnessOrder.useFrom}}** to one connector.
 
 What each can give:
 
 - **Garmin** (needs your Garmin key): resting heart rate, HRV as last night's average, sleep, sleep score, weight, body fat, VO2max and steps. Garmin alone also gives Body Battery, its own stress, respiration and pulse ox.
-- **Health Connect** (Android): resting heart rate, HRV, sleep, weight and steps.
+- **Health Connect** (Android): resting heart rate, HRV, sleep and weight.
 - **Apple Health** (iPhone and iPad): resting heart rate, HRV, sleep, weight and steps.
 - **intervals.icu** is the only source of soreness, fatigue, stress, mood and motivation.
 
@@ -49,7 +49,7 @@ Below the five measures the card adds a row for each of these that your days hol
 
 ## HRV is not one number
 
-Garmin, Apple Health and the others measure HRV in different ways. Veloq labels each ("HRV, overnight average", "HRV by SDNN") and never mixes two methods in one line. If your sources change method partway through, the days that do not match the majority are left blank rather than drawn as a jump.
+Garmin, Apple Health and the others measure HRV in different ways. Veloq labels each ("HRV, overnight average", "HRV by SDNN"). If your sources change method partway through, every reading stays drawn, but the line breaks where the method changes, and smoothing never reaches across the break. The range and average beside the row cover the method of the day on show.
 
 ## Smoothing
 

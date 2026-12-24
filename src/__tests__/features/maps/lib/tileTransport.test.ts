@@ -39,14 +39,14 @@ const mockSetSourceTemplate = jest.fn();
 
 const mockSetCompositeSource = jest.fn();
 
-const LISTENER = { ports: [41001, 41002, 41003, 41004], token: 'a1b2c3d4' };
+const LISTENER = { port: 41001, token: 'a1b2c3d4', fingerprint: 'ab'.repeat(32) };
 
 const mockTileListener = jest.fn<typeof LISTENER | undefined, []>(() => LISTENER);
 
 function shards(source: string, extension: string): string[] {
-  return LISTENER.ports.map(
-    (port) => `http://127.0.0.1:${port}/${LISTENER.token}/${source}/{z}/{x}/{y}.${extension}`
-  );
+  return [
+    `https://127.0.0.1:${LISTENER.port}/${LISTENER.token}/${source}/{z}/{x}/{y}.${extension}`,
+  ];
 }
 
 interface Style {
@@ -77,11 +77,11 @@ describe('tileTransport', () => {
 
   /**
    * Scenario: on Android the engine serves basemap tiles from a loopback
-   * listener on several ports, because the WebView opens at most six connections
-   * per host and port and the interceptor would hold a WebView thread per miss.
+   * listener over TLS on one port, because the interceptor would hold a WebView
+   * thread per miss and plain HTTP/1.1 queues a pan behind six connections.
    *
    * Expected behaviour: on Android the satellite, ground, vector and terrain
-   * sources each carry one URL per listener port, every one with the listener's
+   * sources each carry one https URL on the listener's port, with the listener's
    * token, and hand Rust their upstream template. On iOS they ask the scheme
    * handler on the custom-scheme origin the page loads on, since
    * `WKURLSchemeHandler` will not claim https. Where Rust cannot be reached, or
@@ -101,7 +101,7 @@ describe('tileTransport', () => {
   afterEach(() => onPlatform('ios'));
 
   describe('on Android, where the loopback listener serves the tiles', () => {
-    it('points both satellite composites at every listener port and tells Rust their providers', () => {
+    it('points both satellite composites at the one https listener port and tells Rust their providers', () => {
       const out = rewriteSatelliteUrls(getCombinedSatelliteStyle());
 
       expect(Object.keys(out.sources)).toEqual(['satellite-global', 'satellite-regions']);

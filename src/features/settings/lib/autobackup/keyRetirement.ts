@@ -296,10 +296,15 @@ async function removeSuperseded(
   heldKeyId: string
 ): Promise<void> {
   if (names.length === 0 || !carrier.deleteObject || carrierOwesObjects(carrier.id)) return;
-  const heldManifest = objectPrefixes(heldKeyId).manifest;
+  const prefixes = objectPrefixes(heldKeyId);
+  // Only the held key's own objects leave here. A retired key's objects leave through
+  // clearDestination alone, after its coverage check.
+  const own = names.filter((name) => OBJECT_KINDS.some((kind) => name.startsWith(prefixes[kind])));
+  if (own.length === 0) return;
+  const heldManifest = prefixes.manifest;
   if ((await carrier.listObjects(heldManifest)).length === 0) return;
   const there = new Set((await carrier.listObjects('veloq-')).map((object) => object.name));
-  for (const name of names) if (there.has(name)) await carrier.deleteObject(name);
+  for (const name of own) if (there.has(name)) await carrier.deleteObject(name);
 }
 
 /**
@@ -322,7 +327,8 @@ export async function retiredSealAt(
  * For each retired key id, remove its records and objects from every destination
  * still named under it whose new set is confirmed, then remove the platform key
  * once no destination is left. A destination that is off or set up to another
- * place is struck without a delete. Returns what still holds each destination. Never throws: a failure leaves what remains
+ * place is struck without a delete, but one whose setup is still unread is left on the
+ * record. Returns what still holds each destination. Never throws: a failure leaves what remains
  * on the record for the next run.
  */
 export async function removeRetiredKeySets(deps: RetirementDeps): Promise<RetirementReport> {
@@ -337,6 +343,9 @@ export async function removeRetiredKeySets(deps: RetirementDeps): Promise<Retire
     for (const id of destinations) {
       const carrier = deps.carriers.find((c) => c.id === id);
       try {
+        // An unread destination is not an absent one: its setup is still to be read, so it
+        // stays on the record and the platform key that opens its copies stays too.
+        if (carrier?.unread?.()) continue;
         const reachable =
           carrier !== undefined &&
           holdsObjects(carrier) &&
@@ -366,6 +375,7 @@ export async function removeRetiredKeySets(deps: RetirementDeps): Promise<Retire
   }
   for (const carrier of deps.carriers) {
     try {
+      if (report.holds.some((hold) => hold.destination === carrier.id)) continue;
       if (holdsObjects(carrier) && !deps.retargeted(carrier.id) && (await carrier.isAvailable())) {
         await removeSuperseded(carrier, deps.superseded ?? [], heldKeyId);
       }

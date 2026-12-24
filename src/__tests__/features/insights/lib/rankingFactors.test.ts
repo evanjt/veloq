@@ -9,7 +9,8 @@
  */
 
 import { rankingFactors, type RankingFactor } from '@/features/insights/lib/rankingFactors';
-import { formatSignedPercent } from '@/shared/format';
+import { formatMonthYear, formatSignedPercent } from '@/shared/format';
+import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
 import type { SectionRankingScores } from '@/features/insights/types';
 
 const MEDIAN_OF_THREE = 0;
@@ -50,6 +51,24 @@ describe('rankingFactors', () => {
     );
     expect(f).toMatchObject({ change: '+14%', basis: 'medianOfThree' });
     expect(f?.score).toBeUndefined();
+  });
+
+  it('names the month of the oldest effort compared, and none when the engine gave none', () => {
+    const lastDecember = Date.UTC(2025, 11, 14) / 1000;
+    const f = factor(
+      ranking({
+        improvementChange: 0.14,
+        improvementBasis: MEDIAN_OF_THREE,
+        improvementSince: lastDecember,
+      }),
+      'improvement'
+    );
+    expect(f?.since).toBe(formatMonthYear(wallClockSecondsToLocalDate(lastDecember)));
+    const without = factor(
+      ranking({ improvementChange: 0.14, improvementBasis: MEDIAN_OF_THREE }),
+      'improvement'
+    );
+    expect(without?.since).toBeUndefined();
   });
 
   it('names the first-to-last basis', () => {

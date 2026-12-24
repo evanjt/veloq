@@ -4,12 +4,12 @@
 use crate::ffi_types::{
     FfiImportAddition, FfiImportCalendarMonth, FfiImportClass, FfiImportEntriesPage,
     FfiImportFailureGroup, FfiImportFilter, FfiImportFilterKind, FfiImportHalt,
-    FfiImportListedEntry, FfiImportMonth, FfiImportOutcomeFilter, FfiImportPeriod,
+    FfiImportListedEntry, FfiImportMonth, FfiImportOutcomeFilter, FfiImportPeriod, FfiImportReason,
     FfiImportRefusal, FfiImportResult, FfiImportResultEntry, FfiImportRunState, FfiImportSport,
     FfiImportSummary, FfiImportTotals, FfiImportYear,
 };
 use crate::held_ride;
-use crate::persistence::import_runs::{self, Class, RunState};
+use crate::persistence::import_runs::{self, Class, Refusal, RunState};
 use rusqlite::{Connection, Result as SqlResult, params_from_iter, types::Value};
 
 /// The most file names a refusal row carries.
@@ -40,7 +40,7 @@ fn summarise(conn: &Connection, run_id: i64) -> SqlResult<Option<FfiImportSummar
     let possible_duplicates = possible_duplicates(conn, run_id)?;
     let (distance, elapsed) = conn.query_row(
         "SELECT coalesce(sum(distance_m), 0.0), coalesce(sum(elapsed_s), 0)
-         FROM import_entries WHERE run_id = ?1 AND class = 'new'",
+         FROM import_entries WHERE run_id = ?1 AND class = 'new' AND copy_of IS NULL",
         [run_id],
         |row| Ok((row.get::<_, f64>(0)?, row.get::<_, f64>(1)?)),
     )?;
@@ -62,7 +62,7 @@ fn summarise(conn: &Connection, run_id: i64) -> SqlResult<Option<FfiImportSummar
         years,
         undated,
         refusals: refusals(conn, run_id)?,
-        wellness_days: run.wellness_days,
+        wellness_days: run.wellness_found,
     }))
 }
 
@@ -84,7 +84,7 @@ fn calendar(conn: &Connection, run_id: i64) -> SqlResult<(Vec<FfiImportYear>, Ff
                 CAST(strftime('%m', coalesce(start_local, start_utc), 'unixepoch') AS INTEGER),
                 class, count(*)
          FROM import_entries
-         WHERE run_id = ?1 AND class IN ('new', 'enhances', 'held')
+         WHERE run_id = ?1 AND class IN ('new', 'enhances', 'held') AND copy_of IS NULL
          GROUP BY 1, 2, class
          ORDER BY 1 DESC, 2 DESC",
     )?;
@@ -128,21 +128,22 @@ fn calendar(conn: &Connection, run_id: i64) -> SqlResult<(Vec<FfiImportYear>, Ff
 /// first few names.
 fn refusals(conn: &Connection, run_id: i64) -> SqlResult<Vec<FfiImportRefusal>> {
     let mut groups = conn.prepare_cached(
-        "SELECT class, coalesce(reason, ''), count(*) FROM import_entries
+        "SELECT class, reason_kind, count(*) FROM import_entries
          WHERE run_id = ?1 AND class IN ('not_activity', 'unsupported', 'unreadable')
-         GROUP BY class, coalesce(reason, '')
-         ORDER BY count(*) DESC, class, coalesce(reason, '')",
+           AND copy_of IS NULL
+         GROUP BY class, reason_kind
+         ORDER BY count(*) DESC, class, reason_kind",
     )?;
     let mut names = conn.prepare_cached(
         "SELECT path FROM import_entries
-         WHERE run_id = ?1 AND class = ?2 AND coalesce(reason, '') = ?3
+         WHERE run_id = ?1 AND class = ?2 AND reason_kind IS ?3 AND copy_of IS NULL
          ORDER BY idx LIMIT ?4",
     )?;
     let found = groups
         .query_map([run_id], |row| {
             Ok((
                 row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
+                row.get::<_, Option<String>>(1)?,
                 row.get::<_, u32>(2)?,
             ))
         })?
@@ -160,7 +161,7 @@ fn refusals(conn: &Connection, run_id: i64) -> SqlResult<Vec<FfiImportRefusal>> 
             .collect::<SqlResult<Vec<_>>>()?;
         out.push(FfiImportRefusal {
             kind: *kind,
-            reason,
+            reason: refused_as(reason.as_deref()),
             count,
             names,
         });
@@ -183,12 +184,12 @@ impl FfiImportResult {
     /// The `limit` entries of run `run_id` under `filter` from the `offset`th,
     /// at most [`Self::MAX_PAGE`]: stored rides and possible duplicates newest
     /// start first, the rest in the collection's order. `reason` narrows a
-    /// failed page to one reason, the empty string meaning none was recorded.
+    /// failed page to one reason.
     pub(crate) fn page(
         conn: &Connection,
         run_id: i64,
         filter: FfiImportOutcomeFilter,
-        reason: Option<String>,
+        reason: Option<FfiImportReason>,
         offset: u32,
         limit: u32,
     ) -> Vec<FfiImportResultEntry> {
@@ -267,44 +268,40 @@ fn result_of(conn: &Connection, run_id: i64) -> SqlResult<Option<FfiImportResult
         linked: counts.linked,
         held: counts.held,
         possible_duplicates: possible_duplicates(conn, run_id)?,
-        failed: counts.not_activity + counts.unreadable,
+        failed: counts.unreadable,
         failures,
+        not_activity: counts.not_activity,
+        copies: counts.copies,
         skipped: counts.unsupported,
         wellness_days: run.wellness_days,
+        wellness_found: run.wellness_found,
+        wellness_unread: run.wellness_unread,
     }))
 }
 
 /// How a run's recorded halt reads.
 fn halt_of(reason: &str) -> Option<FfiImportHalt> {
-    match reason {
-        "cancelled" => Some(FfiImportHalt::Cancelled),
-        "unstorable" => Some(FfiImportHalt::Unstorable),
-        other => other
-            .strip_prefix("unreadable: ")
-            .map(|why| FfiImportHalt::Unreadable {
-                reason: why.to_string(),
-            }),
-    }
+    FfiImportHalt::of_run_reason(reason)
 }
 
 /// The failed entries by reason, the commonest first, each with its first
-/// few names.
+/// few names. A file that holds no activity is not a failure.
 fn failure_groups(conn: &Connection, run_id: i64) -> SqlResult<Vec<FfiImportFailureGroup>> {
     let mut groups = conn.prepare_cached(
-        "SELECT coalesce(reason, ''), count(*) FROM import_entries
-         WHERE run_id = ?1 AND outcome IN ('not_activity', 'unreadable')
-         GROUP BY coalesce(reason, '')
-         ORDER BY count(*) DESC, coalesce(reason, '')",
+        "SELECT reason_kind, count(*) FROM import_entries
+         WHERE run_id = ?1 AND outcome = 'unreadable'
+         GROUP BY reason_kind
+         ORDER BY count(*) DESC, reason_kind",
     )?;
     let mut names = conn.prepare_cached(
         "SELECT path FROM import_entries
-         WHERE run_id = ?1 AND outcome IN ('not_activity', 'unreadable')
-           AND coalesce(reason, '') = ?2
+         WHERE run_id = ?1 AND outcome = 'unreadable'
+           AND reason_kind IS ?2
          ORDER BY idx LIMIT ?3",
     )?;
     let found = groups
         .query_map([run_id], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, u32>(1)?))
+            Ok((row.get::<_, Option<String>>(0)?, row.get::<_, u32>(1)?))
         })?
         .collect::<SqlResult<Vec<_>>>()?;
     let mut out = Vec::with_capacity(found.len());
@@ -315,7 +312,7 @@ fn failure_groups(conn: &Connection, run_id: i64) -> SqlResult<Vec<FfiImportFail
             })?
             .collect::<SqlResult<Vec<_>>>()?;
         out.push(FfiImportFailureGroup {
-            reason,
+            reason: refused_as(reason.as_deref()),
             count,
             names,
         });
@@ -323,11 +320,17 @@ fn failure_groups(conn: &Connection, run_id: i64) -> SqlResult<Vec<FfiImportFail
     Ok(out)
 }
 
+/// The reason a `reason_kind` column holds, `None` for none. A token this
+/// build does not know reads as unreadable, as an entry's own refusal does.
+fn refused_as(kind: Option<&str>) -> Option<FfiImportReason> {
+    Refusal::from_columns(kind.map(str::to_owned), None).map(|refusal| refusal.reason)
+}
+
 fn result_page(
     conn: &Connection,
     run_id: i64,
     filter: FfiImportOutcomeFilter,
-    reason: Option<String>,
+    reason: Option<FfiImportReason>,
     offset: u32,
     limit: u32,
 ) -> SqlResult<Vec<FfiImportResultEntry>> {
@@ -336,25 +339,33 @@ fn result_page(
         FfiImportOutcomeFilter::PossibleDuplicate => ("'ambiguous'", "start DESC, e.idx DESC"),
         FfiImportOutcomeFilter::Linked => ("'linked'", "e.idx"),
         FfiImportOutcomeFilter::Held => ("'held'", "e.idx"),
-        FfiImportOutcomeFilter::Failed => ("'not_activity', 'unreadable'", "e.idx"),
+        FfiImportOutcomeFilter::NotActivity => ("'not_activity'", "e.idx"),
+        FfiImportOutcomeFilter::Failed => ("'unreadable'", "e.idx"),
     };
     let mut stmt = conn.prepare(&format!(
         "SELECT e.idx, e.path, coalesce(s.activity_id, e.activity_id), {START} AS start, e.reason,
-                e.rivals
+                e.rivals, e.reason_kind
          FROM import_entries e LEFT JOIN import_seen s ON s.sha256 = e.sha256
          WHERE e.run_id = ?1 AND e.outcome IN ({outcomes})
-           AND (?2 IS NULL OR coalesce(e.reason, '') = ?2)
+           AND (?2 IS NULL OR e.reason_kind = ?2)
          ORDER BY {order} LIMIT ?3 OFFSET ?4"
     ))?;
     let rows = stmt.query_map(
-        rusqlite::params![run_id, reason, i64::from(limit), i64::from(offset)],
+        rusqlite::params![
+            run_id,
+            reason.map(FfiImportReason::token),
+            i64::from(limit),
+            i64::from(offset)
+        ],
         |row| {
+            let refusal = Refusal::from_columns(row.get(6)?, row.get(4)?);
             Ok(FfiImportResultEntry {
                 index: u32::try_from(row.get::<_, i64>(0)?.max(0)).unwrap_or(u32::MAX),
                 name: row.get(1)?,
                 ride_id: row.get(2)?,
                 start: row.get::<_, Option<i64>>(3)?.map(|at| at as f64),
-                reason: row.get(4)?,
+                reason: refusal.as_ref().map(|refusal| refusal.reason),
+                detail: refusal.and_then(|refusal| refusal.detail),
                 rivals: row
                     .get::<_, Option<String>>(5)?
                     .map(|rivals| rivals.split(',').map(str::to_owned).collect())
@@ -402,7 +413,7 @@ const STORED_RIDE: &str = "coalesce(CASE WHEN import_entries.outcome = 'ambiguou
 /// removed from the library.
 fn possible_duplicate_clause() -> String {
     format!(
-        "class = 'new' AND rivals IS NOT NULL
+        "class = 'new' AND copy_of IS NULL AND rivals IS NOT NULL
          AND (import_entries.outcome IS NULL OR import_entries.outcome = 'ambiguous')
          AND EXISTS (SELECT 1 FROM activity_metrics m
                      WHERE instr(',' || import_entries.rivals || ',', ',' || m.activity_id || ',') > 0)
@@ -438,13 +449,13 @@ fn condition(filter: &FfiImportFilter) -> (String, Vec<Value>) {
     let mut clause = match class {
         Some(class) => {
             binds.push(Value::from(class.token().to_string()));
-            "class = ?2".to_string()
+            "class = ?2 AND copy_of IS NULL".to_string()
         }
         None => possible_duplicate_clause(),
     };
-    if let Some(reason) = &filter.reason {
-        binds.push(Value::from(reason.clone()));
-        clause.push_str(&format!(" AND coalesce(reason, '') = ?{}", binds.len() + 1));
+    if let Some(reason) = filter.reason {
+        binds.push(Value::from(reason.token().to_string()));
+        clause.push_str(&format!(" AND reason_kind = ?{}", binds.len() + 1));
     }
     (clause, binds)
 }
@@ -484,7 +495,7 @@ fn entries_page(
     let last = binds.len() + 2;
     let mut stmt = conn.prepare_cached(&format!(
         "SELECT idx, class, path, start_local, start_utc, sport, elapsed_s, distance_m,
-                adds, reason, {STORED_RIDE}, rivals, listed_name
+                adds, reason, {STORED_RIDE}, rivals, listed_name, reason_kind
          FROM import_entries WHERE run_id = ?1 AND {condition}
          ORDER BY {ENTRY_START} IS NULL, {ENTRY_START} DESC, idx
          LIMIT ?{last} OFFSET ?{}",
@@ -511,6 +522,7 @@ fn entries_page(
                     row.get::<_, Option<String>>(10)?,
                     row.get::<_, Option<String>>(11)?,
                     row.get::<_, Option<String>>(12)?,
+                    row.get::<_, Option<String>>(13)?,
                 ))
             },
         )?
@@ -531,8 +543,10 @@ fn entries_page(
         activity,
         rivals,
         listed_name,
+        reason_kind,
     ) in rows
     {
+        let refusal = Refusal::from_columns(reason_kind, reason);
         let Some(kind) = kind_of(&class) else {
             continue;
         };
@@ -564,7 +578,8 @@ fn entries_page(
                     _ => None,
                 })
                 .collect(),
-            reason,
+            reason: refusal.as_ref().map(|refusal| refusal.reason),
+            detail: refusal.and_then(|refusal| refusal.detail),
             matched,
             rivals: found,
         });

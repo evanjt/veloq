@@ -29,8 +29,8 @@ Set by the owner in App Store Connect on 2026-12-14, and mirrored in
 `config/fastlane/metadata/store-privacy-declarations.json`:
 
 - Data type: Health and Fitness, as the types Health (wellness: resting heart
-  rate, heart rate variability, sleep and body weight) and Fitness (workouts with
-  their routes, heart rate, power, cadence, speed and distance).
+  rate, heart rate variability, sleep, body weight and steps) and Fitness
+  (workouts with their routes, heart rate, power, cadence, speed and distance).
 - Purpose: App Functionality.
 - Linked to the user's identity: no.
 - Used for tracking: no.
@@ -40,8 +40,8 @@ Set by the owner in App Store Connect on 2026-12-14, and mirrored in
 Veloq is a training log. Its one use of Apple Health is to show the athlete's own
 workouts, with their routes, heart rate and power, in the library on the iPhone.
 If the athlete turns on Wellness from Apple Health, Veloq also reads each day's
-resting heart rate, heart rate variability, sleep and body weight, and shows them
-on the iPhone with that day's wellness figures.
+resting heart rate, heart rate variability, sleep, body weight and steps, and
+shows them on the iPhone with that day's wellness figures.
 
 Veloq asks Apple Health for read access only. It writes nothing to Apple Health,
 so the build states no update purpose, and it requests no clinical records.
@@ -67,4 +67,4 @@ An empty list. Veloq requests no clinical record types.
 
 ## NSHealthShareUsageDescription
 
-Veloq reads your workouts from Apple Health, with their routes, heart rate, power, cadence, speed and distance, and adds them to your library on this phone. If you turn on wellness from Apple Health, it also reads your resting heart rate, heart rate variability, sleep and body weight for each day, and shows them on this phone. Choose All Recorded Data to bring in your full history rather than only the last 30 days.
+Veloq reads your workouts from Apple Health, with their routes, heart rate, power, cadence, speed and distance, and adds them to your library on this phone. If you turn on wellness from Apple Health, it also reads your resting heart rate, heart rate variability, sleep, body weight and steps for each day, and shows them on this phone. Choose All Recorded Data to bring in your full history rather than only the last 30 days.

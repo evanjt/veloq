@@ -15,6 +15,7 @@
 //! memory because the handler that needs them most is the one that cold-starts
 //! the process, with no JavaScript in it to push anything.
 
+use crate::clock::day_count;
 use crate::persistence::settings::NotificationTemplates;
 use crate::strength::muscles::{MUSCLES, muscle_name_key};
 pub use crate::strength::records::RecordScope as StrengthScope;
@@ -681,16 +682,17 @@ fn section_place<'a>(name: &'a str, named: bool, strings: &'a Templates) -> &'a 
     if named { name } else { &strings.a_section }
 }
 
-/// A record's "since" day in the locale's order. A day less than a year back
-/// reads as its latest occurrence, so the year is written only for one a year
-/// or more back, and only when `with_year` allows it.
+/// A record's "since" day in the locale's order. A day in this year reads as
+/// its latest occurrence, so the year is written only for a day in another
+/// year, and only when `with_year` allows it.
 fn since_date(
     day: chrono::NaiveDate,
     on: chrono::NaiveDate,
     strings: &Templates,
     with_year: bool,
 ) -> String {
-    let pattern = if with_year && (on - day).num_days() >= 365 {
+    let other_year = veloq_link::window::year_differs(day_count(day), day_count(on));
+    let pattern = if with_year && other_year {
         strings.month_day_year.as_ref()
     } else {
         strings.month_day.as_ref()
@@ -1150,10 +1152,12 @@ pub struct SectionFindings {
 impl SectionFindings {
     /// The summary a finding carries: only when at least one section was
     /// faster than usual out of two or more, since "0 of 7 faster" says
-    /// nothing and "1 of 1" is the section itself. The slower count is kept
-    /// only while the slower kind is on.
+    /// nothing and "1 of 1" is the section itself. Nothing is written while
+    /// the faster kind is off, since the summary is a count of faster sections.
+    /// The slower count is kept only while the slower kind is on.
     pub fn summary(&self, gate: &NotificationGate) -> Option<SectionSummary> {
-        (self.faster > 0 && self.total >= 2).then(|| SectionSummary {
+        let faster_kept = gate.allows(NotificationType::FasterThanUsual);
+        (faster_kept && self.faster > 0 && self.total >= 2).then(|| SectionSummary {
             faster: self.faster,
             slower: if gate.allows(NotificationType::SlowerThanUsual) {
                 self.slower
@@ -1501,8 +1505,8 @@ fn pace_step(
 
 /// How this activity did against usual on one section: its own time in its
 /// direction against the median of the three efforts before it in that
-/// direction, the usual a route's "faster than usual" is judged by, and the
-/// gap in whole seconds. `1` faster, `-1` slower; `None` with too few efforts
+/// direction and within the trend's reach of it, the usual a route's "faster
+/// than usual" is judged by, and the gap in whole seconds. `1` faster, `-1` slower; `None` with too few efforts
 /// or a gap inside the deadband or under a second, which claims nothing.
 fn against_usual_on(
     perf: &crate::types::SectionPerformanceResult,
@@ -1513,16 +1517,33 @@ fn against_usual_on(
         .iter()
         .position(|r| r.activity_id == activity_id)?;
     let this = &perf.records[mine];
+    let own_time = |r: &crate::SectionPerformanceRecord| {
+        if r.direction == "reverse" {
+            r.best_reverse_time
+        } else {
+            r.best_forward_time
+        }
+    };
+    let dated = |r: &crate::SectionPerformanceRecord| {
+        own_time(r)
+            // A zero is no time at all and would read as faster than any usual.
+            .filter(|t| t.is_finite() && *t > 0.0)
+            .map(|time| crate::stats::trend::DatedTime {
+                date: r.activity_date.0,
+                time,
+            })
+    };
+    let this_effort = dated(this)?;
     // The records run oldest first, so what came after this activity is not
     // part of the usual it was judged against.
-    let earlier: Vec<f64> = perf.records[..mine]
+    let earlier: Vec<crate::stats::trend::DatedTime> = perf.records[..mine]
         .iter()
         .filter(|r| r.direction == this.direction)
-        .map(|r| r.best_time)
+        .filter_map(dated)
         .collect();
     let gap = crate::stats::trend::gap_to_usual(
         &earlier,
-        this.best_time,
+        this_effort,
         crate::persistence::sections::ranking::TREND_DEADBAND,
     )?;
     let whole = gap.abs().round();

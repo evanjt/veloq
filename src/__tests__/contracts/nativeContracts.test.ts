@@ -46,6 +46,7 @@ import {
   IMPROVEMENT_BASIS,
   LOAD_METRIC,
 } from '@/features/insights/lib/engineEnums';
+import { SOURCE_KIND } from '@/shared/format/sourceKind';
 import { LIBERTY_SOURCES } from '@/features/maps/styles/liberty/sources';
 import { widgetPalette } from '@/shared/theme/widgetTheme';
 import { headerPrototypes, prototypeMismatches, rustPrototype } from './cPrototypes';
@@ -58,7 +59,7 @@ import { PANIC_LOG_NAME, ROUTE_DB_FILES } from '@/shared/storage/routeDbLocation
 import { QUARANTINE_INFIX } from '@/features/settings/lib/backup/databaseSidecars';
 import { RECORD_TEMP_PREFIX } from '@/shared/storage/platformRecord';
 import { ACTIVITY_LINK_ATHLETE_PARAM } from '@/shared/app/entryRoutes';
-import { LIFT_FIELD_APP_ID, SETS_FIELD_APP_ID } from '@/shared/native/garminLiftField';
+import { LIFT_FIELD_APP_ID } from '@/shared/native/garminLiftField';
 import { DEFAULT_ACTIVITY_DAYS } from '@/shared/native/activityWindow.generated';
 import { EXPERIMENTAL_KEY, experimentalFromStored } from '@/features/settings/stores/DebugStore';
 import { DETAIL_STREAM_TYPES, streamTypesKey } from '@/features/activity/lib/engineStreams';
@@ -75,6 +76,9 @@ import {
 import { GEO_KINDS } from '../../../web/connect/map/protocol';
 import type { FfiLinkGeoTracksAsk } from '../../../web/connect/schema';
 import { pushDataFor } from '../../../oauth-proxy/src/pushMessages';
+import { READABLE_ACCEPT, isReadableName } from '../../../web/connect/importFiles';
+import { IMPORT_PICK_TYPES, READABLE } from '@/shared/native/readable';
+import { readRustReadable } from '../../../scripts/lib/readableTable';
 import { resolvedLocale } from '../i18n/resolvedLocale';
 
 import * as stub from '../__shared__/veloqrsStub';
@@ -499,9 +503,14 @@ const CONTRACTS: Contract[] = [
       ts: "getSetting('apple_health.anchor')",
     },
     {
-      rust: 'APPLE_HEALTH_WELLNESS_READ_FROM: &str = "apple_health.wellness_read_from"',
+      rust: 'APPLE_HEALTH_WELLNESS_READ_FROM: &str = "apple_health.wellness_nights_from"',
       file: 'src/features/health/lib/appleHealthWellnessState.ts',
-      ts: "SINCE_KEY = 'apple_health.wellness_read_from'",
+      ts: "SINCE_KEY = 'apple_health.wellness_nights_from'",
+    },
+    {
+      rust: 'APPLE_HEALTH_WELLNESS_ZONES: &str = "apple_health.wellness_zones"',
+      file: 'src/features/health/lib/appleHealthWellnessState.ts',
+      ts: "ZONES_KEY = 'apple_health.wellness_zones'",
     },
     {
       rust: 'HEALTH_CONNECT_SYNC_STATE: &str = "health_connect_sync_state"',
@@ -566,6 +575,11 @@ const CONTRACTS: Contract[] = [
       file: 'src/shared/app/entryRoutes.ts',
       has: `ACTIVITY_LINK_ATHLETE_PARAM = '${ACTIVITY_LINK_ATHLETE_PARAM}'`,
     },
+  },
+  {
+    agree: 'the Health Connect permission intents open the health data page the app serves',
+    a: { file: 'src/plugins/with-android-new-intent.js', has: 'Uri.parse("veloq://health-data")' },
+    b: { file: 'src/shared/app/entryRoutes.ts', has: '/^health-data$/' },
   },
   {
     agree: 'the app deletes the folder the share extension copies a shared file into',
@@ -984,7 +998,7 @@ const CONTRACTS: Contract[] = [
       file: 'modules/veloq-watch/android/proguard-rules.pro',
       has: '-keep class com.garmin.android.connectiq.** { *; }',
     },
-    b: { file: `${WATCH_KOTLIN}/WatchLink.kt`, has: 'import com.garmin.android.connectiq.' },
+    b: { file: `${WATCH_KOTLIN}/ConnectIQLibrary.kt`, has: 'import com.garmin.android.connectiq.' },
   },
   {
     agree: "the watch module hands its keep rule to the app's release build",
@@ -1050,6 +1064,9 @@ const CONTRACTS: Contract[] = [
     ['AsyncFunction("send")', 'module.send(message)'],
     ['"onMessage"', "addListener('onMessage', "],
     ['"onState"', "addListener('onState', "],
+    ['Function("askRetry")', 'module.askRetry(delayMs)'],
+    ['Function("cancelRetry")', 'module.cancelRetry()'],
+    ['"onRetry"', "addListener('onRetry', "],
   ].map(([native, bridge]) => ({
     agree: `the watch module defines ${native}, which the bridge reaches as ${bridge}`,
     a: { file: `${WATCH_KOTLIN}/VeloqWatchModule.kt`, has: native },
@@ -1506,7 +1523,7 @@ const CONTRACTS: Contract[] = [
     agree: 'the small Android widget binds the snapshot age into a view its layout declares',
     a: {
       file: 'widget/android/java/WidgetRenderer.kt',
-      has: /private fun renderSmall[\s\S]*?bindUpdatedAt\(\w+, v, R\.id\.small_updated, snap\)/,
+      has: /fun square\(\)[\s\S]*?bindUpdatedAt\(\w+, v, R\.id\.small_updated, snap\)/,
     },
     b: { file: 'widget/android/res/layout/widget_small.xml', has: '@+id/small_updated' },
   },
@@ -1588,6 +1605,11 @@ const CONTRACTS: Contract[] = [
       has: /pub load_text: Option<String>,[\s\S]*pub section_prs_text: Option<String>/,
     },
   },
+  ...['"key"', '"title"', '"body"', '"libraryId"'].map((field) => ({
+    agree: `the iOS background Garmin check and the engine's check answer share the ${field} field`,
+    a: { file: 'modules/veloq-widget/ios/VeloqGarminCheck.swift', has: field },
+    b: { file: `${PUSH_RS}/garmin_check.rs`, has: field },
+  })),
   ...[
     'veloq_widget_refresh(',
     'veloq_push_string_free(',
@@ -1803,51 +1825,40 @@ const CONTRACTS: Contract[] = [
       has: 'android:id="@+id/sum_record"',
     },
   },
-  ...['VISIBLE', 'GONE'].flatMap((visibility) =>
-    ['medium', 'large'].map((size) => ({
-      agree: `the Summary renderer sets ${visibility} on the record button the ${size} layout declares`,
-      a: {
-        file: 'widget/android/java/WidgetRenderer.kt',
-        has: `setViewVisibility(R.id.sum_record, View.${visibility})`,
-      },
-      b: {
-        file: `widget/android/res/layout/widget_${size}.xml`,
-        has: 'android:id="@+id/sum_record"',
-      },
-    }))
-  ),
-  ...[0, 1, 2, 3].map((i) => ({
-    agree: `the Summary renderer binds supporting cell ${i} that the shared row layout declares`,
+  ...['medium', 'medium_flat', 'large', 'large_column'].map((size) => ({
+    agree: `the Summary renderer shows the record button the ${size} layout declares`,
     a: {
       file: 'widget/android/java/WidgetRenderer.kt',
-      has: `R.id.sum_cell${i}_value`,
+      has: 'setViewVisibility(R.id.sum_record, View.VISIBLE)',
     },
-    b: {
-      file: 'widget/android/res/layout/widget_summary_cells.xml',
-      has: `android:id="@+id/sum_cell${i}_value"`,
-    },
-  })),
-  ...[0, 1].map((i) => ({
-    agree: `the Summary renderer binds training load reading ${i} that the shared head layout declares`,
-    a: {
-      file: 'widget/android/java/WidgetRenderer.kt',
-      has: `R.id.sum_load${i}_value`,
-    },
-    b: {
-      file: 'widget/android/res/layout/widget_summary_head.xml',
-      has: `android:id="@+id/sum_load${i}_value"`,
-    },
-  })),
-  ...['small', 'medium', 'large'].map((size) => ({
-    agree: `the Summary renderer opens Fitness from the root the ${size} layout declares, which has no activity or impact view`,
-    a: { file: 'widget/android/java/WidgetRenderer.kt', has: 'android.R.id.background' },
     b: {
       file: `widget/android/res/layout/widget_${size}.xml`,
-      has: 'android:id="@android:id/background"',
-      // The latest activity and its impact belong to the Last activity widget.
-      lacks: /@\+id\/\w*(?:activity|impact)\w*/,
+      has: 'android:id="@+id/sum_record"',
     },
   })),
+  ...[0, 1, 2, 3, 4, 5].map((i) => ({
+    agree: `the Summary renderer binds list row ${i} that the wide layout declares`,
+    a: {
+      file: 'widget/android/java/WidgetRenderer.kt',
+      has: `R.id.sum_row${i}_value`,
+    },
+    b: {
+      file: 'widget/android/res/layout/widget_medium.xml',
+      has: `android:id="@+id/sum_row${i}_value"`,
+    },
+  })),
+  ...['small', 'small_low', 'medium', 'medium_flat', 'large', 'large_column', 'short'].map(
+    (size) => ({
+      agree: `the Summary renderer opens Fitness from the root the ${size} layout declares, which has no activity or impact view`,
+      a: { file: 'widget/android/java/WidgetRenderer.kt', has: 'android.R.id.background' },
+      b: {
+        file: `widget/android/res/layout/widget_${size}.xml`,
+        has: 'android:id="@android:id/background"',
+        // The latest activity and its impact belong to the Last activity widget.
+        lacks: /@\+id\/\w*(?:activity|impact)\w*/,
+      },
+    })
+  ),
   {
     agree: 'a tap on the Summary widget goes to the Fitness tab route',
     a: { file: 'widget/android/java/WidgetRenderer.kt', has: 'FITNESS_URL = "veloq://fitness"' },
@@ -2525,6 +2536,21 @@ describe('every basemap clear runs off the JS thread', () => {
   });
 });
 
+// A record backup is sealed. Were the seal optional, a call that left it out
+// would compile and write a plain zip into the documents directory.
+describe('the record backup writer takes a required seal', () => {
+  it('declares three required parameters on the engine', () => {
+    const source = read(GENERATED);
+    const start = source.indexOf('  runRecordBackup(\n');
+    expect(start).toBeGreaterThan(-1);
+    const params = source.slice(start, source.indexOf(')/*throws*/', start));
+    expect(params).toMatch(/destPath: string,/);
+    expect(params).toMatch(/scope: RecordScope,/);
+    expect(params).toMatch(/\bseal: FfiSeal,/);
+    expect(params).not.toMatch(/FfiSeal \| undefined/);
+  });
+});
+
 // A run handle is an object TypeScript starts work through and watches to its
 // end. When each spelled the steps its own way, a screen following two of them
 // learnt both, and a status word renamed on one side reached the other as a
@@ -2845,7 +2871,7 @@ describe('the connect page schema follows the engine', () => {
       'FfiJobRow',
       'FfiJobRun',
       'FfiLibraryCheck',
-      'FfiLiftPartner',
+      'FfiLibraryRebuild',
       'FfiLinkActivityPreview',
       'FfiLinkSectionAttempt',
       'FfiLinkSectionBest',
@@ -2887,6 +2913,24 @@ describe('the connect page schema follows the engine', () => {
     expect(words('EfficiencyDirection')).toEqual(numbered(EFFICIENCY_DIRECTION));
     expect(words('FfiLoadMetric')).toEqual(numbered(LOAD_METRIC));
     expect(words('FfiImprovementBasis')).toEqual(numbered(IMPROVEMENT_BASIS));
+  });
+
+  it('gives the source kind rule the numbers and words the bindings and the page schema give a source', () => {
+    const body = new RegExp('^export enum FfiSourceKind \\{\\n([\\s\\S]*?)^\\}', 'm').exec(
+      read(GENERATED)
+    )?.[1];
+    expect(body).toBeDefined();
+    const bound = Object.fromEntries(
+      [...(body ?? '').matchAll(/^ {2}(\w+) = (\d+),$/gm)].map((match) => [
+        match[1]!.charAt(0).toLowerCase() + match[1]!.slice(1),
+        Number(match[2]),
+      ])
+    );
+    expect(SOURCE_KIND).toEqual(bound);
+    const words = [
+      ...(/export type FfiSourceKind =\s*([^;]+);/.exec(schema)?.[1] ?? '').matchAll(/'(\w+)'/g),
+    ].map((match) => match[1]);
+    expect(words.sort()).toEqual(Object.keys(SOURCE_KIND).sort());
   });
 });
 
@@ -2985,11 +3029,30 @@ describe('the phone links to the watch field its manifest declares', () => {
     expect(id).toBeDefined();
     expect(LIFT_FIELD_APP_ID.replace(/-/g, '')).toBe(id);
   });
+});
 
-  it('passes Garmin the id the sets-ahead field is built with', () => {
-    const manifest = read('watch/garmin/list/manifest.xml');
-    const id = /<iq:application\b[^>]*\bid="([0-9a-f]{32})"/.exec(manifest)?.[1];
-    expect(id).toBeDefined();
-    expect(SETS_FIELD_APP_ID.replace(/-/g, '')).toBe(id);
+// The walk owns what the import reads. The app, Connect and the native config read a generated
+// copy of its table, so a format the walk learns is offered at every entry point the same day.
+describe('every name the walk reads is taken at every entry point', () => {
+  const rows = readRustReadable(read('modules/veloqrs/rust/veloq-import/src/walk.rs'));
+  const picks = (mime: string) =>
+    IMPORT_PICK_TYPES.some(
+      (pick) =>
+        pick === '*/*' ||
+        pick === mime ||
+        (pick.endsWith('/*') && mime.startsWith(pick.slice(0, -1)))
+    );
+
+  it('reads the generated table the walk declares', () => {
+    expect(READABLE).toEqual(rows);
   });
+
+  it.each(rows.map((row) => [row.suffix, row] as const))(
+    'takes a %s file in the picker and in Connect',
+    (suffix, row) => {
+      expect(isReadableName(`Week${suffix.toUpperCase()}`)).toBe(true);
+      expect(READABLE_ACCEPT.split(',')).toContain(suffix);
+      for (const mime of row.mimeTypes) expect(picks(mime)).toBe(true);
+    }
+  );
 });

@@ -362,6 +362,7 @@ async function stopRide(athleteId: string) {
     athleteId,
     activityType: 'Ride',
     mode: 'gps',
+    sessionId: START,
     startTime: START,
     stopTime: START + 2000,
     streams: STREAMS,
@@ -434,6 +435,7 @@ describe('useReviewSave', () => {
         status: 'stopped',
         athleteId: 'athlete-a',
         mode: 'gps',
+        sessionId: 1_700_000_000_000,
         startTime: 1_700_000_000_000,
       });
       // Timers run inline so the suite leaves no open handles.
@@ -1809,6 +1811,7 @@ describe('reviewSaveHeldRide', () => {
         status: 'stopped',
         athleteId: 'athlete-a',
         mode: 'gps',
+        sessionId: START + 60_000,
         startTime: START + 60_000,
         savedToLibrary: true,
       });

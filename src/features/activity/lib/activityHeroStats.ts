@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next';
 import type { HeroStat } from '@/shared/ui';
-import type { ActivityRecord } from 'veloqrs';
-import { formatHeartRate, formatLoad, formatPower } from '@/shared/format/format';
+import type { ActivityRecord, ReplacedClimb } from 'veloqrs';
+import { formatElevation, formatHeartRate, formatLoad, formatPower } from '@/shared/format/format';
 import { cardPrimaryStats } from './cardPrimaryStats';
 
 /**
@@ -14,7 +14,11 @@ import { cardPrimaryStats } from './cardPrimaryStats';
  * is no distance.
  *
  * The climb is drawn with a mark so it never reads as a second distance, and
- * spoken by its name rather than the mark.
+ * spoken by its name rather than the mark. When the engine says the climb is
+ * the one the device recorded in place of the corrected figure intervals.icu
+ * sent, the stat says so, and both what is drawn and what is spoken name the
+ * figure sent. When the device recorded no climb, the figure sent is drawn,
+ * credited to intervals.icu, rather than leaving the climb out without a word.
  */
 export function activityHeroStats(
   activity: Pick<
@@ -28,7 +32,8 @@ export function activityHeroStats(
     | 'trainingLoad'
   >,
   isMetric: boolean,
-  t: TFunction
+  t: TFunction,
+  replacedClimb?: ReplacedClimb | null | undefined
 ): [HeroStat | null, HeroStat, HeroStat | null, HeroStat | null] {
   const stats = cardPrimaryStats(
     {
@@ -42,14 +47,43 @@ export function activityHeroStats(
   return [
     stats.distance != null ? labelled(t('activity.distance'), stats.distance) : null,
     labelled(t('activity.duration'), stats.duration),
-    stats.elevation != null
-      ? {
-          text: t('activity.gainStat', { value: stats.elevation }),
-          label: `${t('sections.elevationGain')}: ${stats.elevation}`,
-        }
-      : null,
+    climbStat(stats.elevation, isMetric, t, replacedClimb),
     effortStat(activity, t),
   ];
+}
+
+function climbStat(
+  value: string | null,
+  isMetric: boolean,
+  t: TFunction,
+  replaced: ReplacedClimb | null | undefined
+): HeroStat | null {
+  if (!replaced) {
+    return value == null
+      ? null
+      : {
+          text: t('activity.gainStat', { value }),
+          label: `${t('sections.elevationGain')}: ${value}`,
+        };
+  }
+  const sent = replaced.sent != null ? formatElevation(replaced.sent, isMetric) : null;
+  if (value == null) {
+    return sent == null
+      ? null
+      : {
+          text: t('activity.gainSentNoneRecordedStat', { sent }),
+          label: t('activity.gainSentNoneRecordedLabel', { sent }),
+        };
+  }
+  return sent != null
+    ? {
+        text: t('activity.gainRecordedSentStat', { value, sent }),
+        label: t('activity.gainRecordedSentLabel', { value, sent }),
+      }
+    : {
+        text: t('activity.gainRecordedStat', { value }),
+        label: t('activity.gainRecordedLabel', { value }),
+      };
 }
 
 /** The first of power, heart rate and load the activity carries, each with its unit. */

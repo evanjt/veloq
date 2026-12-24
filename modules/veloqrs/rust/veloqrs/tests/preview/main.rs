@@ -16,14 +16,6 @@ fn serial_state() -> MutexGuard<'static, ()> {
 
 mod preview_cluster;
 
-mod preview_current;
-
-mod preview_finished_event;
-
-mod preview_pool_gate;
-
 mod preview_purity;
 
 mod named_corridor_first_read;
-
-mod grouping_preview_signature_cache;

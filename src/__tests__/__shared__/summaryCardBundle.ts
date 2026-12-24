@@ -23,6 +23,7 @@ const emptyWeek = (): FfiPeriodStats => ({
   totalDuration: 0,
   totalDistance: 0,
   totalTss: 0,
+  loadlessCount: 0,
 });
 
 const emptyPace = (): FfiPaceTrend => ({ sampleCount: 0, history: [] });
@@ -39,6 +40,8 @@ export function summaryCardBundle(overrides: SummaryCardBundleOverrides = {}): F
     prevWeek: { ...emptyWeek(), ...overrides.prevWeek },
     ftpTrend: {
       lookbackDays: 0,
+      latestComputed: false,
+      previousComputed: false,
       sampleCount: 0,
       history: [],
       historyDays: [],

@@ -23,6 +23,6 @@ import { DOCUMENTS_ROOT } from '@/features/recording/lib/storage/recordingFiles'
  * nowhere but this device.
  */
 export async function uploadRecordingNow(id: string): Promise<FfiUploadResult> {
-  if (!canWriteBack()) return { outcome: FfiUploadOutcome.NotStarted };
+  if (!canWriteBack()) return { outcome: FfiUploadOutcome.NotStarted, heldUpstream: false };
   return recordings.uploadRecording(id, true, DOCUMENTS_ROOT);
 }

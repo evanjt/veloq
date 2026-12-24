@@ -29,6 +29,7 @@ use crate::{
     FfiStrengthCardSummary, FfiStrengthSummary, FfiTimestampRange,
 };
 use log::info;
+use rusqlite::OptionalExtension;
 use std::collections::HashMap;
 
 /// Settle an activity's FIT file from the outcome of its download: a file is
@@ -419,13 +420,19 @@ impl StrengthManager {
         })?
     }
 
-    /// One exercise's best set per session and estimated one-rep-max trend.
+    /// One exercise's best set per session and estimated one-rep-max trend. The exercise is
+    /// its category and name; `exercise_name` is absent for sets recorded with none.
     fn get_exercise_detail_data(
         &self,
         exercise_category: u16,
+        exercise_name: Option<u16>,
     ) -> Result<crate::FfiExerciseDetailData, VeloqError> {
         with_reader(|conn| {
-            crate::persistence::screens::exercise_detail_data(conn, exercise_category)
+            crate::persistence::screens::exercise_detail_data(
+                conn,
+                exercise_category,
+                exercise_name,
+            )
         })?
     }
 
@@ -722,6 +729,20 @@ pub(crate) fn exercise_session_from(
     }
     let mut session = summarise_session(sets);
     session.phone_recorded = recorded.is_some();
+    if let Some(recorded) = &recorded {
+        session.uploaded = recorded.intervals_id.is_some();
+        let (owed, parked): (bool, Option<String>) = conn
+            .query_row(
+                "SELECT file_replace_owed > 0, file_replace_parked FROM strength_sessions
+                 WHERE id = ?1",
+                [&recorded.id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .unwrap_or((false, None));
+        session.replacement_owed = session.uploaded && owed && parked.is_none();
+        session.replacement_parked = parked.filter(|_| session.uploaded && owed);
+    }
     Ok(session)
 }
 
@@ -742,7 +763,7 @@ pub(crate) fn sets_to_ffi(activity_id: &str, sets: &[fit::FitExerciseSet]) -> Ve
             recorded_display_name: s
                 .corrected_from
                 .map(|(category, name)| muscles::exercise_display_name(category, name)),
-            side: None,
+            side: s.side.map(|side| side.stored().to_string()),
         })
         .collect()
 }
@@ -953,6 +974,7 @@ mod tests {
             duration_secs: None,
             start_time: None,
             corrected_from: None,
+            side: None,
         }
     }
 
@@ -978,6 +1000,30 @@ mod tests {
             .collect();
         engine.store_exercise_sets("a", &file).unwrap();
         (dir, engine)
+    }
+
+    /// Scenario: a watch's file names a side for two sets of a one-arm row and none
+    /// for the third, and the session screen reads the stored sets.
+    ///
+    /// Expected behaviour: each set shows the side its file named, and the third none.
+    #[test]
+    fn a_watch_set_shows_the_side_its_file_named() {
+        let (_dir, engine) = watch_engine();
+        let mut file: Vec<_> = (0..3).map(|order| watch_set(order, (23, 2))).collect();
+        file[0].side = Some(fit::SetSide::Left);
+        file[1].side = Some(fit::SetSide::Right);
+        engine.store_exercise_sets("row", &file).unwrap();
+
+        let sides: Vec<_> = exercise_session_from(&engine.db, "row")
+            .unwrap()
+            .sets
+            .into_iter()
+            .map(|set| set.side)
+            .collect();
+        assert_eq!(
+            sides,
+            vec![Some("left".to_string()), Some("right".to_string()), None]
+        );
     }
 
     #[test]
@@ -1006,6 +1052,45 @@ mod tests {
                 .unwrap()
                 .phone_recorded
         );
+    }
+
+    #[test]
+    fn a_session_reports_its_upload_and_the_replacement_it_owes() {
+        let (_dir, engine) = watch_engine();
+        engine
+            .db
+            .execute(
+                "INSERT INTO strength_sessions (id, kind, activity_key, started_at, ended_at, created_at)
+                 VALUES ('s1', 'finished', 'a', 1, 2, 3)",
+                [],
+            )
+            .unwrap();
+        let read = || exercise_session_from(&engine.db, "a").unwrap();
+        assert!(!read().uploaded && !read().replacement_owed);
+        engine
+            .db
+            .execute("UPDATE strength_sessions SET intervals_id = 'i1'", [])
+            .unwrap();
+        assert!(read().uploaded && !read().replacement_owed);
+        engine
+            .db
+            .execute("UPDATE strength_sessions SET file_replace_owed = 1", [])
+            .unwrap();
+        assert!(read().uploaded && read().replacement_owed);
+        assert_eq!(read().replacement_parked, None);
+        engine
+            .db
+            .execute(
+                "UPDATE strength_sessions SET file_replace_parked = 'not allowed'",
+                [],
+            )
+            .unwrap();
+        let parked = read();
+        assert!(
+            !parked.replacement_owed,
+            "a parked replacement is not still owed"
+        );
+        assert_eq!(parked.replacement_parked.as_deref(), Some("not allowed"));
     }
 
     #[test]

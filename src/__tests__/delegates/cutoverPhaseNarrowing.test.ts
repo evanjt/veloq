@@ -26,7 +26,7 @@ function crossed(cutover = FfiCutoverPhase.Idle) {
   return {
     ...status,
     detectionOutcome: FfiDetectionStatus.Complete,
-    stream: { ...status.stream, phase: FfiStreamBackfillPhase.AwaitingConsent },
+    stream: { ...status.stream, phase: FfiStreamBackfillPhase.Deferred },
     elevation: { ...status.elevation, phase: FfiElevationBackfillPhase.Waiting },
     cutover: { phase: cutover, running: false },
   };
@@ -45,7 +45,7 @@ describe('the routes status across the bridge', () => {
     mockStatus.mockReturnValue(crossed(FfiCutoverPhase.FailedAfterApply));
     const status = getRoutesStatusData(host);
     expect(status?.cutover.phase).toBe('failed_after_apply');
-    expect(status?.stream.phase).toBe('awaiting_consent');
+    expect(status?.stream.phase).toBe('deferred');
     expect(status?.elevation.phase).toBe('waiting');
     expect(status?.detectionOutcome).toBe('complete');
   });

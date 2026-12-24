@@ -333,6 +333,22 @@ pub enum FfiCallKind {
     OtherAthlete = 7,
 }
 
+/// How ending the athlete's intervals.icu link ended.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum FfiDisconnectApp {
+    /// The server ended the link, or answered that the token was already dead.
+    Ended,
+    /// The session holds no OAuth token, so nothing was sent: an API key is
+    /// the athlete's own key and no application link.
+    NoOAuthToken,
+    /// The call did not end the link. The held credential is unchanged.
+    Failed {
+        reason: FfiSyncErrorReason,
+        message: String,
+    },
+}
+
 /// The outcome of a write, or of a credential check.
 ///
 /// Failures come back as data rather than as a thrown error, because the caller

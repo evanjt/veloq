@@ -1,6 +1,20 @@
-//! Scenario: one call asks every source the library has connected for what it
-//! holds.
-//!
-//! Expected behaviour: the library's rows decide which pulls run, an engine
-//! pull that does not start says why, and a phone store's read is owed to the
-//! app.
+//! Which source follows a started intervals.icu run: Garmin does, and no other
+//! kind does.
+
+use super::*;
+
+#[test]
+fn garmin_waits_for_a_started_intervals_run() {
+    assert!(follows_intervals_run(FfiSourceKind::Garmin, true));
+}
+
+#[test]
+fn garmin_starts_when_intervals_did_not() {
+    assert!(!follows_intervals_run(FfiSourceKind::Garmin, false));
+}
+
+#[test]
+fn only_garmin_follows_the_run() {
+    assert!(!follows_intervals_run(FfiSourceKind::Intervals, true));
+    assert!(!follows_intervals_run(FfiSourceKind::Files, true));
+}

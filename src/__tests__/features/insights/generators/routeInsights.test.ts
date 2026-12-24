@@ -11,7 +11,8 @@
 
 import { generateRouteInsights } from '@/features/insights/generators/routeInsights';
 import { historyRange } from '@/features/insights/lib/sparkline';
-import { formatDuration } from '@/shared/format/format';
+import { formatDuration, formatMonthYear } from '@/shared/format/format';
+import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
 import type { FfiRouteInsight } from 'veloqrs';
 
 const t = (key: string, params?: Record<string, string | number>) =>
@@ -117,6 +118,28 @@ describe('generateRouteInsights', () => {
     expect(historyRange(history.kind, values)).toEqual({ top: 2900, bottom: 3000 });
     const format = history.series[0].format;
     expect([2900, 3000].map((value) => format?.(value))).toEqual(['48:20', '50:00']);
+  });
+
+  it("names the month a single trend row's comparison goes back to in its method", () => {
+    const lastDecember = Date.UTC(2025, 11, 14) / 1000;
+    const month = formatMonthYear(wallClockSecondsToLocalDate(lastDecember));
+    const [trend] = generateRouteInsights(
+      [row({ trend: 1, trendSeconds: -100, trendSince: lastDecember })],
+      { records: 0, faster: 1, slower: 0 },
+      NOW,
+      t
+    );
+    const [record] = generateRouteInsights(
+      [row({ isRecentRecord: true, trend: 1, trendSeconds: -100, trendSince: lastDecember })],
+      { records: 1, faster: 0, slower: 0 },
+      NOW,
+      t
+    );
+
+    expect(trend.methodology?.description).toContain('insights.methodology.route');
+    expect(trend.methodology?.description).toContain('insights.methodology.routeSince');
+    expect(trend.methodology?.description).toContain(`"month":"${month}"`);
+    expect(record.methodology?.description).not.toContain('routeSince');
   });
 
   it("states a single trend row's change in seconds in its figure and its sentence", () => {

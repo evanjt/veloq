@@ -11,7 +11,13 @@
  *
  * Kept as a pure function so callers can memoize it off the worker list.
  */
-import { consoleBridgeScript, MAX_MAP_PITCH, mapLibreHead, visibleInsetScript } from './shared';
+import {
+  consoleBridgeScript,
+  MAX_MAP_PITCH,
+  mapLibreHead,
+  newPageNonce,
+  visibleInsetScript,
+} from './shared';
 import { dropRetiredTileCachesScript } from '@/features/maps/lib/tileCacheBudget';
 import { regionalSatelliteSourceIds } from '@/features/maps/components/mapStyles';
 import { snapshotRenderScript } from './terrainSnapshotScripts';
@@ -112,13 +118,14 @@ function nativeReleaseScript(): string {
  * Empty on purpose: a boot style is thrown away by the first `setStyle` and
  * every byte it fetches is one the first head card waits behind.
  */
-export const SNAPSHOT_BOOT_STYLE = { version: 8, sources: {}, layers: [] } as const;
+const SNAPSHOT_BOOT_STYLE = { version: 8, sources: {}, layers: [] } as const;
 
 export function buildSnapshotWorkerHtml(workerId: number): string {
-  return `${mapLibreHead({ title: 'Snapshot Worker', mapHeight: `${SNAPSHOT_HEIGHT}px` })}
+  const nonce = newPageNonce();
+  return `${mapLibreHead({ title: 'Snapshot Worker', mapHeight: `${SNAPSHOT_HEIGHT}px`, nonce })}
 <body>
   <div id="map"></div>
-  <script>
+  <script nonce="${nonce}">
     // Worker identity - used to route messages back to the correct handler
     window._workerId = ${workerId};
 

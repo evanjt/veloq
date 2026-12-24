@@ -8,6 +8,7 @@
 
 use std::collections::HashMap;
 
+use crate::stats::trend::DatedTime;
 use crate::{
     FfiEffortProgress, FfiRecordStep, FfiSectionBestEffort, FfiSectionBestEfforts,
     FfiSectionChartPoint, FfiSectionProgress, SectionPerformanceResult,
@@ -26,35 +27,50 @@ pub(crate) struct ImprovementSignal {
     /// than three efforts exist or the earlier time is not positive.
     pub change: Option<f64>,
     pub basis: Option<crate::FfiImprovementBasis>,
+    /// The date of the oldest effort compared, in epoch seconds, absent when
+    /// nothing was.
+    pub since: Option<i64>,
+}
+
+impl ImprovementSignal {
+    const NOTHING: Self = Self {
+        score: 0.5,
+        change: None,
+        basis: None,
+        since: None,
+    };
 }
 
 /// Lap times in date order. Six or more compare the median of the latest three
 /// with the median of the three before, three to five compare last with first.
-pub(crate) fn improvement_signal(times: &[f64]) -> ImprovementSignal {
-    let n = times.len();
-    let (earlier, later, basis) = if n >= 6 {
-        let median = |window: &[f64]| {
-            let mut sorted = window.to_vec();
-            sorted.sort_by(|a, b| a.total_cmp(b));
+///
+/// Every effort given is counted: the ranking passes only those within reach of
+/// the newest ([`crate::stats::trend::within_reach`]), and the section page
+/// passes the range the athlete chose and states how far back it went.
+pub(crate) fn improvement_signal(efforts: &[DatedTime]) -> ImprovementSignal {
+    let n = efforts.len();
+    let time = |at: usize| efforts[at].time;
+    let (earlier, later, basis, compared) = if n >= 6 {
+        let median = |from: usize| {
+            let mut sorted = [time(from), time(from + 1), time(from + 2)];
+            sorted.sort_by(f64::total_cmp);
             sorted[1]
         };
         (
-            median(&times[n - 6..n - 3]),
-            median(&times[n - 3..]),
+            median(n - 6),
+            median(n - 3),
             crate::FfiImprovementBasis::MedianOfThree,
+            &efforts[n - 6..],
         )
     } else if n >= 3 {
         (
-            times[0],
-            times[n - 1],
+            time(0),
+            time(n - 1),
             crate::FfiImprovementBasis::FirstToLast,
+            efforts,
         )
     } else {
-        return ImprovementSignal {
-            score: 0.5,
-            change: None,
-            basis: None,
-        };
+        return ImprovementSignal::NOTHING;
     };
     if earlier > 0.0 {
         // A positive change is faster, which is improving for a time.
@@ -63,13 +79,10 @@ pub(crate) fn improvement_signal(times: &[f64]) -> ImprovementSignal {
             score: (change.clamp(-1.0, 1.0) + 1.0) / 2.0,
             change: Some(change),
             basis: Some(basis),
+            since: compared.iter().map(|effort| effort.date).min(),
         }
     } else {
-        ImprovementSignal {
-            score: 0.5,
-            change: None,
-            basis: None,
-        }
+        ImprovementSignal::NOTHING
     }
 }
 
@@ -214,8 +227,14 @@ fn progress(
     if ranked.is_empty() {
         return None;
     }
-    let times: Vec<f64> = ranked.iter().map(|&(_, time, _)| time).collect();
-    let improvement = improvement_signal(&times);
+    let efforts: Vec<DatedTime> = ranked
+        .iter()
+        .map(|&(point, time, _)| DatedTime {
+            date: point.activity_date as i64,
+            time,
+        })
+        .collect();
+    let improvement = improvement_signal(&efforts);
     // The first step is where the record starts, so it falls from nothing,
     // whatever gain the record is credited with over a later rival.
     let falls: Vec<f64> = steps
@@ -228,6 +247,7 @@ fn progress(
         effort_count: ranked.len() as u32,
         improvement_change: improvement.change,
         improvement_basis: improvement.basis,
+        improvement_since: improvement.since.map(|date| date as f64),
         record_falls: falls.len() as u32,
         latest_record_fall: falls.into_iter().max_by(f64::total_cmp),
     })

@@ -376,6 +376,41 @@ describe('nativeTreeGuard', () => {
       expect(result.status).toBe(1);
     });
 
+    it('gives the Android screen a stop request in its prop, manager and spec', () => {
+      const { main } = pair();
+      installScreens(main, true);
+      const base = path.join(main, 'node_modules', 'react-native-screens');
+
+      for (const file of [
+        'android/src/main/java/com/swmansion/rnscreens/Screen.kt',
+        'android/src/main/java/com/swmansion/rnscreens/ScreenViewManager.kt',
+        'src/fabric/ScreenNativeComponent.ts',
+      ]) {
+        expect(fs.readFileSync(path.join(base, file), 'utf8')).toContain('sheetStopRequest');
+      }
+    });
+
+    it('refuses an installation whose screens carry the slide but not the stop request', () => {
+      const { main } = pair();
+      installScreens(main, true);
+      const manager = path.join(
+        main,
+        'node_modules',
+        'react-native-screens',
+        'android/src/main/java/com/swmansion/rnscreens/ScreenViewManager.kt'
+      );
+      fs.writeFileSync(
+        manager,
+        fs
+          .readFileSync(manager, 'utf8')
+          .replace(/\n {4}override fun setSheetStopRequest\([^}]*\}\n/, '')
+      );
+
+      const result = check(main);
+
+      expect(result.status).toBe(1);
+    });
+
     it('refuses an installation lacking a patch the registry lists, naming its consequence', () => {
       const { main } = pair();
       write(path.join(main, 'node_modules', 'fixture-widget', 'marker.txt'), 'shipped\n');
@@ -551,5 +586,117 @@ describe('the expo-sharing patch', () => {
     expect(once).not.toContain('grantUriPermission');
     expect(() => sharing.applyPatch(root, true)).not.toThrow();
     expect(read(root, MODULE)).toBe(once);
+  });
+});
+
+describe('the sheet scrolling child finder', () => {
+  const STANDINS: Record<string, string> = {
+    'android/graphics/Rect.java': `package android.graphics;
+public class Rect { public int l, t, r, b;
+  public boolean contains(int x, int y) { return x >= l && x < r && y >= t && y < b; } }`,
+    'android/view/View.java': `package android.view;
+public class View { public static final int VISIBLE = 0;
+  public String name; public boolean nested; public boolean up, down; public int l, t, r, b;
+  public View(String name) { this.name = name; }
+  public int getVisibility() { return VISIBLE; }
+  public boolean isNestedScrollingEnabled() { return nested; }
+  public boolean canScrollVertically(int dir) { return dir < 0 ? up : down; }
+  public boolean getGlobalVisibleRect(android.graphics.Rect rect) { rect.l = l; rect.t = t; rect.r = r; rect.b = b; return true; } }`,
+    'android/view/ViewGroup.java': `package android.view;
+public class ViewGroup extends View { public java.util.List<View> kids = new java.util.ArrayList<>();
+  public ViewGroup(String name) { super(name); }
+  public int getChildCount() { return kids.size(); }
+  public View getChildAt(int i) { return kids.get(i); } }`,
+    'com/google/android/material/bottomsheet/BottomSheetBehavior.java': `package com.google.android.material.bottomsheet;
+public class BottomSheetBehavior<V extends android.view.View> {
+  public java.lang.ref.WeakReference<android.view.View> nestedScrollingChildRef;
+  public android.view.View findScrollingChild(android.view.View sheet) { return null; } }`,
+    'Table.java': `import android.view.*;
+import com.google.android.material.bottomsheet.*;
+public class Table {
+  static ViewGroup box(String n, int t, int b, boolean nested, boolean up, boolean down) {
+    ViewGroup g = new ViewGroup(n); g.l = 0; g.r = 100; g.t = t; g.b = b; g.nested = nested; g.up = up; g.down = down; return g; }
+  static String pick(ViewGroup sheet, int y) {
+    BottomSheetBehavior<View> drag = new BottomSheetBehavior<>();
+    SheetScrollingChild.refresh(drag, sheet, 50, y);
+    View v = drag.nestedScrollingChildRef.get();
+    return v == null ? "none" : v.name;
+  }
+  public static void main(String[] args) {
+    ViewGroup shortBody = box("sheet", 0, 400, false, false, false);
+    shortBody.kids.add(box("scroller", 0, 400, true, false, false));
+    System.out.println("short=" + pick(shortBody, 200));
+
+    ViewGroup down = box("sheet", 0, 400, false, false, false);
+    down.kids.add(box("scroller", 0, 400, true, false, true));
+    System.out.println("down=" + pick(down, 200));
+
+    ViewGroup up = box("sheet", 0, 400, false, false, false);
+    up.kids.add(box("scroller", 0, 400, true, true, false));
+    System.out.println("up=" + pick(up, 200));
+
+    ViewGroup outer = box("sheet", 0, 400, false, false, false);
+    ViewGroup shortOuter = box("outer", 0, 400, true, false, false);
+    shortOuter.kids.add(box("list", 100, 300, true, false, true));
+    outer.kids.add(shortOuter);
+    System.out.println("inner=" + pick(outer, 200));
+
+    ViewGroup fixed = box("sheet", 0, 400, false, false, false);
+    fixed.kids.add(box("title", 0, 50, false, false, false));
+    fixed.kids.add(box("list", 50, 400, true, false, true));
+    System.out.println("title=" + pick(fixed, 20));
+
+    ViewGroup fixedShort = box("sheet", 0, 400, false, false, false);
+    fixedShort.kids.add(box("title", 0, 50, false, false, false));
+    fixedShort.kids.add(box("list", 50, 400, true, false, false));
+    System.out.println("titleShort=" + pick(fixedShort, 20));
+  }
+}`,
+  };
+
+  function run(): Record<string, string> {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sheet-finder-'));
+    dirs.push(dir);
+    const finder = path.join(
+      dir,
+      'com/google/android/material/bottomsheet/SheetScrollingChild.java'
+    );
+    write(finder, scroll.FINDER_SOURCE);
+    const files = [finder];
+    for (const [name, text] of Object.entries(STANDINS)) {
+      write(path.join(dir, name), text);
+      files.push(path.join(dir, name));
+    }
+    const out = path.join(dir, 'out');
+    fs.mkdirSync(out);
+    const compiled = spawnSync('javac', ['-d', out, ...files], {
+      encoding: 'utf8',
+      env: gitFreeEnv(),
+    });
+    expect(compiled.stderr).toBe('');
+    const ran = spawnSync('java', ['-cp', out, 'Table'], { encoding: 'utf8', env: gitFreeEnv() });
+    return Object.fromEntries(
+      ran.stdout
+        .trim()
+        .split('\n')
+        .map((line) => line.split('=') as [string, string])
+    );
+  }
+
+  const scroll = screensScroll;
+
+  afterAll(() => {
+    for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('holds a scroller that can move and none that cannot, and falls back only to one that can', () => {
+    expect(run()).toEqual({
+      short: 'none',
+      down: 'scroller',
+      up: 'scroller',
+      inner: 'list',
+      title: 'list',
+      titleShort: 'none',
+    });
   });
 });

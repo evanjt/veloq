@@ -3,6 +3,7 @@ import {
   paceSecondsForUnit,
   paceUnitLabel,
   swimPaceUnitLabel,
+  formatEpochDayUtcWithYear,
 } from '@/shared/format/format';
 import { formatSignedPercentage } from '@/shared/format';
 import { verdictRung } from '@/shared/format/trend';
@@ -46,6 +47,15 @@ function dateToMs(d: bigint | number | undefined): number | undefined {
 function daySeconds(d: bigint | number | undefined): number | undefined {
   const ms = dateToMs(d);
   return ms == null ? undefined : ms / 1000;
+}
+
+/**
+ * The previous reading as a row prints it, with the day it was taken beside it,
+ * so a change over a hundred days never reads as one over a month.
+ */
+function previousWithDay(previous: DataPoint): string {
+  const text = printedValue(previous);
+  return previous.date == null ? text : `${text} (${formatEpochDayUtcWithYear(previous.date)})`;
 }
 
 function historySpan(
@@ -140,7 +150,7 @@ function addPaceMilestoneInsight(
       line: t(options.lineKey, {
         change: printedValue(paceChange),
         current: printedValue(current),
-        previous: printedValue(previous),
+        previous: previousWithDay(previous),
       }),
       navigationTarget: fitnessTarget({ date: dayOf(pace.latestDate) }),
       timestamp: now,
@@ -184,8 +194,7 @@ export function generateFitnessMilestoneInsights(
   swimPaceTrend: PaceTrend | null | undefined,
   now: number,
   t: TFunc,
-  isMetric = true,
-  intervalsServed = true
+  isMetric = true
 ): Insight[] {
   const insights: Insight[] = [];
 
@@ -237,7 +246,7 @@ export function generateFitnessMilestoneInsights(
           line: t('insights.line.eftp', {
             change: printedValue(ftpChange),
             current: printedValue(currentFtp),
-            previous: printedValue(previousFtp),
+            previous: previousWithDay(previousFtp),
           }),
           navigationTarget: fitnessTarget({ date: dayOf(ftp.latestDate) }),
           timestamp: now,
@@ -266,11 +275,7 @@ export function generateFitnessMilestoneInsights(
             dataPoints: [currentFtp, previousFtp, ftpChange],
           },
           methodology: {
-            description: t(
-              intervalsServed
-                ? 'insights.methodology.ftpEstimation'
-                : 'insights.methodology.ftpEstimationVeloq'
-            ),
+            description: t('insights.methodology.ftpEstimation'),
           },
         })
       );

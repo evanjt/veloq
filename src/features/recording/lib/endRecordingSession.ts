@@ -18,17 +18,20 @@ const log = debug.create('RecordingSession');
  * button did all three. Two implementations of one action is what let them
  * differ, so there is one now and both surfaces call it.
  *
+ * `pressedAt` is when a notification Finish was pressed, epoch ms, when it was drained after the
+ * process that took it was gone: the ride ends there, not when the queue was read.
+ *
  * The backup is built AFTER the transition, so it carries `stopped` and the
  * closed pause intervals rather than the running state.
  *
  * Lives in its own module rather than in `recordingSession`, which imports the
  * notification that calls this.
  */
-export async function endRecordingSession(): Promise<void> {
+export async function endRecordingSession(pressedAt?: number): Promise<void> {
   const store = useRecordingStore.getState();
   if (store.status !== 'recording' && store.status !== 'paused') return;
 
-  store.stopRecording();
+  store.stopRecording(pressedAt);
   void endLocationService();
 
   const backup = buildRecordingBackup({

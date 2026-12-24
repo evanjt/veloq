@@ -1,11 +1,6 @@
-//! Scenario: a list page holds one activity intervals.icu answered as an empty
-//! stub beside one it served in full, and a later page serves the stub's
-//! activity in full.
-//!
-//! Expected behaviour: the stub is marked held back with its source and
-//! external id and the ordinary one is not, the stream and elevation queues
-//! leave the held-back one out, the activity screen read carries the mark, and
-//! a later full body clears it.
+//! Expected behaviour: with a sample-library activity and an intervals.icu
+//! activity both stored, the stream queue leaves the sample one out and queues
+//! the other.
 
 use crate::persistence::PersistentEngine;
 use rusqlite::params;

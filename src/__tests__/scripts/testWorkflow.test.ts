@@ -566,6 +566,62 @@ ${steps}`;
   it('passes a release that attests the same files it attaches before creating the release', () => {
     expect(runGuard(fixture(WITH(JOB(HOLDS, `${ATTEST('release/*')}${RELEASE}`)))).status).toBe(0);
   });
+
+  const ATTESTER = (permissions: string, steps: string) => `  attest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+${permissions}    steps:
+${steps}`;
+  const ATTESTER_HOLDS = `    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+`;
+  const RELEASE_AFTER_ATTESTER = `  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    needs: [find-and-wait, attest]
+    permissions:
+      contents: write
+    steps:
+${RELEASE}`;
+  const SPLIT = (attester: string, release: string) => WITH(`${attester}\n${release}`);
+
+  it('passes a release that attaches the files an attesting job it needs produced', () => {
+    const attester = ATTESTER(ATTESTER_HOLDS, `${ATTEST('release/*')}`);
+    expect(runGuard(fixture(SPLIT(attester, RELEASE_AFTER_ATTESTER))).status).toBe(0);
+  });
+
+  it('refuses a release that attaches files from an attesting job it does not need', () => {
+    const release = RELEASE_AFTER_ATTESTER.replace(
+      'needs: [find-and-wait, attest]',
+      'needs: [find-and-wait]'
+    );
+    const attester = ATTESTER(ATTESTER_HOLDS, ATTEST('release/*'));
+    const output = refused(SPLIT(attester, release));
+    expect(output).toContain('.github/workflows/release.yml (job release)');
+  });
+
+  it('refuses an attesting job it needs that attests fewer files than the release attaches', () => {
+    const attester = ATTESTER(ATTESTER_HOLDS, ATTEST('release/veloq-connect-*.zip'));
+    const output = refused(SPLIT(attester, RELEASE_AFTER_ATTESTER));
+    expect(output).toContain('release/*');
+  });
+
+  it('refuses an attesting job that runs npm ci while it holds id-token: write', () => {
+    const attester = ATTESTER(ATTESTER_HOLDS, `      - run: npm ci\n${ATTEST('release/*')}`);
+    const output = refused(SPLIT(attester, RELEASE_AFTER_ATTESTER));
+    expect(output).toContain('installs npm packages');
+  });
+
+  it('refuses an attesting job without attestations: write', () => {
+    const attester = ATTESTER(
+      '    permissions:\n      contents: read\n      id-token: write\n',
+      ATTEST('release/*')
+    );
+    const output = refused(SPLIT(attester, RELEASE_AFTER_ATTESTER));
+    expect(output).toContain('attestations: write');
+  });
 });
 
 describe('a workflow a release tag starts takes no cache from main', () => {

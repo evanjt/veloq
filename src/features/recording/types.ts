@@ -119,6 +119,12 @@ export interface RecordingBackup {
   mode: RecordingMode;
   /** Session state at save time. A 'stopped' backup restores to the review screen. */
   status: 'recording' | 'paused' | 'stopped';
+  /**
+   * Names the ride. Taken from the phone clock as the ride starts and never moved after, while
+   * `startTime` follows the phone clock being set, so two backups are the same ride exactly when
+   * their ids match. A backup written before the id is named by its start time.
+   */
+  sessionId: number;
   startTime: number;
   /** The receiver's clock minus the phone's, in ms. Older backups and correct clocks carry none. */
   fixClockOffset?: number;

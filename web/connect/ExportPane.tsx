@@ -21,7 +21,7 @@ import { unreadableOriginalNames } from '@/features/settings/lib/unreadableOrigi
 import { AWAY_KEY } from './connection';
 import { exportDay, exportFileName, type ExportForm, type ExportOptions } from './exportArchive';
 import { EXPORT_FORMS, privacyTrimOf, refusalOf } from './exportBuilder';
-import { groupedNumber, megabytes, metricUnits } from './format';
+import { groupedNumber, megabytes, climb } from './format';
 import { EXPORT_HREF } from './library';
 import { boundsOf, type Period } from './period';
 import type { FfiLinkExportBeginAsk, FfiLinkExportEstimate } from './schema';
@@ -71,13 +71,8 @@ const SPORTS: readonly [sport: string, label: ParseKeys][] = [
   ['Other', 'connectPage.families.other'],
 ];
 
-const FEET_PER_METRE = 3.28084;
-
 /** A trim radius in the athlete's units: whole metres, or whole feet. */
-const radiusText = (metres: number) =>
-  metricUnits()
-    ? `${groupedNumber(metres)} m`
-    : `${groupedNumber(Math.round(metres * FEET_PER_METRE))} ft`;
+const radiusText = (metres: number) => climb(metres) ?? '';
 
 /**
  * The first moment a period keeps, midnight of its first day in the space activity dates are

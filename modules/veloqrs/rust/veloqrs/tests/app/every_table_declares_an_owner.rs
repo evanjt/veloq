@@ -94,6 +94,7 @@ fn a_derived_table_holding_an_athlete_decision_says_so() {
         vec![
             "activity_matches",
             "route_groups",
+            "lift_pairs",
             "recordings",
             "section_activities",
             "sections"
@@ -272,4 +273,42 @@ fn every_record_and_mirror_table_declares_a_backup_scope() {
             "{table} is carried without a scope"
         );
     }
+}
+
+/// A record, identity or device table keyed by an activity, or a derived one
+/// carrying an athlete's decision about one, says whether its rows follow a
+/// merge of two rows of one ride, so a table added next year cannot stay under
+/// the key that went.
+#[test]
+fn every_table_keyed_by_an_activity_says_what_a_merge_does_to_it() {
+    let dir = TempDir::new().expect("tempdir");
+    let path = dir.path().join("merge.db");
+    PersistentEngine::new(path.to_str().unwrap()).expect("engine");
+    let conn = Connection::open(&path).expect("second connection");
+
+    let mut silent = Vec::new();
+    for table in declared_tables() {
+        let holds_decision = matches!(
+            table.class,
+            TableClass::Record | TableClass::Identity | TableClass::Device
+        ) || table.record_part.is_some();
+        if !holds_decision {
+            continue;
+        }
+        let keyed: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name = 'activity_id')",
+                [table.name],
+                |r| r.get(0),
+            )
+            .expect("columns");
+        if keyed && veloqrs::persistence::tables::merge_rule_of(table.name).is_none() {
+            silent.push(table.name);
+        }
+    }
+    assert!(
+        silent.is_empty(),
+        "these tables are keyed by an activity and do not say whether a merge moves, \
+         keeps or drops their rows: {silent:?}"
+    );
 }

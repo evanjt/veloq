@@ -5,14 +5,18 @@
  * primitives without runtime overhead or duplication.
  */
 
+import { getRandomBytes } from 'expo-crypto';
 import { dropRetiredTileCachesScript } from '@/features/maps/lib/tileCacheBudget';
 import { jsNumber, jsPadding } from '@/features/maps/lib/webViewLiterals';
 import type { MapPadding } from './mapSurface';
 import { mapPageBaseUrl } from '@/features/maps/lib/tileTransport';
+import { TERRAIN_UPSTREAM_TEMPLATE } from '@/features/maps/lib/terrainTemplate';
+import { getCombinedSatelliteStyle } from '@/features/maps/components/mapStyles';
 import {
   MAPLIBRE_GL_CSS_FILE,
   MAPLIBRE_GL_JS_FILE,
 } from '@/features/maps/assets/maplibreRenderer.generated';
+import { upstreamStyle } from './upstreamStyle';
 
 /**
  * Bridges calls to `window._rn_log(msg)` to React Native via postMessage.
@@ -125,7 +129,7 @@ export function terrainReportScript(): string {
  * The least time between two warms of one source. A warm inside the tile
  * client's idle window costs the request and nothing else.
  */
-export const TILE_HOST_WARM_INTERVAL_MS = 5000;
+const TILE_HOST_WARM_INTERVAL_MS = 5000;
 
 /**
  * Asks the loopback listener to open the connection to each source's tile host
@@ -135,7 +139,7 @@ export const TILE_HOST_WARM_INTERVAL_MS = 5000;
  * misses wait on a new handshake. `movestart` comes a couple of hundred
  * milliseconds before the first tile ask, so a warm sent then has the
  * connection open when the misses arrive. One goes to
- * `<shard origin>/<token>/<source>/warm` per source whose tiles the listener
+ * `<listener origin>/<token>/<source>/warm` per source whose tiles the listener
  * serves, at most once per `TILE_HOST_WARM_INTERVAL_MS`, and its answer is
  * ignored. A page whose tiles name no listener, which is every iOS page, sends
  * nothing.
@@ -145,7 +149,7 @@ export const TILE_HOST_WARM_INTERVAL_MS = 5000;
 export function tileHostWarmScript(): string {
   return `
     window._veloqTileWarm = (function() {
-      var LISTENER_TILE = /^(http:\\/\\/127\\.0\\.0\\.1:\\d+)\\/([^\\/]+)\\/([^\\/]+)\\//;
+      var LISTENER_TILE = /^(https:\\/\\/127\\.0\\.0\\.1:\\d+)\\/([^\\/]+)\\/([^\\/]+)\\//;
       var lastWarm = {};
       function warm(map) {
         var style;
@@ -341,23 +345,91 @@ const PAGE_FOCUS_LOCK_SCRIPT = `(function () {
     });
   })();`;
 
-export function mapLibreHead(options: { title?: string; mapHeight?: string } = {}): string {
+/**
+ * A nonce for one page build. Every inline script and style the page carries
+ * is given it, and the page's policy admits nothing else, so a script that an
+ * interpolated value smuggles into the markup has no nonce to match.
+ */
+export function newPageNonce(): string {
+  return Array.from(getRandomBytes(16), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** The loopback listener the Android tile store answers on, over TLS on one port. */
+const LOOPBACK_TILE_ORIGIN = 'https://127.0.0.1:*';
+
+const ORIGIN_IN_URL = /https?:\/\/[a-z0-9.-]+(?::\d+)?(?=\/)/gi;
+
+/**
+ * Every upstream origin the map styles name, read from the styles as they are
+ * written, before the tile store rewrites them to its own origin. A page falls
+ * back to the upstream address when the store cannot answer, so the policy
+ * admits those origins for images and connections, and nothing else.
+ */
+function upstreamOrigins(): string[] {
+  const text = [
+    JSON.stringify(upstreamStyle('light')),
+    JSON.stringify(upstreamStyle('dark')),
+    JSON.stringify(getCombinedSatelliteStyle()),
+    TERRAIN_UPSTREAM_TEMPLATE,
+  ].join('\n');
+  return [...new Set(text.match(ORIGIN_IN_URL) ?? [])];
+}
+
+/**
+ * The content policy every map page carries. It starts from `default-src
+ * 'none'`, so a source nobody listed is refused. Scripts and styles need the
+ * page's nonce, and the page's own origin is spelled out rather than given as
+ * `'self'`, because the iOS page loads on a custom scheme.
+ */
+function mapPageContentPolicy(nonce: string): string {
+  const origin = mapPageBaseUrl().replace(/\/$/, '');
+  const upstream = upstreamOrigins().join(' ');
+  return [
+    "default-src 'none'",
+    `script-src ${origin} 'nonce-${nonce}'`,
+    `style-src ${origin} 'nonce-${nonce}'`,
+    `img-src ${origin} ${LOOPBACK_TILE_ORIGIN} data: blob: ${upstream}`,
+    `connect-src ${origin} ${LOOPBACK_TILE_ORIGIN} blob: ${upstream}`,
+    `font-src ${origin}`,
+    'worker-src blob:',
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join('; ');
+}
+
+/**
+ * Whether a navigation the page asks for is the page itself. The page loads on
+ * its own origin, and `about:blank` is what a WebView reports before a page has
+ * loaded. Anything else is a link, and the host refuses it rather than handing
+ * it to the platform's link handler.
+ */
+export function isMapPageUrl(url: string): boolean {
+  return url === 'about:blank' || url.startsWith(mapPageBaseUrl());
+}
+
+export function mapLibreHead(options: {
+  title?: string;
+  mapHeight?: string;
+  nonce: string;
+}): string {
   const height = options.mapHeight ?? '100vh';
   const title = options.title ?? 'Map';
+  const nonce = options.nonce;
   const assets = `${mapPageBaseUrl()}veloq-asset/`;
   return `<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="${mapPageContentPolicy(nonce)}">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>${title}</title>
   <link rel="stylesheet" href="${assets}${MAPLIBRE_GL_CSS_FILE}">
-  <script id="maplibre-gl" src="${assets}${MAPLIBRE_GL_JS_FILE}"></script>
-  <style>
+  <script id="maplibre-gl" nonce="${nonce}" src="${assets}${MAPLIBRE_GL_JS_FILE}"></script>
+  <style nonce="${nonce}">
     body { margin: 0; padding: 0; overflow: hidden; }
     #map { width: 100vw; height: ${height}; }
   </style>
-  <script id="maplibre-gl-focus-lock">${PAGE_FOCUS_LOCK_SCRIPT}</script>
+  <script id="maplibre-gl-focus-lock" nonce="${nonce}">${PAGE_FOCUS_LOCK_SCRIPT}</script>
 </head>`;
 }
 

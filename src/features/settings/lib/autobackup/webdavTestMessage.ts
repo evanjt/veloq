@@ -26,6 +26,11 @@ export function webdavTestMessage(
         defaultValue: 'Server returned {{code}}',
         code: outcome.code,
       });
+    case 'certificate':
+      return t(
+        'backup.webdavTestCertificate',
+        "This server's certificate is not trusted by this phone. Install its authority on the phone, or use a certificate from a public one."
+      );
     case 'transport':
     default:
       return t('backup.connectionFailed', 'Connection failed');

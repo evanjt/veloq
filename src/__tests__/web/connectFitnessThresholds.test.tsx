@@ -9,7 +9,7 @@
 
 import { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
-import { thresholdLanes } from '../../../web/connect/dashboard';
+import { thresholdLanes, wellnessLanes, type WellnessDay } from '../../../web/connect/dashboard';
 import { Lanes } from '../../../web/connect/charts/Lanes';
 import { periodAsks } from '../../../web/connect/fitness';
 import { FitnessPane } from '../../../web/connect/pages/FitnessPane';
@@ -249,5 +249,53 @@ describe('the fitness page', () => {
     expect(thresholdLanesProps?.xs).toEqual(wellnessLanes?.xs);
     expect(thresholdLanesProps?.xs).toEqual(DAYS.map((day) => Date.parse(day)));
     expect(thresholdLanesProps?.lanes.map((lane) => lane.key)).toEqual(['eftp', 'pace']);
+  });
+});
+
+describe('the HRV lane across measures', () => {
+  const day = (date: string, hrv: number, hrvMethod: string | null, hrvSource: string | null) => ({
+    date,
+    hrv,
+    restingHr: null,
+    weight: null,
+    sleepSecs: null,
+    hrvMethod,
+    hrvSource,
+  });
+
+  it('keeps each day its own measure and source, so a change of measure is not read as a change in the athlete', () => {
+    const lanes = wellnessLanes([
+      day('2026-03-01', 62, 'sdnn', 'appleHealth'),
+      day('2026-03-02', 48, 'rmssd', 'intervals'),
+      day('2026-03-03', 50, null, null),
+    ] as WellnessDay[]);
+
+    expect(lanes.find((lane) => lane.key === 'hrv')?.days).toEqual([
+      {
+        method: 'connectPage.fitness.hrvSdnn',
+        source: 'connectPage.fitness.hrvSource.appleHealth',
+      },
+      { method: 'connectPage.fitness.hrvRmssd', source: 'connectPage.fitness.hrvSource.intervals' },
+      { method: null, source: null },
+    ]);
+  });
+
+  it('names the source and the phone rule for a day with a source and no method', () => {
+    const lanes = wellnessLanes([
+      day('2026-05-01', 48, 'rmssd', 'intervals'),
+      day('2026-07-01', 60, null, 'garmin'),
+      day('2026-07-02', 41, null, 'appleHealth'),
+      day('2026-07-03', 44, null, 'files'),
+    ] as WellnessDay[]);
+
+    expect(lanes.find((lane) => lane.key === 'hrv')?.days).toEqual([
+      { method: 'connectPage.fitness.hrvRmssd', source: 'connectPage.fitness.hrvSource.intervals' },
+      { method: 'wellness.hrvOvernight', source: 'connectPage.fitness.hrvSource.garmin' },
+      {
+        method: 'connectPage.fitness.hrvSdnn',
+        source: 'connectPage.fitness.hrvSource.appleHealth',
+      },
+      { method: 'connectPage.fitness.hrvRmssd', source: 'connectPage.fitness.hrvSource.files' },
+    ]);
   });
 });

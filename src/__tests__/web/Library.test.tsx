@@ -55,13 +55,28 @@ async function settle() {
   }
 }
 
-function phoneThat(onKey: (key: string) => { status: string; account: string | null }) {
-  let standing = { status: 'off', account: null as string | null };
+const REMOVAL = {
+  shared: [],
+  onlyHere: 40,
+  forgetsProfile: false,
+  stops: [],
+  hiddenPlanned: 0,
+  waitingUploads: 0,
+};
+
+function phoneThat(
+  onKey: (key: string) => { status: string; account: string | null; replaced?: number },
+  removal: typeof REMOVAL | null = REMOVAL
+) {
+  let standing: { status: string; account: string | null; removal?: typeof REMOVAL | null } = {
+    status: 'off',
+    account: null,
+  };
   return fakePhone((method, params) => {
     if (method === 'garmin.state') return standing;
     if (method === 'garmin.connectKey') {
       const answer = onKey((params as { key: string }).key);
-      if (answer.status === 'connected') standing = answer;
+      if (answer.status === 'connected') standing = { ...answer, removal };
       return answer;
     }
     if (method === 'garmin.disconnect') {
@@ -250,6 +265,25 @@ describe('connectPageGarmin', () => {
       root.unmount();
     });
 
+    it('names rides another account left behind, and says nothing otherwise', async () => {
+      const phone = phoneThat(() => ({ status: 'connected', account: 'Sam R', replaced: 7 }));
+      const root = await open(phone);
+      await paste(root, KEY);
+      await connect(root);
+      const notice = root.root.findByProps({ id: 'garmin-replaced' });
+      expect(notice).toBeTruthy();
+      expect(shown(root)).toContain('Library kept from another account');
+      expect(shown(root)).toContain('alerts.garminAccountReplacedMessage');
+      root.unmount();
+
+      const plain = phoneThat(() => ({ status: 'connected', account: 'Sam R' }));
+      const other = await open(plain);
+      await paste(other, KEY);
+      await connect(other);
+      expect(other.root.findAllByProps({ id: 'garmin-replaced' })).toHaveLength(0);
+      other.unmount();
+    });
+
     it('keeps nothing shown as connected when the phone refuses, and says so at the field', async () => {
       const phone = phoneThat(() => ({ status: 'refused', account: null }));
       const root = await open(phone);
@@ -278,15 +312,41 @@ describe('connectPageGarmin', () => {
           .findAll(
             (n) =>
               n.type === 'button' &&
-              n.findAll((c) => c.children.includes('connectPage.settings.garmin.disconnectConfirm'))
-                .length > 0
-          )[0]!
+              n.findAll((c) => c.children.includes('connectPage.settings.garmin.remove')).length > 0
+          )
+          .at(-1)!
           .props.onClick({});
       });
       await settle();
       expect(phone.callsOf('garmin.disconnect')).toHaveLength(1);
       expect(shown(root)).toContain('connectPage.settings.garmin.off');
       root.unmount();
+    });
+
+    it('says in the disconnect dialog that activities stay, and names profile details only when the phone says there are some', async () => {
+      const dialogAfterConnect = async (removal: typeof REMOVAL | null) => {
+        const phone = phoneThat(() => ({ status: 'connected', account: 'Sam R' }), removal);
+        const root = await open(phone);
+        await paste(root, KEY);
+        await connect(root);
+        await act(async () => {
+          root.root.findByProps({ id: 'garmin-disconnect' }).props.onClick();
+        });
+        await settle();
+        const text = shown(root);
+        root.unmount();
+        return text;
+      };
+      const plain = await dialogAfterConnect(REMOVAL);
+      expect(plain).toContain('sources.removeMessage');
+      expect(plain).toContain('sources.removeOnlyHere');
+      expect(plain).toContain('garmin.removeKey');
+      expect(plain).not.toContain('sources.removeProfile');
+      const withProfile = await dialogAfterConnect({ ...REMOVAL, forgetsProfile: true });
+      expect(withProfile).toContain('sources.removeProfile');
+      const unknown = await dialogAfterConnect(null);
+      expect(unknown).toContain('sources.removeMessage');
+      expect(unknown).not.toContain('sources.removeProfile');
     });
 
     it("opens Garmin's key page from a link", async () => {
@@ -580,8 +640,8 @@ describe('connectPageLibrary', () => {
           ...NEVER_BACKUP,
           lastBackupAt: 1_765_000_000_000,
           destinations: [
-            { id: 'folder', lastAt: 1_765_000_000_000, ridesBackedUp: 120 },
-            { id: 'webdav', lastAt: 1_764_000_000_000, ridesBackedUp: 96 },
+            { id: 'folder', lastAt: 1_765_000_000_000, ridesBackedUp: 120, behind: false },
+            { id: 'webdav', lastAt: 1_764_000_000_000, ridesBackedUp: 96, behind: true },
           ],
           sealed: true,
           ridesTotal: 120,
@@ -600,7 +660,35 @@ describe('connectPageLibrary', () => {
         root.root.findByProps({ id: `backup-destination-${id}` }).findByProps({
           'data-held': true,
         });
-      expect(chip('folder').props['data-state']).toBe('behind');
+      expect(chip('folder').props['data-state']).toBe('current');
+      expect(chip('webdav').props['data-state']).toBe('behind');
+      root.unmount();
+    });
+
+    it('gives each destination its own held state from the engine, whatever the library still owes', async () => {
+      const root = await render('backup', [], (method) =>
+        answer(method, {
+          ...NEVER_BACKUP,
+          lastBackupAt: 1_765_000_000_000,
+          destinations: [
+            { id: 'folder', lastAt: 1_765_000_000_000, ridesBackedUp: 120, behind: false },
+            { id: 'webdav', lastAt: 1_764_000_000_000, ridesBackedUp: 96, behind: true },
+          ],
+          sealed: true,
+          ridesTotal: 120,
+          ridesBackedUp: 96,
+          monthsPending: 3,
+        })
+      );
+      expect(stateOf(root)).toBe('behind');
+      const chip = (id: string) =>
+        root.root.findByProps({ id: `backup-destination-${id}` }).findByProps({
+          'data-held': true,
+        });
+      expect(chip('folder').props['data-state']).toBe('current');
+      expect(textOf(chip('folder'))).toContain('held.current');
+      expect(chip('webdav').props['data-state']).toBe('behind');
+      expect(textOf(chip('webdav'))).toContain('held.lagging');
       root.unmount();
     });
 

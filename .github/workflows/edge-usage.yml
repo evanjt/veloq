@@ -1,0 +1,36 @@
+name: Edge Usage
+
+# The sign-in and webhook server's counts at Cloudflare, read each day and judged by
+# scripts/check-edge-usage.mjs: a webhook that answered no 200, a daily allowance past half, a
+# sign-in error share past its limit. It runs beside the daily sweep because it reads an account,
+# and the sweep tests a tree and has to pass with no secrets. With no token set it prints
+# `not checked` and passes.
+
+on:
+  schedule:
+    - cron: "47 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  usage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout the check only
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            scripts/check-edge-usage.mjs
+            scripts/lib/edgeUsage.js
+          sparse-checkout-cone-mode: false
+
+      - name: Judge the day
+        env:
+          CLOUDFLARE_ANALYTICS_TOKEN: ${{ secrets.CLOUDFLARE_ANALYTICS_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+          VELOQ_WEBHOOK_ON_ZONE: ${{ vars.VELOQ_WEBHOOK_ON_ZONE }}
+        run: node scripts/check-edge-usage.mjs

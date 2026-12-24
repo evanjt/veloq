@@ -1,0 +1,85 @@
+# A rejected session on a library intervals.icu and Garmin both fill
+# Tests: when intervals.icu refuses the session's credential and Garmin also
+# fills the library, the library stays open with its ride, and the
+# intervals.icu row reads as needing a sign-in, which is where it signs in
+# again.
+#
+# Demo mode has no credential to refuse, so this starts with no account, seeds
+# intervals.icu and Garmin through the development build's link and then opens
+# the link that parks the sync service as a refused credential parks it. The
+# app takes the same way out from there that a real refusal sends it. A
+# release build refuses both links.
+#
+# It clears the app's data first, so it carries no tier tag and no suite picks
+# it up. Run it on a test handset or an emulator through the wrapper, never on
+# a phone someone uses day to day:
+#
+#   scripts/with-maestro.sh test .maestro/session-rejected-two-sources.yaml
+#
+# Delete the screenshots it leaves afterwards.
+
+appId: ${APP_ID}
+---
+- runFlow:
+    file: helpers/start-without-account.yaml
+
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://dev-seed-sources?sources=intervals,garmin"
+      TARGET: "activity-card-i90000001"
+- extendedWaitUntil:
+    visible:
+      id: "activity-card-i90000001"
+    timeout: 20000
+
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://dev-reject-session"
+      TARGET: "home-screen"
+
+# The intervals.icu row reads as needing a sign-in, which also says the app has
+# taken the refusal in.
+- runFlow:
+    file: helpers/navigate-to-settings.yaml
+- tapOn:
+    id: "settings-account-row"
+- scrollUntilVisible:
+    element:
+      id: "source-row-intervals"
+    direction: DOWN
+    timeout: 15000
+    speed: 40
+    visibilityPercentage: 20
+- tapOn:
+    id: "source-row-intervals"
+- extendedWaitUntil:
+    visible:
+      id: "source-sign-in-intervals"
+    timeout: 15000
+- assertVisible:
+    id: "source-state-intervals"
+- assertNotVisible:
+    text: "NaN"
+- assertNotVisible:
+    text: "undefined"
+- takeScreenshot: "screenshots/session-rejected-two-sources-intervals"
+
+# The library stayed open: no login screen, and the ride is still in the feed.
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://"
+      TARGET: "home-screen"
+- extendedWaitUntil:
+    visible:
+      id: "home-screen"
+    timeout: 15000
+- assertNotVisible:
+    id: "login-screen"
+- extendedWaitUntil:
+    visible:
+      id: "activity-card-i90000001"
+    timeout: 10000
+- takeScreenshot: "screenshots/session-rejected-two-sources-feed"

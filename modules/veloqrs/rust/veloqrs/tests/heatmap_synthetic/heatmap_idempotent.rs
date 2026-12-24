@@ -1,9 +1,7 @@
-//! Tier 0.4, idempotence guard for heatmap tile generation.
+//! Tier 0.4, heatmap cache across a palette change.
 //!
-//! Run a full cycle, re-run without adding activities, and assert that the
-//! second pass is a near-no-op: every tile already on disk gets skipped and
-//! the channel closes quickly. Protects the Tier 1.1 loop-inversion rewrite
-//! from quietly dropping the "skip if exists" short-circuit.
+//! A cache written under the previous palette is regenerated when the engine
+//! opens.
 
 use tempfile::TempDir;
 use tracematch::scenarios::{LifecycleConfig, LifecycleCorpus};

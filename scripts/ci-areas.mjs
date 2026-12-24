@@ -10,6 +10,8 @@
 //   appJs       the app's JavaScript: source, config, the root npm install
 //   native      anything compiled into the native app, or the iOS build itself
 //   rust        the engine crate
+//   appleCrypto the digest and sealed-container sources and the lockfile and
+//               toolchain they build with, whose known answers run on an Apple runner
 //   oauthProxy  the OAuth proxy, which has its own install
 //   fastlane    the store lanes and their metadata
 //   workflows   the workflows and the actions they share
@@ -32,7 +34,15 @@ import { appendFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const AREAS = ['appJs', 'native', 'rust', 'oauthProxy', 'fastlane', 'workflows'];
+export const AREAS = [
+  'appJs',
+  'native',
+  'rust',
+  'appleCrypto',
+  'oauthProxy',
+  'fastlane',
+  'workflows',
+];
 
 const LOCKFILE = 'package-lock.json';
 
@@ -52,8 +62,16 @@ const NATIVE_MARKERS = ['android', 'ios', 'expo-module.config.json', 'react-nati
 // First match wins, so a narrower prefix sits above the wider one it carves
 // out of.
 const RULES = [
+  { prefix: 'modules/veloqrs/rust/veloq-link/src/digest/', areas: ['rust', 'appleCrypto'] },
+  { prefix: 'modules/veloqrs/rust/veloq-link/Cargo.toml', areas: ['rust', 'appleCrypto'] },
+  { prefix: 'modules/veloqrs/rust/veloq-unseal/', areas: ['rust', 'appleCrypto'] },
+  {
+    prefix: 'modules/veloqrs/rust/veloqrs/src/persistence/seal/',
+    areas: ['rust', 'appleCrypto'],
+  },
+  { prefix: 'modules/veloqrs/rust/Cargo.lock', areas: ['rust', 'appleCrypto'] },
   { prefix: 'modules/veloqrs/rust/', areas: ['rust'] },
-  { prefix: 'rust-toolchain.toml', areas: ['rust'] },
+  { prefix: 'rust-toolchain.toml', areas: ['rust', 'appleCrypto'] },
   { prefix: 'oauth-proxy/', areas: ['oauthProxy'] },
   { prefix: 'config/fastlane/', areas: ['fastlane'] },
   { prefix: '.github/actions/setup-fastlane/', areas: ['workflows', 'fastlane'] },

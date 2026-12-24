@@ -40,7 +40,9 @@ use super::record_backup::{
 };
 use super::seal::activity::read_activity;
 use super::seal::pack::{ENTRY_LIMIT, EntryKind, PackRide, RideEntry, check_key, read_manifest};
-use super::seal::pack_restore::{PackImport, store_pack_until, store_ride};
+use super::seal::pack_restore::{
+    PackImport, RideFailure, StoreFailure, store_pack_until, store_ride_classified,
+};
 use super::seal::table_rows::{library_activity_tables, place_library_rows};
 use super::seal::wellness::{Cell, TableRows, place_wellness, resolve_restored, restore_wellness};
 use super::seal::{Kind, PlatformKey, Sealing, header};
@@ -296,6 +298,20 @@ impl From<PackImport> for RideImport {
     }
 }
 
+/// What an import ends with when the phone's storage could not take a write, as
+/// against an archive this build could not read. The rides stored before it stay
+/// stored.
+pub(crate) fn storage_error(why: &str) -> String {
+    format!("{STORAGE_PREFIX}{why}")
+}
+
+const STORAGE_PREFIX: &str = "This phone's storage could not take the import: ";
+
+/// Whether `error`, an import's own words, is a storage failure of the phone.
+pub(crate) fn is_storage_error(error: &str) -> bool {
+    error.contains(STORAGE_PREFIX)
+}
+
 /// What the file import did with one recording.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FitOutcome {
@@ -386,6 +402,7 @@ fn import_decrypted<R: std::io::Read + std::io::Seek>(
                 let mut entries = vec![RideEntry {
                     kind: EntryKind::StreamsBin,
                     bytes: rows,
+                    source: None,
                 }];
                 if !matches!(original, Ok(Some(_)))
                     && let Some((_, kind, bytes)) = &other_original
@@ -393,11 +410,13 @@ fn import_decrypted<R: std::io::Read + std::io::Seek>(
                     entries.push(RideEntry {
                         kind: *kind,
                         bytes: bytes.clone(),
+                        source: None,
                     });
                 } else if let Ok(Some(bytes)) = original {
                     entries.push(RideEntry {
                         kind: EntryKind::OriginalFit,
                         bytes,
+                        source: None,
                     });
                     for n in 1..=u16::MAX {
                         let found = ["fit", "gpx", "tcx"].into_iter().find_map(|ext| {
@@ -408,7 +427,11 @@ fn import_decrypted<R: std::io::Read + std::io::Seek>(
                         let Some((kind, bytes)) = found else {
                             break;
                         };
-                        entries.push(RideEntry { kind, bytes });
+                        entries.push(RideEntry {
+                            kind,
+                            bytes,
+                            source: None,
+                        });
                     }
                 }
                 let packed = PackRide {
@@ -422,10 +445,11 @@ fn import_decrypted<R: std::io::Read + std::io::Seek>(
                     kept_at: ride.kept_at,
                     entries,
                 };
-                match store_ride(conn, &packed) {
+                match store_ride_classified(conn, &packed) {
                     Ok(true) => done.stored += 1,
                     Ok(false) => done.skipped += 1,
-                    Err(_) => done.refused += 1,
+                    Err(RideFailure::Refused(_)) => done.refused += 1,
+                    Err(RideFailure::Storage(why)) => return Err(storage_error(&why)),
                 }
             }
             (Ok(None), original) => {
@@ -587,7 +611,8 @@ fn import_encrypted<R: std::io::Read + std::io::Seek>(
         }
         match store_pack_until(conn, &bytes, &sealing.dek, stop) {
             Ok(pack) => done.add(pack.into()),
-            Err(_) => {
+            Err(StoreFailure::Storage(why)) => return Err(storage_error(&why)),
+            Err(StoreFailure::Unreadable(_)) => {
                 let listed = expected
                     .iter()
                     .find_map(|(listed, rides)| (listed == name).then_some(*rides));

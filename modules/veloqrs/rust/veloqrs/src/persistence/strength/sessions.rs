@@ -144,6 +144,9 @@ pub struct SessionHeartRate {
     pub bpm: u8,
 }
 
+/// How long after it was taken a reading still counts as the live one.
+pub const LIVE_HEART_RATE_WINDOW_SECS: i64 = 15;
+
 /// The lowest and highest reading a sensor can report as a heart rate. A
 /// strap that has lost contact reports 0, which is no reading.
 pub const HEART_RATE_RANGE: std::ops::RangeInclusive<u32> = 20..=250;
@@ -176,6 +179,14 @@ pub struct StrengthSession {
     /// How long that rest runs, in seconds, apart from the planned rest of its
     /// exercise. Empty when no tick set it: the planned rest then stands.
     pub rest_target_secs: Option<u32>,
+    /// The planned workout's event a session was started from, which the finish
+    /// copies into the recording it writes. Empty when the session was not
+    /// started from a plan.
+    pub paired_event_id: Option<i64>,
+    /// The week plan line a session was started from, which the finish joins
+    /// the written activity to. Empty when the session was not started from a
+    /// line.
+    pub line_id: Option<String>,
     /// The heart rate readings, oldest first, read from their own table:
     /// they are appended one at a time through
     /// [`PersistentEngine::record_live_heart_rate`] and a save of the session
@@ -193,6 +204,18 @@ impl StrengthSession {
         self.heart_rate
             .iter()
             .filter(|r| self.ended_at.is_none_or(|end| r.at <= end))
+    }
+
+    /// The newest reading when it was taken no more than
+    /// [`LIVE_HEART_RATE_WINDOW_SECS`] before `now`; empty when the newest is
+    /// older, or the session has none. Strap and watch readings share one
+    /// table, so this is whichever sent last.
+    pub fn fresh_heart_rate(&self, now: i64) -> Option<SessionHeartRate> {
+        self.heart_rate
+            .iter()
+            .max_by_key(|r| r.at)
+            .copied()
+            .filter(|r| now - r.at <= LIVE_HEART_RATE_WINDOW_SECS)
     }
 
     /// The mean of the readings, rounded to a whole beat; empty with none.
@@ -348,6 +371,7 @@ pub(crate) fn projected_sets(session: &StrengthSession) -> Vec<FitExerciseSet> {
                 duration_secs: duration,
                 start_time: start,
                 corrected_from: None,
+                side: crate::fit::SetSide::from_stored(set.side.as_deref()),
             });
             order += 1;
         }
@@ -610,6 +634,36 @@ pub(crate) fn finished_session_claiming(
     id.map_or(Ok(None), |id| read_session(conn, &id))
 }
 
+/// How far a watch file's span may sit outside its session's span and still be
+/// that lift: a late start on either side, or an activity saved early and
+/// started again.
+pub(crate) const NAMED_SESSION_SLACK_SECS: i64 = 4 * 3600;
+
+/// The row the finished session `session_id` is held under, when the library
+/// stores that row and the file's span, from `start` for `len` seconds, lies
+/// within [`NAMED_SESSION_SLACK_SECS`] of the session's own: where a watch's
+/// file naming the session belongs. A file that names the session but ran on
+/// another day is another workout. A read that stores nothing asks the same
+/// question the store does.
+pub(crate) fn row_of_finished_session_on(
+    conn: &Connection,
+    session_id: &str,
+    start: i64,
+    len: i64,
+) -> SqlResult<Option<String>> {
+    conn.query_row(
+        "SELECT s.activity_key FROM strength_sessions s
+         WHERE s.id = ?1 AND s.kind = 'finished' AND s.activity_key IS NOT NULL
+           AND (EXISTS (SELECT 1 FROM activity_bodies b WHERE b.activity_id = s.activity_key)
+                OR EXISTS (SELECT 1 FROM activities a WHERE a.id = s.activity_key))
+           AND COALESCE(s.started_at, s.created_at) - ?4 <= ?2 + ?3
+           AND COALESCE(s.ended_at, s.started_at, s.created_at) + ?4 >= ?2",
+        params![session_id, start, len.max(0), NAMED_SESSION_SLACK_SECS],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
 /// Whether a finished session holds `key` as its ride's key or as the id the
 /// upload gave it.
 pub(crate) fn claims(conn: &Connection, key: &str) -> SqlResult<bool> {
@@ -636,15 +690,16 @@ fn write_session(conn: &Connection, session: &StrengthSession) -> SqlResult<()> 
         "INSERT INTO strength_sessions
          (id, kind, name, activity_key, intervals_id, started_at, ended_at,
           last_used_at, created_at, current_exercise, current_set, rest_started_at, notes,
-          rest_target_secs)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          rest_target_secs, paired_event_id, line_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
           kind = excluded.kind, name = excluded.name, activity_key = excluded.activity_key,
           intervals_id = excluded.intervals_id, started_at = excluded.started_at,
           ended_at = excluded.ended_at, last_used_at = excluded.last_used_at,
           created_at = excluded.created_at, current_exercise = excluded.current_exercise,
           current_set = excluded.current_set, rest_started_at = excluded.rest_started_at,
-          notes = excluded.notes, rest_target_secs = excluded.rest_target_secs",
+          notes = excluded.notes, rest_target_secs = excluded.rest_target_secs,
+          paired_event_id = excluded.paired_event_id, line_id = excluded.line_id",
         params![
             id,
             session.kind.as_str(),
@@ -660,6 +715,8 @@ fn write_session(conn: &Connection, session: &StrengthSession) -> SqlResult<()> 
             session.rest_started_at,
             (!session.notes.is_empty()).then(|| session.notes.join("\n")),
             session.rest_target_secs,
+            session.paired_event_id,
+            session.line_id,
         ],
     )?;
     let mut exercise_stmt = conn.prepare(
@@ -724,7 +781,7 @@ pub(crate) fn read_session(conn: &Connection, id: &str) -> SqlResult<Option<Stre
         .query_row(
             "SELECT kind, name, activity_key, intervals_id, started_at, ended_at,
                     last_used_at, created_at, current_exercise, current_set,
-                    rest_started_at, notes, rest_target_secs
+                    rest_started_at, notes, rest_target_secs, paired_event_id, line_id
              FROM strength_sessions WHERE id = ?1",
             [id],
             |row| {
@@ -742,6 +799,8 @@ pub(crate) fn read_session(conn: &Connection, id: &str) -> SqlResult<Option<Stre
                     row.get::<_, Option<i64>>(10)?,
                     row.get::<_, Option<String>>(11)?,
                     row.get::<_, Option<u32>>(12)?,
+                    row.get::<_, Option<i64>>(13)?,
+                    row.get::<_, Option<String>>(14)?,
                 ))
             },
         )
@@ -760,6 +819,8 @@ pub(crate) fn read_session(conn: &Connection, id: &str) -> SqlResult<Option<Stre
         rest_started_at,
         notes,
         rest_target_secs,
+        paired_event_id,
+        line_id,
     )) = head
     else {
         return Ok(None);
@@ -873,6 +934,8 @@ pub(crate) fn read_session(conn: &Connection, id: &str) -> SqlResult<Option<Stre
         current_set,
         rest_started_at,
         rest_target_secs,
+        paired_event_id,
+        line_id,
         heart_rate,
         notes: notes
             .map(|text| text.lines().map(str::to_string).collect())
@@ -936,6 +999,44 @@ pub(crate) fn athlete_weight_unit_on(
     Ok(crate::strength::weight::WeightUnit::for_system(Some(
         system,
     )))
+}
+
+/// Whether the session's intervals.icu id is the one its own upload landed as,
+/// so the file held there is the phone's and a correction owes it a
+/// replacement.
+fn owes_own_upload(conn: &Connection, session: &StrengthSession) -> SqlResult<bool> {
+    match (
+        session.activity_key.as_deref(),
+        session.intervals_id.as_deref(),
+    ) {
+        (Some(key), Some(id)) => crate::persistence::ride_uploads::landed_as(conn, key, id),
+        _ => Ok(false),
+    }
+}
+
+/// Take `fit` as the phone's file for the ride `key`. A ride whose original is
+/// the phone's takes it as the original, the earlier file set beside it. A ride
+/// whose original came from another source keeps it, and the phone's file held
+/// beside it is replaced. Nothing is done for a ride that keeps no original.
+fn keep_phone_file(conn: &Connection, key: &str, fit: &[u8]) -> SqlResult<()> {
+    use crate::persistence::{SourceKind, originals};
+    let Some(kept) = originals::stored_original_of(conn, key)? else {
+        return Ok(());
+    };
+    let now = chrono::Utc::now().timestamp();
+    if kept.source == SourceKind::Phone.as_str() {
+        originals::replace_original(conn, key, SourceKind::Phone, "fit", fit, now)?;
+        if originals::original_of(conn, key)?.as_deref() != Some(fit) {
+            return Err(rusqlite::Error::StatementChangedRows(0));
+        }
+    } else {
+        conn.execute(
+            "DELETE FROM ride_original_extras WHERE activity_id = ?1 AND source = ?2",
+            params![key, SourceKind::Phone],
+        )?;
+        originals::set_aside(conn, key, SourceKind::Phone, "fit", fit, now)?;
+    }
+    Ok(())
 }
 
 /// The FIT file of the session stored under `id`, weights in the athlete's unit, read on any
@@ -1006,22 +1107,22 @@ impl PersistentEngine {
                 written = Some((path, before));
             }
             self.save_strength_session(&session)?;
-            if let Some(key) = session.activity_key.as_deref()
-                && crate::persistence::originals::original_of(&self.db, key)?.is_some()
-            {
-                crate::persistence::originals::replace_original(
-                    &self.db,
-                    key,
-                    crate::persistence::SourceKind::Phone,
-                    "fit",
-                    &fit,
-                    chrono::Utc::now().timestamp(),
-                )?;
+            if let Some(key) = session.activity_key.as_deref() {
+                keep_phone_file(&self.db, key, &fit)?;
             }
-            let owes = session.intervals_id.is_some();
+            // A correction also owes the file while an upload that may have
+            // landed is in doubt: whichever way the next attempt settles, it
+            // may be the earlier file that intervals.icu holds.
+            let owes = owes_own_upload(&self.db, &session)?
+                || match session.activity_key.as_deref() {
+                    Some(key) => crate::persistence::ride_uploads::in_doubt_for(&self.db, key)?,
+                    None => false,
+                };
             if owes {
                 self.db.execute(
-                    "UPDATE strength_sessions SET file_replace_owed = file_replace_owed + 1
+                    "UPDATE strength_sessions SET file_replace_owed = file_replace_owed + 1,
+                         file_replace_attempts = 0, file_replace_next_at = NULL,
+                         file_replace_parked = NULL
                      WHERE id = ?1",
                     [&session.id],
                 )?;
@@ -1040,20 +1141,44 @@ impl PersistentEngine {
     }
 
     /// Every lift recorded on the phone whose file intervals.icu holds as it
-    /// was before a correction, with the file to send in its place.
-    pub fn owed_strength_file_replacements(&self) -> SqlResult<Vec<OwedFileReplacement>> {
+    /// was before a correction, with the file to send in its place, for the
+    /// lifts whose upload landed under `athlete` (or under no stamped account)
+    /// and that are neither parked nor waiting past `now_ms`.
+    pub fn owed_strength_file_replacements(
+        &self,
+        athlete: &str,
+        now_ms: i64,
+    ) -> SqlResult<Vec<OwedFileReplacement>> {
         let owed: Vec<(String, String, i64)> = self
             .db
             .prepare(
                 "SELECT id, intervals_id, file_replace_owed FROM strength_sessions
                  WHERE kind = 'finished' AND intervals_id IS NOT NULL AND file_replace_owed > 0
+                   AND file_replace_parked IS NULL
+                   AND (file_replace_next_at IS NULL OR file_replace_next_at <= ?2)
+                   AND EXISTS (SELECT 1 FROM ride_uploads u
+                               WHERE u.activity_id = strength_sessions.activity_key
+                                 AND u.target = 'intervals' AND u.state = 'uploaded'
+                                 AND u.upstream_ref = strength_sessions.intervals_id
+                                 AND (u.account_ref = '' OR u.account_ref = ?1))
                  ORDER BY created_at, id",
             )?
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .query_map(params![athlete, now_ms], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })?
             .collect::<SqlResult<_>>()?;
         let mut replacements = Vec::with_capacity(owed.len());
         for (session_id, intervals_id, revision) in owed {
-            if let Some(fit) = strength_session_fit_on(&self.db, &session_id)? {
+            let paired = match self.owed_file_key(&session_id)? {
+                Some(key) => crate::persistence::export::paired_lift_fit(&self.db, &key)
+                    .map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?,
+                None => None,
+            };
+            let fit = match paired {
+                Some(fit) => Some(fit),
+                None => strength_session_fit_on(&self.db, &session_id)?,
+            };
+            if let Some(fit) = fit {
                 replacements.push(OwedFileReplacement {
                     session_id,
                     intervals_id,
@@ -1063,6 +1188,46 @@ impl PersistentEngine {
             }
         }
         Ok(replacements)
+    }
+
+    /// Whether a lift's replacement for a landed upload under `athlete` is
+    /// still being sent again, neither parked nor settled, so a sweep that finds
+    /// none due yet has work owed.
+    pub fn strength_file_replacement_waiting(&self, athlete: &str) -> SqlResult<bool> {
+        self.db
+            .prepare(
+                "SELECT 1 FROM strength_sessions
+                 WHERE kind = 'finished' AND intervals_id IS NOT NULL AND file_replace_owed > 0
+                   AND file_replace_parked IS NULL
+                   AND EXISTS (SELECT 1 FROM ride_uploads u
+                               WHERE u.activity_id = strength_sessions.activity_key
+                                 AND u.target = 'intervals' AND u.state = 'uploaded'
+                                 AND u.upstream_ref = strength_sessions.intervals_id
+                                 AND (u.account_ref = '' OR u.account_ref = ?1))",
+            )?
+            .exists(params![athlete])
+    }
+
+    fn owed_file_key(&self, session_id: &str) -> SqlResult<Option<String>> {
+        self.db.query_row(
+            "SELECT activity_key FROM strength_sessions WHERE id = ?1",
+            [session_id],
+            |row| row.get(0),
+        )
+    }
+
+    /// The finished session that recorded the ride under `key` and the count of
+    /// corrections made to its file so far, which a send keeps so a landing can
+    /// tell whether the file it sent is still the current one.
+    pub fn strength_file_revision(&self, key: &str) -> SqlResult<Option<(String, i64)>> {
+        self.db
+            .query_row(
+                "SELECT id, file_replace_owed FROM strength_sessions
+                 WHERE kind = 'finished' AND activity_key = ?1",
+                [key],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
     }
 
     /// A replacement built at `revision` landed: the session owes nothing,
@@ -1077,6 +1242,97 @@ impl PersistentEngine {
              WHERE id = ?1 AND file_replace_owed = ?2",
             params![session_id, revision],
         )? > 0)
+    }
+
+    /// A replacement built at `revision` was refused in a way that retrying
+    /// cannot change: it is not sent again, and `reason` is what the lift
+    /// shows. Ignored when a correction has counted on since.
+    pub fn park_strength_file_replacement(
+        &self,
+        session_id: &str,
+        revision: i64,
+        reason: &str,
+    ) -> SqlResult<bool> {
+        Ok(self.db.execute(
+            "UPDATE strength_sessions SET file_replace_parked = ?3,
+                 file_replace_attempts = file_replace_attempts + 1
+             WHERE id = ?1 AND file_replace_owed = ?2",
+            params![session_id, revision, reason],
+        )? > 0)
+    }
+
+    /// A replacement built at `revision` was not answered: it is sent again
+    /// once `next_at_ms` has passed, and the try is counted. Answers the
+    /// tries made including this one, `None` when a correction has counted on
+    /// since and the count starts again.
+    pub fn defer_strength_file_replacement(
+        &self,
+        session_id: &str,
+        revision: i64,
+        next_at_ms: impl FnOnce(i64) -> i64,
+    ) -> SqlResult<Option<i64>> {
+        let attempts: Option<i64> = self
+            .db
+            .query_row(
+                "SELECT file_replace_attempts + 1 FROM strength_sessions
+                 WHERE id = ?1 AND file_replace_owed = ?2",
+                params![session_id, revision],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(attempts) = attempts else {
+            return Ok(None);
+        };
+        self.db.execute(
+            "UPDATE strength_sessions SET file_replace_attempts = ?3, file_replace_next_at = ?4
+             WHERE id = ?1 AND file_replace_owed = ?2",
+            params![session_id, revision, attempts, next_at_ms(attempts)],
+        )?;
+        Ok(Some(attempts))
+    }
+
+    /// Keep the description an upload sent for the lift and the notes it
+    /// carried, `None` for a description with nothing in it.
+    pub fn record_strength_description_sent(
+        &self,
+        session_id: &str,
+        text: Option<&str>,
+        notes: Option<&str>,
+    ) -> SqlResult<()> {
+        self.db.execute(
+            "UPDATE strength_sessions SET description_sent = ?2, description_sent_notes = ?3
+             WHERE id = ?1",
+            params![session_id, text, notes],
+        )?;
+        Ok(())
+    }
+
+    /// The description an upload sent for the lift and the notes it carried,
+    /// `None` when none was kept.
+    pub fn strength_description_sent(
+        &self,
+        session_id: &str,
+    ) -> SqlResult<Option<(String, Option<String>)>> {
+        let kept: Option<(Option<String>, Option<String>)> = self
+            .db
+            .query_row(
+                "SELECT description_sent, description_sent_notes FROM strength_sessions
+                 WHERE id = ?1",
+                [session_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        Ok(kept.and_then(|(text, notes)| text.map(|text| (text, notes))))
+    }
+
+    /// Why the lift's replacement is parked, `None` while it is still sent.
+    #[doc(hidden)]
+    pub fn strength_file_replacement_parked(&self, session_id: &str) -> SqlResult<Option<String>> {
+        self.db.query_row(
+            "SELECT file_replace_parked FROM strength_sessions WHERE id = ?1",
+            [session_id],
+            |row| row.get(0),
+        )
     }
 
     /// The finished session that recorded the ride stored under `key`, or
@@ -1094,21 +1350,12 @@ impl PersistentEngine {
         id.map_or(Ok(None), |id| read_session(&self.db, &id))
     }
 
-    /// The row the finished session `session_id` is held under, when the
-    /// library stores that row: where a watch's file naming the session
-    /// belongs, whatever its start. `None` for a session that is live, gone or
-    /// not yet saved as a ride.
-    pub(crate) fn row_of_finished_session(&self, session_id: &str) -> SqlResult<Option<String>> {
-        self.db
-            .query_row(
-                "SELECT s.activity_key FROM strength_sessions s
-                 WHERE s.id = ?1 AND s.kind = 'finished' AND s.activity_key IS NOT NULL
-                   AND (EXISTS (SELECT 1 FROM activity_bodies b WHERE b.activity_id = s.activity_key)
-                        OR EXISTS (SELECT 1 FROM activities a WHERE a.id = s.activity_key))",
-                [session_id],
-                |row| row.get(0),
-            )
-            .optional()
+    /// The finished session stored under `session_id`.
+    pub fn finished_strength_session_by_id(
+        &self,
+        session_id: &str,
+    ) -> SqlResult<Option<StrengthSession>> {
+        read_session(&self.db, session_id)
     }
 
     /// Fill the sets the phone missed in the session a watch's file names,
@@ -1188,9 +1435,13 @@ impl PersistentEngine {
             else {
                 return Ok(false);
             };
-            let target =
+            // No row holding the id means the ride joined another and this id
+            // names nothing stored: the session stays with the row that has it.
+            let Some(target) =
                 crate::persistence::activities::pooled::claiming_key(&self.db, intervals_id)
-                    .unwrap_or_else(|| intervals_id.to_string());
+            else {
+                return Ok(false);
+            };
             self.rehome_session(&id, &target, Some(intervals_id))
         })
     }
@@ -1221,6 +1472,7 @@ impl PersistentEngine {
             params![target, session.intervals_id, id],
         )?;
         project(self, target, &session)?;
+        crate::persistence::activity::edits::join_sport(&self.db, target)?;
         Ok(true)
     }
 
@@ -1411,6 +1663,8 @@ mod tests {
             current_set: None,
             rest_started_at: None,
             rest_target_secs: None,
+            paired_event_id: None,
+            line_id: None,
             heart_rate: Vec::new(),
             notes: Vec::new(),
         }
@@ -1499,6 +1753,7 @@ mod tests {
                 duration_secs: None,
                 start_time: None,
                 corrected_from: None,
+                side: None,
             })
             .collect();
         restored
@@ -1943,6 +2198,28 @@ mod tests {
         );
     }
 
+    /// Scenario: an upload landed as an id that no stored row holds, because
+    /// the ride joined another row.
+    /// Expected behaviour: the session stays with the row it is on.
+    #[test]
+    fn a_session_is_not_moved_to_an_id_no_row_holds() {
+        let dir = TempDir::new().unwrap();
+        let engine = finished_lift(&dir);
+        assert!(!engine.relink_recorded_session(LIFT_KEY, "i900").unwrap());
+        assert!(
+            engine
+                .finished_strength_session_for("i900")
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            engine
+                .finished_strength_session_for(LIFT_KEY)
+                .unwrap()
+                .is_some()
+        );
+    }
+
     /// Scenario: the lift's upload has landed, so intervals.icu holds the
     /// file as it was, and the athlete then corrects a set twice.
     ///
@@ -1953,20 +2230,44 @@ mod tests {
     fn a_landed_lift_owes_a_replacement_of_its_file_after_a_correction() {
         let dir = TempDir::new().unwrap();
         let engine = finished_lift(&dir);
+        crate::persistence::ride_sources::record(
+            &engine.db,
+            LIFT_KEY,
+            crate::persistence::SourceKind::Intervals,
+            "",
+            "i900",
+            1,
+        )
+        .unwrap();
         assert!(engine.relink_recorded_session(LIFT_KEY, "i900").unwrap());
+        engine
+            .db
+            .execute(
+                "INSERT OR REPLACE INTO ride_uploads (activity_id, target, state, upstream_ref)
+                 VALUES (?1, 'intervals', 'uploaded', 'i900')",
+                [LIFT_KEY],
+            )
+            .unwrap();
         let key = engine
-            .finished_strength_session_for("i900")
+            .finished_strength_session_for(LIFT_KEY)
             .unwrap()
             .map(|s| s.activity_key.unwrap())
             .unwrap();
-        assert!(engine.owed_strength_file_replacements().unwrap().is_empty());
+        assert!(
+            engine
+                .owed_strength_file_replacements("", i64::MAX)
+                .unwrap()
+                .is_empty()
+        );
 
         assert!(
             engine
                 .edit_recorded_strength_set(&key, &values(0, 6, 18.5), dir.path())
                 .unwrap()
         );
-        let owed = engine.owed_strength_file_replacements().unwrap();
+        let owed = engine
+            .owed_strength_file_replacements("", i64::MAX)
+            .unwrap();
         assert_eq!(owed.len(), 1);
         assert_eq!(owed[0].intervals_id, "i900");
         let sent = parse_sets(&owed[0].fit);
@@ -1978,14 +2279,21 @@ mod tests {
         engine
             .settle_strength_file_replacement(&owed[0].session_id, owed[0].revision)
             .unwrap();
-        let still = engine.owed_strength_file_replacements().unwrap();
+        let still = engine
+            .owed_strength_file_replacements("", i64::MAX)
+            .unwrap();
         assert_eq!(still.len(), 1);
         assert_eq!(parse_sets(&still[0].fit)[0], (PRESS.0, Some(5), Some(18.5)));
 
         engine
             .settle_strength_file_replacement(&still[0].session_id, still[0].revision)
             .unwrap();
-        assert!(engine.owed_strength_file_replacements().unwrap().is_empty());
+        assert!(
+            engine
+                .owed_strength_file_replacements("", i64::MAX)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     fn parse_sets(bytes: &[u8]) -> Vec<(u16, Option<u16>, Option<f64>)> {

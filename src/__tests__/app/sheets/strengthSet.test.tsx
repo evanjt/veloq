@@ -71,16 +71,33 @@ function liveSession(
   } as unknown as FfiLiveStrengthSession;
 }
 
+function sessionWithSets(count: number): FfiLiveStrengthSession {
+  return liveSession(
+    {},
+    {
+      sets: Array.from({ length: count }, () => ({
+        warmUp: false,
+        done: false,
+        needsValue: false,
+        reps: 8,
+        weightKg: 40,
+        displayWeight: 40,
+      })),
+    }
+  );
+}
+
 async function open(
   session: FfiLiveStrengthSession,
   field: 'weight' | 'reps' | 'time' = 'reps',
-  ending = false
+  ending = false,
+  set = 0
 ) {
   strength.getLiveStrengthSession.mockReturnValue(session);
   strength.editLiveStrengthSession.mockReturnValue({ session, carriedTo: [] });
   const result = openSheet('sheets/strength-set', {
     exercise: 0,
-    set: 0,
+    set,
     field,
     ...(ending ? { ending } : {}),
   });
@@ -120,6 +137,29 @@ describe('strength set sheet', () => {
     expect(edits()).toEqual([
       expect.objectContaining({ kind: 'StepWeight', exercise: 0, set: 0, value: 1 }),
     ]);
+  });
+
+  it('says which later sets a step carried to, and drops it on a change that carries to none', async () => {
+    const session = sessionWithSets(4);
+    await open(session, 'weight', false, 1);
+    strength.editLiveStrengthSession.mockReturnValue({ session, carriedTo: [2, 3] });
+    fireEvent.press(screen.getByTestId('strength-set-plus'));
+    expect(screen.getByText('strength.recorder.setCarriedPair:3,4')).toBeTruthy();
+    strength.editLiveStrengthSession.mockReturnValue({ session, carriedTo: [] });
+    fireEvent.press(screen.getByTestId('strength-set-plus'));
+    expect(screen.queryByText(/strength\.recorder\.setCarried/)).toBeNull();
+  });
+
+  it.each([
+    [[2], 'strength.recorder.setCarriedOne:3'],
+    [[2, 3], 'strength.recorder.setCarriedPair:3,4'],
+    [[2, 3, 4], 'strength.recorder.setCarriedRange:3,5'],
+  ])('words the sets a step carried to %j as %s', async (carriedTo, line) => {
+    const session = sessionWithSets(5);
+    await open(session, 'weight', false, 1);
+    strength.editLiveStrengthSession.mockReturnValue({ session, carriedTo });
+    fireEvent.press(screen.getByTestId('strength-set-plus'));
+    expect(screen.getByText(line)).toBeTruthy();
   });
 
   it('sends one SetReps of 60 when closed by Back after typing 6, 0', async () => {

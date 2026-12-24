@@ -2,129 +2,46 @@ use super::*;
 use crate::net::garmin::checks::RequestKind;
 use crate::net::garmin::wellness::GarminDay;
 use crate::net::governor::{Governor, NoopPolicy};
-use base64::Engine;
 use httpmock::prelude::*;
 use serde_json::json;
 use std::collections::HashMap;
-use std::io::Write;
 use std::sync::Arc;
 
-const TOKEN_PATH: &str = "/personalapitoken-service/personal-api/personal-api-key/token";
-const LIST_PATH: &str = "/activitylist-service/activities/search/activities";
+use crate::garmin_fake::{FakeGarmin, LIST_PATH, TOKEN_PATH, listing_on, token_expiring, zip_of};
 
 fn day(y: i32, m: u32, d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(y, m, d).unwrap()
 }
 
 fn token() -> String {
-    let b64 = |v: serde_json::Value| {
-        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v.to_string())
-    };
-    let exp = (Utc::now() + Duration::hours(24)).timestamp();
-    format!(
-        "{}.{}.sig",
-        b64(json!({"alg": "RS256"})),
-        b64(json!({"exp": exp}))
-    )
-}
-
-fn zip_of(bytes: &[u8]) -> Vec<u8> {
-    zip_entry("ride.fit", bytes)
-}
-
-fn zip_entry(name: &str, bytes: &[u8]) -> Vec<u8> {
-    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    writer
-        .start_file(name, zip::write::SimpleFileOptions::default())
-        .unwrap();
-    writer.write_all(bytes).unwrap();
-    writer.finish().unwrap().into_inner()
-}
-
-fn listing(ids: &[i64]) -> serde_json::Value {
-    json!(
-        ids.iter()
-            .map(|id| json!({
-                "activityId": id,
-                "startTimeLocal": "2026-10-20 07:00:00",
-                "startTimeGMT": "2026-10-20 05:00:00",
-                "activityType": {"typeKey": "cycling"}
-            }))
-            .collect::<Vec<_>>()
-    )
-}
-
-fn listing_on(rides: &[(i64, &str)]) -> serde_json::Value {
-    json!(
-        rides
-            .iter()
-            .map(|(id, local_day)| json!({
-                "activityId": id,
-                "startTimeLocal": format!("{local_day} 07:00:00"),
-                "startTimeGMT": format!("{local_day} 05:00:00"),
-                "activityType": {"typeKey": "cycling"}
-            }))
-            .collect::<Vec<_>>()
-    )
+    token_expiring((Utc::now() + Duration::hours(24)).timestamp(), "sig")
 }
 
 /// A Garmin that lists and serves what a test arranges.
 struct Garmin {
-    server: MockServer,
+    fake: FakeGarmin,
     governor: Mutex<Option<Arc<Governor>>>,
+}
+
+impl std::ops::Deref for Garmin {
+    type Target = FakeGarmin;
+    fn deref(&self) -> &FakeGarmin {
+        &self.fake
+    }
 }
 
 impl Garmin {
     fn new() -> Self {
-        let server = MockServer::start();
-        let token = token();
-        server.mock(|when, then| {
-            when.method(POST).path(TOKEN_PATH);
-            then.status(200).body(&token);
-        });
+        let fake = FakeGarmin::start();
+        fake.exchanges_for(token());
         Self {
-            server,
+            fake,
             governor: Mutex::new(None),
         }
     }
 
-    fn lists<'a>(&'a self, from: &'a str, to: &'a str, ids: &[i64]) -> httpmock::Mock<'a> {
-        self.server.mock(|when, then| {
-            when.method(GET)
-                .path(LIST_PATH)
-                .query_param("startDate", from)
-                .query_param("endDate", to);
-            then.status(200).json_body(listing(ids));
-        })
-    }
-
     fn serves(&self, id: i64) -> httpmock::Mock<'_> {
-        self.server.mock(|when, then| {
-            when.method(GET)
-                .path(format!("/download-service/files/activity/{id}"));
-            then.status(200)
-                .body(zip_of(format!("fit-{id}").as_bytes()));
-        })
-    }
-
-    /// The whole-history listing, from which the backfill reads where
-    /// Garmin's history begins.
-    fn lists_history(&self, rides: &[(i64, &str)]) -> httpmock::Mock<'_> {
-        self.server.mock(|when, then| {
-            when.method(GET)
-                .path(LIST_PATH)
-                .query_param("startDate", "2000-01-01");
-            then.status(200).json_body(listing_on(rides));
-        })
-    }
-
-    /// Anything not arranged above lists empty. Created last, so it only
-    /// answers what the others do not.
-    fn lists_nothing_else(&self) {
-        self.server.mock(|when, then| {
-            when.method(GET).path(LIST_PATH);
-            then.status(200).json_body(json!([]));
-        });
+        self.serves_fit(id, format!("fit-{id}").as_bytes())
     }
 
     fn client(&self) -> GarminClient {
@@ -158,6 +75,10 @@ struct MemoryStore {
     settings: Mutex<HashMap<String, String>>,
     held: Mutex<HashSet<i64>>,
     ingested: Mutex<Vec<i64>>,
+    /// The typed activities stored from their list record.
+    typed: Mutex<Vec<i64>>,
+    /// The activities each listing asked to follow.
+    followed: Mutex<Vec<i64>>,
     finished: Mutex<Vec<Vec<String>>>,
     /// Every call the store saw, in order: `ingest:ID`, `finish`, `announce:ID`.
     calls: Mutex<Vec<String>>,
@@ -167,6 +88,16 @@ struct MemoryStore {
     ends: Mutex<Vec<String>>,
     /// Each light check's record, in the order they were written.
     checks: Mutex<Vec<CheckRecord>>,
+    /// What every original stored through this store fails with, until cleared.
+    fault: Mutex<Option<Fault>>,
+}
+
+#[derive(Clone, Copy)]
+enum Fault {
+    /// The phone has no room: any ride fails to store.
+    Full,
+    /// The file cannot be read: the ride itself is at fault.
+    Unreadable,
 }
 
 impl MemoryStore {
@@ -236,8 +167,30 @@ impl PullStore for MemoryStore {
             .lock()
             .unwrap()
             .push(format!("ingest:{}", listed.activity_id));
+        match *self.fault.lock().unwrap() {
+            Some(Fault::Full) => return Err(IngestError::Storage("disk full".into())),
+            Some(Fault::Unreadable) => return Err(IngestError::Undecodable("no streams".into())),
+            None => {}
+        }
         self.held.lock().unwrap().insert(listed.activity_id);
         Ok(Ingested::Stored { tracked: true })
+    }
+
+    fn ingest_typed(&self, listed: &ListedActivity) -> Result<Ingested, IngestError> {
+        self.typed.lock().unwrap().push(listed.activity_id);
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("typed:{}", listed.activity_id));
+        self.held.lock().unwrap().insert(listed.activity_id);
+        Ok(Ingested::Stored { tracked: false })
+    }
+
+    fn follow(&self, listed: &[&ListedActivity]) {
+        self.followed
+            .lock()
+            .unwrap()
+            .extend(listed.iter().map(|l| l.activity_id));
     }
 
     fn finish(&self, keys: &[String]) {
@@ -482,7 +435,7 @@ fn a_rejected_key_stops_the_pass_without_moving_a_checkpoint() {
         then.status(401);
     });
     let garmin = Garmin {
-        server,
+        fake: FakeGarmin { server },
         governor: Mutex::new(None),
     };
     let store = MemoryStore::default();
@@ -712,6 +665,84 @@ fn an_outage_that_halts_each_pass_does_not_give_up_the_rides_it_hit() {
     assert!(read_skipped(&store).is_empty());
 }
 
+/// Scenario: the phone has no room for activity files for three passes, then
+/// the athlete frees space.
+///
+/// Expected behaviour: each pass stops on the storage error without counting
+/// against the ride or moving the watermark, so the ride is stored once there
+/// is room, never given up.
+#[test]
+fn a_full_phone_stops_the_pass_and_gives_up_no_ride() {
+    let garmin = Garmin::new();
+    garmin.lists("2026-09-25", "2026-10-25", &[1]);
+    garmin.serves(1);
+    let store = MemoryStore::with_backfill_done();
+    *store.fault.lock().unwrap() = Some(Fault::Full);
+
+    for _ in 0..SKIPS_TO_GIVE_UP {
+        let ended = run(&garmin, &store, day(2026, 10, 25), &never());
+        assert_eq!(ended, Err(Halt::Unstorable));
+    }
+    assert!(read_skipped(&store).is_empty());
+    assert_eq!(store.get(WATERMARK), None);
+
+    *store.fault.lock().unwrap() = None;
+    run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
+
+    assert_eq!(store.ingested(), vec![1; SKIPS_TO_GIVE_UP as usize + 1]);
+    assert!(read_skipped(&store).is_empty());
+}
+
+/// Scenario: a ride's file cannot be read, pass after pass.
+///
+/// Expected behaviour: the passes carry on, count against the ride and give it
+/// up after the third, so one bad file never blocks the pull.
+#[test]
+fn an_unreadable_file_is_still_counted_and_given_up() {
+    let garmin = Garmin::new();
+    garmin.lists("2026-09-25", "2026-10-25", &[1]);
+    garmin.serves(1);
+    let store = MemoryStore::with_backfill_done();
+    *store.fault.lock().unwrap() = Some(Fault::Unreadable);
+
+    for _ in 0..=SKIPS_TO_GIVE_UP {
+        run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
+    }
+
+    assert_eq!(store.ingested(), vec![1; SKIPS_TO_GIVE_UP as usize]);
+    assert_eq!(read_skipped(&store).get(&1), Some(&SKIPS_TO_GIVE_UP));
+}
+
+/// Scenario: a pass holds the lane when another account's key is connected.
+///
+/// Expected behaviour: the stop answers that a pass was running and returns
+/// only once the pass has let go of the lane, so the account row is written
+/// before the old pass can write a checkpoint on it.
+#[test]
+fn a_stop_that_waits_returns_only_once_the_lane_is_free() {
+    let _serial = crate::test_globals::serial_global_state();
+    set_state(PullState::Idle);
+    let held = Active::take().expect("the lane is free");
+    let releaser = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        drop(held);
+    });
+
+    let was_active = crate::runtime::block_on(stop_and_wait());
+
+    assert!(was_active);
+    assert!(
+        !is_active(),
+        "the lane was still held when the stop returned"
+    );
+    assert!(CANCEL.load(Ordering::SeqCst));
+    releaser.join().unwrap();
+    assert!(
+        !crate::runtime::block_on(stop_and_wait()),
+        "none was running"
+    );
+}
+
 /// A pass thread that panics, or a thread the OS refuses, must not leave the
 /// lane marked running or the state reading Running for the rest of the process.
 #[test]
@@ -743,6 +774,113 @@ fn a_pass_that_panics_frees_the_lane_and_stops_reading_as_running() {
     set_state(PullState::Done);
     drop(Active::take().expect("the lane is free"));
     assert_eq!(state(), PullState::Done);
+}
+
+/// Scenario: a pass sleeps out a hold Garmin asked for, and the athlete asks
+/// for a restore.
+///
+/// Expected behaviour: the sleeping pass gives up the writer claim, so the
+/// restore is granted, yet the lane stays marked active so no second pass
+/// starts and a retry is still refused. The pass takes the claim back once the
+/// restore ends, and stops waiting for it when told to stop.
+#[test]
+fn a_pass_sleeping_out_a_hold_lets_a_restore_write() {
+    use crate::net::writer::{FfiWriterHolder, claim};
+    let _serial = crate::test_globals::serial_global_state();
+    set_state(PullState::Idle);
+
+    let mut held = Active::take().expect("the lane is free");
+    set_state(PullState::Paused {
+        until: Utc::now() + Duration::minutes(5),
+    });
+    held.release_claim();
+
+    let restore = claim(FfiWriterHolder::RecordRestore).expect("a sleeping pass holds no claim");
+    assert!(is_active(), "the lane stays held while the pass sleeps");
+    assert!(Active::take().is_err(), "a second pass is refused");
+
+    let stop = AtomicBool::new(false);
+    let ended = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        drop(restore);
+    });
+    assert!(crate::runtime::block_on(held.reclaim(&stop)));
+    ended.join().unwrap();
+    assert_eq!(
+        crate::net::writer::holder(),
+        Some(FfiWriterHolder::GarminPull)
+    );
+
+    held.release_claim();
+    let other = claim(FfiWriterHolder::Import).expect("free");
+    stop.store(true, Ordering::SeqCst);
+    assert!(!crate::runtime::block_on(held.reclaim(&stop)));
+    drop(other);
+    drop(held);
+    assert!(!is_active());
+    set_state(PullState::Idle);
+}
+
+/// Scenario: a pass is walking activities and the athlete restores a backup.
+///
+/// Expected behaviour: the pass is told to stop at its next activity, the
+/// restore waits for the claim and is granted it, and a restore asked while
+/// another writer that is not the pass holds the claim is refused naming it.
+#[test]
+fn a_restore_stops_a_running_pass_and_waits_for_the_claim() {
+    use crate::net::writer::{FfiWriterHolder, claim};
+    let _serial = crate::test_globals::serial_global_state();
+    set_state(PullState::Running);
+    CANCEL.store(false, Ordering::SeqCst);
+
+    let active = Active::take().expect("the lane is free");
+    let pass = std::thread::spawn(move || {
+        let _active = active;
+        while !CANCEL.load(Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    });
+    let restore = crate::runtime::block_on(claim_for_restore(1)).expect("the pass yields");
+    pass.join().unwrap();
+    assert_eq!(
+        crate::net::writer::holder(),
+        Some(FfiWriterHolder::RecordRestore)
+    );
+    assert!(!is_active());
+    drop(restore);
+
+    let import = claim(FfiWriterHolder::Import).expect("free");
+    let refused = crate::runtime::block_on(claim_for_restore(1)).unwrap_err();
+    assert_eq!(refused, FfiWriterHolder::Import);
+    drop(import);
+    set_state(PullState::Idle);
+}
+
+/// Scenario: a pass is walking activities and the athlete starts an import.
+///
+/// Expected behaviour: the pass is told to stop at its next activity and the
+/// import is granted the claim once it has, rather than refused.
+#[test]
+fn an_import_stops_a_running_pass_and_takes_the_claim() {
+    use crate::net::writer::FfiWriterHolder;
+    let _serial = crate::test_globals::serial_global_state();
+    set_state(PullState::Running);
+    CANCEL.store(false, Ordering::SeqCst);
+
+    let active = Active::take().expect("the lane is free");
+    let pass = std::thread::spawn(move || {
+        let _active = active;
+        while !CANCEL.load(Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    });
+    let import =
+        crate::runtime::block_on(claim_for(FfiWriterHolder::Import, 1)).expect("the pass yields");
+    pass.join().unwrap();
+    assert_eq!(crate::net::writer::holder(), Some(FfiWriterHolder::Import));
+    assert!(!is_active());
+    drop(import);
+    set_state(PullState::Idle);
 }
 
 const SUMMARIES_PATH: &str = "/usersummary-service/v2/dailysummaries";
@@ -1255,4 +1393,484 @@ fn a_check_that_posts_a_ride_records_the_delay_from_its_end() {
     assert_eq!((row.listed, row.new, row.posted), (2, 1, 1));
     assert_eq!(row.fastest_post_secs, Some(6 * 3600));
     assert_eq!(row.slowest_post_secs, Some(6 * 3600));
+}
+
+/// Scenario: the process sleeps through a hold, and the wall clock passes its end while the wait's
+/// one step is in flight.
+///
+/// Expected behaviour: the wait ends after that step, not after the hold's full length counted
+/// down from when it began.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_hold_ends_on_the_wall_clock_once_the_process_sleeps_through_it() {
+    let _serial = crate::test_globals::serial_global_state();
+    let until = at("2026-12-23T09:00:00Z");
+    let reads = std::cell::Cell::new(0);
+    let clock = || {
+        let read = reads.get();
+        reads.set(read + 1);
+        if read == 0 {
+            at("2026-12-23T03:00:00Z")
+        } else {
+            at("2026-12-23T09:30:00Z")
+        }
+    };
+
+    let waited = crate::runtime::block_on(wait_out(until, &never(), clock));
+
+    assert!(waited);
+    assert_eq!(
+        crate::test_globals::recorded_pause(),
+        std::time::Duration::from_secs(30)
+    );
+}
+
+/// Scenario: the athlete opens the app after a hold has lapsed, while the paused pass is still
+/// waiting out its step.
+///
+/// Expected behaviour: the foreground start wakes that pass rather than answering Busy.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_foreground_start_wakes_a_pass_whose_hold_has_lapsed() {
+    let _serial = crate::test_globals::serial_global_state();
+    set_state(PullState::Paused {
+        until: Utc::now() - Duration::minutes(1),
+    });
+    RESUME_NOW.store(false, Ordering::SeqCst);
+    let pass = Active::take().expect("the lane is free");
+
+    let started = start(0);
+
+    assert_eq!(started, Ok(()));
+    assert!(RESUME_NOW.swap(false, Ordering::SeqCst));
+    drop(pass);
+    set_state(PullState::Idle);
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_hold_wait_sleeps_at_most_one_step_and_is_done_once_until_passes() {
+    let until = at("2026-12-23T09:00:00Z");
+    let cases = [
+        ("2026-12-23T03:00:00Z", Some(WAIT_STEP)),
+        (
+            "2026-12-23T08:59:50Z",
+            Some(std::time::Duration::from_secs(10)),
+        ),
+        ("2026-12-23T09:00:00Z", None),
+        ("2026-12-23T09:30:00Z", None),
+    ];
+    for (now, expected) in cases {
+        assert_eq!(next_sleep(until, at(now)), expected, "at {now}");
+    }
+}
+
+/// Scenario: an athlete with intervals.icu history connects Garmin. The first
+/// key is refused, a replacement is pasted, the pass runs again, Garmin is
+/// removed, and the library is backed up and restored on a new install.
+///
+/// Expected behaviour: after each step the library holds the same activities
+/// with one holder each, the shared day's rides are all kept, and the
+/// threshold figures in force carry their source: Garmin's figures read after
+/// intervals.icu's while connected, and are gone after removal and after the
+/// restore.
+mod connect_remove_restore {
+    use super::*;
+    use crate::fit::synthetic::{Thresholds, outdoor_ride};
+    use crate::net::garmin::pull::InstallStore;
+    use crate::persistence::fitness::sport_settings::{
+        ThresholdField, ThresholdSource, thresholds_for,
+    };
+    use crate::persistence::library_export::{
+        LibraryExportForm, LibraryExportOptions, write_library_export,
+    };
+    use crate::persistence::library_sources::{FfiSourceKind, FfiSourceScheme};
+    use crate::persistence::ride_sources::holders_by_ride;
+    use crate::persistence::{PersistentEngine, archive_import};
+    use crate::test_globals::{init_global_engine, serial_global_state};
+    use std::collections::BTreeMap;
+
+    const ATHLETE: &str = "i-story";
+    const GARMIN_RIDE: i64 = 7001;
+    /// 2026-03-14 09:00 local on the wall clock the synthetic ride uses.
+    const SHARED_DAY_RIDE: i64 = 1_773_471_600;
+    const ICU_FTP: f64 = 250.0;
+    const GARMIN_FTP: u16 = 281;
+
+    fn icu_body(id: &str, sport: &str, start: i64) -> String {
+        json!({
+            "id": id,
+            "type": sport,
+            "name": format!("{sport} {id}"),
+            "start_date_local": chrono::DateTime::from_timestamp(start, 0)
+                .unwrap()
+                .format("%Y-%m-%dT%H:%M:%S")
+                .to_string(),
+            "distance": 20_000.0,
+            "moving_time": 3_600,
+            "elapsed_time": 3_700,
+            "icu_training_load": 50,
+        })
+        .to_string()
+    }
+
+    fn intervals_library(engine: &mut PersistentEngine) {
+        engine.sign_in_for_test(ATHLETE).expect("the owner");
+        let now = Utc::now().timestamp();
+        crate::persistence::library_sources::add(
+            &engine.db,
+            FfiSourceKind::Intervals,
+            Some(FfiSourceScheme::ApiKey),
+            Some(ATHLETE),
+            now,
+        )
+        .expect("the intervals.icu source");
+        crate::persistence::library_sources::add(
+            &engine.db,
+            FfiSourceKind::Garmin,
+            Some(FfiSourceScheme::PersonalKey),
+            None,
+            now,
+        )
+        .expect("the Garmin source");
+        // One ride a week before, and one on the day Garmin's ride is on.
+        for (id, sport, start) in [
+            ("i1", "Ride", SHARED_DAY_RIDE - 4 * 86_400),
+            ("i2", "Run", SHARED_DAY_RIDE + 9 * 3_600),
+        ] {
+            let raw = icu_body(id, sport, start);
+            engine
+                .store_synced_activity_bodies(
+                    ATHLETE,
+                    &[(id.to_string(), start, raw.clone())],
+                    &[id.to_string()],
+                    vec![crate::net::intervals::metrics_from_body(&raw, start, id).unwrap()],
+                )
+                .unwrap();
+        }
+        engine
+            .set_sport_settings(r#"[{"types":["Ride"],"ftp":250,"max_hr":188}]"#)
+            .unwrap();
+        engine
+            .set_athlete_profile(&format!(
+                r#"{{"id":"{ATHLETE}","name":"Story Rider","weight":61.5}}"#
+            ))
+            .unwrap();
+    }
+
+    fn garmin_original() -> Vec<u8> {
+        let mut ride = outdoor_ride();
+        ride.thresholds = Some(Thresholds {
+            ftp: Some(GARMIN_FTP),
+            max_hr: Some(193),
+            weight_kg: Some(70.0),
+            ..Default::default()
+        });
+        ride.to_fit()
+    }
+
+    fn garmin_serving_the_ride(key_accepted: bool) -> Garmin {
+        let server = MockServer::start();
+        if key_accepted {
+            let token = token();
+            server.mock(|when, then| {
+                when.method(POST).path(TOKEN_PATH);
+                then.status(200).body(&token);
+            });
+        } else {
+            server.mock(|when, then| {
+                when.method(POST).path(TOKEN_PATH);
+                then.status(401);
+            });
+        }
+        let garmin = Garmin {
+            fake: FakeGarmin { server },
+            governor: Mutex::new(None),
+        };
+        garmin.lists_history(&[(GARMIN_RIDE, "2026-03-14")]);
+        let listed = json!([{
+            "activityId": GARMIN_RIDE,
+            "startTimeLocal": "2026-03-14 09:00:00",
+            "startTimeGMT": "2026-03-14 07:00:00",
+            "activityType": {"typeKey": "cycling"}
+        }]);
+        garmin.server.mock(|when, then| {
+            when.method(GET).path(LIST_PATH);
+            then.status(200).json_body(listed);
+        });
+        let fit = zip_of(&garmin_original());
+        garmin.server.mock(|when, then| {
+            when.method(GET)
+                .path(format!("/download-service/files/activity/{GARMIN_RIDE}"));
+            then.status(200).body(fit);
+        });
+        garmin
+    }
+
+    /// What one step leaves: every activity with the kinds that hold it, and
+    /// the Ride thresholds in force on the shared day with their sources.
+    #[derive(Debug, PartialEq)]
+    struct Shape {
+        holders: BTreeMap<String, Vec<(String, bool)>>,
+        ftp: Option<(f64, ThresholdSource)>,
+        max_hr: Option<(f64, ThresholdSource)>,
+        weight_kg: Option<(f64, ThresholdSource)>,
+        garmin_figures: usize,
+        shared_day_activities: i64,
+    }
+
+    fn shape(conn: &rusqlite::Connection) -> Shape {
+        let mut holders: BTreeMap<String, Vec<(String, bool)>> = conn
+            .prepare("SELECT activity_id FROM activity_metrics")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .map(|id| (id.unwrap(), Vec::new()))
+            .collect();
+        for (id, held) in holders_by_ride(conn).unwrap() {
+            if let Some(entry) = holders.get_mut(&id) {
+                *entry = held
+                    .iter()
+                    .map(|h| (h.kind.as_str().to_string(), h.connected))
+                    .collect();
+            }
+        }
+        let thresholds = thresholds_for(conn, "Ride", SHARED_DAY_RIDE);
+        let pair = |s: Option<crate::persistence::fitness::sport_settings::Sourced>| {
+            s.map(|s| (s.value, s.source))
+        };
+        let garmin_figures = crate::persistence::fitness::sport_settings::source_figures(
+            conn,
+            "Ride",
+            ThresholdField::Ftp,
+            SHARED_DAY_RIDE,
+        )
+        .iter()
+        .filter(|f| f.source == ThresholdSource::Connector(FfiSourceKind::Garmin))
+        .count();
+        Shape {
+            holders,
+            ftp: pair(thresholds.ftp),
+            max_hr: pair(thresholds.max_hr),
+            weight_kg: pair(thresholds.weight_kg),
+            garmin_figures,
+            shared_day_activities: conn
+                .query_row(
+                    "SELECT count(*) FROM activity_metrics
+                     WHERE date(date, 'unixepoch') = '2026-03-14'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap(),
+        }
+    }
+
+    fn library_shape() -> Shape {
+        crate::persistence::with_persistent_engine(|engine| shape(&engine.db)).expect("engine")
+    }
+
+    #[test]
+    fn connecting_replacing_a_key_removing_and_restoring_keeps_one_row_each() {
+        let _guard = serial_global_state();
+        let tmp = init_global_engine("story.db");
+        crate::persistence::with_persistent_engine(intervals_library).expect("engine");
+        let install = crate::persistence::engine_install();
+        let store = InstallStore(install);
+        let today = day(2026, 3, 15);
+        let before = library_shape();
+        assert_eq!(before.holders.len(), 2, "{before:?}");
+        assert_eq!(before.ftp.map(|f| f.0), Some(ICU_FTP));
+
+        // The key pasted first is refused: nothing arrives, nothing moves.
+        let refused = garmin_serving_the_ride(false);
+        let ended = crate::runtime::block_on(run_pass(&refused.client(), &store, today, &never()));
+        assert_eq!(ended, Err(Halt::KeyRejected));
+        assert_eq!(library_shape(), before);
+        assert_eq!(store.setting(CURSOR), None);
+
+        // The replacement key brings the ride in, beside the intervals.icu ones.
+        let garmin = garmin_serving_the_ride(true);
+        crate::runtime::block_on(run_pass(&garmin.client(), &store, today, &never())).unwrap();
+        let connected = library_shape();
+        let garmin_key = crate::persistence::origin::garmin_source_key(GARMIN_RIDE);
+        assert_eq!(connected.holders.len(), 3, "{connected:?}");
+        assert_eq!(
+            connected.holders[&garmin_key],
+            vec![("garmin".to_string(), true)]
+        );
+        assert_eq!(connected.shared_day_activities, 2, "{connected:?}");
+        assert_eq!(connected.garmin_figures, 1, "{connected:?}");
+        assert_eq!(connected.ftp.map(|f| f.0), Some(ICU_FTP));
+        assert_eq!(connected.weight_kg.map(|f| f.0), Some(61.5));
+
+        // A second pass over the same history adds nothing.
+        crate::runtime::block_on(run_pass(&garmin.client(), &store, today, &never())).unwrap();
+        assert_eq!(library_shape(), connected);
+
+        // Removing Garmin keeps its ride and takes its figures.
+        let removal = crate::persistence::with_persistent_engine(|engine| {
+            crate::persistence::library_sources::remove_source(
+                &engine.db,
+                FfiSourceKind::Garmin,
+                Utc::now().timestamp(),
+            )
+            .unwrap()
+        })
+        .expect("engine");
+        assert!(removal.removed);
+        let removed = library_shape();
+        assert_eq!(removed.holders.keys().count(), 3, "{removed:?}");
+        assert_eq!(
+            removed.holders[&garmin_key],
+            vec![("garmin".to_string(), false)]
+        );
+        assert_eq!(removed.garmin_figures, 0, "{removed:?}");
+        assert_eq!(removed.ftp.map(|f| f.0), Some(ICU_FTP));
+
+        // The backup restored on a new install gives the same library.
+        let archive = tmp.path().join("library.zip");
+        crate::persistence::with_persistent_engine(|engine| {
+            write_library_export(
+                &engine.db,
+                archive.to_str().unwrap(),
+                LibraryExportOptions {
+                    since: None,
+                    until: None,
+                    form: LibraryExportForm::Decrypted,
+                },
+                None,
+                &crate::persistence::export::BulkExportProgress::default(),
+            )
+            .unwrap();
+        })
+        .expect("engine");
+        let restored_path = tmp.path().join("restored.db");
+        let mut restored = PersistentEngine::new(restored_path.to_str().unwrap()).unwrap();
+        let prepared = archive_import::prepare(&archive, archive_import::ArchiveKey::None).unwrap();
+        restored
+            .restore_record_payload(prepared.record.as_ref().expect("a record").payload.clone())
+            .unwrap();
+        let rides = archive_import::import_rides(&restored.db, &archive, &prepared, &mut |n, _| {
+            panic!("{n} holds no rows")
+        })
+        .unwrap();
+        assert_eq!(rides.refused, 0);
+        drop(restored);
+        let restored = PersistentEngine::new(restored_path.to_str().unwrap()).unwrap();
+        assert_eq!(shape(&restored.db), removed);
+    }
+}
+
+/// Scenario: a window lists one ride with a file and one activity typed in on
+/// Garmin, and the next pass lists both again.
+///
+/// Expected behaviour: the typed activity is stored from its list record and no
+/// original is requested for it, it is settled and announced with the ride, and
+/// the next pass stores nothing but asks to follow both held activities.
+#[test]
+fn a_typed_activity_is_stored_from_the_listing_without_a_download() {
+    let garmin = Garmin::new();
+    let listing = json!([
+        {
+            "activityId": 1,
+            "activityName": "Lake loop",
+            "startTimeLocal": "2026-10-20 07:00:00",
+            "startTimeGMT": "2026-10-20 05:00:00",
+            "activityType": {"typeKey": "cycling"}
+        },
+        {
+            "activityId": 2,
+            "activityName": "Leg day",
+            "startTimeLocal": "2026-10-20 18:00:00",
+            "startTimeGMT": "2026-10-20 16:00:00",
+            "activityType": {"typeKey": "strength_training"},
+            "manualActivity": true
+        }
+    ]);
+    for end in ["2026-10-25", "2026-10-26"] {
+        garmin.server.mock(|when, then| {
+            when.method(GET)
+                .path(LIST_PATH)
+                .query_param("startDate", "2026-09-25")
+                .query_param("endDate", end);
+            then.status(200).json_body(listing.clone());
+        });
+    }
+    let ride = garmin.serves(1);
+    let typed_file = garmin.serves(2);
+    let store = MemoryStore::with_backfill_done();
+
+    run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
+
+    assert_eq!(store.ingested(), vec![1]);
+    assert_eq!(*store.typed.lock().unwrap(), vec![2]);
+    typed_file.assert_calls(0);
+    ride.assert_calls(1);
+    assert_eq!(
+        store.finished(),
+        vec![vec!["src-garmin-1".to_string(), "src-garmin-2".to_string()]]
+    );
+
+    run(&garmin, &store, day(2026, 10, 26), &never()).unwrap();
+    assert_eq!(store.typed.lock().unwrap().len(), 1, "stored once");
+    assert_eq!(*store.followed.lock().unwrap(), vec![1, 2]);
+}
+
+fn hrv_only(date: &str, hrv: f64) -> GarminDay {
+    GarminDay {
+        date: date.to_string(),
+        resting_hr: None,
+        hrv: Some(hrv),
+        sleep_secs: None,
+        sleep_score: None,
+        weight_kg: None,
+        body_fat: None,
+        vo2max: None,
+        steps: None,
+        answer: serde_json::Map::new(),
+    }
+}
+
+/// Scenario: the install's store takes a day holding only an HRV, then the same
+/// day again, then a finished window of stored rides.
+///
+/// Expected behaviour: the app is told of the wellness once for the day that
+/// changed and not for the repeat, and of the activities once for the window.
+#[test]
+fn the_install_store_tells_the_app_what_a_pull_stored() {
+    use crate::observer::{flush, recorder::Recorder, set_observer};
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("garmin_pull_announces.db");
+    let store = InstallStore(crate::persistence::engine_install());
+    let recorder = Recorder::new();
+    set_observer(Some(recorder.clone()));
+    flush();
+    let heard = |name: &str| {
+        recorder
+            .events()
+            .iter()
+            .filter(|e| e.starts_with(name))
+            .count()
+    };
+
+    assert!(store.store_vitals(&[hrv_only("2026-10-20", 61.0)]));
+    flush();
+    assert_eq!(
+        heard("body_stored"),
+        1,
+        "a new day tells the wellness screens"
+    );
+
+    assert!(store.store_vitals(&[hrv_only("2026-10-20", 61.0)]));
+    flush();
+    assert_eq!(heard("body_stored"), 1, "the same day again tells nobody");
+
+    store.finish(&["garmin:1".to_string()]);
+    flush();
+    assert_eq!(
+        heard("activities_stored"),
+        1,
+        "a window that stored rides tells the feed"
+    );
+    set_observer(None);
 }

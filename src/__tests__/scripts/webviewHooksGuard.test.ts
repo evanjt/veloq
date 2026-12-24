@@ -8,17 +8,10 @@
  * not the ones the overrides were written against.
  */
 import { spawnSync } from 'node:child_process';
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { fileText } from '../__shared__/scriptFixture';
 
 const ROOT = resolve(__dirname, '../../..');
 const SCRIPT = join(ROOT, 'scripts/check-webview-hooks.mjs');
@@ -49,7 +42,7 @@ function withFixture(edits: Edit[], check: (root: string) => void, declared = '1
     }
     for (const { file, from, to } of edits) {
       const target = join(root, LIBRARY, file);
-      const before = readFileSync(target, 'utf8');
+      const before = fileText(target);
       const after = before.replace(from, to);
       expect(after).not.toBe(before);
       writeFileSync(target, after);

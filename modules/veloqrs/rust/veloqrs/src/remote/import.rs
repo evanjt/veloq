@@ -1,7 +1,7 @@
 //! A collection a linked browser sends to the phone.
 //!
-//! The browser sends one archive (a zip, a FIT or a gzipped FIT) as binary
-//! frames on the data channel, after asking `import.begin` over the text
+//! The browser sends one file (an archive, a compressed file or a ride file,
+//! any the walk reads) as binary frames on the data channel, after asking `import.begin` over the text
 //! channel. Each frame is appended to a spool file under the files root as it
 //! arrives and is not kept in memory past the write. The page keeps nothing but
 //! its file handle, so after a dropped link only the phone knows how much
@@ -126,6 +126,10 @@ pub enum Stage {
     Scanned { run_id: i64, confirmed: bool },
     /// The scan stopped before its end and left nothing.
     Halted(crate::net::import::Halt),
+    /// Its archive is a library export, being restored as one.
+    Restoring,
+    /// The restore of a library export ended.
+    Restored(Result<crate::net::import::Progress, crate::net::import::Halt>),
 }
 
 /// An import whose archive is whole, from its commit on.
@@ -157,20 +161,9 @@ fn is_digest(text: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-/// The extension a name says its archive has, among those the walk reads.
+/// The extension a name says its file has, among those the walk reads.
 fn extension_of(name: &str) -> Option<&'static str> {
-    let lower = name.to_ascii_lowercase();
-    [
-        ("zip", ".zip"),
-        ("gz", ".gz"),
-        ("tar", ".tar"),
-        ("tgz", ".tgz"),
-        ("fit", ".fit"),
-        ("gpx", ".gpx"),
-        ("tcx", ".tcx"),
-    ]
-    .into_iter()
-    .find_map(|(extension, suffix)| lower.ends_with(suffix).then_some(extension))
+    veloq_import::walk::readable_row(name).map(|row| row.suffix.trim_start_matches('.'))
 }
 
 pub(super) use veloq_import::space::free_space;
@@ -203,6 +196,11 @@ impl Spools {
     /// Keep import `id` of `browser`, whose archive at `path` a scan is about
     /// to read.
     pub fn hand(&mut self, browser: &str, id: u32, path: PathBuf) {
+        self.hand_as(browser, id, path, Stage::Scanning);
+    }
+
+    /// Keep import `id` of `browser`, whose archive at `path` starts at `stage`.
+    fn hand_as(&mut self, browser: &str, id: u32, path: PathBuf, stage: Stage) {
         if self.handed.len() >= MAX_HANDED {
             self.handed.pop_front();
         }
@@ -210,8 +208,19 @@ impl Spools {
             id,
             browser: browser.to_owned(),
             path,
-            stage: Stage::Scanning,
+            stage,
         });
+    }
+
+    /// Record how the restore of import `id` ended.
+    fn restored(
+        &mut self,
+        id: u32,
+        ended: Result<crate::net::import::Progress, crate::net::import::Halt>,
+    ) {
+        if let Some(handed) = self.handed.iter_mut().find(|handed| handed.id == id) {
+            handed.stage = Stage::Restored(ended);
+        }
     }
 
     /// Record how the scan of import `id` ended: as run `run_id`, or halted.
@@ -242,6 +251,9 @@ impl Spools {
             Stage::Scanned { run_id, .. } => Ok(run_id),
             Stage::Scanning | Stage::Receiving => Err("the import is still being scanned".into()),
             Stage::Halted(_) => Err("the scan of this import stopped before its end".into()),
+            Stage::Restoring | Stage::Restored(_) => {
+                Err("the import is a library export, restored without a preview".into())
+            }
         }
     }
 
@@ -290,8 +302,9 @@ impl Spools {
         if ask.name.len() > MAX_NAME_BYTES {
             return Err("name is too long".into());
         }
-        let extension = extension_of(&ask.name)
-            .ok_or("only a zip, a tar, a FIT, a gzipped FIT, a GPX or a TCX can be imported")?;
+        let extension = extension_of(&ask.name).ok_or(
+            "only a FIT, GPX or TCX file, or an archive or compressed file of them, can be imported",
+        )?;
 
         if self
             .imports
@@ -453,7 +466,7 @@ impl Spools {
                 Stage::Scanned {
                     confirmed: true,
                     ..
-                }
+                } | Stage::Restoring
             ) {
                 let _ = std::fs::remove_file(&handed.path);
             }
@@ -481,7 +494,7 @@ impl Spools {
             Stage::Scanned {
                 confirmed: true,
                 ..
-            }
+            } | Stage::Restoring
         ) {
             return Err("the import was confirmed: stop it instead".into());
         }
@@ -660,10 +673,34 @@ pub fn frame(browser: &str, bytes: &[u8]) -> Frame {
 
 /// `import.commit` for `browser`: the whole archive goes to a scan on a thread
 /// of its own, which stores nothing. Its status reads `scanning` until the scan
-/// ends.
+/// ends. A library export is restored instead, as one picked on the phone is,
+/// and its status reads `running` until the restore ends. A library export
+/// that arrives while another import runs is kept for a later commit.
 pub fn commit(browser: &str, id: u32) -> Result<(), String> {
     let install = crate::persistence::engine_install();
-    let path = commit_shared(&SPOOLS, browser, id, digest_of, |_| Ok(()))?;
+    let mut restoring = false;
+    let path = commit_shared(&SPOOLS, browser, id, digest_of, |ready| {
+        if !crate::net::import::is_library_export(ready) {
+            return Ok(());
+        }
+        let ready = ready.to_path_buf();
+        // The stage is in place before the restore can end and record itself.
+        with_spools(|spools| spools.hand_as(browser, id, ready.clone(), Stage::Restoring));
+        let gone = ready.clone();
+        let started = crate::net::import::restore_export(ready, move |ended| {
+            with_spools(|spools| spools.restored(id, ended));
+            let _ = std::fs::remove_file(&gone);
+        });
+        if !started {
+            with_spools(|spools| spools.handed.retain(|handed| handed.id != id));
+            return Err("an import or a Garmin pull is already running".to_owned());
+        }
+        restoring = true;
+        Ok(())
+    })?;
+    if restoring {
+        return Ok(());
+    }
     with_spools(|spools| spools.hand(browser, id, path.clone()));
     crate::threads::spawn_named("veloq-link-scan", move || {
         let scanned =
@@ -682,8 +719,8 @@ pub fn commit(browser: &str, id: u32) -> Result<(), String> {
 /// new or enhances, on the import job's thread.
 pub fn confirm(browser: &str, id: u32) -> Result<(), String> {
     let run_id = with_spools(|spools| spools.run_to_confirm(browser, id))?;
-    if !crate::net::import::confirm(crate::persistence::engine_install(), run_id) {
-        return Err("an import or a Garmin pull is already running".to_owned());
+    if let Err(held) = crate::net::import::confirm(crate::persistence::engine_install(), run_id) {
+        return Err(format!("not confirmed: {held} is running"));
     }
     with_spools(|spools| spools.confirmed(id));
     Ok(())

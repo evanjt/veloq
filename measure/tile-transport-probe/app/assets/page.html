@@ -1,0 +1,59 @@
+<!doctype html><meta charset="utf-8"><body><script>
+const FIRST = '__FIRST__', DELAY = __DELAY__, ROUNDS = __ROUNDS__, TILES = 24;
+const PLAIN = [47610, 47611, 47612, 47613], TLS_H2 = 47620, TLS_H1 = 47621;
+let serial = 0;
+const out = { ua: navigator.userAgent, features: probe.features(), first: FIRST, delay: DELAY, firstTls: null, runs: [], errors: [] };
+
+const workerSource = `onmessage = (e) => {
+  fetch(e.data.url).then((r) => { const proto = r.headers.get('X-Proto'); return r.arrayBuffer().then((buf) => postMessage({ id: e.data.id, buf, proto }, [buf])); })
+    .catch((err) => postMessage({ id: e.data.id, error: String(err) }));
+};`;
+const worker = new Worker(URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' })));
+const waiting = new Map();
+worker.onmessage = (e) => { const w = waiting.get(e.data.id); waiting.delete(e.data.id); e.data.error ? w.reject(new Error(e.data.error)) : w.resolve(e.data); };
+worker.onerror = (e) => out.errors.push('worker ' + e.message);
+
+const viaMain = (url) => fetch(url).then((r) => { const proto = r.headers.get('X-Proto'); return r.arrayBuffer().then((buf) => ({ buf, proto })); });
+const viaWorker = (url) => new Promise((resolve, reject) => { const id = ++serial; waiting.set(id, { resolve, reject }); worker.postMessage({ id, url }); });
+const viaImg = (url) => new Promise((resolve, reject) => { const img = new Image(); img.onload = () => resolve({ buf: new ArrayBuffer(0), proto: 'img' }); img.onerror = () => resolve({ buf: new ArrayBuffer(0), proto: 'img-answered' }); img.src = url; setTimeout(() => reject(new Error('img timeout')), 8000); });
+
+let port = null;
+const portWaiting = new Map();
+const portReady = new Promise((resolve) => { window.addEventListener('message', (e) => { if (e.data === 'port' && e.ports[0]) { port = e.ports[0]; port.onmessage = onPort; resolve(); } }); });
+function decode(text) { const bin = atob(text); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); return bytes.buffer; }
+function onPort(e) {
+  if (typeof e.data === 'string') { const cut = e.data.indexOf('|'); const id = Number(e.data.slice(0, cut)); const w = portWaiting.get(id); portWaiting.delete(id); w({ buf: decode(e.data.slice(cut + 1)), proto: 'port-text' }); }
+  else { const id = new DataView(e.data).getInt32(0, true); const w = portWaiting.get(id); portWaiting.delete(id); w({ buf: e.data.slice(4), proto: 'port-binary' }); }
+}
+const viaPort = (kind) => () => new Promise((resolve) => { const id = ++serial; portWaiting.set(id, resolve); port.postMessage(id + '|' + DELAY + '|' + kind); });
+
+const q = (sorted, p) => sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)];
+async function burst(name, round, get, urlOf) {
+  const t0 = performance.now(); const times = []; const protos = {}; let failed = 0; let bytes = 0; let firstError = null;
+  await Promise.all(Array.from({ length: TILES }, (_, i) => get(urlOf ? urlOf(i) : null).then((r) => { times.push(performance.now() - t0); protos[r.proto] = (protos[r.proto] || 0) + 1; bytes = r.buf.byteLength; }, (err) => { failed++; firstError = firstError || String(err); })));
+  times.sort((a, b) => a - b);
+  out.runs.push({ name, round, ok: times.length, failed, firstError, bytes, protos, p50: times.length ? +q(times, 0.5).toFixed(1) : null, p95: times.length ? +q(times, 0.95).toFixed(1) : null, wall: +(performance.now() - t0).toFixed(1) });
+}
+const tail = (i) => '/t/' + (++serial) + '-' + i + '?d=' + DELAY;
+const plain4 = (i) => 'http://127.0.0.1:' + PLAIN[i % 4] + tail(i);
+const plain1 = (i) => 'http://127.0.0.1:' + PLAIN[0] + tail(i);
+const h2 = (i) => 'https://127.0.0.1:' + TLS_H2 + tail(i);
+const h1 = (i) => 'https://127.0.0.1:' + TLS_H1 + tail(i);
+
+(async () => {
+  try {
+    // The first TLS request of the process, from the place under test, says whether the certificate callback reaches it.
+    const firstGet = { main: viaMain, worker: viaWorker, img: viaImg }[FIRST];
+    try { const r = await firstGet(h2(0)); out.firstTls = { ok: true, proto: r.proto, bytes: r.buf.byteLength }; } catch (err) { out.firstTls = { ok: false, error: String(err) }; }
+    await Promise.race([portReady, new Promise((resolve) => setTimeout(resolve, 3000))]);
+    const configs = [
+      ['plain 4 ports, main', viaMain, plain4], ['plain 4 ports, worker', viaWorker, plain4], ['plain 1 port, main', viaMain, plain1],
+      ['tls h2 1 port, main', viaMain, h2], ['tls h2 1 port, worker', viaWorker, h2], ['tls h1 1 port, main', viaMain, h1],
+    ];
+    if (port) { configs.push(['port text', viaPort('t'), null]); if (out.features.indexOf('arrayBuffer=true') >= 0) configs.push(['port binary', viaPort('b'), null]); }
+    else out.errors.push('no message port arrived');
+    for (let round = 1; round <= ROUNDS; round++) for (const [name, get, urlOf] of configs) await burst(name, round, get, urlOf);
+  } catch (err) { out.errors.push(String(err && err.stack || err)); }
+  probe.done(JSON.stringify(out));
+})();
+</script>

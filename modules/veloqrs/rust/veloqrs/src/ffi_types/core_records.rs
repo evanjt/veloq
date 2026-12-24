@@ -8,6 +8,8 @@ use tracematch::{Bounds, GpsPoint};
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiSectionExtensionTrack {
+    /// The representative activity the track is from, which a save names.
+    pub activity_id: String,
     /// Delta+varint encoded coordinates of the full representative activity track
     #[serde(with = "crate::remote::bytes")]
     pub encoded_track: Vec<u8>,
@@ -110,6 +112,9 @@ pub struct FfiActivityStreams {
     /// An outdoor activity recorded no elevation, so it has no elevation,
     /// grade or adjusted pace series and the screen says why.
     pub no_elevation: bool,
+    /// The activity's elevation is held back until its recorded series is
+    /// fetched, so the screen says it is coming and not that none exists.
+    pub elevation_owed: bool,
 }
 
 /// Lightweight map signature for rendering activity traces on the map.

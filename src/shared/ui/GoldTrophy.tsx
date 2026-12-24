@@ -13,7 +13,7 @@ import {
 } from 'react-native-reanimated';
 
 import { useTheme } from '@/shared/app';
-import { brand, colorWithOpacity, duration, ink, verdictColor } from '@/theme';
+import { colorWithOpacity, duration, opacity, trophyMetal } from '@/theme';
 import { Icon } from './Icon';
 import { Canvas } from './SkiaCanvas';
 import { useReduceMotion } from './reduceMotion';
@@ -87,10 +87,7 @@ export function GoldTrophy({ size, testID }: GoldTrophyProps) {
     return () => cancelAnimation(progress);
   }, [animate, progress]);
 
-  const metal = verdictColor('record', isDark);
-  const top = isDark ? brand.goldLight : metal;
-  const bottom = isDark ? brand.gold : metal;
-  const glint = isDark ? ink.white : brand.goldLight;
+  const { top, bottom, glint } = trophyMetal(isDark);
 
   const bandStart = useDerivedValue(() =>
     vec(-BAND_WIDTH + progress.value * (BOX + BAND_WIDTH), 0)
@@ -107,7 +104,7 @@ export function GoldTrophy({ size, testID }: GoldTrophyProps) {
           testID={testID === undefined ? undefined : `${testID}-glyph`}
           name="trophy"
           size={size}
-          color={metal}
+          color={top}
         />
       )}
       <Canvas
@@ -126,7 +123,7 @@ export function GoldTrophy({ size, testID }: GoldTrophyProps) {
                 end={bandEnd}
                 colors={[
                   colorWithOpacity(glint, 0),
-                  colorWithOpacity(glint, 0.85),
+                  colorWithOpacity(glint, opacity.strong),
                   colorWithOpacity(glint, 0),
                 ]}
                 positions={[0, 0.5, 1]}

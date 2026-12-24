@@ -6,8 +6,6 @@ interface FitnessExplanationInput {
   /** The fitness and fatigue days in effect today, null when the read gave none. */
   fitnessDays: number | null;
   fatigueDays: number | null;
-  /** The rides of the screen's window that Veloq scored. */
-  veloqScoredRides: number;
   /** The rides of the screen's window intervals.icu served the figures of. */
   servedRides: number;
   /** The source's own pages, null when it has none. */
@@ -15,34 +13,20 @@ interface FitnessExplanationInput {
   colors: { fitness: string; fatigue: string; formLine: string };
 }
 
-/** Who worked out the loads, none in a window with no scored or served ride. */
-function methodRows(t: TFunction, veloqScored: number, served: number): ExplanationRow[] {
-  if (veloqScored + served === 0) return [];
-  const text =
-    veloqScored === 0
-      ? t('fitnessScreen.methodIntervals')
-      : served === 0
-        ? t('fitnessScreen.methodVeloq')
-        : t('fitnessScreen.methodBoth');
-  return [{ key: 'method', text }];
+/** Who worked out the loads, none in a window with no served ride. */
+function methodRows(t: TFunction, served: number): ExplanationRow[] {
+  return served === 0 ? [] : [{ key: 'method', text: t('fitnessScreen.methodIntervals') }];
 }
 
 /**
  * What fitness, fatigue and form are, with the time constants in effect. A read that gave no
  * days leaves fitness and fatigue undefined rather than state time constants the athlete may not
- * have. The method row names who worked out the loads of the window's rides, and the source's
+ * have. The method row names intervals.icu as the source of the loads of the window's rides, and the source's
  * fitness page is listed first when the source has one.
  */
 export function fitnessExplanation(
   t: TFunction,
-  {
-    fitnessDays,
-    fatigueDays,
-    veloqScoredRides,
-    servedRides,
-    links,
-    colors,
-  }: FitnessExplanationInput
+  { fitnessDays, fatigueDays, servedRides, links, colors }: FitnessExplanationInput
 ): Explanation {
   const rows: ExplanationRow[] = [
     ...(fitnessDays != null
@@ -71,7 +55,7 @@ export function fitnessExplanation(
       text: t('fitnessScreen.formDescription'),
       dotColor: colors.formLine,
     },
-    ...methodRows(t, veloqScoredRides, servedRides),
+    ...methodRows(t, servedRides),
   ];
   const items: ExplanationLink[] = [
     ...(links

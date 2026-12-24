@@ -17,6 +17,7 @@ fn a_set(order: u32, weight_kg: f64) -> fit::FitExerciseSet {
         duration_secs: None,
         start_time: None,
         corrected_from: None,
+        side: None,
     }
 }
 

@@ -6,7 +6,14 @@
  * handed to the upload.
  */
 
-import { FfiSourceKind, FfiUploadOutcome, recordings, settings } from 'veloqrs';
+import {
+  FfiSourceKind,
+  FfiUploadOutcome,
+  FfiWeekPlanCommand,
+  fitness,
+  recordings,
+  settings,
+} from 'veloqrs';
 
 import { finishStrengthSession, savedNoticeKey } from '@/features/recording/lib/strengthFinish';
 
@@ -68,6 +75,7 @@ jest.mock('@/features/recording/stores/UploadPermissionStore', () => ({
 const mockFinish = recordings.finishStrengthRecording as jest.Mock;
 const mockUpload = recordings.uploadRecording as jest.Mock;
 const mockDestination = recordings.recordingDestination as jest.Mock;
+const mockChangeWeekPlan = fitness.changeWeekPlan as jest.Mock;
 
 function finishedRow(id: string) {
   return {
@@ -88,13 +96,15 @@ function finishedRow(id: string) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockChangeWeekPlan.mockReset();
+  mockWriteProvisional.mockReset();
   mockDestination.mockReturnValue(null);
   mockPermission.recordingWithoutScope = false;
   mockFinish.mockImplementation((input: { recordingId: string }) => ({
     kind: 'finished',
     entry: finishedRow(input.recordingId),
   }));
-  mockUpload.mockResolvedValue({ outcome: FfiUploadOutcome.Uploaded });
+  mockUpload.mockResolvedValue({ outcome: FfiUploadOutcome.Uploaded, heldUpstream: false });
 });
 
 describe('finishing a strength session', () => {
@@ -119,6 +129,65 @@ describe('finishing a strength session', () => {
     expect(mockWriteProvisional).toHaveBeenCalledTimes(1);
     expect(outcome).toMatchObject({ kind: 'saved', kept: null });
     expect(outcome.kind === 'saved' && outcome.upload?.outcome).toBe(FfiUploadOutcome.Uploaded);
+  });
+
+  it('joins the written activity to the week plan line the session was started from', async () => {
+    mockWriteProvisional.mockResolvedValue('local-activity-9');
+
+    await finishStrengthSession({
+      name: 'Upper B',
+      rpe: null,
+      ownerId: 'lib-42',
+      lineId: 'plan-1',
+    });
+
+    expect(mockChangeWeekPlan).toHaveBeenCalledTimes(1);
+    expect(mockChangeWeekPlan).toHaveBeenCalledWith(
+      FfiWeekPlanCommand.Record.new({ id: 'plan-1', activityId: 'local-activity-9' })
+    );
+  });
+
+  it('joins nothing for a session with no line, or when no activity was written', async () => {
+    mockWriteProvisional.mockResolvedValue('local-activity-9');
+    await finishStrengthSession({ name: 'Upper B', rpe: null, ownerId: 'lib-42' });
+    mockWriteProvisional.mockResolvedValue(null);
+    await finishStrengthSession({
+      name: 'Upper B',
+      rpe: null,
+      ownerId: 'lib-42',
+      lineId: 'plan-1',
+    });
+
+    expect(mockChangeWeekPlan).not.toHaveBeenCalled();
+  });
+
+  it('saves the session when its line was removed meanwhile', async () => {
+    mockWriteProvisional.mockResolvedValue('local-activity-9');
+    mockChangeWeekPlan.mockImplementation(() => {
+      throw new Error('no such line');
+    });
+
+    const outcome = await finishStrengthSession({
+      name: 'Upper B',
+      rpe: null,
+      ownerId: 'lib-42',
+      lineId: 'gone',
+    });
+
+    expect(outcome).toMatchObject({ kind: 'saved' });
+    expect(mockUpload).toHaveBeenCalledTimes(1);
+  });
+
+  it('joins no line for a session with no done set', async () => {
+    mockFinish.mockReturnValue({ kind: 'noSets' });
+    await finishStrengthSession({
+      name: 'Upper B',
+      rpe: null,
+      ownerId: 'lib-42',
+      lineId: 'plan-1',
+    });
+
+    expect(mockChangeWeekPlan).not.toHaveBeenCalled();
   });
 
   it('leaves the effort absent when the slider was never moved', async () => {
@@ -222,7 +291,9 @@ describe('the notice for a saved session', () => {
   ) => ({ kind: 'saved' as const, entry: {} as never, kept, upload });
 
   it('says nothing when the upload landed', () => {
-    expect(savedNoticeKey(saved(null, { outcome: FfiUploadOutcome.Uploaded }))).toBeNull();
+    expect(
+      savedNoticeKey(saved(null, { outcome: FfiUploadOutcome.Uploaded, heldUpstream: false }))
+    ).toBeNull();
   });
 
   it.each([
@@ -232,7 +303,7 @@ describe('the notice for a saved session', () => {
     [FfiUploadOutcome.PermissionBlocked, 'recording.savedLocallyNoScope'],
     [FfiUploadOutcome.AuthExpired, 'recording.savedQueuedAuth'],
   ])('names where the row waits after upload outcome %s', (outcome, key) => {
-    expect(savedNoticeKey(saved(null, { outcome }))).toBe(key);
+    expect(savedNoticeKey(saved(null, { outcome, heldUpstream: false }))).toBe(key);
   });
 
   it.each([

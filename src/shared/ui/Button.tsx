@@ -483,6 +483,7 @@ export function ToggleButton({
       : { disabled }
     : { selected, disabled, ...(expanded !== undefined && { expanded }) };
 
+  const glyphSize = GLYPH_SIZE[size];
   return (
     <PressTarget
       testID={testID}
@@ -571,7 +572,7 @@ export function ToggleButton({
           )}
         </FitText>
         {expanded !== undefined ? (
-          <DisclosureChevron expanded={expanded} size={GLYPH_SIZE[size]} color={labelInk} />
+          <DisclosureChevron expanded={expanded} size={glyphSize} color={labelInk} />
         ) : null}
       </Stack>
     </PressTarget>

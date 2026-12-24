@@ -146,9 +146,7 @@ fn rederive_ride(
             looked.wrote |= wrote;
         }
     }
-    looked.settle = looked.wrote
-        || owes(&owed, Part::Figures, Origin::Veloq)
-        || owes(&owed, Part::Zones, Origin::Veloq);
+    looked.settle = looked.wrote || owes(&owed, Part::Zones, Origin::Veloq);
     Ok(looked)
 }
 
@@ -582,15 +580,13 @@ pub fn start_pass() -> crate::persistence::start::FfiStartOutcome {
     if PAUSED.load(Ordering::SeqCst) {
         return FfiStartOutcome::Held;
     }
-    if RUNNING
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
+    let Some(slot) = crate::threads::JobSlot::claim(&RUNNING) else {
         return FfiStartOutcome::Busy;
-    }
+    };
     TOTAL.store(u32::try_from(owed).unwrap_or(u32::MAX), Ordering::SeqCst);
     let install = crate::persistence::engine_install();
     crate::threads::spawn_named("veloq-rederive", move || {
+        let _slot = slot;
         let _mark = crate::persistence::job_now::begin(
             crate::persistence::job_runs::BackgroundJob::PartRederive,
         );
@@ -635,7 +631,6 @@ pub fn start_pass() -> crate::persistence::start::FfiStartOutcome {
         if changed > 0 {
             crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
         }
-        RUNNING.store(false, Ordering::SeqCst);
     });
     FfiStartOutcome::Started
 }

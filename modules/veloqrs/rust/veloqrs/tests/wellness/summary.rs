@@ -110,7 +110,7 @@ fn measured_zero_is_not_missing() {
 #[test]
 fn missing_loads_are_not_zero_or_a_form_reading() {
     let s = summary(vec![day("2026-09-20", Some(40.0), None, None, None, None)]);
-    assert_eq!(s.fitness, Some(40.0));
+    assert_eq!(s.fitness, None);
     assert_eq!(s.form, None);
     assert_eq!(s.form_trend, None);
     let s = summary(vec![day("2026-09-20", None, Some(20.0), None, None, None)]);
@@ -149,7 +149,7 @@ fn the_summary_carries_fatigue_and_the_values_each_arrow_was_judged_against() {
 }
 
 #[test]
-fn fatigue_is_absent_when_the_newest_day_has_none_and_no_baseline_is_invented() {
+fn the_newest_day_with_one_load_reads_the_day_before_and_no_baseline_is_invented() {
     let s = summary(vec![
         day("2026-09-05", Some(60.0), None, None, None, None),
         day(
@@ -162,9 +162,11 @@ fn fatigue_is_absent_when_the_newest_day_has_none_and_no_baseline_is_invented() 
         ),
     ]);
 
-    assert_eq!(s.fatigue, None);
-    assert_eq!(s.fatigue_previous, Some(40.0));
-    assert_eq!(s.form_previous, Some(18.0));
+    assert_eq!(s.fitness, Some(58.0));
+    assert_eq!(s.fatigue, Some(40.0));
+    assert_eq!(s.form, Some(18.0));
+    assert_eq!(s.fatigue_previous, None);
+    assert_eq!(s.form_previous, None);
     assert_eq!(s.hrv_previous, Some(66.0));
 }
 
@@ -248,7 +250,9 @@ fn a_day_without_the_metric_does_not_count_toward_its_floor() {
     assert_eq!(s.hrv_trend, None);
 }
 
-/// A metric with no reading today has nothing to disclose.
+/// A metric with no reading today has nothing to disclose, and the loads are
+/// read off the newest day holding both, so their basis counts the days
+/// before that one.
 #[test]
 fn a_metric_with_no_reading_carries_no_basis() {
     let s = summary(vec![
@@ -257,9 +261,9 @@ fn a_metric_with_no_reading_carries_no_basis() {
         earlier_day("2026-09-03"),
     ]);
 
-    assert_eq!(s.fitness_basis, Some(earlier_readings(2)));
-    assert_eq!(s.fatigue_basis, None);
-    assert_eq!(s.form_basis, None);
+    assert_eq!(s.fitness_basis, Some(earlier_readings(1)));
+    assert_eq!(s.fatigue_basis, Some(earlier_readings(1)));
+    assert_eq!(s.form_basis, Some(earlier_readings(1)));
     assert_eq!(s.hrv_basis, None);
     assert_eq!(s.rhr_basis, None);
     assert_eq!(s.weight_basis, None);

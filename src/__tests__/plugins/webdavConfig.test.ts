@@ -213,6 +213,42 @@ function androidCarriesHttp({ manifest, resDir }: Generated, host: string): bool
   return base ? /cleartextTrafficPermitted="true"/.test(base[1] ?? base[2] ?? '') : false;
 }
 
+/**
+ * The certificate sources Android trusts for a TLS connection to this host: the
+ * trust anchors of the most specific matching domain-config, else the
+ * base-config's. A domain-config that names none inherits the base-config's, and
+ * a config that names none anywhere trusts the system store only, the default
+ * from API 24.
+ */
+function androidTrustSources({ manifest, resDir }: Generated, host: string): string[] {
+  const app = AndroidConfig.Manifest.getMainApplicationOrThrow(manifest);
+  const reference: string | undefined = app.$['android:networkSecurityConfig'];
+  if (!reference) return ['system'];
+  const xml = readFileSync(join(resDir, `${reference.replace(/^@xml\//, '')}.xml`), 'utf8');
+  const sources = (block: string) =>
+    [...block.matchAll(/<certificates[^>]*src="([^"]+)"/g)].map(([, src]) => src!).sort();
+  const anchors = (block: string) => {
+    const found = block.match(/<trust-anchors>([\s\S]*?)<\/trust-anchors>/);
+    return found ? sources(found[1]!) : null;
+  };
+
+  let best: { length: number; anchors: string[] | null } | null = null;
+  for (const [, body] of xml.matchAll(/<domain-config[^>]*>([\s\S]*?)<\/domain-config>/g)) {
+    for (const [, domainAttributes, domain] of body!.matchAll(
+      /<domain([^>]*)>([^<]+)<\/domain>/g
+    )) {
+      const subdomains = /includeSubdomains="true"/.test(domainAttributes!);
+      const matches = host === domain || (subdomains && host.endsWith(`.${domain}`));
+      if (matches && (!best || domain!.length > best.length)) {
+        best = { length: domain!.length, anchors: anchors(body!) };
+      }
+    }
+  }
+  if (best?.anchors) return best.anchors;
+  const base = xml.match(/<base-config[^>]*>([\s\S]*?)<\/base-config>/);
+  return (base && anchors(base[1]!)) ?? ['system'];
+}
+
 function iosCarriesHttp({ infoPlist }: Generated, host: string): boolean {
   const ats = infoPlist.NSAppTransportSecurity ?? {};
   const exceptions: Record<string, Record<string, unknown>> = ats.NSExceptionDomains ?? {};
@@ -237,7 +273,20 @@ const ACCEPTED_HOSTS = [
   'files.attic.example.org',
 ];
 
-const HTTPS_ONLY_HOSTS = ['intervals.icu', 'www.intervals.icu', 'auth.veloq.fit', 'veloq.fit'];
+/**
+ * Every fixed host the platform stack calls: the app's own services, Google Drive
+ * and the push token service. Each stays on https on both platforms and trusts
+ * the system's authorities only.
+ */
+const HTTPS_ONLY_HOSTS = [
+  'intervals.icu',
+  'www.intervals.icu',
+  'auth.veloq.fit',
+  'veloq.fit',
+  'www.googleapis.com',
+  'oauth2.googleapis.com',
+  'exp.host',
+];
 
 afterAll(settleVariants);
 
@@ -431,13 +480,30 @@ describe('plainHttpTransport', () => {
       type ConfigModule = typeof import('@/features/settings/lib/autobackup/webdavConfig');
       const keys = ['veloq-webdav-url', 'veloq-webdav-username', 'veloq-webdav-password'];
 
-      /** A fresh copy of the module, so its cache starts unread. */
-      function freshModule(): { config: ConfigModule; store: typeof SecureStore } {
-        let loaded: { config: ConfigModule; store: typeof SecureStore } | undefined;
+      /**
+       * A fresh copy of the module, so its cache starts unread. React and the test renderer load
+       * beside it, so a component that reads the module's hook shares one React with it.
+       */
+      function freshModule(): {
+        config: ConfigModule;
+        store: typeof SecureStore;
+        React: typeof import('react');
+        TestRenderer: typeof import('react-test-renderer');
+      } {
+        let loaded:
+          | {
+              config: ConfigModule;
+              store: typeof SecureStore;
+              React: typeof import('react');
+              TestRenderer: typeof import('react-test-renderer');
+            }
+          | undefined;
         jest.isolateModules(() => {
           loaded = {
             config: require('@/features/settings/lib/autobackup/webdavConfig'),
             store: require('expo-secure-store'),
+            React: require('react'),
+            TestRenderer: require('react-test-renderer'),
           };
         });
         return loaded!;
@@ -459,6 +525,28 @@ describe('plainHttpTransport', () => {
 
         expect(config.isWebdavConfigUnread()).toBe(false);
         expect(config.getWebdavConfig()?.username).toBe('athlete');
+      });
+
+      it('reads the config again when a screen mounts while it is unread', async () => {
+        const { config, store, React, TestRenderer } = freshModule();
+        await store.setItemAsync(keys[0], 'https://cloud.example.com/dav');
+        await store.setItemAsync(keys[1], 'athlete');
+        await store.setItemAsync(keys[2], 'pw');
+        (store.getItemAsync as jest.Mock).mockRejectedValueOnce(new Error('locked'));
+        await config.initWebdavConfig();
+        expect(config.isWebdavConfigUnread()).toBe(true);
+
+        let state: ReturnType<typeof config.useWebdavConfigState> | undefined;
+        function Screen() {
+          state = config.useWebdavConfigState();
+          return null;
+        }
+        await TestRenderer.act(async () => {
+          TestRenderer.create(React.createElement(Screen));
+        });
+
+        expect(state?.unread).toBe(false);
+        expect(state?.config?.username).toBe('athlete');
       });
 
       it('stays unread while every read throws', async () => {
@@ -646,6 +734,17 @@ describe('plainHttpTransport', () => {
 
       it.each(HTTPS_ONLY_HOSTS)('keeps plain http off %s on iOS', (host) => {
         expect(iosCarriesHttp(generated, host)).toBe(false);
+      });
+
+      it.each(ACCEPTED_HOSTS)(
+        'trusts an authority the athlete installed for %s on Android',
+        (host) => {
+          expect(androidTrustSources(generated, host)).toEqual(['system', 'user']);
+        }
+      );
+
+      it.each(HTTPS_ONLY_HOSTS)('trusts only the system authorities for %s on Android', (host) => {
+        expect(androidTrustSources(generated, host)).toEqual(['system']);
       });
     });
 

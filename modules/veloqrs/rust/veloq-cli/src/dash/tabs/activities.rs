@@ -10,6 +10,7 @@ use ratatui::style::Stylize;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use serde_json::{Value, json};
+use veloq_link::window::day_of;
 
 use super::{Act, Choice, Cursor, Pages, View};
 use crate::dash::app::{Ask, Desk, Hit, Marked};
@@ -187,6 +188,7 @@ impl Activities {
         if cards.is_empty() {
             return note(frame, inner, "No activity matches.");
         }
+        let today = day_of(desk.now);
         let rows = cards.iter().map(|card| {
             let marked = desk
                 .marked
@@ -195,7 +197,7 @@ impl Activities {
             let sport = desk.paint.fg(Hue::sport(card.word("sportType")));
             vec![
                 Line::from(if marked { "●" } else { "" }),
-                Line::styled(short_day(card.word("startDateLocal")), sport),
+                Line::styled(short_day(card.word("startDateLocal"), &today), sport),
                 Line::from(card.word("name").to_owned()),
                 Line::from(desk.units().distance(card.num("distance"))),
                 Line::from(hours(card.num("movingTime"))),

@@ -84,22 +84,14 @@ describe('insightRules', () => {
   // fixed epoch for deterministic tests
 
   describe('rules.passesRecency (G1)', () => {
-    it('stale_pr rejects events that are too recent', () => {
-      const tooFresh = makeInsight({
-        category: 'stale_pr',
-        meta: { sourceTimestamp: NOW - 5 * DAY_MS },
-      });
-      const result = passesRecency(tooFresh, NOW);
-      expect(result.passed).toBe(false);
-      expect(result.reason).toBe('recency_too_recent');
-    });
-
-    it('stale_pr accepts events inside its min-max window', () => {
-      const goodStaleness = makeInsight({
+    it('stale_pr takes a crossing made today and rejects one older than the window', () => {
+      const fresh = makeInsight({ category: 'stale_pr', meta: { sourceTimestamp: NOW } });
+      expect(passesRecency(fresh, NOW).passed).toBe(true);
+      const old = makeInsight({
         category: 'stale_pr',
         meta: { sourceTimestamp: NOW - 90 * DAY_MS },
       });
-      expect(passesRecency(goodStaleness, NOW).passed).toBe(true);
+      expect(passesRecency(old, NOW).reason).toBe('recency_too_old');
     });
   });
 

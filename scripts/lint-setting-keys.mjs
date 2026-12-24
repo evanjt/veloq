@@ -42,10 +42,6 @@ const ENGINE_ONLY_KEYS = new Map([
     'Engine-read form display choice, new with the engine-owned form setting, so no stored value predates it',
   ],
   [
-    'veloq-use-computed-figures',
-    "Engine-read choice to show Veloq's own fitness figures, new with the engine-owned setting, so no stored value predates it",
-  ],
-  [
     'veloq-strength-set-rest',
     'Engine-read default rest between sets, new with the engine-owned setting, so no stored value predates it',
   ],
@@ -58,8 +54,28 @@ const ENGINE_ONLY_KEYS = new Map([
     'Engine sync state for the Apple Health read: a wipe clears it and the next read starts over, so no stored value predates it',
   ],
   [
+    'apple_health.oldest_workout',
+    'Engine sync state for the Apple Health read: the oldest workout read, cleared with the anchor, so no stored value predates it',
+  ],
+  [
+    'apple_health.wellness_nights_from',
+    'Engine sync state for the Apple Health wellness read: the first night not yet read, a wipe clears it and the next read starts over, so no stored value predates it',
+  ],
+  [
+    'apple_health.wellness_oldest',
+    'Engine sync state for the Apple Health wellness read: the oldest reading per field, forgotten on a restart, so no stored value predates it',
+  ],
+  [
+    '__install_id',
+    "This install's id, written by the backup label: a record never carries it, so a restore never hands one phone another's id",
+  ],
+  [
     'apple_health.wellness_read_from',
     'Engine sync state for the Apple Health wellness read: a wipe clears it and the next read starts over, so no stored value predates it',
+  ],
+  [
+    'apple_health.wellness_zones',
+    'Engine sync state for the Apple Health wellness read: the zone each day read was cut by, kept out of a backup, so no stored value predates it',
   ],
   [
     'apple_health.wellness_enabled',
@@ -93,9 +109,14 @@ const ENGINE_ONLY_KEYS = new Map([
   ['__backup_owed_carriers', 'Engine backup state: the carriers still owed the last zip'],
   ['__backup_waiting_on_key', 'Engine backup state: runs are held until the recovery key is saved'],
   [
+    '__backup_key_id',
+    'Engine backup state: the key id the keychain holds, so a keystore that lost the entry is told from one that never held it',
+  ],
+  [
     '__backup_uploaded_plain',
     'Engine backup state: the plain zip names this install uploaded, the only ones it may delete',
   ],
+  ['__backup_object_carriers', 'Engine backup state: the carriers a run sends ride packs to'],
   ['__backup_owed_objects', 'Engine backup state: the ride packs each carrier is still owed'],
   [
     '__backup_retired_keys',
@@ -113,6 +134,21 @@ const ENGINE_ONLY_KEYS = new Map([
     'Engine-only backup state: the athlete answered the notice that backups left iCloud Drive',
   ],
   ['__section_health_check_done', 'Engine library health check stamp'],
+  [
+    '__pack_rides_released',
+    "Engine library state: the athlete let a key's carrier rides go, taken by a clear and never carried by a backup",
+  ],
+  [
+    'health_connect.wellness_read_types',
+    "Engine sync state for the Health Connect wellness read: this install's grants, kept out of a backup, so no stored value predates it",
+  ],
+  [
+    '__backup_icloud_app_data_checked',
+    'Engine-only backup state: this install looked for the earlier iCloud app data once',
+  ],
+  ['__backup_copy_in_hand', 'Engine backup state: the copies this install holds in hand'],
+  ['__backup_delete_anyway', 'Engine backup state: the deletions the athlete confirmed'],
+  ['__backup_retirement_holds', 'Engine backup state: the retired key sets still held'],
   [
     'veloq-primary-sport-default',
     'Derived from the library and taken again from the next fitness read, never in AsyncStorage',

@@ -11,6 +11,7 @@
 import * as SecureStore from 'expo-secure-store';
 
 import { GOOGLE_DRIVE_ACCOUNT_KEY } from '@/shared/app/credentialKeychain';
+import { isGoogleDriveSupported } from '@/shared/native/googleDrive';
 
 const ACCOUNT_KEY = GOOGLE_DRIVE_ACCOUNT_KEY;
 
@@ -24,15 +25,24 @@ export function getGoogleDriveAccount(): string | null {
   return cached;
 }
 
+/**
+ * Whether the held account has not been read yet, or the last read failed. Where
+ * Drive is not reachable there is no account to read, so it is never unread there.
+ */
+export function isGoogleDriveAccountUnread(): boolean {
+  return !loaded && isGoogleDriveSupported();
+}
+
 /** Read the held account into the cache, once per process. */
 export async function loadGoogleDriveAccount(): Promise<string | null> {
   if (loaded) return cached;
   const started = generation;
-  let stored: string | null = null;
+  let stored: string | null;
   try {
     stored = await SecureStore.getItemAsync(ACCOUNT_KEY);
   } catch {
-    stored = null;
+    // A failed read is not an absent account: stay unread so nothing is judged against null.
+    return cached;
   }
   if (started === generation) {
     cached = stored || null;

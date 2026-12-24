@@ -398,6 +398,7 @@ mod tests {
             duration_secs: None,
             start_time: None,
             corrected_from: None,
+            side: None,
         }
     }
 

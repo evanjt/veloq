@@ -8,7 +8,10 @@
  * on a button that says what it replaces, and restored only on that answer.
  */
 
+import { FfiRecordAccount, FfiSourceKind } from 'veloqrs';
 import type { TFunction } from 'i18next';
+
+import enGB from '@/i18n/locales/en-GB.json';
 
 import { checkBackupFile } from '@/features/settings/lib/backup/checkedRestore';
 import { importBackupFile } from '@/features/settings/lib/backup/importBackupFile';
@@ -20,15 +23,18 @@ import {
 } from '@/features/settings/lib/backup/backup';
 import type { BackupBackend, BackupEntry } from '@/features/settings/lib/autobackup';
 import { holdImportWhileSignedOut } from '@/features/settings/lib/heldImport';
+import { showRestoreNotice } from '@/features/settings/lib/backup/restoreNotice';
 import { confirmAction, inform } from '@/shared/ui/dialog';
 
 const CHECKED: RestoreCheck = {
   writtenAt: '2026-10-01T12:00:00.000Z',
-  namesAccount: true,
+  account: FfiRecordAccount.Matched,
+  accountKinds: [FfiSourceKind.Intervals],
   names: 3,
   settings: 2,
   decisions: 4,
   sealed: false,
+  deviceName: null,
 };
 
 /** The first bytes of a plain record zip, base64. */
@@ -71,6 +77,10 @@ jest.mock('@/features/settings/lib/heldImport', () => ({
 }));
 jest.mock('@/features/settings/lib/backup/restoreNotice', () => ({
   showRestoreNotice: jest.fn(),
+}));
+jest.mock('@/features/settings/lib/backup/backupEntryLabel', () => ({
+  ...jest.requireActual('@/features/settings/lib/backup/backupEntryLabel'),
+  thisDeviceName: () => 'Kestrel 8',
 }));
 jest.mock('@/shared/storage/cacheFiles', () => ({
   restoreCopyUri: async (name: string) => `file:///cache/restores/${name}`,
@@ -158,13 +168,74 @@ describe('a picked file', () => {
     mockChecks.checkRecordBackup.mockImplementation(async () => ({
       ...CHECKED,
       writtenAt: null,
-      namesAccount: false,
+      account: FfiRecordAccount.Unnamed,
+      accountKinds: [],
     }));
 
     await importBackupFile('file:///cache/picked/veloq.zip', 'veloq.zip', t);
 
     expect(confirmed().message).toContain('backup.checkedUndated');
     expect(confirmed().message).toContain('backup.checkedNoAccount');
+  });
+
+  it('a record written for an account this library does not hold names the source it was written for', async () => {
+    mockChecks.checkRecordBackup.mockImplementation(async () => ({
+      ...CHECKED,
+      account: FfiRecordAccount.Unmatched,
+      accountKinds: [FfiSourceKind.Intervals],
+    }));
+
+    await importBackupFile('file:///cache/picked/veloq.zip', 'veloq.zip', t);
+
+    expect(confirmed().message).toContain('backup.checkedUnmatched');
+    expect(confirmed().message).toContain('sources.kind.intervals');
+    expect(confirmed().message).not.toContain('backup.checkedAccount');
+    expect(confirmed().message).not.toContain('backup.checkedNoAccount');
+  });
+
+  it("a Garmin record of the library's own account is said to be written for this account", async () => {
+    mockChecks.checkRecordBackup.mockImplementation(async () => ({
+      ...CHECKED,
+      account: FfiRecordAccount.Matched,
+      accountKinds: [FfiSourceKind.Garmin],
+    }));
+
+    await importBackupFile('file:///cache/picked/veloq.zip', 'veloq.zip', t);
+
+    expect(confirmed().message).toContain('backup.checkedAccount');
+    expect(confirmed().message).not.toContain('backup.checkedNoAccount');
+  });
+
+  it('a record that names the device that wrote it says which device', async () => {
+    mockChecks.checkRecordBackup.mockImplementation(async () => ({
+      ...CHECKED,
+      deviceName: 'Kestrel Tablet',
+    }));
+
+    await importBackupFile('file:///cache/picked/veloq.zip', 'veloq.zip', t);
+
+    expect(confirmed().message).toContain('backup.checkedDevice');
+    expect(confirmed().message).toContain('"device":"Kestrel Tablet"');
+    expect(confirmed().message).not.toContain('backup.checkedThisPhone');
+  });
+
+  it('a record this phone wrote says it was written on this phone', async () => {
+    mockChecks.checkRecordBackup.mockImplementation(async () => ({
+      ...CHECKED,
+      deviceName: 'Kestrel 8',
+    }));
+
+    await importBackupFile('file:///cache/picked/veloq.zip', 'veloq.zip', t);
+
+    expect(confirmed().message).toContain('backup.checkedThisPhone');
+    expect(confirmed().message).not.toContain('backup.checkedDevice');
+  });
+
+  it('a record that names no device says nothing of one', async () => {
+    await importBackupFile('file:///cache/picked/veloq.zip', 'veloq.zip', t);
+
+    expect(confirmed().message).not.toContain('backup.checkedDevice');
+    expect(confirmed().message).not.toContain('backup.checkedThisPhone');
   });
 
   it('a plain record the athlete picked is not described as coming from a destination', async () => {
@@ -192,6 +263,48 @@ describe('a picked file', () => {
       jest.mocked(confirmAction).mock.invocationCallOrder[0]
     );
     expect(restoreRecordBackup).toHaveBeenCalledWith(recordUri, {});
+  });
+
+  it('an older database file is asked about as a copy and reported as one once restored', async () => {
+    await importBackupFile('file:///cache/picked/old.veloqdb', 'old.veloqdb', t);
+
+    expect(confirmed().message).toContain('backup.checkedDatabaseCopy');
+    expect(showRestoreNotice).toHaveBeenLastCalledWith(
+      expect.objectContaining({ databaseCopy: true }),
+      t,
+      { alone: false }
+    );
+  });
+
+  it('an older database file is asked about in words that tell the athlete to keep it', async () => {
+    const lookup = (key: string) =>
+      key.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown>)?.[k], enGB);
+    const real = ((key: string) => lookup(key) ?? key) as unknown as TFunction;
+
+    await importBackupFile('file:///cache/picked/old.veloqdb', 'old.veloqdb', real);
+
+    const message = confirmed().message;
+    expect(message).toMatch(/keep (this|the) file/i);
+    expect(message).not.toMatch(/activities are not in it/i);
+  });
+
+  it('an older database file held for sign-in is asked about as a copy', async () => {
+    jest.mocked(holdImportWhileSignedOut).mockResolvedValueOnce(true);
+
+    await importBackupFile('file:///cache/picked/old.veloqdb', 'old.veloqdb', t);
+
+    expect(confirmed().message).toContain('backup.checkedDatabaseCopy');
+  });
+
+  it('a record zip is neither asked about as a copy nor reported as one', async () => {
+    await importBackupFile('file:///cache/picked/veloq.zip', 'veloq.zip', t);
+
+    expect(confirmed().message).not.toContain('backup.checkedDatabaseCopy');
+    expect(showRestoreNotice).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ databaseCopy: true }),
+      t,
+      { alone: false }
+    );
   });
 
   it('an older database file the converter cannot read is refused before any question', async () => {
@@ -222,7 +335,9 @@ describe('a picked file', () => {
   });
 
   it('a sealed record is checked by the record path, never converted as a database', async () => {
-    jest.requireMock('expo-file-system/legacy').readAsStringAsync.mockResolvedValueOnce(SEALED_HEAD);
+    jest
+      .requireMock('expo-file-system/legacy')
+      .readAsStringAsync.mockResolvedValueOnce(SEALED_HEAD);
 
     await importBackupFile(
       'file:///cache/picked/veloq-backup-2026-03-14-073005.sealed',
@@ -290,8 +405,13 @@ describe('a backup a destination lists', () => {
   });
 
   it('a sealed record is not asked about as plain', async () => {
-    const sealedEntry = { id: 'veloq-2026-10-01.sealed', timestamp: CHECKED.writtenAt } as BackupEntry;
-    jest.requireMock('expo-file-system/legacy').readAsStringAsync.mockResolvedValueOnce(SEALED_HEAD);
+    const sealedEntry = {
+      id: 'veloq-2026-10-01.sealed',
+      timestamp: CHECKED.writtenAt,
+    } as BackupEntry;
+    jest
+      .requireMock('expo-file-system/legacy')
+      .readAsStringAsync.mockResolvedValueOnce(SEALED_HEAD);
     mockChecks.checkRecordBackup.mockImplementation(async () => ({ ...CHECKED, sealed: true }));
 
     await restoreBackendEntry(backend, sealedEntry, t, jest.fn());
@@ -300,12 +420,35 @@ describe('a backup a destination lists', () => {
   });
 
   it('a sealed-named file whose content is plain is refused before any question', async () => {
-    const sealedEntry = { id: 'veloq-2026-10-01.sealed', timestamp: CHECKED.writtenAt } as BackupEntry;
+    const sealedEntry = {
+      id: 'veloq-2026-10-01.sealed',
+      timestamp: CHECKED.writtenAt,
+    } as BackupEntry;
     jest.requireMock('expo-file-system/legacy').readAsStringAsync.mockResolvedValueOnce(ZIP_HEAD);
 
     await expect(restoreBackendEntry(backend, sealedEntry, t, jest.fn())).rejects.toThrow();
     expect(confirmAction).not.toHaveBeenCalled();
     expect(restoreRecordBackup).not.toHaveBeenCalled();
+  });
+
+  it('a folder listing that cannot name the device is still asked about by the device the record names', async () => {
+    const folder = { id: 'folder', download } as unknown as BackupBackend;
+    const unnamed = {
+      id: 'veloq-backup-2026-10-01-120000.sealed',
+      timestamp: CHECKED.writtenAt,
+    } as BackupEntry;
+    jest
+      .requireMock('expo-file-system/legacy')
+      .readAsStringAsync.mockResolvedValueOnce(SEALED_HEAD);
+    mockChecks.checkRecordBackup.mockImplementation(async () => ({
+      ...CHECKED,
+      sealed: true,
+      deviceName: 'Kestrel Tablet',
+    }));
+
+    await restoreBackendEntry(folder, unnamed, t, jest.fn());
+
+    expect(confirmed().message).toContain('"device":"Kestrel Tablet"');
   });
 
   it('a plain backup held for sign-in is asked about as not encrypted', async () => {

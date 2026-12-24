@@ -1,27 +1,8 @@
+import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.System;
 import Toybox.Test;
-
-// A plan message as the phone sends it: each set is [exercise, set, name, side, target, rest,
-// place, of, last time].
-function planMessage(id as String, rev as Number, part as Number, parts as Number, q as Number,
-        p as Number, sets as Array) as Dictionary {
-    return { "k" => "plan", "v" => 1, "id" => id, "rev" => rev, "at" => 1000, "q" => q, "p" => p,
-        "part" => part, "parts" => parts, "sets" => sets };
-}
-
-function rowThenBench() as Array {
-    return [
-        [0, 0, "Row", "left", "8 × 31 kg", 30, 1, 2, "8 × 30 kg"],
-        [0, 1, "Row", "right", "8 × 31 kg", 60, 2, 2, null],
-        [1, 0, "Bench", null, "10 × 40 kg", 0, 1, 1, null]
-    ];
-}
-
-function liftWith(sets as Array) as Lift {
-    var lift = new Lift();
-    lift.takePlan(planMessage("lift-1", 1, 0, 1, 0, 1, sets));
-    return lift;
-}
+import Toybox.WatchUi;
 
 (:test)
 function lapsWalkTheWorkout(logger as Logger) as Boolean {
@@ -52,13 +33,37 @@ function lapsWalkTheWorkout(logger as Logger) as Boolean {
 
 (:test)
 function anOpenRestCountsUp(logger as Logger) as Boolean {
-    var lift = liftWith([[0, 0, "Squat", null, "5 × 60 kg", 0, 1, 2, null],
-        [0, 1, "Squat", null, "5 × 60 kg", 0, 2, 2, null]]);
+    var lift = liftWith([wireRow(0, 0, "Squat", "", "5 × 60 kg", 0, 1, 2, "", []),
+        wireRow(0, 1, "Squat", "", "5 × 60 kg", 0, 2, 2, "", [])]);
     lift.forward(100, 0);
     Test.assert(lift.resting);
     Test.assertEqual(lift.restEnd, 0);
     Test.assertEqual(lift.restLeft(130), 0);
     Test.assertEqual(lift.restSoFar(130), 30);
+    return true;
+}
+
+function hasRow(rows as Array, value as String, keep as String) as Boolean {
+    for (var i = 0; i < rows.size(); i++) {
+        var row = rows[i] as Array;
+        if (value.equals(row[0]) && keep.equals(row[1])) { return true; }
+    }
+    return false;
+}
+
+(:test)
+function theRestScreenSaysRestAndNamesTheNextSet(logger as Logger) as Boolean {
+    var lift = liftWith(rowThenBench());
+    lift.forward(100, 120);
+    var rows = new Face().restRows(lift, 110) as Array;
+    Test.assertEqual(((rows[0] as Array)[0] as String).find("Rest"), 0);
+    Test.assert(hasRow(rows, "Next: Row", " · Right"));
+    var untimed = liftWith([wireRow(0, 0, "Squat", "", "5 × 60 kg", 0, 1, 2, "", []),
+        wireRow(0, 1, "Squat", "", "5 × 60 kg", 0, 2, 2, "", [])]);
+    untimed.forward(100, 0);
+    var untimedRows = new Face().restRows(untimed, 130) as Array;
+    Test.assertEqual(((untimedRows[0] as Array)[0] as String).find("Rest"), 0);
+    Test.assert(hasRow(untimedRows, "Next: Squat", ""));
     return true;
 }
 
@@ -90,13 +95,140 @@ function undoReturnsToTheStepBeforeAtEveryPoint(logger as Logger) as Boolean {
 (:test)
 function repsCorrectTheLastDoneSet(logger as Logger) as Boolean {
     var lift = liftWith(rowThenBench());
-    Test.assert(lift.reps(6, 50) == null);
+    Test.assert(lift.reps(6, 50, lift.lastSet()) == null);
     lift.forward(100, 0);
-    var reps = lift.reps(6, 110) as Array;
+    var reps = lift.reps(6, 110, lift.lastSet()) as Array;
     Test.assertEqual(reps[Lift.EV_MEANING], "reps");
     Test.assertEqual(reps[Lift.EV_SET], 0);
     Test.assertEqual(reps[Lift.EV_COUNT], 6);
     Test.assertEqual(lift.repsDone(0), 6);
+    return true;
+}
+
+(:test)
+function aWeightCorrectsTheLastDoneSetAndShowsAtOnce(logger as Logger) as Boolean {
+    var sets = [
+        wireRow(0, 0, "Row", "", "8 × 31 kg", 30, 1, 2, "", [27, 29, 31, 33, 35]),
+        wireRow(0, 1, "Row", "", "8 × 31 kg", 0, 2, 2, "", [])
+    ];
+    var lift = liftWith(sets);
+    Test.assert(lift.weight(33, 50, lift.lastSet()) == null);
+    lift.forward(100, 0);
+    Test.assert(lift.weightDone(0) == null);
+    var event = lift.weight(33, 110, lift.lastSet()) as Array;
+    Test.assertEqual(event[Lift.EV_MEANING], "weight");
+    Test.assertEqual(event[Lift.EV_SET], 0);
+    Test.assertEqual(event[Lift.EV_WEIGHT], 33);
+    Test.assertEqual(lift.weightDone(0), 33);
+    Test.assertEqual(Lift.weightText(lift.weightDone(0)), "33");
+    Test.assertEqual(Lift.weightText(32.5), "32.5");
+    Test.assertEqual(Lift.unitOf("8 × 31 kg"), "kg");
+    var message = Outbox.message(event);
+    Test.assertEqual(message["m"], "weight");
+    Test.assertEqual(message["w"], 33);
+    Test.assert(!message.hasKey("n"));
+    lift.forward(140, 0);
+    lift.forward(150, 0);
+    Test.assert(lift.weight(30, 160, lift.lastSet()) == null);
+    return true;
+}
+
+(:test)
+function theRepsItemLabelFollowsACorrection(logger as Logger) as Boolean {
+    var lift = liftWith(rowThenBench());
+    var face = new Face();
+    lift.forward(100, 0);
+    var held = lift.lastSet() as Array;
+    var before = LiftMenu.repsLabel(face, lift, held);
+    Test.assert(before.find("8 × 31 kg") != null);
+    lift.reps(5, 110, held);
+    var after = LiftMenu.repsLabel(face, lift, held);
+    Test.assertEqual(after, face.name(held) + ", 5");
+    return true;
+}
+
+// The reps menu holds the set it opened on. A plan taken meanwhile restarts the count at the
+// first set, so nothing is done last and a choice names no set: no event, no number, no error.
+(:test)
+function aPlanTakenWhileTheRepsMenuIsOpenWritesNoNumber(logger as Logger) as Boolean {
+    var lift = liftWith(rowThenBench());
+    var face = new Face();
+    lift.forward(100, 0);
+    var held = lift.lastSet() as Array;
+    Test.assert(lift.takePlan(planMessage("lift-1", 2, 0, 1, 3, 3, rowThenBench())));
+    Test.assertEqual(lift.index, 0);
+    var made = lift.made;
+    Test.assert(lift.reps(7, 200, held) == null);
+    Test.assertEqual(lift.made, made);
+    Test.assertEqual(lift.repsDone(0), -1);
+    Test.assertEqual(LiftMenu.repsLabel(face, lift, held), face.name(held) + ", 8 × 31 kg");
+    return true;
+}
+
+// A place from the phone moves the lift on by one set while the reps menu is open on the set
+// before. The number is refused, not written to the set now done last.
+(:test)
+function aPlaceMovingOnWhileTheRepsMenuIsOpenWritesNoNumber(logger as Logger) as Boolean {
+    var lift = liftWith(rowThenBench());
+    lift.forward(100, 0);
+    var held = lift.lastSet() as Array;
+    Test.assert(lift.takePlace({ "k" => "place", "v" => 1, "id" => "lift-1", "rev" => 1, "at" => 300,
+        "q" => 2, "p" => 4, "e" => 1, "s" => 0, "rest" => 0, "rs" => null, "r" => 0, "left" => 0 }));
+    Test.assertEqual(lift.index, 2);
+    Test.assert(lift.reps(7, 310, held) == null);
+    Test.assertEqual(lift.repsDone(0), -1);
+    Test.assertEqual(lift.repsDone(1), -1);
+    return true;
+}
+
+// A place naming a set the plan does not hold is ignored: the watch stays where it was and is
+// not taken to the end of the lift.
+(:test)
+function aPlaceNamingASetOutsideThePlanLeavesTheIndexWhereItWas(logger as Logger) as Boolean {
+    var lift = liftWith(rowThenBench());
+    lift.forward(100, 0);
+    var before = lift.index;
+    Test.assert(!lift.takePlace({ "k" => "place", "v" => 1, "id" => "lift-1", "rev" => 1, "at" => 300,
+        "q" => 2, "p" => 4, "e" => 9, "s" => 9, "rest" => 0, "rs" => null, "r" => 0, "left" => 0 }));
+    Test.assertEqual(lift.index, before);
+    Test.assert(!lift.finished());
+    return true;
+}
+
+// The same for the weight menu: the choice is refused and the weight goes to no set.
+(:test)
+function aPlaceMovingOnWhileTheWeightMenuIsOpenWritesNoWeight(logger as Logger) as Boolean {
+    var sets = [
+        wireRow(0, 0, "Row", "", "8 × 31 kg", 30, 1, 3, "", [27, 29, 31, 33, 35]),
+        wireRow(0, 1, "Row", "", "8 × 31 kg", 30, 2, 3, "", [27, 29, 31, 33, 35]),
+        wireRow(0, 2, "Row", "", "8 × 31 kg", 0, 3, 3, "", [27, 29, 31, 33, 35])
+    ];
+    var lift = liftWith(sets);
+    var face = new Face();
+    lift.forward(100, 0);
+    var held = lift.lastSet() as Array;
+    Test.assert(lift.takePlace({ "k" => "place", "v" => 1, "id" => "lift-1", "rev" => 1, "at" => 300,
+        "q" => 2, "p" => 4, "e" => 0, "s" => 2, "rest" => 0, "rs" => null, "r" => 0, "left" => 0 }));
+    Test.assertEqual(lift.index, 2);
+    Test.assert(lift.weight(33, 310, held) == null);
+    Test.assert(lift.weightDone(0) == null);
+    Test.assert(lift.weightDone(1) == null);
+    Test.assertEqual(LiftMenu.weightLabel(face, lift, held), face.name(held) + ", 8 × 31 kg");
+    return true;
+}
+
+// Reads outside the plan answer nothing rather than reaching past the end of the sets.
+(:test)
+function anIndexOutsideThePlanAnswersNothing(logger as Logger) as Boolean {
+    var lift = liftWith(rowThenBench());
+    Test.assertEqual(lift.repsDone(-1), -1);
+    Test.assertEqual(lift.repsDone(3), -1);
+    Test.assert(lift.weightChoices(-1) == null);
+    Test.assert(lift.weightChoices(3) == null);
+    Test.assert(lift.weightDone(3) == null);
+    Test.assert(lift.lastSet() == null);
+    Test.assert(lift.reps(7, 100, null) == null);
+    Test.assert(lift.reps(7, 100, lift.lastSet()) == null);
     return true;
 }
 
@@ -190,6 +322,33 @@ function aPlaceFromThePhoneMovesTheWatch(logger as Logger) as Boolean {
 }
 
 (:test)
+function aPlaceBehindThePressesTheWatchHoldsIsDropped(logger as Logger) as Boolean {
+    var lift = liftWith(rowThenBench());
+    lift.forward(100, 0);
+    lift.forward(200, 0);
+    lift.forward(300, 0);
+    Test.assertEqual(lift.index, 2);
+    var stale = { "k" => "place", "v" => 1, "id" => "lift-1", "rev" => 1, "at" => 400,
+        "q" => 0, "p" => 1, "e" => 0, "s" => 0, "rest" => 0, "rs" => null, "r" => 0, "left" => 0 };
+    Test.assert(!lift.takePlace(stale));
+    Test.assertEqual(lift.index, 2);
+    Test.assertEqual(lift.doneCount(), 2);
+    stale["q"] = 2;
+    Test.assert(!lift.takePlace(stale));
+    Test.assertEqual(lift.index, 2);
+    stale["p"] = 0;
+    stale["q"] = 3;
+    Test.assert(!lift.takePlace(stale));
+    Test.assertEqual(lift.index, 2);
+    stale["p"] = 2;
+    stale["q"] = 0;
+    Test.assert(lift.takePlace(stale));
+    Test.assertEqual(lift.index, 0);
+    Test.assertEqual(lift.place, 2);
+    return true;
+}
+
+(:test)
 function aNewSessionStartsItsOwnCount(logger as Logger) as Boolean {
     var lift = liftWith(rowThenBench());
     lift.forward(100, 0);
@@ -228,7 +387,7 @@ function aChangedPlanKeepsWhatIsDone(logger as Logger) as Boolean {
 function theLiftSurvivesARestart(logger as Logger) as Boolean {
     var lift = liftWith(rowThenBench());
     lift.forward(100, 0);
-    lift.reps(7, 105);
+    lift.reps(7, 105, lift.lastSet());
     var box = new Outbox();
     box.add(lift.forward(130, 0) as Array);
     var kept = new Lift();
@@ -242,6 +401,35 @@ function theLiftSurvivesARestart(logger as Logger) as Boolean {
     Test.assertEqual(kept.doneCount(), 1);
     Test.assertEqual(keptBox.size(), 1);
     Test.assertEqual((kept.forward(200, 0) as Array)[Lift.EV_SEQ], 4);
+    return true;
+}
+
+(:test)
+function aLiftRestoredBehindItsOutboxNumbersTheNextPressAfterIt(logger as Logger) as Boolean {
+    var lift = liftWith(rowThenBench());
+    var box = new Outbox();
+    box.add(lift.forward(100, 0) as Array);
+    box.add(lift.forward(130, 0) as Array);
+    var kept = lift.keep();
+    kept["q"] = 1;
+    var restored = new Lift();
+    restored.restore(kept);
+    restored.reach(box.highest("lift-1"));
+    Test.assertEqual((restored.forward(200, 0) as Array)[Lift.EV_SEQ], 3);
+    return true;
+}
+
+(:test)
+function pauseAndResumeNameTheSetInHandAndLeaveTheLiftOpen(logger as Logger) as Boolean {
+    var lift = liftWith(rowThenBench());
+    lift.forward(100, 0);
+    var pause = lift.pause(200) as Array;
+    Test.assertEqual(pause[Lift.EV_MEANING], "pause");
+    Test.assertEqual(pause[Lift.EV_SET], 1);
+    Test.assertEqual((lift.resume(300) as Array)[Lift.EV_MEANING], "resume");
+    Test.assert(lift.stop(400) != null);
+    Test.assert(lift.pause(500) == null);
+    Test.assert(new Lift().pause(0) == null);
     return true;
 }
 
@@ -262,10 +450,489 @@ function aFullOutboxTakesNoMoreAndTheCountHolds(logger as Logger) as Boolean {
     var lift = liftWith(rowThenBench());
     var box = new Outbox();
     Test.assert(box.add(lift.forward(0, 0) as Array));
-    for (var i = 1; i < Outbox.LIMIT; i++) { Test.assert(box.add(lift.reps(1, i) as Array)); }
+    for (var i = 1; i < Outbox.LIMIT; i++) { Test.assert(box.add(lift.reps(1, i, lift.lastSet()) as Array)); }
     var made = lift.made;
-    Test.assert(!box.add(lift.reps(2, 9999) as Array));
+    Test.assert(!box.add(lift.reps(2, 9999, lift.lastSet()) as Array));
     lift.unmake();
     Test.assertEqual(lift.made, made);
+    return true;
+}
+
+(:test)
+function aReadingGoesEveryFiveSecondsAndNeverAgain(logger as Logger) as Boolean {
+    var lift = liftWith(rowThenBench());
+    var pulse = new Pulse();
+    var first = pulse.take(1000, 500, lift, 120, false, false) as Dictionary;
+    Test.assertEqual(first["k"], "hr");
+    Test.assertEqual(first["id"], "lift-1");
+    Test.assertEqual(first["t"], 500);
+    Test.assertEqual(first["b"], 120);
+    Test.assert(pulse.take(1001, 501, lift, 121, false, false) == null);
+    Test.assert(pulse.take(5999, 505, lift, 121, false, false) == null);
+    var next = pulse.take(6000, 506, lift, 130, false, false) as Dictionary;
+    Test.assertEqual(next["b"], 130);
+    return true;
+}
+
+(:test)
+function aWaitingEventGoesBeforeAReading(logger as Logger) as Boolean {
+    var lift = liftWith(rowThenBench());
+    var pulse = new Pulse();
+    Test.assert(pulse.take(1000, 500, lift, 120, true, false) == null);
+    Test.assert(pulse.take(1100, 500, lift, 120, false, true) == null);
+    Test.assert(pulse.take(1200, 500, lift, 120, false, false) != null);
+    return true;
+}
+
+(:test)
+function aLiftStartedEmptyIsLiveAndTheTimerAndPulseStillWork(logger as Logger) as Boolean {
+    var lift = liftWith([]);
+    Test.assert(!lift.hasPlan());
+    Test.assert(lift.live());
+    Test.assert(lift.finished());
+    Test.assertEqual(lift.hello("test")["id"], "lift-1");
+    var pulse = new Pulse();
+    Test.assert(pulse.take(1000, 500, lift, 120, false, false) != null);
+    var paused = lift.pause(10) as Array;
+    Test.assertEqual(paused[Lift.EV_EXERCISE], 0);
+    Test.assertEqual(paused[Lift.EV_SET], 0);
+    Test.assertEqual(paused[Lift.EV_MEANING], "pause");
+    Test.assert(lift.resume(20) != null);
+    var stopped = lift.stop(30) as Array;
+    Test.assertEqual(stopped[Lift.EV_MEANING], "stop");
+    Test.assert(!lift.live());
+    Test.assert(lift.stop(40) == null);
+    Test.assert(pulse.take(9000, 600, lift, 120, false, false) == null);
+    return true;
+}
+
+(:test)
+function aStoppedLiftTakesThePlaceThatCarriesItOn(logger as Logger) as Boolean {
+    var lift = liftWith(rowThenBench());
+    lift.forward(100, 0);
+    var stop = lift.stop(200) as Array;
+    Test.assertEqual(lift.made, 2);
+    Test.assert(lift.stopped);
+    // Nothing on a stopped lift makes an event.
+    Test.assert(lift.forward(210, 0) == null);
+    Test.assert(lift.back(210) == null);
+    Test.assert(lift.reps(8, 210, lift.lastSet()) == null);
+    Test.assert(lift.pause(210) == null);
+    Test.assert(lift.resume(210) == null);
+    Test.assertEqual(lift.index, 1);
+
+    // A place that does not say the lift runs, or one made before the stop was heard, leaves it.
+    Test.assert(!lift.takePlace({ "k" => "place", "v" => 1, "id" => "lift-1", "rev" => 1, "at" => 300,
+        "q" => 2, "p" => 2, "e" => 0, "s" => 1, "rest" => 0, "rs" => null, "r" => 0, "run" => 0, "left" => 0 }));
+    Test.assert(!lift.takePlace({ "k" => "place", "v" => 1, "id" => "lift-1", "rev" => 1, "at" => 300,
+        "q" => 1, "p" => 2, "e" => 0, "s" => 1, "rest" => 0, "rs" => null, "r" => 0, "run" => 1, "left" => 0 }));
+    Test.assert(lift.stopped);
+
+    // The phone heard the stop and carried the lift on.
+    Test.assert(lift.takePlace({ "k" => "place", "v" => 1, "id" => "lift-1", "rev" => 1, "at" => 400,
+        "q" => 2, "p" => 2, "e" => 0, "s" => 1, "rest" => 0, "rs" => null, "r" => 0, "run" => 1, "left" => 0 }));
+    Test.assert(!lift.stopped);
+    Test.assert(lift.live());
+    var pulse = new Pulse();
+    Test.assert(pulse.take(1000, 500, lift, 120, false, false) != null);
+    var paused = lift.pause(500) as Array;
+    Test.assertEqual(paused[Lift.EV_MEANING], "pause");
+    return true;
+}
+
+(:test)
+function noReadingGoesWithoutALiveLiftOrAHeartRate(logger as Logger) as Boolean {
+    var pulse = new Pulse();
+    Test.assert(pulse.take(1000, 500, new Lift(), 120, false, false) == null);
+    var lift = liftWith(rowThenBench());
+    Test.assert(pulse.take(1000, 500, lift, 0, false, false) == null);
+    pulse.pause();
+    Test.assert(pulse.take(1000, 500, lift, 120, false, false) == null);
+    pulse.resume();
+    Test.assert(pulse.take(1000, 500, lift, 120, false, false) != null);
+    lift.stop(600);
+    Test.assert(pulse.take(9000, 600, lift, 120, false, false) == null);
+    return true;
+}
+
+function startsMessage() as Dictionary {
+    return { "k" => "starts", "v" => 1, "at" => 1000, "entries" => [
+        ["blank", "", "Blank lift", "Start empty"],
+        ["workout", "w-7", "Pull day", "6 exercises"]
+    ] };
+}
+
+(:test)
+function twoStartsFillTheListAndTheChoiceNamesItsKindAndId(logger as Logger) as Boolean {
+    var starts = new Starts();
+    Test.assert(starts.take(startsMessage()));
+    Test.assertEqual(starts.entries.size(), 2);
+    var choice = starts.begin(1) as Dictionary;
+    Test.assertEqual(choice["k"], "begin");
+    Test.assertEqual(choice["c"], "workout");
+    Test.assertEqual(choice["i"], "w-7");
+    Test.assert(starts.begin(2) == null);
+    Test.assert(starts.begin(-1) == null);
+    return true;
+}
+
+// The phone sends a start list only when no lift is live, so the list wins over a lift the watch
+// still holds: the lift of a finished activity was refusing every later list. A plan taken after
+// the list still empties it.
+(:test)
+function aStartListWinsOverAHeldLiftAndALaterPlanEmptiesIt(logger as Logger) as Boolean {
+    var starts = new Starts();
+    var lift = liftWith(rowThenBench());
+    Test.assert(starts.take(startsMessage()));
+    Test.assertEqual(starts.entries.size(), 2);
+    lift.drop();
+    Test.assert(!lift.hasPlan());
+    Test.assert(lift.id == null);
+    lift.takePlan(planMessage("lift-2", 1, 0, 1, 0, 1, rowThenBench()));
+    starts.clear();
+    Test.assertEqual(starts.entries.size(), 0);
+    return true;
+}
+
+// With no lift the screen says one thing: starting, then no answer, then ended on the phone, then
+// waiting. The hint follows the same choice, so the two never disagree or draw over each other.
+(:test)
+function waitingTextIsTheOneSourceOfTheNoLiftLine(logger as Logger) as Boolean {
+    var face = new Face();
+    var starts = new Starts();
+    starts.take(startsMessage());
+    Test.assertEqual(face.waitingText(starts, false, 100), Rez.Strings.Waiting);
+    Test.assertEqual(face.waitingHint(starts, false, 100), Rez.Strings.WaitingHint);
+    Test.assertEqual(face.waitingText(starts, true, 100), Rez.Strings.Over);
+    Test.assertEqual(face.waitingHint(starts, true, 100), Rez.Strings.WaitingHint);
+    starts.choose(1, 100);
+    Test.assertEqual(face.waitingText(starts, true, 110), Rez.Strings.Starting);
+    Test.assert(face.waitingHint(starts, true, 110) == null);
+    Test.assertEqual(face.waitingText(starts, true, 130), Rez.Strings.NoAnswer);
+    Test.assertEqual(face.waitingHint(starts, true, 130), Rez.Strings.NoAnswerHint);
+    return true;
+}
+
+(:test)
+function aChoiceIsDueAgainEveryFiveSecondsUntilAPlanOrThirtySeconds(logger as Logger) as Boolean {
+    var starts = new Starts();
+    starts.take(startsMessage());
+    starts.choose(1, 100);
+    Test.assert(starts.starting(100));
+    Test.assertEqual((starts.due(100) as Dictionary)["i"], "w-7");
+    Test.assert(starts.due(103) == null);
+    Test.assert(starts.due(105) != null);
+    Test.assert(starts.due(129) != null);
+    Test.assert(starts.starting(129));
+    Test.assert(!starts.unanswered(129));
+    Test.assert(starts.due(130) == null);
+    Test.assert(!starts.starting(130));
+    Test.assert(starts.unanswered(130));
+    starts.choose(1, 200);
+    starts.clear();
+    Test.assert(starts.due(210) == null);
+    Test.assert(!starts.unanswered(260));
+    starts.take(startsMessage());
+    starts.choose(0, 300);
+    starts.take(startsMessage());
+    Test.assert(starts.due(305) != null);
+    starts.take({ "k" => "starts", "v" => 1, "entries" => [["workout", "w-9", "Push day", "5 exercises"]] });
+    Test.assert(starts.due(310) == null);
+    return true;
+}
+
+(:test)
+function aStoppedLiftRestoredIntoANewActivityIsDroppedAndWritesNoId(logger as Logger) as Boolean {
+    var lift = liftWith(rowThenBench());
+    lift.stop(500);
+    var restored = new Lift();
+    restored.restore(lift.keep());
+    Test.assert(restored.id == null);
+    Test.assert(!restored.hasPlan());
+    Test.assert(!restored.stopped);
+    return true;
+}
+
+(:test)
+function aLiftThatIsNotStoppedSurvivesARestore(logger as Logger) as Boolean {
+    var lift = liftWith(rowThenBench());
+    var restored = new Lift();
+    restored.restore(lift.keep());
+    Test.assertEqual(restored.id, "lift-1");
+    Test.assert(restored.hasPlan());
+    return true;
+}
+
+// The phone finished or discarded the lift: a watch holding that session lets it go with its
+// waiting presses, and an over for another session changes nothing.
+(:test)
+function anOverDropsTheLiftItNamesAndLeavesAnotherUnchanged(logger as Logger) as Boolean {
+    var lift = liftWith(rowThenBench());
+    var outbox = new Outbox();
+    outbox.add(lift.forward(100, 0) as Array);
+    Test.assert(!lift.takeOver({ "k" => "over", "v" => 1, "id" => "lift-9", "at" => 200 }));
+    Test.assert(lift.hasPlan());
+    Test.assertEqual(lift.id, "lift-1");
+    Test.assert(lift.takeOver({ "k" => "over", "v" => 1, "id" => "lift-1", "at" => 200 }));
+    outbox.ack("lift-1", 2147483647);
+    Test.assert(lift.id == null);
+    Test.assert(!lift.hasPlan());
+    Test.assert(!lift.live());
+    Test.assertEqual(outbox.size(), 0);
+    Test.assert(!lift.takeOver({ "k" => "over", "v" => 1, "id" => "lift-1", "at" => 201 }));
+    return true;
+}
+
+(:test)
+function aDroppedLiftTheOutboxStillHoldsResumesAboveItsHighestNumber(logger as Logger) as Boolean {
+    var lift = liftWith(rowThenBench());
+    var outbox = new Outbox();
+    for (var i = 0; i < 4; i++) { outbox.add(lift.forward(100 + i, 0) as Array); }
+    outbox.add(lift.stop(200) as Array);
+    Test.assertEqual(outbox.highest("lift-1"), 5);
+    lift.drop();
+    Test.assertEqual(outbox.size(), 5);
+    // The phone resumes the lift with its own count at 4.
+    Test.assert(lift.takePlan(planMessage("lift-1", 2, 0, 1, 4, 1, rowThenBench())));
+    lift.reach(outbox.highest("lift-1"));
+    var next = lift.forward(300, 0) as Array;
+    Test.assertEqual(next[Lift.EV_SEQ], 6);
+    Test.assertEqual(outbox.highest("other"), 0);
+    return true;
+}
+
+(:test)
+function aStartListSkipsEntriesItCannotRead(logger as Logger) as Boolean {
+    var starts = new Starts();
+    starts.take({ "k" => "starts", "v" => 1, "entries" => [["blank", "", "Blank"], 5,
+        ["activity", "a-1", "Legs", null]] });
+    Test.assertEqual(starts.entries.size(), 1);
+    Test.assertEqual((starts.entries[0] as Array)[Starts.START_DETAIL], "");
+    return true;
+}
+
+// Every line of the rest screen keeps its own band, on each font it may draw with. The fonts are
+// the product's own, so the simulator run for each product checks that product's heights.
+(:test)
+function restLinesNeverOverlapOnAnyFontTheProductHas(logger as Logger) as Boolean {
+    var settings = System.getDeviceSettings();
+    var size = settings.screenWidth < settings.screenHeight ? settings.screenWidth : settings.screenHeight;
+    var names = [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY];
+    var targets = [Graphics.FONT_MEDIUM, Graphics.FONT_SMALL, Graphics.FONT_TINY];
+    var last = Graphics.FONT_XTINY;
+    var heights = [Graphics.getFontHeight(names[0]), Graphics.getFontHeight(targets[0]),
+        Graphics.getFontHeight(last), Graphics.getFontHeight(last), Graphics.getFontHeight(last),
+        Graphics.getFontHeight(last)];
+    var centres = Face.restStack(size, Graphics.getFontHeight(Graphics.FONT_NUMBER_MEDIUM), heights);
+    Test.assert(centres.size() >= 2);
+    for (var n = 0; n < names.size(); n++) {
+        for (var t = 0; t < targets.size(); t++) {
+            var drawn = [names[n], targets[t], last, last, last, last];
+            var above = 0;
+            for (var i = 0; i < centres.size(); i++) {
+                var h = Graphics.getFontHeight(drawn[i]);
+                var top = (centres[i] as Number) - h / 2;
+                Test.assert(top > above);
+                above = top + h;
+                Test.assert(above <= size);
+            }
+        }
+    }
+    return true;
+}
+
+(:test)
+function emptyLastTimeReadsAsAbsent(logger as Logger) as Boolean {
+    Test.assert(!Lift.hasLast([0, 0, "Row", "", "8 × 31 kg", 30, 1, 2, "", []]));
+    Test.assert(!Lift.hasLast([0, 0, "Row", null, "8 × 31 kg", 30, 1, 2, null]));
+    Test.assert(Lift.hasLast([0, 0, "Row", "", "8 × 31 kg", 30, 1, 2, "8 × 30 kg", []]));
+    return true;
+}
+
+(:test)
+function aHelloNamesThePlanTheFieldHolds(logger as Logger) as Boolean {
+    var kept = liftWith(rowThenBench());
+    var restored = new Lift();
+    restored.restore(kept.keep());
+    var hello = restored.hello("1.1.0");
+    Test.assertEqual(hello["k"], "hello");
+    Test.assertEqual(hello["v"], 1);
+    Test.assertEqual(hello["app"], "1.1.0");
+    Test.assertEqual(hello["id"], "lift-1");
+    Test.assertEqual(hello["rev"], 1);
+    return true;
+}
+
+(:test)
+function aHelloWithNoPlanNamesNone(logger as Logger) as Boolean {
+    var hello = new Lift().hello("1.1.0");
+    Test.assertEqual(hello["k"], "hello");
+    Test.assertEqual(hello["app"], "1.1.0");
+    Test.assert(!hello.hasKey("id"));
+    Test.assert(!hello.hasKey("rev"));
+    return true;
+}
+
+(:test)
+function takingTheLastPartOfAPlanYieldsAHelloNamingIt(logger as Logger) as Boolean {
+    var sets = rowThenBench();
+    var lift = new Lift();
+    Test.assert(!lift.takePlan(planMessage("lift-1", 2, 0, 2, 0, 1, sets.slice(0, 2))));
+    Test.assert(!lift.hello("1.1.0").hasKey("id"));
+    Test.assert(lift.takePlan(planMessage("lift-1", 2, 1, 2, 0, 1, sets.slice(2, null))));
+    var hello = lift.hello("1.1.0");
+    Test.assertEqual(hello["id"], "lift-1");
+    Test.assertEqual(hello["rev"], 2);
+    return true;
+}
+
+(:test)
+function everyPlanTheEngineSendsIsTaken(logger as Logger) as Boolean {
+    var lift = new Lift();
+    Test.assert(lift.takePlan(wire(Rez.JsonData.WirePlanBodyweight)));
+    Test.assertEqual(lift.sets.size(), 1);
+    Test.assert(!Lift.hasLast(lift.sets[0] as Array));
+    Test.assert(lift.takePlan(wire(Rez.JsonData.WirePlanWeights)) == false);
+    var heavier = wire(Rez.JsonData.WirePlanWeights);
+    heavier["id"] = "lift-2";
+    Test.assert(lift.takePlan(heavier));
+    Test.assert(lift.weightChoices(0) != null);
+    return true;
+}
+
+(:test)
+function aPlanSentInTwoPartsIsUsedOnceBothAreIn(logger as Logger) as Boolean {
+    var lift = new Lift();
+    Test.assert(!lift.takePlan(wire(Rez.JsonData.WirePlanPart1)));
+    Test.assert(!lift.hasPlan());
+    Test.assert(lift.takePlan(wire(Rez.JsonData.WirePlanPart0)));
+    Test.assert(lift.hasPlan());
+    return true;
+}
+
+(:test)
+function everyPlaceTheEngineSendsMovesTheWatch(logger as Logger) as Boolean {
+    var places = [Rez.JsonData.WirePlaceWork, Rez.JsonData.WirePlaceRest, Rez.JsonData.WirePlaceEnd];
+    for (var i = 0; i < places.size(); i++) {
+        var lift = new Lift();
+        Test.assert(!lift.takePlan(wire(Rez.JsonData.WirePlanPart1)));
+        Test.assert(lift.takePlan(wire(Rez.JsonData.WirePlanPart0)));
+        Test.assert(lift.takePlace(wire(places[i])));
+    }
+    return true;
+}
+
+(:test)
+function theWorkingScreenCountsTheLiftAndListsThreeSetsAhead(logger as Logger) as Boolean {
+    var lift = fourthOfTwelve();
+    var rows = new Face().setRows(lift) as Array;
+    Test.assert(new Face().setLine(lift).find("3/12") != null);
+    Test.assert(hasRow(rows, "Lift 4", " 9 × 20 kg"));
+    Test.assert(hasRow(rows, "Lift 5", " 10 × 20 kg"));
+    Test.assert(hasRow(rows, "Lift 6", " 11 × 20 kg"));
+    Test.assert(!hasRow(rows, "Lift 7", " 12 × 20 kg"));
+    Test.assertEqual(rows.size(), 3);
+    return true;
+}
+
+(:test)
+function theWorkingScreenShowsFewerAheadAtTheEndOfThePlan(logger as Logger) as Boolean {
+    var lift = liftWith(twelveSets());
+    for (var press = 0; press < 22; press++) { lift.forward(100 + press, 0); }
+    Test.assertEqual(lift.index, 11);
+    Test.assert(new Face().setLine(lift).find("11/12") != null);
+    Test.assertEqual(new Face().setRows(lift).size(), 0);
+    return true;
+}
+
+// The working screen keeps two sets ahead on each product's own fonts when the set in hand has a
+// last time, which is the case that dropped them: the count and the last time took the rows first.
+// The rows checked are the ones `stack` keeps for the face, so the simulator run for each product
+// checks that product's heights.
+(:test)
+function theWorkingScreenKeepsTwoSetsAheadWhenTheSetHasALastTime(logger as Logger) as Boolean {
+    var settings = System.getDeviceSettings();
+    var size = settings.screenWidth < settings.screenHeight ? settings.screenWidth : settings.screenHeight;
+    var lift = liftWith(twelveSetsWithLast("8 × 19 kg"));
+    for (var press = 0; press < 6; press++) { lift.forward(100 + press, 0); }
+    Test.assertEqual(lift.index, 3);
+    Test.assert(!lift.resting);
+    var rows = new Face().setRows(lift) as Array;
+    var heights = [];
+    for (var r = 0; r < rows.size(); r++) {
+        heights.add(Graphics.getFontHeight(((rows[r] as Array)[3] as Array)[0]));
+    }
+    var centres = Face.setStack(size, Graphics.getFontHeight(Graphics.FONT_TINY), heights);
+    var shown = [];
+    for (var k = 0; k < centres.size(); k++) { shown.add(rows[k]); }
+    Test.assert(hasRow(shown, "Lift 4", " 9 × 20 kg"));
+    Test.assert(hasRow(shown, "Lift 5", " 10 × 20 kg"));
+    return true;
+}
+
+(:test)
+function theRestScreenCountsTheLiftToo(logger as Logger) as Boolean {
+    var lift = fourthOfTwelve();
+    lift.forward(200, 0);
+    Test.assert(lift.resting);
+    var rows = new Face().restRows(lift, 210) as Array;
+    var label = rows[0] as Array;
+    Test.assert((label[0] as String).find("4/12") != null);
+    return true;
+}
+
+// The working screen's rows stack under the set-of line, none over another and none past the foot
+// of the face, on each font the set in hand may be drawn with.
+(:test)
+function workingLinesNeverOverlapOnAnyFontTheProductHas(logger as Logger) as Boolean {
+    var settings = System.getDeviceSettings();
+    var size = settings.screenWidth < settings.screenHeight ? settings.screenWidth : settings.screenHeight;
+    var line = Graphics.getFontHeight(Graphics.FONT_TINY);
+    var small = Graphics.getFontHeight(Graphics.FONT_XTINY);
+    var centres = Face.setStack(size, line, [small, small, small, small, small]);
+    Test.assert(centres.size() >= 1);
+    var above = (size * 0.61).toNumber() + line / 2;
+    for (var i = 0; i < centres.size(); i++) {
+        var top = (centres[i] as Number) - small / 2;
+        Test.assert(top > above);
+        above = top + small;
+        Test.assert(above <= size * 92 / 100);
+    }
+    return true;
+}
+
+(:test)
+function aPlaceAddressedToAnotherScreenPutsTheWatchBackAfterAnUndo(logger as Logger) as Boolean {
+    var lift = liftWith(twelveSets());
+    lift.forward(100, 0);
+    Test.assertEqual(1, lift.index);
+    Test.assert(lift.resting);
+
+    Test.assert(lift.takePlace({ "k" => "place", "v" => 1, "to" => "list", "id" => "lift-1", "rev" => 1,
+        "q" => 1, "p" => 1, "e" => 0, "s" => 0, "rest" => 0, "r" => 0, "left" => 0 }));
+    Test.assertEqual(0, lift.index);
+    Test.assert(!lift.resting);
+    Test.assertEqual(0, lift.doneCount());
+
+    lift.forward(110, 0);
+    lift.forward(120, 0);
+    Test.assertEqual(1, lift.doneCount());
+    Test.assertEqual(1, lift.index);
+    Test.assert(!lift.resting);
+    return true;
+}
+
+(:test)
+function aLiftLeftStoppedByTheTimerResetHoldsNoLiftAtTheNextStart(logger as Logger) as Boolean {
+    var lift = liftWith(twelveSets());
+    lift.forward(100, 0);
+    var made = lift.made;
+    lift.settle();
+    Test.assertEqual(made, lift.made);
+    Test.assert(!lift.live());
+    var next = new Lift();
+    next.restore(lift.keep());
+    Test.assert(next.id == null);
+    Test.assert(!next.live());
     return true;
 }

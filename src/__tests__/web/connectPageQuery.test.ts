@@ -10,6 +10,7 @@
  * sent; a reply that never comes is `timeout` and any other refusal `failed`.
  */
 
+import { NOT_CONNECTED } from '../../../web/connect/connection';
 import { CancelledError, isCancelled, replyTimeout } from '../../../web/connect/link';
 import {
   QueryClient,
@@ -463,6 +464,63 @@ describe('the connection', () => {
     listed = ['strength.screen'];
     client.connected();
     expect(sent).toEqual(['strength.screen']);
+  });
+
+  it('says a read the copy does not hold needs the phone while the phone is away, then asks it', async () => {
+    let listed: string[] | null = null;
+    let away = true;
+    const sent: string[] = [];
+    const transport: Transport = {
+      methods: () => listed,
+      away: () => away,
+      ask: (method) => {
+        sent.push(method);
+        return Promise.resolve('live');
+      },
+    };
+    const kept = {
+      read: async (method: string) =>
+        method === 'feed.summary' ? { data: 'held', readAt: 1 } : undefined,
+      write: async () => undefined,
+      owe: async () => undefined,
+    };
+    const client = new QueryClient(transport, kept);
+    const held = watch(client, 'feed.summary', {});
+    const missing = watch(client, 'strength.screen', {});
+    await flush();
+
+    expect(held.observation.getSnapshot()).toMatchObject({ data: 'held', error: null });
+    const needs = missing.observation.getSnapshot();
+    expect(needs.loading).toBe(false);
+    expect(needs.error).toBeInstanceOf(ReadError);
+    expect(needs.error?.message).toBe(NOT_CONNECTED);
+    expect(sent).toHaveLength(0);
+
+    away = false;
+    listed = ['feed.summary', 'strength.screen'];
+    client.connected();
+    await flush();
+    expect(missing.observation.getSnapshot()).toMatchObject({ data: 'live', error: null });
+  });
+
+  it('says a read with nothing held needs the phone once the phone goes away', async () => {
+    let listed: string[] | null = ['strength.screen'];
+    let away = false;
+    const transport: Transport = {
+      methods: () => listed,
+      away: () => away,
+      ask: () => new Promise(() => undefined),
+    };
+    const client = new QueryClient(transport);
+    const { observation } = watch(client, 'strength.screen', {});
+    expect(observation.getSnapshot().loading).toBe(true);
+
+    client.disconnected();
+    listed = null;
+    away = true;
+    client.away();
+    expect(observation.getSnapshot().error?.message).toBe(NOT_CONNECTED);
+    expect(observation.getSnapshot().loading).toBe(false);
   });
 
   it('passes the slot to the transport, which withdraws an older ask in it', async () => {

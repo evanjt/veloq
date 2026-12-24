@@ -44,46 +44,98 @@ pub fn classify_time(baseline: f64, current: f64, deadband: f64) -> Option<i8> {
     time_improvement(baseline, current).map(|pct| classify_change(pct, deadband))
 }
 
-/// A three-way trend over one series of times, oldest to newest. Sections and
-/// routes both stand on it, so neither reads a thinner history than the other.
+/// How far back a section or route comparison reaches, in days before the
+/// effort being judged. Efforts are chosen by count, the last three against the
+/// three before, and an effort older than this is left out of the count rather
+/// than compared. Two years and a month, so a place visited once a year still
+/// compares this December with last December and the one before.
+pub const TREND_REACH_DAYS: i64 = 760;
+
+const TREND_REACH_SECS: i64 = TREND_REACH_DAYS * 86_400;
+
+/// One effort of a series: when it was made, in epoch seconds, and its time.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DatedTime {
+    pub date: i64,
+    pub time: f64,
+}
+
+/// The efforts of `efforts` that are within reach of an effort made at `at`:
+/// no more than [`TREND_REACH_DAYS`] older. Order is kept.
+pub fn within_reach(efforts: &[DatedTime], at: i64) -> Vec<DatedTime> {
+    efforts
+        .iter()
+        .copied()
+        .filter(|effort| at.saturating_sub(effort.date) <= TREND_REACH_SECS)
+        .collect()
+}
+
+/// The earliest date among `efforts`, the oldest month a comparison reached.
+fn oldest(efforts: &[DatedTime]) -> Option<i64> {
+    efforts.iter().map(|effort| effort.date).min()
+}
+
+/// The two medians a series' trend compares, and how far back they reached.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WindowMedians {
+    /// The median of the three efforts before the last three.
+    pub previous: f64,
+    /// The median of the last three efforts.
+    pub recent: f64,
+    /// The date of the oldest of the six efforts compared, in epoch seconds.
+    pub since: i64,
+}
+
+/// A three-way trend over one series of dated times, oldest to newest.
+/// Sections and routes both stand on it, so neither reads a thinner history
+/// than the other.
 ///
 /// The median of the last three efforts against the median of the three
-/// before. Under six traversals there are not two windows to compare and the
-/// verdict is stable: it used to fall back to the first effort against the
-/// last, which is one day against one day, so a headwind on the first ride
-/// read as a season of progress while the card said "Recent median".
-pub fn median_window_trend(times: &[f64], deadband: f64) -> i8 {
-    median_window_medians(times)
-        .and_then(|(previous, recent)| classify_time(previous, recent, deadband))
+/// before, counting only efforts within reach of the newest. With fewer than
+/// six there are not two windows to compare and the verdict is stable: it used
+/// to fall back to the first effort against the last, which is one day against
+/// one day, so a headwind on the first ride read as a season of progress while
+/// the card said "Recent median".
+pub fn median_window_trend(efforts: &[DatedTime], deadband: f64) -> i8 {
+    median_window_medians(efforts)
+        .and_then(|medians| classify_time(medians.previous, medians.recent, deadband))
         .unwrap_or(0)
 }
 
-/// The two medians [`median_window_trend`] compares, previous then recent:
-/// the three efforts before the last three, and the last three. `None` under
-/// six times, where there are not two windows.
-pub fn median_window_medians(times: &[f64]) -> Option<(f64, f64)> {
-    let n = times.len();
+/// The two medians [`median_window_trend`] compares: the three efforts before
+/// the last three, and the last three, among the efforts within reach of the
+/// newest. `None` with fewer than six of those, where there are not two
+/// windows.
+pub fn median_window_medians(efforts: &[DatedTime]) -> Option<WindowMedians> {
+    let judged = efforts.last()?;
+    let reach = within_reach(efforts, judged.date);
+    let n = reach.len();
     if n < 6 {
         return None;
     }
-    Some((
-        median_of_three(&times[n - 6..n - 3]),
-        median_of_three(&times[n - 3..]),
-    ))
+    let times: Vec<f64> = reach[n - 6..].iter().map(|effort| effort.time).collect();
+    Some(WindowMedians {
+        previous: median_of_three(&times[..3]),
+        recent: median_of_three(&times[3..]),
+        since: oldest(&reach[n - 6..])?,
+    })
 }
 
-/// How far `this` is from the athlete's usual: `this` minus the median of the
-/// three attempts just before it, in the series' unit, so negative when
-/// quicker. `None` unless there are three earlier attempts and the gap is at
-/// least `deadband` of that median and at least one unit either way. Every
-/// "than usual" claim, faster or slower, route or section, reads this.
-pub fn gap_to_usual(earlier: &[f64], this: f64, deadband: f64) -> Option<f64> {
-    let n = earlier.len();
+/// How far `this` is from the athlete's usual: its time minus the median of
+/// the three attempts just before it, in the series' unit, so negative when
+/// quicker. Only attempts within reach of `this` count. `None` unless three of
+/// them are left and the gap is at least `deadband` of that median and at least
+/// one unit either way. Every "than usual" claim, faster or slower, route or
+/// section, reads this.
+pub fn gap_to_usual(earlier: &[DatedTime], this: DatedTime, deadband: f64) -> Option<f64> {
+    let reach = within_reach(earlier, this.date);
+    let n = reach.len();
     if n < 3 {
         return None;
     }
-    let usual = median_of_three(&earlier[n - 3..]);
-    let gap = this - usual;
+    let times: Vec<f64> = reach[n - 3..].iter().map(|effort| effort.time).collect();
+    let usual = median_of_three(&times);
+    let gap = this.time - usual;
     (usual > 0.0 && gap.abs() >= 1.0 && gap.abs() >= usual * deadband).then_some(gap)
 }
 
@@ -261,6 +313,19 @@ mod tests {
     use super::*;
 
     const TWO_PERCENT: f64 = 0.02;
+    const DAY: i64 = 86_400;
+
+    /// One effort a day from the epoch, in order.
+    fn daily(times: &[f64]) -> Vec<DatedTime> {
+        times
+            .iter()
+            .enumerate()
+            .map(|(day, &time)| DatedTime {
+                date: day as i64 * DAY,
+                time,
+            })
+            .collect()
+    }
 
     /// Scenario: the window reads faster, 560 against 600, while the last
     /// attempt, 610, was the slowest of the six; then a quicker and a slower
@@ -270,11 +335,21 @@ mod tests {
     /// median of the three before it, and inside the deadband it is no claim.
     #[test]
     fn an_attempt_is_judged_against_the_three_before_it() {
-        let earlier = [600.0, 600.0, 600.0, 560.0, 560.0];
-        assert_eq!(gap_to_usual(&earlier, 610.0, TWO_PERCENT), Some(50.0));
-        assert_eq!(gap_to_usual(&earlier, 565.0, TWO_PERCENT), None);
-        assert_eq!(gap_to_usual(&earlier, 540.0, TWO_PERCENT), Some(-20.0));
-        assert_eq!(gap_to_usual(&[600.0, 600.0], 500.0, TWO_PERCENT), None);
+        let earlier = daily(&[600.0, 600.0, 600.0, 560.0, 560.0]);
+        let next = |time| DatedTime {
+            date: DAY * 5,
+            time,
+        };
+        assert_eq!(gap_to_usual(&earlier, next(610.0), TWO_PERCENT), Some(50.0));
+        assert_eq!(gap_to_usual(&earlier, next(565.0), TWO_PERCENT), None);
+        assert_eq!(
+            gap_to_usual(&earlier, next(540.0), TWO_PERCENT),
+            Some(-20.0)
+        );
+        assert_eq!(
+            gap_to_usual(&daily(&[600.0, 600.0]), next(500.0), TWO_PERCENT),
+            None
+        );
     }
 
     #[test]
@@ -303,21 +378,115 @@ mod tests {
 /// at all until there are two windows of three to compare.
 #[cfg(test)]
 mod median_window_trend_tests {
-    use super::median_window_trend;
+    use super::{DatedTime, median_window_trend};
 
     const TWO_PERCENT: f64 = 0.02;
+
+    fn daily(times: &[f64]) -> Vec<DatedTime> {
+        times
+            .iter()
+            .enumerate()
+            .map(|(day, &time)| DatedTime {
+                date: day as i64 * 86_400,
+                time,
+            })
+            .collect()
+    }
 
     #[test]
     fn six_traversals_compare_the_two_medians() {
         // Medians 400 then 380, five per cent faster.
-        let times = [405.0, 400.0, 395.0, 385.0, 380.0, 375.0];
+        let times = daily(&[405.0, 400.0, 395.0, 385.0, 380.0, 375.0]);
         assert_eq!(median_window_trend(&times, TWO_PERCENT), 1);
     }
 
     #[test]
     fn a_rising_median_is_a_decline() {
-        let times = [375.0, 380.0, 385.0, 395.0, 400.0, 405.0];
+        let times = daily(&[375.0, 380.0, 385.0, 395.0, 400.0, 405.0]);
         assert_eq!(median_window_trend(&times, TWO_PERCENT), -1);
+    }
+}
+
+/// Scenario: a place the athlete visits once a year, and one they rode a lot
+/// five years ago and once today.
+///
+/// Expected behaviour: efforts are chosen by count, but none older than the
+/// reach before the effort judged, so last December still compares with this
+/// one, and five-year-old efforts give no trend and no usual at all.
+#[cfg(test)]
+mod reach_tests {
+    use super::*;
+
+    const TWO_PERCENT: f64 = 0.02;
+    const DAY: i64 = 86_400;
+    /// 2026-12-15, the day judged.
+    const TODAY: i64 = 1_797_292_800;
+
+    fn on(days_ago: i64, time: f64) -> DatedTime {
+        DatedTime {
+            date: TODAY - days_ago * DAY,
+            time,
+        }
+    }
+
+    #[test]
+    fn last_december_against_this_december_reads_faster() {
+        let efforts = [
+            on(369, 600.0),
+            on(367, 600.0),
+            on(365, 600.0),
+            on(4, 500.0),
+            on(2, 500.0),
+            on(0, 500.0),
+        ];
+        assert_eq!(median_window_trend(&efforts, TWO_PERCENT), 1);
+        let medians = median_window_medians(&efforts).unwrap();
+        assert_eq!((medians.previous, medians.recent), (600.0, 500.0));
+        assert_eq!(medians.since, TODAY - 369 * DAY);
+    }
+
+    #[test]
+    fn three_efforts_five_years_ago_give_no_trend_against_three_now() {
+        let efforts = [
+            on(5 * 365 + 4, 600.0),
+            on(5 * 365 + 2, 600.0),
+            on(5 * 365, 600.0),
+            on(4, 500.0),
+            on(2, 500.0),
+            on(0, 500.0),
+        ];
+        assert_eq!(median_window_medians(&efforts), None);
+        assert_eq!(median_window_trend(&efforts, TWO_PERCENT), 0);
+    }
+
+    #[test]
+    fn five_efforts_five_years_ago_give_no_usual_for_one_today() {
+        let earlier: Vec<DatedTime> = (0..5).map(|n| on(5 * 365 + n, 600.0)).collect();
+        assert_eq!(gap_to_usual(&earlier, on(0, 500.0), TWO_PERCENT), None);
+    }
+
+    #[test]
+    fn the_reach_ends_on_its_last_day() {
+        let reach = TREND_REACH_DAYS;
+        let efforts = [on(reach + 1, 600.0), on(reach, 600.0), on(reach - 1, 600.0)];
+        assert_eq!(
+            within_reach(&efforts, TODAY),
+            vec![on(reach, 600.0), on(reach - 1, 600.0)]
+        );
+        // Two of the three before are left, so there is no usual.
+        assert_eq!(gap_to_usual(&efforts, on(0, 500.0), TWO_PERCENT), None);
+        let usual = [on(reach, 600.0), on(reach - 1, 600.0), on(reach - 2, 600.0)];
+        assert_eq!(
+            gap_to_usual(&usual, on(0, 500.0), TWO_PERCENT),
+            Some(-100.0)
+        );
+    }
+
+    #[test]
+    fn an_empty_series_has_no_verdict() {
+        assert_eq!(median_window_medians(&[]), None);
+        assert_eq!(median_window_trend(&[], TWO_PERCENT), 0);
+        assert_eq!(gap_to_usual(&[], on(0, 500.0), TWO_PERCENT), None);
     }
 }
 

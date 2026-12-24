@@ -32,7 +32,7 @@ import { getEngine } from './engine';
 interface SyncHealth {
   /** Whether any connected source is running. */
   running: boolean;
-  /** The connected sources whose last run failed, each with its reason. Empty while the library is healthy. */
+  /** The connected sources whose last run failed, each with its reason and its own last success. Empty while the library is healthy. */
   failed: readonly FfiSourceFailure[];
   /**
    * When the earliest paused source resumes on its own, as epoch milliseconds,
@@ -71,7 +71,12 @@ function sameState(a: FfiLibraryState | null, b: FfiLibraryState | null): boolea
     a.lastSuccessAt === b.lastSuccessAt &&
     a.settled === b.settled &&
     a.failed.length === b.failed.length &&
-    a.failed.every((f, i) => f.kind === b.failed[i]?.kind && f.reason === b.failed[i]?.reason) &&
+    a.failed.every(
+      (f, i) =>
+        f.kind === b.failed[i]?.kind &&
+        f.reason === b.failed[i]?.reason &&
+        f.lastSuccessAt === b.failed[i]?.lastSuccessAt
+    ) &&
     a.capabilities.length === b.capabilities.length &&
     a.capabilities.every(
       (c, i) =>

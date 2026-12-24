@@ -1,12 +1,12 @@
 import React from 'react';
-import { I18nManager, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { I18nManager, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
 import { useWindowInsets } from '@/shared/app/TopSafeAreaContext';
 import { jobsBarSlot, useNoticeAnchor } from '@/shared/app/noticeAnchor';
-import { IconButton } from '@/shared/ui';
+import { FitText, IconButton, PressTarget } from '@/shared/ui';
 import { useReduceMotion } from '@/shared/ui/reduceMotion';
 import { elevatedGround } from '@/shared/ui/elevatedGround';
 import { FullWindowModal } from '@/shared/ui/FullWindowModal';
@@ -56,9 +56,10 @@ export function BackgroundJobsBar({
 
   return (
     <FullWindowModal transparent visible animationType="none" onRequestClose={bar.close}>
-      <Pressable
+      <PressTarget
         style={StyleSheet.absoluteFill}
         onPress={bar.close}
+        accessibilityRole="button"
         accessibilityLabel={t('common.close')}
         testID={`${testIDPrefix}-bar-outside`}
       />
@@ -71,20 +72,15 @@ export function BackgroundJobsBar({
             testID={`${testIDPrefix}-bar`}
           >
             <View style={styles.clip}>
-              <Pressable
+              <PressTarget
                 accessibilityRole="button"
                 accessibilityLabel={line}
                 onPress={onOpen}
                 style={styles.line}
                 testID={`${testIDPrefix}-bar-line`}
               >
-                <Animated.Text
-                  numberOfLines={1}
-                  style={[styles.text, { color: palette.textPrimary }]}
-                >
-                  {line}
-                </Animated.Text>
-              </Pressable>
+                <FitText style={[styles.text, { color: palette.textPrimary }]}>{line}</FitText>
+              </PressTarget>
               <IconButton
                 accessibilityLabel={t('common.close')}
                 onPress={bar.close}

@@ -5,9 +5,8 @@
 //! Expected behaviour: each read issues the same number of statements against a
 //! library three times the size, or, for the read that returns the whole
 //! catalogue, a count that grows no faster than the catalogue it returns. The
-//! count reads no clock, so it holds on every machine. The virtual machine
-//! steps each read takes are held to a ceiling in the same way. Neither sees a
-//! Rust loop over an in-memory catalogue, which a bench would measure.
+//! count reads no clock, so it holds on every machine. It does not see a Rust
+//! loop over an in-memory catalogue, which a bench would measure.
 
 use crate::poison::Recover;
 use std::hint::black_box;
@@ -170,16 +169,15 @@ fn consume<T>(value: T) {
 }
 
 #[test]
-fn the_count_of_rides_intervals_does_not_hold_is_the_length_of_the_list() {
+fn the_count_of_rides_no_source_returns_is_the_length_of_the_list() {
     let engine = seeded(SMALL);
-    let listed = crate::persistence::origin::rides_intervals_does_not_hold(&engine.db)
+    let listed = crate::persistence::origin::rides_no_source_returns(&engine.db)
         .unwrap()
         .len();
-    let counted =
-        crate::persistence::origin::count_rides_intervals_does_not_hold(&engine.db).unwrap();
+    let counted = crate::persistence::origin::count_rides_no_source_returns(&engine.db).unwrap();
     assert_eq!(counted as usize, listed);
     let screen = crate::persistence::screens::backup_screen_data(&engine.db).unwrap();
-    assert_eq!(screen.rides_not_on_intervals as usize, listed);
+    assert_eq!(screen.rides_no_source_returns as usize, listed);
 }
 
 #[test]

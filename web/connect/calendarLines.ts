@@ -80,13 +80,18 @@ export function editLine(line: WeekLine, changes: Partial<LineDraft>): LineEdit 
 export const placeLine = (line: WeekLine, day: string | null): LineEdit => editLine(line, { day });
 
 /**
- * Moves a dated line by `days`, and with `withLater` the dated lines after it. Its undo moves the
- * line back by as many days, which the engine does for the same lines.
+ * Moves a dated line by `days`, and with `withLater` the dated lines after it. Its undo writes
+ * back each line the engine answered in `before`, and names no other: a second move would also
+ * carry a line that was never moved.
  */
 export function moveLine(line: WeekLine, days: number, withLater: boolean): LineEdit {
   return {
     writes: [{ method: 'calendar.weekMove', params: { id: line.id, days, withLater } }],
-    undo: () => [{ method: 'calendar.weekMove', params: { id: line.id, days: -days, withLater } }],
+    undo: (answers) =>
+      (changeOf(answers)?.before ?? []).map((before) => ({
+        method: 'calendar.weekEdit' as const,
+        params: { id: before.id, draft: draftOf(before) },
+      })),
   };
 }
 

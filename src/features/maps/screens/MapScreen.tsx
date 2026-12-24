@@ -479,6 +479,9 @@ function MapScreenContent({
   // The filter list scrolls on the native gesture, and the body drag runs beside it.
   const filtersNative = Gesture.Native();
   const filtersDrag = Gesture.Simultaneous(sheetDrag('map-filter-drag', bodyClaims), filtersNative);
+  // The credit and foot lines move the sheet on any drag: they hold no list to scroll.
+  const creditDrag = sheetDrag('map-sheet-credit-drag');
+  const detailDrag = sheetDrag('map-sheet-detail-drag');
 
   // A failed map read is named over the map and its sheet rather than taking
   // the tab away, so the period and filters stay to retry from.
@@ -557,8 +560,8 @@ function MapScreenContent({
       {emptyReason && !isMapReadError ? (
         <MapEmptyState
           reason={emptyReason}
-          allTime={period === DEFAULT_MAP_PERIOD}
-          onShowAllTime={() => setPeriod(DEFAULT_MAP_PERIOD)}
+          allTime={period === DEFAULT_MAP_PERIOD && !customDates}
+          onShowAllTime={() => choosePeriod(DEFAULT_MAP_PERIOD)}
           onExpandRange={historyRangeOffered ? openHistoryRange : undefined}
           onClearFilters={clearFilters}
         />
@@ -599,12 +602,14 @@ function MapScreenContent({
 
           {/* The credit under the handle, in the sheet's own colours, so it moves with the sheet's
             frame on every drag. Its measured height is part of the stops. */}
-          <View
-            testID="map-sheet-credit"
-            onLayout={(event) => setCreditHeight(event.nativeEvent.layout.height)}
-          >
-            <MapSheetCreditLine sheetKey={MAP_TAB_CREDIT_KEY} />
-          </View>
+          <GestureDetector gesture={creditDrag}>
+            <View
+              testID="map-sheet-credit"
+              onLayout={(event) => setCreditHeight(event.nativeEvent.layout.height)}
+            >
+              <MapSheetCreditLine sheetKey={MAP_TAB_CREDIT_KEY} />
+            </View>
+          </GestureDetector>
 
           <GestureDetector gesture={filtersDrag}>
             <Animated.ScrollView
@@ -743,36 +748,39 @@ function MapScreenContent({
             in the sheet at either stop with the rows rising above it */}
           <View
             testID="map-sheet-detail"
-            style={styles.sheetDetail}
             onLayout={(event) => setDetailHeight(event.nativeEvent.layout.height)}
           >
-            {/* press-area: the status line, a caption that opens its detail beneath it */}
-            <PressTarget
-              testID="map-status-line"
-              accessibilityRole="button"
-              accessibilityLabel={mapStatus.sentence}
-              accessibilityState={{ expanded: statusOpen }}
-              disabled={mapStatus.detail.length === 0}
-              hitSlop={SHEET_FOOT_SLOP}
-              onPress={() => setStatusOpen((open) => !open)}
-              style={styles.statusLine}
-            >
-              <Txt role="caption" tone="secondary">
-                {mapStatus.line}
-              </Txt>
-              {statusOpen && mapStatus.detail.length > 0 ? (
-                <Txt testID="map-status-detail" role="caption" tone="secondary">
-                  {mapStatus.detail.join(' · ')}
-                </Txt>
-              ) : null}
-            </PressTarget>
-            {historyRangeOffered ? (
-              <TextLink
-                label={t('mapScreen.expandRange', 'Expand range')}
-                size="caption"
-                onPress={() => openHistoryRange()}
-              />
-            ) : null}
+            <GestureDetector gesture={detailDrag}>
+              <View style={styles.sheetDetail}>
+                {/* press-area: the status line, a caption that opens its detail beneath it */}
+                <PressTarget
+                  testID="map-status-line"
+                  accessibilityRole="button"
+                  accessibilityLabel={mapStatus.sentence}
+                  accessibilityState={{ expanded: statusOpen }}
+                  disabled={mapStatus.detail.length === 0}
+                  hitSlop={SHEET_FOOT_SLOP}
+                  onPress={() => setStatusOpen((open) => !open)}
+                  style={styles.statusLine}
+                >
+                  <Txt role="caption" tone="secondary">
+                    {mapStatus.line}
+                  </Txt>
+                  {statusOpen && mapStatus.detail.length > 0 ? (
+                    <Txt testID="map-status-detail" role="caption" tone="secondary">
+                      {mapStatus.detail.join(' · ')}
+                    </Txt>
+                  ) : null}
+                </PressTarget>
+                {historyRangeOffered ? (
+                  <TextLink
+                    label={t('mapScreen.expandRange', 'Expand range')}
+                    size="caption"
+                    onPress={() => openHistoryRange()}
+                  />
+                ) : null}
+              </View>
+            </GestureDetector>
           </View>
         </View>
       </Animated.View>

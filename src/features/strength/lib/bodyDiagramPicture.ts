@@ -5,8 +5,6 @@ import { bodyFills, type BodyGender, type BodySide } from './bodyFills';
 import { BODY_BOX } from './bodyScale';
 import { BODY_DRAWINGS } from './bodyPaths.generated';
 
-export { bodyFills };
-
 export type { BodyGender };
 
 /** The region of the drawing's coordinates one diagram shows. */
@@ -21,7 +19,7 @@ interface BodyViewBox {
 const OUTLINE_WIDTH = 2;
 
 /** The view box the library draws one diagram in. */
-export function bodyViewBox(gender: BodyGender, side: BodySide): BodyViewBox {
+function bodyViewBox(gender: BodyGender, side: BodySide): BodyViewBox {
   const [x = 0, y = 0, width = 0, height = 0] = BODY_DRAWINGS[gender][side].viewBox
     .split(' ')
     .map(Number);
@@ -29,7 +27,7 @@ export function bodyViewBox(gender: BodyGender, side: BodySide): BodyViewBox {
 }
 
 /** The body's outline path. */
-export function bodyOutline(gender: BodyGender, side: BodySide): string | null {
+function bodyOutline(gender: BodyGender, side: BodySide): string | null {
   return BODY_DRAWINGS[gender][side].outline;
 }
 
@@ -37,7 +35,7 @@ export function bodyOutline(gender: BodyGender, side: BodySide): string | null {
  * The scale and offset that fit a view box into a layout box, centred, the
  * way an SVG view box fits by default.
  */
-export function fitViewBox(
+function fitViewBox(
   box: BodyViewBox,
   width: number,
   height: number

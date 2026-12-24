@@ -14,6 +14,9 @@ import { useAuthStore } from '@/shared/app/AuthStore';
 import { setSetting } from '@/shared/storage';
 import { openLaunchSession } from '@/__tests__/__shared__/launchSession';
 
+jest.mock('@/features/settings/hooks/useGarminSignInUseful', () => ({
+  useGarminSignInUseful: () => true,
+}));
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysWithValues());
 jest.mock('expo-constants', () => ({
   ...jest.requireActual('expo-constants'),
@@ -87,14 +90,14 @@ it('shows nothing in a first session', async () => {
   expect(screen.queryByTestId('whats-new-update-card')).toBeNull();
 });
 
-it('adds one line when automatic backup is waiting on the recovery key', async () => {
+it('says backups are paused when automatic backup is waiting on the recovery key', async () => {
   mockKeyUnsaved = true;
   await render(<WhatsNewCard />);
-  expect(screen.getByText('whatsNew.tutorial.backupAwaitingKey')).toBeTruthy();
+  expect(screen.getByText('backup.pausedForKey')).toBeTruthy();
 });
 
 it('adds no backup line once the key is saved', async () => {
   mockKeyUnsaved = false;
   await render(<WhatsNewCard />);
-  expect(screen.queryByText('whatsNew.tutorial.backupAwaitingKey')).toBeNull();
+  expect(screen.queryByText('backup.pausedForKey')).toBeNull();
 });

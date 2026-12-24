@@ -270,6 +270,10 @@ export function ImportPane({
               <dd>{job.stored}</dd>
               <dt>{t('connectPage.import.alreadyStored')}</dt>
               <dd>{job.alreadyStored}</dd>
+              <dt>{t('connectPage.import.classNotActivity')}</dt>
+              <dd>{job.notActivity}</dd>
+              <dt>{t('connectPage.import.copies')}</dt>
+              <dd>{job.copies}</dd>
               <dt>{t('connectPage.import.failedCount')}</dt>
               <dd>{job.failed}</dd>
             </dl>

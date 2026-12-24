@@ -5,7 +5,7 @@ sidebar:
   order: 10
 claims:
   - says: App lock asks the phone's own unlock, and Veloq keeps no passcode of its own.
-    proof: src/features/settings/lib/deviceAuthentication.ts#appUnlock
+    proof: src/shared/app/deviceAuthentication.ts#appUnlock
   - says: Turning the lock on or off, or choosing a longer time away, asks for the unlock first, and a refusal changes nothing.
     proof: src/features/settings/components/AppLockSection.tsx#AppLockSection
   - says: The lock is a cover over the screens. The library file is plain SQLite and is not encrypted by the app.
@@ -16,6 +16,10 @@ claims:
     proof: src/shared/app/appLock.ts#isFrontUnlocked
   - says: On Android 12 and older the lock blocks screenshots of Veloq while it is on.
     proof: modules/veloq-app-lock/android/src/main/java/com/veloq/applock/PictureRule.kt#pictureRule
+  - says: With no screen lock set, the library and the recovery key are open to anyone holding the phone.
+    proof: src/features/settings/hooks/useScreenLock.ts#useScreenLock
+  - says: The storage note and the recovery key screen say whether the phone has a screen lock, and say nothing when the lock cannot be read.
+    proof: src/features/settings/components/StorageStatsPanel.tsx#DeviceLockLine
 ---
 
 The app lock asks for your face, fingerprint or the phone's passcode when you open Veloq. It is off until you turn it on, and nothing in Veloq asks you to.
@@ -41,6 +45,18 @@ Someone holding your unlocked phone cannot look through Veloq. The screens are h
 - **Widgets and notifications.** They show what you chose for them.
 - **Linked computers and browsers.** They can still read. They cannot change anything until you unlock Veloq.
 - **Screenshots on Android 12 and older.** While the lock is on, the phone cannot take them of Veloq. Newer Android versions are not affected.
+
+## The phone's lock and the library
+
+Veloq does not encrypt the library file. Your phone's screen lock is what keeps it from anyone who picks the phone up. The note under the storage bar in **{{label settings.storage}}** says which case you are in.
+
+With no screen lock set, anyone holding the phone can open Veloq and read the library. They can also show the recovery key, which asks for nothing. Set a passcode, PIN or pattern to stop that.
+
+The lock does not stop these:
+
+- **A rooted phone**, or software with the same access as Veloq.
+- **Software running as Veloq.** It can read what Veloq can read.
+- **Special equipment**, used on a phone unlocked since its last restart.
 
 ## The iPhone's own lock
 

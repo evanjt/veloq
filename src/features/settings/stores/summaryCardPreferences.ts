@@ -1,12 +1,13 @@
 /**
- * The home summary card's hero metric, sparkline and supporting metrics, as the
- * engine stores them. The engine owns the choice: it decodes it, holds it to
+ * The home summary card's hero metric, sparkline, period and supporting
+ * metrics, as the engine stores them. The engine owns the choice: it decodes it, holds it to
  * what the card can draw, and adopts the shape older builds stored. This store
  * holds what the engine answered so the card and its settings page redraw on a
  * change.
  */
 import { create } from 'zustand';
 import { settings } from 'veloqrs';
+import { nextSpanPeriod, SPAN_PERIODS, type SpanPeriod } from '@/shared/app/period';
 
 // Available metric types
 export type MetricId =
@@ -61,14 +62,20 @@ export interface SummaryCardPreferences {
   enabled: boolean;
   heroMetric: HeroMetricId;
   showSparkline: boolean;
+  /** Off by default: the line of fatigue under the sparkline. */
+  showFatigueLine: boolean;
   supportingMetrics: MetricId[];
+  /** The period the card's plot covers, one of the Fitness page's spans. */
+  period: SpanPeriod;
 }
 
 const DEFAULT_SUMMARY_CARD: SummaryCardPreferences = {
   enabled: true,
   heroMetric: 'fitness',
   showSparkline: true,
+  showFatigueLine: false,
   supportingMetrics: ['ftp', 'weekHours', 'weight'],
+  period: '1m',
 };
 
 // Shown until the engine answers with its own cap.
@@ -130,6 +137,12 @@ export const useDashboardPreferences = create<DashboardPreferencesState>((set) =
   },
 }));
 
+/** Moves the card's period to the next of the Fitness page's spans, and from the last to the first. */
+export function stepSummaryCardPeriod(): void {
+  const { summaryCard, setSummaryCardPreferences } = useDashboardPreferences.getState();
+  setSummaryCardPreferences({ period: nextSpanPeriod(summaryCard.period) });
+}
+
 function persistSummaryCard(summaryCard: SummaryCardPreferences): void {
   try {
     settings.setSummaryCardChoice(summaryCard);
@@ -144,14 +157,22 @@ function fromEngine(choice: {
   enabled: boolean;
   heroMetric: string;
   showSparkline: boolean;
+  showFatigueLine?: boolean;
   supportingMetrics: string[];
+  period?: string;
 }): SummaryCardPreferences {
   return {
     enabled: choice.enabled,
     heroMetric: isHeroMetricId(choice.heroMetric) ? choice.heroMetric : 'fitness',
     showSparkline: choice.showSparkline,
+    showFatigueLine: choice.showFatigueLine === true,
     supportingMetrics: choice.supportingMetrics.filter(isMetricId),
+    period: isSpanPeriod(choice.period) ? choice.period : DEFAULT_SUMMARY_CARD.period,
   };
+}
+
+function isSpanPeriod(value: unknown): value is SpanPeriod {
+  return (SPAN_PERIODS as readonly unknown[]).includes(value);
 }
 
 const METRIC_IDS = new Set<string>(AVAILABLE_METRICS.map((m) => m.id));

@@ -18,13 +18,13 @@ export function discardReviewedRecording(startTime: number | null): boolean {
 
   // Read before reset() empties the store. A manual entry never writes a
   // backup, and a backup is cleared only when it is this ride's own.
-  const { mode, athleteId, startTime: rideStart } = state;
+  const { mode, athleteId, sessionId } = state;
   state.reset();
   void endLocationService();
-  if (mode !== 'manual' && rideStart !== null)
+  if (mode !== 'manual' && sessionId !== null)
     void clearRecordingBackup(athleteId, {
       ...(athleteId ? { athleteId } : {}),
-      startTime: rideStart,
+      sessionId,
     });
   returnTo('/');
   return true;

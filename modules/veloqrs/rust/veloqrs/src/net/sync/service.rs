@@ -181,6 +181,20 @@ impl SyncService {
             .built_under(self.generation.load(Ordering::SeqCst)))
     }
 
+    /// The transport for the held OAuth token, or none when the session holds
+    /// any other credential or none. Built before anything clears the token.
+    pub(super) fn oauth_transport(&self) -> Option<Result<Transport, SyncFailure>> {
+        let creds_guard = self.creds.lock_recover();
+        let creds = creds_guard
+            .as_ref()
+            .filter(|c| c.method == AuthKind::OAuth)?;
+        let base = self.base_url.lock_recover().clone();
+        Some(
+            Transport::new(base, creds.method.auth_method(&creds.secret))
+                .map_err(|e| SyncFailure::new(FfiSyncErrorReason::NotConfigured, e)),
+        )
+    }
+
     /// Whether the feed is offered the account search: the held credential's
     /// source answers one. With no intervals.icu credential there is no source,
     /// and the search is not offered.
@@ -246,6 +260,11 @@ impl SyncService {
             }
             return Err(FfiStartOutcome::Busy);
         }
+        // A rebuild's catalogue copy is bringing the activities across, so a
+        // sync now would fetch them again. Its end resumes the sync.
+        if crate::persistence::library::carry::holds() {
+            return Err(FfiStartOutcome::Held);
+        }
         inner.running = Some(request);
         inner.running_for = athlete_id;
         inner.run_seq += 1;
@@ -253,6 +272,7 @@ impl SyncService {
         let token = inner.run_token;
         inner.install = Some(crate::persistence::engine_install());
         inner.cancel = false;
+        inner.stopped = false;
         inner.state = SyncState::Syncing;
         inner.total = 1;
         inner.in_flight = 1;
@@ -796,6 +816,7 @@ impl SyncService {
     pub(crate) fn request_cancel(&self) {
         let mut inner = self.inner.lock_recover();
         inner.cancel = true;
+        inner.stopped = true;
         // Pause dispatch while a request is in flight; the job's terminal
         // transition then settles back to Idle.
         if inner.running.is_some() {
@@ -851,6 +872,12 @@ impl SyncService {
 
     pub(super) fn is_cancelled(&self) -> bool {
         self.inner.lock_recover().cancel
+    }
+
+    /// Whether the run was stopped on purpose. A park also sets `cancel`, to
+    /// halt the walk, so only this tells a stop from a rejected credential.
+    pub(super) fn is_stopped(&self) -> bool {
+        self.inner.lock_recover().stopped
     }
 
     /// Whether the credential is parked as rejected. A run reads this before

@@ -1,13 +1,15 @@
 #!/bin/sh
 # The suites no landing runs, once a day: the Rust vault tests (the 256-seed and every-version
 # upgrade cases among them), the Jest vault project, and the app and dom projects in full in the
-# second CI timezone, a smoke of the release build on an emulator, and the check of what Delete
-# library leaves on it. The daily run calls this script after its own lanes. It runs niced below
-# the landing gate and takes no landing's lock.
+# second CI timezone, a smoke of the release build on an emulator, the check of what Delete
+# library leaves on it, and the restore of a sealed backup with its activities. The daily run
+# calls this script after its own lanes. It runs niced below the landing gate and takes no
+# landing's lock.
 #
 # Usage: scripts/nightly-suites.sh
 # VELOQ_LAND_SUMMARY: a file the failed lanes' blocks and every lane's time are written to. It is
 #   emptied when every lane passed, and it is left alone when unset.
+# VELOQ_NIGHTLY_LOGS: a directory every lane's full log and status are copied to.
 # VELOQ_STEP_TIMEOUT: seconds one lane may run, 7200 by default.
 # VELOQ_NIGHTLY_ZONE: the timezone of the full Jest lane, the second of ZONES in
 #   scripts/ci-required.mjs by default.
@@ -44,10 +46,16 @@ lane() {
   echo "$(($(date +%s) - started))" >"$logs/$name.seconds"
 }
 
-lane rust-vault 'cd modules/veloqrs/rust && cargo test -p veloqrs --features synthetic,vault'
-lane jest-vault 'VELOQ_VAULT=1 npx jest --config config/jest.config.js --selectProjects app tooling vault'
+# nextest runs each test in its own process, so one failing binary or a leaked setting cannot stop
+# the later binaries, which hold the upgrade cases. The two measurements assert nothing. The
+# allocator test installs a global allocator and needs the vault feature, so it runs on its own.
+lane rust-vault 'cd modules/veloqrs/rust && code=0
+cargo nextest run -p veloqrs --features synthetic --profile vault --run-ignored ignored-only --no-fail-fast -E "not (test(=sport_rungs_on_a_real_library) | test(=detail_sections_measure))" || code=1
+cargo test -p veloqrs --features synthetic,vault --test original_keep_memory || code=1
+exit $code'
+lane jest-vault 'VELOQ_VAULT=1 node scripts/rerun-flaky-jest.mjs -- --config config/jest.config.js --selectProjects app tooling vault'
 if [ -n "$zone" ]; then
-  lane jest-zone "TZ=$zone npx jest --config config/jest.config.js --selectProjects app dom"
+  lane jest-zone "TZ=$zone node scripts/rerun-flaky-jest.mjs -- --config config/jest.config.js --selectProjects app dom"
 else
   echo "nightly-suites: no second timezone could be read from scripts/ci-required.mjs" >"$logs/jest-zone.log"
   echo 1 >"$logs/jest-zone.status"
@@ -64,8 +72,11 @@ lane egress 'scripts/nightly-egress.sh'
 # scripts/wipe-leftover-allowlist.json. It runs after the smoke, on the same image.
 lane wipe-leftovers 'scripts/nightly-wipe-leftovers.sh'
 
+# A sealed backup restored onto a cleared app with its activities, from a local WebDAV server.
+lane restore-backup 'scripts/nightly-restore-backup.sh'
+
 lanes="rust-vault jest-vault"
-lanes="$lanes jest-zone release-smoke egress wipe-leftovers"
+lanes="$lanes jest-zone release-smoke egress wipe-leftovers restore-backup"
 
 summary=$logs/summary
 : >"$summary"
@@ -87,6 +98,9 @@ done
 printf 'nightly-suites: lane times\n%s' "$times"
 if [ -n "$failed" ]; then
   printf -- '--- nightly: lane times\n%s' "$times" >>"$summary"
+fi
+if [ -n "${VELOQ_NIGHTLY_LOGS:-}" ]; then
+  cp "$logs"/*.log "$logs"/*.status "$VELOQ_NIGHTLY_LOGS"/ 2>/dev/null
 fi
 if [ -n "${VELOQ_LAND_SUMMARY:-}" ]; then
   cp "$summary" "$VELOQ_LAND_SUMMARY" || echo "nightly-suites: could not write $VELOQ_LAND_SUMMARY" >&2

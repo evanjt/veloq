@@ -10,7 +10,7 @@ type GroupingLayerPaint = Record<
 >;
 
 /** How a preview layer draws, shared by the map's line layers and the legend swatches. */
-export function groupingLayerPaint({ layer, casing }: MapPalette): GroupingLayerPaint {
+function groupingLayerPaint({ layer, casing }: MapPalette): GroupingLayerPaint {
   return {
     dropped: { colour: casing, opacity: opacity.disabled, width: 1.5 },
     other: { colour: layer.proposed, opacity: opacity.dim, width: 2 },

@@ -91,7 +91,7 @@ export { ChartShowDataButton, ChartSurface } from './ChartSurface';
 export type { ChartReadingSource } from './ChartSurface';
 
 export { Sparkline, SPARKLINE_RANGE_WIDTH } from './Sparkline';
-export type { SparklinePoint } from './Sparkline';
+export type { SparklinePoint, SparklineSpan } from './Sparkline';
 
 export { InsightSeriesChart } from './InsightSeriesChart';
 export type { InsightFurtherSeries } from './InsightSeriesChart';

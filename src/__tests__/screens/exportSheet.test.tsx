@@ -7,7 +7,7 @@
  */
 import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
-import { strength } from 'veloqrs';
+import { FfiSourceKind, FitSource, strength } from 'veloqrs';
 
 import ExportSheet from '@/app/sheets/export';
 import type { ExportSheetInput } from '@/shared/app/exportSheet';
@@ -45,7 +45,7 @@ jest.mock('@/shared/native/shareFile', () => ({
 jest.mock('@/shared/ui/withScreenBoundary', () => ({
   withScreenBoundary: (component: unknown) => component,
 }));
-jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysOnly());
+jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysWithValues());
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -126,6 +126,51 @@ describe('the export sheet', () => {
 
     await fireEvent.press(view.getByTestId('export-sheet-fit'));
     expect(mockExports.exportFit).toHaveBeenCalledWith(expect.objectContaining({ id: 'a2' }));
+  });
+
+  it('says on the FIT row whether the file is the kept original or a rebuilt one', async () => {
+    mockInput = {
+      subject: 'activity',
+      id: 'a4',
+      hasTrack: true,
+      hasSamples: true,
+      hasSets: false,
+      fitSource: FitSource.Kept,
+      fitKeptFrom: FfiSourceKind.Intervals,
+    };
+    const kept = await render(<ExportSheet />);
+
+    expect(kept.getByText('export.fitSourceKept:{"source":"sources.kind.intervals"}')).toBeTruthy();
+    expect(kept.queryByText('export.fitSourceRebuilt')).toBeNull();
+
+    mockInput = { ...mockInput, fitSource: FitSource.Rebuilt, fitKeptFrom: null };
+    const rebuilt = await render(<ExportSheet />);
+
+    expect(rebuilt.getByText('export.fitSourceRebuilt')).toBeTruthy();
+    expect(rebuilt.queryByText(/export\.fitSourceKept/)).toBeNull();
+  });
+
+  it('names the account a kept FIT file came from, and calls an imported or recorded one the original', async () => {
+    const kept = (fitKeptFrom: FfiSourceKind | null): ExportSheetInput => ({
+      subject: 'activity',
+      id: 'a5',
+      hasTrack: true,
+      hasSamples: true,
+      hasSets: false,
+      fitSource: FitSource.Kept,
+      fitKeptFrom,
+    });
+
+    mockInput = kept(FfiSourceKind.Garmin);
+    const garmin = await render(<ExportSheet />);
+    expect(garmin.getByText('export.fitSourceKept:{"source":"sources.kind.garmin"}')).toBeTruthy();
+
+    for (const source of [FfiSourceKind.Files, FfiSourceKind.Phone, null]) {
+      mockInput = kept(source);
+      const original = await render(<ExportSheet />);
+      expect(original.getByText('export.fitSourceOriginal')).toBeTruthy();
+      expect(original.queryByText(/intervals/)).toBeNull();
+    }
   });
 
   it('turns both formats off for an activity with no samples, each with its reason', async () => {

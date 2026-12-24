@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { goBack } from '@/shared/app/navigation';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { parseDecimalInput } from '@/shared/format/decimalInput';
+import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { displayWeightValue, weightFromDisplay, weightSymbol } from '@/shared/format/weight';
 import { SegmentedSwitch, SheetActions, SheetHeader, Stack, TextField } from '@/shared/ui';
 import { layout, spacing } from '@/theme';
@@ -32,14 +33,14 @@ export interface RecordedSetValues {
 const fieldText = (value: number | undefined) => (value === undefined ? '' : String(value));
 
 /** A typed reps count: empty is none, and anything but a whole number above zero is refused. */
-export function parseReps(text: string): number | undefined | null {
+function parseReps(text: string): number | undefined | null {
   if (text.trim() === '') return undefined;
   const value = parseDecimalInput(text);
   return value !== null && Number.isInteger(value) && value > 0 ? value : null;
 }
 
 /** A typed weight in the athlete's unit: empty is none, and a negative one is refused. */
-export function parseWeight(text: string): number | undefined | null {
+function parseWeight(text: string): number | undefined | null {
   if (text.trim() === '') return undefined;
   const value = parseDecimalInput(text);
   return value !== null && value >= 0 ? value : null;
@@ -50,6 +51,11 @@ export function RecordedSetSheet() {
   const { t } = useTranslation();
   const { input, resolve } = useSheetRequest<'sheets/recorded-set'>();
   const isMetric = input?.isMetric ?? true;
+  const readEngine = useEngineRead([]);
+  const weightUnit = useMemo(
+    () => readEngine(() => weightSymbol(isMetric)),
+    [readEngine, isMetric]
+  );
   const [repsText, setRepsText] = useState(fieldText(input?.reps));
   const [openedWeight] = useState(() =>
     fieldText(
@@ -112,7 +118,7 @@ export function RecordedSetSheet() {
         <TextField
           testID="recorded-set-weight"
           label={t('strength.weightColumn')}
-          unit={weightSymbol(isMetric)}
+          unit={weightUnit}
           value={weightText}
           onChangeText={setWeightText}
           onSubmitEditing={save}

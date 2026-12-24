@@ -1346,14 +1346,15 @@ pub(crate) mod pooled {
             .collect()
     }
 
-    /// The representative activity's full GPS track and the indices where the
+    /// The representative activity, its full GPS track and the indices where the
     /// section's current line starts and ends within it, for the UI to let the
-    /// athlete extend the section's bounds beyond the line.
+    /// athlete extend the section's bounds beyond the line. The id is read with
+    /// the track, so a save can name the activity the track came from.
     pub(crate) fn section_extension_track(
         conn: &Connection,
         section_id: &str,
         config: &tracematch::SectionConfig,
-    ) -> Result<(Vec<GpsPoint>, u32, u32), String> {
+    ) -> Result<(String, Vec<GpsPoint>, u32, u32), String> {
         let rep_id: Option<String> = conn
             .query_row(
                 "SELECT representative_activity_id FROM sections WHERE id = ?",
@@ -1399,7 +1400,7 @@ pub(crate) mod pooled {
             )
         {
             // The stored end is exclusive, the UI trims with an inclusive last index.
-            return Ok((track, start, end - 1));
+            return Ok((rep_id, track, start, end - 1));
         }
 
         // Find where the section starts/ends in the representative activity's
@@ -1431,13 +1432,18 @@ pub(crate) mod pooled {
             } else {
                 (end_idx, start_idx)
             };
-            return Ok((track, s, e));
+            return Ok((rep_id, track, s, e));
         }
 
         // Use the first (longest) matching portion
         let best = portions.iter().max_by_key(|(s, e, _)| e - s).unwrap();
         // The UI trims with an inclusive last index, a portion end is exclusive.
-        Ok((track, best.0 as u32, best.1.saturating_sub(1) as u32))
+        Ok((
+            rep_id,
+            track,
+            best.0 as u32,
+            best.1.saturating_sub(1) as u32,
+        ))
     }
 }
 

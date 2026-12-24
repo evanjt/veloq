@@ -1,8 +1,19 @@
 import { epochDayKeyUtc } from '@/shared/format/format';
+import { DEFAULT_ACTIVITY_DAYS } from '@/shared/native/activityWindow.generated';
+import { addLocalDays, formatLocalDate } from '@/shared/time/localDay';
 
 interface LaunchWindowStats {
   newestDate?: number | bigint;
   activityWindowOldest: string;
+}
+
+/**
+ * The oldest day of the default window measured back from `today`, as `YYYY-MM-DD`. The
+ * engine holds this window until the athlete widens it, so it is the window's start when the
+ * engine cannot be asked.
+ */
+export function defaultWindowOldest(today: Date): string {
+  return formatLocalDate(addLocalDays(today, -DEFAULT_ACTIVITY_DAYS));
 }
 
 /**
@@ -17,4 +28,22 @@ export function seedSyncRange(
   if (!stats?.newestDate || !stats.activityWindowOldest) return false;
   initialiseRange(stats.activityWindowOldest, epochDayKeyUtc(Number(stats.newestDate)));
   return true;
+}
+
+/**
+ * The oldest day the held window reaches back to, as the engine reports it in its stats.
+ * A read that fails, or answers without a window, gives the default window's start instead,
+ * so a caller naming the reload always has a date.
+ */
+export function readHeldWindowOldest(
+  readStats: () => Pick<LaunchWindowStats, 'activityWindowOldest'> | null | undefined,
+  today: Date = new Date()
+): string {
+  try {
+    const oldest = readStats()?.activityWindowOldest;
+    if (oldest) return oldest;
+  } catch (error) {
+    console.warn('[SyncDateRange] Could not read the held window:', error);
+  }
+  return defaultWindowOldest(today);
 }

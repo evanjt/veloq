@@ -11,9 +11,12 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
-import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import com.veloq.recording.ForegroundStopGate
+import com.veloq.recording.ServiceAction
+import com.veloq.recording.ServiceNotice
+import com.veloq.recording.VeloqRecordingNotificationModule
 
 /**
  * The channel suffix a workout's notification is posted over. The recording module finds a
@@ -34,18 +37,11 @@ class WatchLinkService : Service() {
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    val title = intent?.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "Recording" }
+    val spec = ServiceNotice.fromIntent(this, intent)
     getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-      NotificationChannel(channelId(this), title, NotificationManager.IMPORTANCE_LOW)
+      NotificationChannel(channelId(this), spec.title, NotificationManager.IMPORTANCE_LOW)
     )
-    val notification = NotificationCompat.Builder(this, channelId(this))
-      .setSmallIcon(smallIcon())
-      .setContentTitle(title)
-      .setCategory(NotificationCompat.CATEGORY_SERVICE)
-      .setOngoing(true)
-      .setOnlyAlertOnce(true)
-      .setSilent(true)
-      .build()
+    val notification = ServiceNotice.build(this, channelId(this), spec)
     try {
       ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, foregroundType())
     } catch (e: Exception) {
@@ -54,6 +50,11 @@ class WatchLinkService : Service() {
       Log.w(TAG, "watch link service refused", e)
       stopSelf()
     }
+    // A stop that arrived before the foreground was reached is due now that it has been.
+    if (gate.foregroundReached()) stopSelf()
+    // A lift's own notification posts over this one, and a post that found no service to replace
+    // is made again now that there is one.
+    else VeloqRecordingNotificationModule.serviceReachedForeground()
     // A process that died has no link to hold.
     return START_NOT_STICKY
   }
@@ -70,19 +71,15 @@ class WatchLinkService : Service() {
       0
     }
 
-  private fun smallIcon(): Int {
-    val id = resources.getIdentifier("notification_icon", "drawable", packageName)
-    return if (id != 0) id else applicationInfo.icon
-  }
-
   companion object {
     private const val TAG = "VeloqWatchService"
-    private const val EXTRA_TITLE = "title"
     private const val NOTIFICATION_ID = 0x5e11
 
     // From Android 14 this service type starts only for an app holding one of the device
     // permissions, and Bluetooth connect is the one the app already asks for.
     private const val CHECKED_FROM_SDK = 34
+
+    private val gate = ForegroundStopGate()
 
     fun channelId(context: Context) = "${context.packageName}:$RECORDING_CHANNEL_SUFFIX"
 
@@ -90,27 +87,40 @@ class WatchLinkService : Service() {
      * True when the service was asked for. False when its prerequisite is missing or Android
      * refused a start from the background.
      */
-    fun start(context: Context, title: String): Boolean {
+    fun start(context: Context, title: String, session: Long, actions: List<ServiceAction>): Boolean {
       val granted = Build.VERSION.SDK_INT < CHECKED_FROM_SDK ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) ==
         PackageManager.PERMISSION_GRANTED
       if (!granted) return false
-      val intent = Intent(context, WatchLinkService::class.java).putExtra(EXTRA_TITLE, title)
+      val intent = ServiceNotice.putExtras(
+        Intent(context, WatchLinkService::class.java),
+        title,
+        session,
+        actions
+      )
+      gate.startAsked()
       return try {
         ContextCompat.startForegroundService(context, intent)
         true
       } catch (e: IllegalStateException) {
         // ForegroundServiceStartNotAllowedException: the app is not in front.
         Log.w(TAG, "watch link service not allowed to start", e)
+        startFailed(context)
         false
       } catch (e: SecurityException) {
         Log.w(TAG, "watch link service not permitted", e)
+        startFailed(context)
         false
       }
     }
 
     fun stop(context: Context) {
-      context.stopService(Intent(context, WatchLinkService::class.java))
+      if (gate.stopAsked()) context.stopService(Intent(context, WatchLinkService::class.java))
+    }
+
+    // A refused start never reaches the foreground, so a stop held for it is due now.
+    private fun startFailed(context: Context) {
+      if (gate.startRefused()) context.stopService(Intent(context, WatchLinkService::class.java))
     }
   }
 }

@@ -233,6 +233,18 @@
           android:textStyle="bold"
           android:textColor="@color/widget_text_primary" />
       </LinearLayout>
+
+      <!-- The zones in words under the figures, so the colour is not the only place they are said. -->
+      <TextView
+        android:fontFamily="@font/widget_manrope"
+        android:id="@+id/act_form_zone"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:maxLines="2"
+        android:ellipsize="end"
+        android:visibility="gone"
+        android:textSize="@dimen/widget_text_label"
+        android:textColor="@color/widget_text_secondary" />
     </LinearLayout>
 
     <TextView

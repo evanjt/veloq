@@ -775,7 +775,7 @@ fn stream(f: &Facts<'_>) -> Status {
         FfiStreamBackfillPhase::Waiting | FfiStreamBackfillPhase::Deferred => {
             return Status::waiting(owed, f.pass_wait(pass.resumes_at_ms));
         }
-        FfiStreamBackfillPhase::AwaitingConsent | FfiStreamBackfillPhase::Stopped => {
+        FfiStreamBackfillPhase::Stopped => {
             return Status::on_athlete(FfiJobState::Held, owed);
         }
         _ => {}
@@ -976,7 +976,7 @@ fn collection_import(f: &Facts<'_>) -> Status {
         ),
         State::Done => Status::at(FfiJobState::Done, 0),
         State::Stopped(Halt::Cancelled) => f.resting(0),
-        State::Stopped(Halt::Unreadable(_) | Halt::Unstorable) => {
+        State::Stopped(Halt::Unreadable(_) | Halt::Unstorable | Halt::Storage) => {
             Status::at(FfiJobState::Failed, 0)
         }
         State::Idle => f.resting(0),

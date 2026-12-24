@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
-import { FfiSourceKind, GarminKeyStatus, type GarminAccount } from 'veloqrs';
+import { GarminKeyStatus } from 'veloqrs';
 
 import { garminAutoSwapStoppedNotice } from '@/features/activity/light';
 import { GarminKeySheet } from '@/features/auth';
@@ -17,7 +17,6 @@ import { Badge, Button, InlineNotice, StatusLine } from '@/shared/ui';
 import { ExternalLinkRow } from '@/shared/ui/ExternalLinkRow';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { SwitchRow } from '@/shared/ui/SwitchRow';
-import { confirmRemoveSource } from '../lib/sourceRemoval';
 import {
   UseApiKeyButton,
   usePermissionUpgrade,
@@ -29,7 +28,7 @@ import {
   GARMIN_KEY_PAGE,
   connectGarminKey,
   garminDuplicateWarning,
-  readGarminAccount,
+  onGarminConnectorChange,
   readGarminChoices,
   readGarminConnectorState,
   saveGarminFeed,
@@ -77,7 +76,6 @@ export function GarminConnector() {
   // With no intervals.icu account there are no Garmin switches to read, no write
   // permission to ask for and no copy of a ride to replace.
   const authMethod = useAuthStore((state) => state.authMethod);
-  const removeSource = useAuthStore((state) => state.removeSource);
   const links = sourceFor({ authMethod })?.links ?? null;
   // The intro and its forum thread are about intervals.icu's Garmin change, so they
   // are shown only while an intervals.icu account is connected.
@@ -89,7 +87,6 @@ export function GarminConnector() {
   const [checking, setChecking] = useState(false);
   const [status, setStatus] = useState<GarminKeyStatus | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
-  const [account, setAccount] = useState<GarminAccount | undefined>(undefined);
   const [feedOn, setFeedOn] = useState(true);
   const [uploadOn, setUploadOn] = useState(false);
   const [autoSwapOn, setAutoSwapOn] = useState(false);
@@ -125,6 +122,9 @@ export function GarminConnector() {
     };
   }, [showHeld]);
 
+  // A removal made by the page around this one, or a connect elsewhere, changes what is held.
+  useEffect(() => onGarminConnectorChange(() => void reloadHeld()), [reloadHeld]);
+
   const connect = useCallback(async (key: string) => {
     setChecking(true);
     setSaveFailed(false);
@@ -132,7 +132,6 @@ export function GarminConnector() {
       const result = await connectGarminKey(key);
       setStatus(result);
       if (result === GarminKeyStatus.Connected) {
-        setAccount(await readGarminAccount());
         setConnected(true);
         setKeyNeeded(false);
         setSheetOpen(false);
@@ -149,23 +148,6 @@ export function GarminConnector() {
     setStatus(null);
     setSaveFailed(false);
   }, []);
-
-  const disconnect = useCallback(async () => {
-    try {
-      await removeSource(FfiSourceKind.Garmin);
-    } catch {
-      // A step that failed may have left the key or a choice behind. The read below shows which.
-    } finally {
-      setStatus(null);
-      setAccount(undefined);
-      setSaveFailed(false);
-    }
-    await reloadHeld();
-  }, [removeSource, reloadHeld]);
-
-  const askDisconnect = useCallback(() => {
-    confirmRemoveSource(t, FfiSourceKind.Garmin, () => void disconnect());
-  }, [t, disconnect]);
 
   const changeFeed = useCallback(
     async (value: boolean) => {
@@ -219,9 +201,6 @@ export function GarminConnector() {
   const autoSwapNotice = garminUpdateOn && autoSwapStopped !== '';
   const hasNotice = autoSwapNotice || warn;
   const secondary = { color: palette.textSecondary };
-  const connectedLine = account
-    ? t('garmin.statusConnectedAs', { name: account.displayName ?? t('garmin.accountFallback') })
-    : t('garmin.statusConnected');
   const failure = saveFailed
     ? 'garmin.statusSaveFailed'
     : status !== null && status !== GarminKeyStatus.Connected
@@ -247,19 +226,7 @@ export function GarminConnector() {
           <RowDivider />
         </>
       ) : null}
-      {connected ? (
-        <View style={styles.content}>
-          <StatusLine tone="success" message={connectedLine}>
-            <Text style={{ color: palette.textPrimary }}>{connectedLine}</Text>
-          </StatusLine>
-          <Button
-            label={t('sources.remove')}
-            variant="destructive"
-            onPress={askDisconnect}
-            testID="garmin-disconnect"
-          />
-        </View>
-      ) : (
+      {connected ? null : (
         <View style={styles.content}>
           {keyNeeded ? (
             <StatusLine tone="info" message={t('garmin.keyNeeded')} testID="garmin-key-needed">
@@ -267,8 +234,6 @@ export function GarminConnector() {
               <Text style={[styles.text, secondary]}>{t('garmin.keyNeededHint')}</Text>
             </StatusLine>
           ) : null}
-          <Text style={[styles.text, secondary]}>{t('garmin.getKeyHint')}</Text>
-          <Text style={[styles.text, secondary]}>{t('garmin.privacy')}</Text>
           <Button
             label={t('login.startGarmin')}
             onPress={() => setSheetOpen(true)}

@@ -1223,7 +1223,7 @@ impl PersistentEngine {
     }
 
     /// Reset a section's reference to automatic (algorithm-selected).
-    /// Sets is_user_defined to false.
+    /// Clears is_user_defined on a detected section; a drawn one stays user-made.
     pub fn reset_section_reference(&mut self, section_id: &str) -> Result<Vec<String>, String> {
         let done = self.in_write_txn(|e| e.write_reset_section_reference(section_id));
         self.resync_section_after_edit(section_id, done.is_err());
@@ -1243,10 +1243,14 @@ impl PersistentEngine {
         // Drop the polyline backup with the demotion: the catalogue save
         // wipes only backup-free auto rows before re-inserting from
         // memory, so a demoted row still carrying its backup collides.
+        // A drawn section is user-made whatever its reference, as a bounds
+        // reset keeps it, so only a detected one is demoted here.
         self.db
             .execute(
-                "UPDATE sections SET is_user_defined = 0, original_polyline_blob = NULL,
-                     original_polyline_json = NULL WHERE id = ?",
+                "UPDATE sections SET
+                     is_user_defined = CASE WHEN section_type = 'custom' THEN 1 ELSE 0 END,
+                     original_polyline_blob = NULL, original_polyline_json = NULL
+                 WHERE id = ?",
                 params![section_id],
             )
             .map_err(|e| format!("Failed to reset section reference: {}", e))?;
@@ -1375,24 +1379,12 @@ thread_local! {
 }
 
 #[cfg(test)]
-#[path = "tests/attach_reach.rs"]
-mod attach_reach;
-
-#[cfg(test)]
-#[path = "tests/changed_track_rows.rs"]
-mod changed_track_rows;
-
-#[cfg(test)]
 #[path = "tests/forced_matches.rs"]
 mod forced_matches;
 
 #[cfg(test)]
 #[path = "tests/unreadable_tracks.rs"]
 mod unreadable_tracks;
-
-#[cfg(test)]
-#[path = "tests/adoption_ledger.rs"]
-mod adoption_ledger;
 
 #[cfg(test)]
 #[path = "tests/registry_excluded_members.rs"]

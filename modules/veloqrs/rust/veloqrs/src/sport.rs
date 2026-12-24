@@ -265,6 +265,18 @@ pub fn cadence_unit(sport: &str) -> crate::FfiCadenceUnit {
     }
 }
 
+/// [`cadence_per_minute`] as a SQL expression over a stored cadence and the
+/// sport column or expression it was recorded under, so an order reads the
+/// figure the card shows. `sport` is an expression the caller built, never
+/// athlete text.
+pub fn cadence_per_minute_sql(stored: &str, sport: &str) -> String {
+    let on_foot: Vec<String> = STRIDE_CADENCE.iter().map(|s| format!("'{s}'")).collect();
+    format!(
+        "(CASE WHEN {sport} IN ({}) THEN ({stored}) * 2.0 ELSE ({stored}) END)",
+        on_foot.join(", ")
+    )
+}
+
 /// A stored cadence in the sport's [`cadence_unit`]: a stride is two steps,
 /// and every other unit is the stored number.
 pub fn cadence_per_minute(sport: &str, stored: f64) -> f64 {
@@ -434,14 +446,19 @@ pub fn to_fit(sport: &str) -> (u8, u8) {
     }
 }
 
-/// Every type key a Garmin list or export names a ride by, and every export
+/// Every type key a Garmin list or export names a ride by, every export
 /// index label that is not a sport name with spaces or hyphens in it, English
-/// or German, with the sport intervals.icu names it by. Entries compare
-/// through [`label_key`], so case and separators do not matter.
+/// or German, and every exercise type a phone's health store sends, with the
+/// sport intervals.icu names it by. The health entries are Apple Health's words
+/// as its reader sends them and Health Connect's exercise session and segment
+/// constants. Entries compare through [`label_key`], so case and separators do
+/// not matter.
 ///
 /// An indoor ride is a `Ride`, as `from_fit` reads the same file's indoor
 /// sub-sport. A breathing session and an unnamed activity are `Other`, which
-/// is what a sport no family lists reads as anyway.
+/// is what a sport no family lists reads as anyway. A health type's single
+/// weighted lift is `WeightTraining`, and skiing without its kind is not here:
+/// it is read from the route that carries it.
 pub const TYPE_LABELS: &[(&str, &str)] = &[
     ("cycling", "Ride"),
     ("road_biking", "Ride"),
@@ -474,6 +491,8 @@ pub const TYPE_LABELS: &[(&str, &str)] = &[
     ("rucking", "Hike"),
     ("wheelchair_push_walk", "Wheelchair"),
     ("wheelchair_push_run", "Wheelchair"),
+    ("wheelchair_run_pace", "Wheelchair"),
+    ("wheelchair_walk_pace", "Wheelchair"),
     ("swimming", "Swim"),
     ("lap_swimming", "Swim"),
     ("open_water_swimming", "OpenWaterSwim"),
@@ -522,6 +541,56 @@ pub const TYPE_LABELS: &[(&str, &str)] = &[
     ("bouldering", "RockClimbing"),
     ("indoor_climbing", "RockClimbing"),
     ("Rock Climb", "RockClimbing"),
+    // Apple Health, as its reader names each type.
+    ("biking", "Ride"),
+    ("biking_stationary", "Ride"),
+    ("running_treadmill", "Treadmill"),
+    (
+        "high_intensity_interval_training",
+        "HighIntensityIntervalTraining",
+    ),
+    ("traditional_strength_training", "WeightTraining"),
+    ("cross_country_skiing", "NordicSki"),
+    ("downhill_skiing", "AlpineSki"),
+    ("alpine_skiing", "AlpineSki"),
+    ("snowboarding", "Snowboard"),
+    ("snowshoeing", "Snowshoe"),
+    ("paddling", "Kayaking"),
+    ("climbing", "RockClimbing"),
+    // Health Connect's session types beyond the ones above.
+    ("swimming_pool", "Swim"),
+    ("swimming_open_water", "OpenWaterSwim"),
+    ("rowing_machine", "Rowing"),
+    ("stair_climbing_machine", "StairStepper"),
+    ("weightlifting", "WeightTraining"),
+    ("calisthenics", "Workout"),
+    ("wheelchair", "Wheelchair"),
+    // Health Connect's single lifts, which it names as segment types.
+    ("arm_curl", "WeightTraining"),
+    ("barbell_shoulder_press", "WeightTraining"),
+    ("bench_press", "WeightTraining"),
+    ("deadlift", "WeightTraining"),
+    ("double_arm_triceps_extension", "WeightTraining"),
+    ("dumbbell_curl_left_arm", "WeightTraining"),
+    ("dumbbell_curl_right_arm", "WeightTraining"),
+    ("dumbbell_front_raise", "WeightTraining"),
+    ("dumbbell_lateral_raise", "WeightTraining"),
+    ("dumbbell_row", "WeightTraining"),
+    ("dumbbell_triceps_extension_left_arm", "WeightTraining"),
+    ("dumbbell_triceps_extension_right_arm", "WeightTraining"),
+    ("dumbbell_triceps_extension_two_arm", "WeightTraining"),
+    ("front_raise", "WeightTraining"),
+    ("hip_thrust", "WeightTraining"),
+    ("kettlebell_swing", "WeightTraining"),
+    ("lateral_raise", "WeightTraining"),
+    ("lat_pull_down", "WeightTraining"),
+    ("leg_curl", "WeightTraining"),
+    ("leg_extension", "WeightTraining"),
+    ("leg_press", "WeightTraining"),
+    ("lunge", "WeightTraining"),
+    ("shoulder_press", "WeightTraining"),
+    ("single_arm_triceps_extension", "WeightTraining"),
+    ("squat", "WeightTraining"),
     ("Fahrt", "Ride"),
     ("Radfahrt", "Ride"),
     ("Virtuelle Fahrt", "VirtualRide"),
@@ -572,9 +641,15 @@ fn label_key(label: &str) -> String {
         .collect()
 }
 
+/// Whether two labels name the same type once case and separators are set aside.
+pub fn same_label(a: &str, b: &str) -> bool {
+    label_key(a) == label_key(b)
+}
+
 /// The sport intervals.icu names a ride by, from a Garmin type key, an export
-/// index label in [`TYPE_LABELS`], or a sport name written with spaces or
-/// hyphens such as `Virtual Ride`. A label none of them names reads as `Other`.
+/// index label in [`TYPE_LABELS`], a health store's exercise type, or a sport
+/// name written with spaces or hyphens such as `Virtual Ride`. A label none of
+/// them names reads as `Other`.
 pub fn from_type_key(type_key: &str) -> &'static str {
     let key = label_key(type_key);
     TYPE_LABELS

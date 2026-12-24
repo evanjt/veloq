@@ -3,6 +3,7 @@ import { Animated, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
+import { useSensorStore } from '@/features/sensors';
 import { useTheme } from '@/shared/app';
 import { formatDuration } from '@/shared/format/format';
 import { Button } from '@/shared/ui/Button';
@@ -25,56 +26,80 @@ import {
 import type { IconName } from '@/shared/ui/Icon';
 
 import { useClock } from '../hooks/useTimer';
-import type { WatchMark } from '../lib/strengthWatch';
+import { WATCH_STAGE_KEY, type WatchGroup, type WatchMark } from '../lib/strengthWatch';
 import { useStatusPulseAnimation } from '../hooks/useStatusPulseAnimation';
+import { freshReading } from '../lib/sensorSamples';
 import { useRecordingStore } from '../stores/RecordingStore';
 
 const DOT = spacing.sm;
+
+/** As wide as a digit in tabular figures, so the cell keeps its width at a reading. */
+const FIGURE_SPACE = '\u2007';
+/** The cell before any reading: a dash in the width of a three-digit reading. */
+const PENDING_BPM = `${FIGURE_SPACE}${FIGURE_SPACE}–`;
+
+function formatBpm(bpm: number): string {
+  return String(Math.round(bpm)).padStart(3, FIGURE_SPACE);
+}
 
 interface TitleProps {
   /** When the engine began the workout, in seconds. */
   startedAt: number;
   setsDone: number;
   setCount: number;
+  /** The engine's newest heart rate reading and when it stops being the live one, absent with none. */
+  heartRate?: { bpm: number; freshUntil: number } | null | undefined;
   /** The watch following the lift, absent with none. */
   watch?: WatchMark | null | undefined;
-  /** Asks for what keeps the watch linked with the phone locked, when that is missing. */
+  /** Opens the sheet that says where the link stands. */
   onWatchPress?: (() => void) | undefined;
 }
 
-// Told apart by shape as well as colour.
-const WATCH_GLYPH: Record<WatchMark, IconName> = {
-  connected: 'watch-variant',
-  waiting: 'watch-import-variant',
-  notAnswering: 'watch-vibrate-off',
+// One glyph per group, told apart by shape as well as colour.
+const WATCH_GLYPH: Record<WatchGroup, IconName> = {
+  linked: 'watch-variant',
+  setup: 'alert-circle-outline',
+  working: 'watch-import-variant',
+  gone: 'watch-vibrate-off',
 };
 
-const WATCH_LABEL = {
-  connected: 'strength.watch.connected',
-  waiting: 'strength.watch.waiting',
-  notAnswering: 'strength.watch.notAnswering',
-} as const satisfies Record<WatchMark, string>;
+const WATCH_TONE: Record<WatchGroup, 'positive' | 'caution' | 'neutral'> = {
+  linked: 'positive',
+  setup: 'caution',
+  working: 'neutral',
+  gone: 'neutral',
+};
 
-function WatchBadge({ mark, onPress }: { mark: WatchMark; onPress?: (() => void) | undefined }) {
+/** The watch's mark: one glyph for its group, a button when it has a press to run. */
+export function WatchBadge({
+  mark,
+  onPress,
+  testID = 'strength-header-watch',
+}: {
+  mark: WatchMark;
+  onPress?: (() => void) | undefined;
+  testID?: string;
+}) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
-  const tone = mark === 'connected' ? 'positive' : mark === 'notAnswering' ? 'caution' : 'neutral';
-  const label = t(WATCH_LABEL[mark]);
+  // The label is the stage's own line, so two stages in one group still read differently.
+  const label = t(`strength.watch.sheet.stage.${WATCH_STAGE_KEY[mark.stage]}`);
   const glyph = (
     <Icon
-      testID={`strength-header-watch-${mark}`}
-      name={WATCH_GLYPH[mark]}
+      testID={`strength-header-watch-${mark.group}`}
+      name={WATCH_GLYPH[mark.group]}
       size={iconSize.sm}
-      color={verdictColor(tone, isDark)}
+      color={verdictColor(WATCH_TONE[mark.group], isDark)}
       accessibilityLabel={onPress ? undefined : label}
     />
   );
   if (!onPress) return glyph;
   return (
     <PressTarget
-      testID="strength-header-watch"
+      testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={`${label}. ${t('strength.watch.lockedTitle')}`}
+      accessibilityLabel={label}
+      accessibilityHint={t('strength.watch.sheet.open')}
       onPress={onPress}
       hitSlop={spacing.md}
     >
@@ -85,13 +110,14 @@ function WatchBadge({ mark, onPress }: { mark: WatchMark; onPress?: (() => void)
 
 /**
  * The live workout's header title: the record dot, the running clock and the sets done, with the
- * strap's heart rate while one sends. It subscribes to the one-second clock itself, so only this
+ * heart rate while a strap or the watch sends one. It subscribes to the one-second clock itself, so only this
  * title re-renders each second.
  */
 export function StrengthHeaderTitle({
   startedAt,
   setsDone,
   setCount,
+  heartRate,
   watch,
   onWatchPress,
 }: TitleProps) {
@@ -100,9 +126,16 @@ export function StrengthHeaderTitle({
   const palette = isDark ? darkColors : colors;
   const nowMs = useClock();
   const pulse = useStatusPulseAnimation('recording');
-  const bpm = useRecordingStore((s) => s.latestSensor.heartrate?.value);
+  const strap = useRecordingStore((s) => s.latestSensor.heartrate);
+  const strapPaired = useSensorStore((s) =>
+    s.knownSensors.some((sensor) => sensor.kinds.includes('heartRate'))
+  );
+  const strapBpm = freshReading(strap, nowMs);
+  const bpm = strapBpm ?? (heartRate && nowMs / 1000 < heartRate.freshUntil ? heartRate.bpm : null);
   const elapsed = formatDuration(Math.max(0, nowMs / 1000 - startedAt));
   const sets = t('strength.recorder.setsOfTotal', { done: setsDone, total: setCount });
+  // A known watch or a paired strap holds the cell from the start, so a reading fills it.
+  const holdsBpm = bpm != null || watch != null || strapPaired;
   return (
     <View style={styles.title} testID="strength-header">
       <Stack row gap="xs">
@@ -127,9 +160,15 @@ export function StrengthHeaderTitle({
         style={[styles.caption, { color: palette.textSecondary }]}
       >
         <Text testID="strength-header-sets">{sets}</Text>
-        {bpm != null ? (
-          <Text testID="strength-header-bpm">
-            {` · ${t('strength.recorder.heartRateBpm', { bpm: Math.round(bpm) })}`}
+        {holdsBpm ? (
+          <Text
+            testID="strength-header-bpm"
+            accessibilityLabel={bpm == null ? t('strength.recorder.heartRateNotYet') : undefined}
+            style={styles.bpm}
+          >
+            {` · ${t('strength.recorder.heartRateBpm', {
+              bpm: bpm == null ? PENDING_BPM : formatBpm(bpm),
+            })}`}
           </Text>
         ) : null}
       </Text>
@@ -268,5 +307,6 @@ const styles = StyleSheet.create({
   dot: { width: DOT, height: DOT, borderRadius: layout.borderRadiusFull },
   clock: { ...typography.statsValue, fontVariant: ['tabular-nums'] },
   caption: { ...typography.caption },
+  bpm: { fontVariant: ['tabular-nums'] },
   actions: { gap: COMPACT_ICON_BUTTON_GAP },
 });

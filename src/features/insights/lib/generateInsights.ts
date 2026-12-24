@@ -68,11 +68,6 @@ export interface InsightInputData {
   hrvTrend?: HrvTrend | null;
   /** The source that serves the library's wellness, which the HRV card names. */
   hrvSource?: WellnessSourceKind;
-  /**
-   * Whether the library holds intervals.icu rows. Without them the eFTP lines credit Veloq, which
-   * works the figure out on the phone. Absent reads as held, the copy the library has always had.
-   */
-  intervalsServed?: boolean;
   /** Stale-PR opportunities, already excluding the sections `recentPRs` covers. */
   stalePrOpportunities?: StalePrOpportunity[];
   /**
@@ -104,7 +99,7 @@ export interface InsightInputData {
 // Pipeline outcome - exposed for the debug panel
 // ---------------------------------------------------------------------------
 
-export interface PipelineOutcome {
+interface PipelineOutcome {
   kept: Insight[];
   rejected: { insight: Insight; reason: GateReason }[];
   scored: ScoredInsight[];
@@ -239,8 +234,7 @@ export function generateInsights(
         data.swimPaceTrend,
         now,
         t,
-        data.isMetric,
-        data.intervalsServed ?? true
+        data.isMetric
       )
     )
   );
@@ -251,13 +245,7 @@ export function generateInsights(
   // second gate here could only hide a card it had already decided to show.
   candidates.push(
     ...safeRun('stalePR', () =>
-      generateStalePRInsights(
-        data.stalePrOpportunities,
-        t,
-        now,
-        data.isMetric,
-        data.intervalsServed ?? true
-      )
+      generateStalePRInsights(data.stalePrOpportunities, t, now, data.isMetric)
     )
   );
 

@@ -14,6 +14,7 @@ paths-ignore:
   - measure/block-store-probe/app/src/main/java
   - measure/share-grant-probe/reader/src
   - measure/share-grant-probe/sender/src
+  - measure/tile-transport-probe/app/src
   # iOS headers, included only by Swift and Objective-C, which no analysis
   # here compiles.
   - '**/ios/**/*.h'

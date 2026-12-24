@@ -1,6 +1,7 @@
 //! The FIT intake: which activities owe their file, what each sport takes from
 //! it (a strength session's sets, a pool swim's lengths), and the verdict.
 
+use crate::fit::SetSide;
 use crate::fit::{FitExerciseSet, FitPoolSwim};
 use rusqlite::{Result as SqlResult, params};
 
@@ -167,8 +168,8 @@ impl PersistentEngine {
         let mut stmt = self.db.prepare(
             "INSERT OR REPLACE INTO exercise_sets
              (activity_id, set_order, exercise_category, exercise_name,
-              set_type, repetitions, weight_kg, duration_secs, start_time)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+              set_type, repetitions, weight_kg, duration_secs, start_time, side)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )?;
 
         for set in sets {
@@ -182,13 +183,19 @@ impl PersistentEngine {
                 set.weight_kg,
                 set.duration_secs,
                 set.start_time,
+                set.side.map(SetSide::stored),
             ])?;
         }
 
         if !sets.is_empty() {
             super::ride_parts::stamp_now(&self.db, activity_id, Part::Strength, origin)?;
         }
-        super::exercise_corrections::apply(&self.db, activity_id, sets)?;
+        // A correction names a set of the file the watch wrote. Sets a finished
+        // session projects onto a key are the phone's own, so corrections do not
+        // apply to them; the rows stay, and apply again when a parse stores the file.
+        if !super::strength_sessions::claims(&self.db, activity_id)? {
+            super::exercise_corrections::apply(&self.db, activity_id, sets)?;
+        }
         super::exercise_usage::attach(&self.db, activity_id, &before)
     }
 
@@ -234,6 +241,34 @@ impl PersistentEngine {
     ) -> SqlResult<()> {
         let parsed = ParsedFit::read(self.fit_intake(activity_id)?, data).ok();
         self.settle_parsed_fit(activity_id, parsed.as_ref(), origin)
+    }
+
+    /// Settle a FIT file of `origin`'s that joined the activity already held as
+    /// `activity_id`, when the activity is of a sport that reads its file, has no
+    /// verdict yet and is not claimed by a finished session of the phone's own.
+    /// False when the activity was left as it is.
+    pub(crate) fn settle_joined_fit(
+        &self,
+        activity_id: &str,
+        data: &[u8],
+        origin: Origin,
+    ) -> SqlResult<bool> {
+        let reads_file: bool = self.db.query_row(
+            &format!(
+                "SELECT EXISTS(SELECT 1 FROM activity_metrics
+                               WHERE activity_id = ? AND sport_type IN {OWED_FIT_SPORTS})"
+            ),
+            params![activity_id],
+            |row| row.get(0),
+        )?;
+        if !reads_file
+            || pooled::is_fit_processed(&self.db, activity_id)?
+            || sessions::claims(&self.db, activity_id)?
+        {
+            return Ok(false);
+        }
+        self.settle_fit_bytes(activity_id, data, origin)?;
+        Ok(true)
     }
 
     /// Store the lengths and pool length a FIT file gave a pool swim and settle
@@ -512,6 +547,7 @@ mod tests {
             duration_secs: Some(45.0),
             start_time: Some(1_700_000_000 + order as i64),
             corrected_from: None,
+            side: None,
         }
     }
 
@@ -817,13 +853,16 @@ mod tests {
 pub(crate) mod pooled {
     use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 
-    use crate::fit::{FitExerciseSet, STORED_ACTIVE};
+    use crate::fit::{FitExerciseSet, STORED_ACTIVE, SetSide};
 
+    /// Every active set of one named exercise. A set with no name belongs to the exercise of
+    /// `exercise_name: None`, so it is read apart from every named one of its category.
     pub(crate) fn exercise_history(
         conn: &Connection,
         exercise_category: u16,
+        exercise_name: Option<u16>,
     ) -> SqlResult<Vec<(String, String, i64, FitExerciseSet)>> {
-        history_rows(conn, Some(exercise_category))
+        history_rows(conn, Some((exercise_category, exercise_name)))
     }
 
     /// Every active set of a named exercise, all time, in the order `exercise_history` reads
@@ -836,12 +875,12 @@ pub(crate) mod pooled {
 
     fn history_rows(
         conn: &Connection,
-        exercise_category: Option<u16>,
+        exercise: Option<(u16, Option<u16>)>,
     ) -> SqlResult<Vec<(String, String, i64, FitExerciseSet)>> {
-        let category_filter = if exercise_category.is_some() {
-            "es.exercise_category = ?1"
+        let category_filter = if exercise.is_some() {
+            "es.exercise_category = ?1 AND es.exercise_name IS ?2"
         } else {
-            "?1 IS NULL AND es.exercise_category NOT IN (65534, 65535)"
+            "?1 IS NULL AND ?2 IS NULL AND es.exercise_category NOT IN (65534, 65535)"
         };
         let mut stmt = conn.prepare(&format!(
             "SELECT es.activity_id, am.name, am.date, es.set_order, es.exercise_category,
@@ -853,24 +892,31 @@ pub(crate) mod pooled {
                AND es.set_type = {STORED_ACTIVE}
              ORDER BY am.date, es.activity_id, es.set_order"
         ))?;
-        stmt.query_map([exercise_category], |row| {
-            Ok((
-                row.get(0)?,
-                row.get(1)?,
-                row.get(2)?,
-                FitExerciseSet {
-                    set_order: row.get::<_, i32>(3)? as u32,
-                    exercise_category: row.get::<_, i32>(4)? as u16,
-                    exercise_name: row.get::<_, Option<i32>>(5)?.map(|v| v as u16),
-                    set_type: row.get::<_, i32>(6)? as u8,
-                    repetitions: row.get::<_, Option<i32>>(7)?.map(|v| v as u16),
-                    weight_kg: row.get(8)?,
-                    duration_secs: row.get(9)?,
-                    start_time: row.get(10)?,
-                    corrected_from: None,
-                },
-            ))
-        })?
+        stmt.query_map(
+            params![
+                exercise.map(|(category, _)| category),
+                exercise.and_then(|(_, name)| name)
+            ],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    FitExerciseSet {
+                        set_order: row.get::<_, i32>(3)? as u32,
+                        exercise_category: row.get::<_, i32>(4)? as u16,
+                        exercise_name: row.get::<_, Option<i32>>(5)?.map(|v| v as u16),
+                        set_type: row.get::<_, i32>(6)? as u8,
+                        repetitions: row.get::<_, Option<i32>>(7)?.map(|v| v as u16),
+                        weight_kg: row.get(8)?,
+                        duration_secs: row.get(9)?,
+                        start_time: row.get(10)?,
+                        corrected_from: None,
+                        side: None,
+                    },
+                ))
+            },
+        )?
         .collect()
     }
 
@@ -905,6 +951,7 @@ pub(crate) mod pooled {
                         duration_secs: row.get(7)?,
                         start_time: row.get(8)?,
                         corrected_from: None,
+                        side: None,
                     },
                 ))
             })?
@@ -945,6 +992,7 @@ pub(crate) mod pooled {
                     duration_secs: row.get(8)?,
                     start_time: row.get(9)?,
                     corrected_from: None,
+                    side: None,
                 },
             ))
         })?
@@ -975,7 +1023,7 @@ pub(crate) mod pooled {
         let mut stmt = conn.prepare(
             "SELECT s.set_order, s.exercise_category, s.exercise_name,
                     s.set_type, s.repetitions, s.weight_kg, s.duration_secs, s.start_time,
-                    c.from_category, c.from_name
+                    c.from_category, c.from_name, s.side
              FROM exercise_sets s
              LEFT JOIN exercise_set_corrections c
                     ON c.activity_id = s.activity_id AND c.set_order = s.set_order
@@ -1001,6 +1049,7 @@ pub(crate) mod pooled {
                             Ok((category as u16, name))
                         })
                         .transpose()?,
+                    side: SetSide::from_stored(row.get::<_, Option<String>>(10)?.as_deref()),
                 })
             })?
             .collect::<SqlResult<Vec<_>>>()?;

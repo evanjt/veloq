@@ -1,0 +1,88 @@
+# Sources of a library intervals.icu and Garmin both fill
+# Tests: the Sources list of a library with two sources lists both, the ride
+# both hold is in the feed once, and the intervals.icu page counts it among the
+# rides Garmin holds too.
+#
+# Demo mode holds no source, so this starts with no account and opens the
+# development build's seed link. The seed connects intervals.icu and Garmin,
+# stores one ride both hold, and signs in to intervals.icu with a placeholder
+# key that never leaves the phone. Garmin is connected with no key held, so its
+# row reads as needing one. A release build refuses the link.
+#
+# It clears the app's data first, so it carries no tier tag and no suite picks
+# it up. Run it on a test handset or an emulator through the wrapper, never on
+# a phone someone uses day to day:
+#
+#   scripts/with-maestro.sh test .maestro/sources-two-sources.yaml
+#
+# Delete the screenshots it leaves afterwards.
+
+appId: ${APP_ID}
+---
+- runFlow:
+    file: helpers/start-without-account.yaml
+
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://dev-seed-sources?sources=intervals,garmin"
+      TARGET: "activity-card-i90000001"
+- extendedWaitUntil:
+    visible:
+      id: "activity-card-i90000001"
+    timeout: 20000
+- assertNotVisible:
+    id: "demo-mode-banner"
+- takeScreenshot: "screenshots/sources-two-sources-feed"
+
+# Settings, Account, then both sources on the Sources list.
+- runFlow:
+    file: helpers/navigate-to-settings.yaml
+- tapOn:
+    id: "settings-account-row"
+- scrollUntilVisible:
+    element:
+      id: "sources-screen"
+    direction: DOWN
+    timeout: 15000
+    speed: 40
+    visibilityPercentage: 20
+- scrollUntilVisible:
+    element:
+      id: "source-row-intervals"
+    direction: DOWN
+    timeout: 15000
+    speed: 40
+    visibilityPercentage: 20
+- scrollUntilVisible:
+    element:
+      id: "source-row-garmin"
+    direction: DOWN
+    timeout: 15000
+    speed: 40
+    visibilityPercentage: 20
+- assertVisible:
+    id: "source-row-intervals"
+- assertNotVisible:
+    text: "NaN"
+- assertNotVisible:
+    text: "undefined"
+- takeScreenshot: "screenshots/sources-two-sources-list"
+
+# The intervals.icu page: removing it keeps the ride, which Garmin holds too.
+- tapOn:
+    id: "source-row-intervals"
+- extendedWaitUntil:
+    visible:
+      id: "source-detail-intervals"
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "source-removal-intervals"
+    direction: DOWN
+    timeout: 15000
+    speed: 40
+    visibilityPercentage: 20
+- assertVisible:
+    text: ".*also in Garmin.*"
+- takeScreenshot: "screenshots/sources-two-sources-intervals"

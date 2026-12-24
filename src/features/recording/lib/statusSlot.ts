@@ -29,9 +29,9 @@ export interface StatusSlotInput {
   lapBanner?: string | null | undefined;
 }
 
-export type StatusMessageKind = 'background' | 'backup' | 'gps' | 'sensor' | 'split' | 'lap';
+type StatusMessageKind = 'background' | 'backup' | 'gps' | 'sensor' | 'split' | 'lap';
 
-export interface StatusMessage {
+interface StatusMessage {
   kind: StatusMessageKind;
   text: string;
   opensSettings?: true;

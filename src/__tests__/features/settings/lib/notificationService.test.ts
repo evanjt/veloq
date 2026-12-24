@@ -2,8 +2,13 @@ import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { changeLanguage, i18n, initialiseI18n } from '@/i18n';
 import {
+  cancelLinkNotice,
   initialiseNotifications,
+  keepLinkNotices,
   presentActivityNotification,
+  LINK_NOTICE_EVENT,
+  routeFromNotificationData,
+  scheduleLinkNotice,
 } from '@/features/settings/lib/notifications/notificationService';
 import { ACTIVITY_CHANNEL_NAME_KEYS } from '@/features/settings/lib/notifications/activityChannels';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
@@ -27,6 +32,8 @@ jest.mock('expo-notifications', () =>
       getPermissionsAsync: jest.fn().mockResolvedValue({ status: 'granted' }),
       requestPermissionsAsync: jest.fn().mockResolvedValue({ status: 'granted' }),
       addNotificationResponseReceivedListener: jest.fn().mockReturnValue({ remove: jest.fn() }),
+      cancelScheduledNotificationAsync: jest.fn().mockResolvedValue(undefined),
+      getAllScheduledNotificationsAsync: jest.fn().mockResolvedValue([]),
     }),
   ])
 );
@@ -147,6 +154,90 @@ describe('insightsChannelName', () => {
       expect(calls.map(([id]) => id)).toEqual(['veloq-link']);
       expect(ensureActivityChannels).toHaveBeenCalled();
     });
+  });
+});
+
+describe('the link notice', () => {
+  beforeAll(() => {
+    useVariant('expo-notifications', 1);
+  });
+
+  beforeEach(() => jest.clearAllMocks());
+
+  /**
+   * Scenario: a computer is linked while the phone is unlocked, and the person
+   * who linked it has the phone back a day later. The only later cue is a
+   * notice that names the computer, posted a day after the link.
+   *
+   * Expected behaviour: one notice per link, a day ahead, under an identifier
+   * kept for the device. Removing the device, or the list no longer showing it,
+   * takes its notice down. A tap on the notice opens that device's page.
+   */
+  it('posts one notice a day after the link, on the link channel, under the device id', async () => {
+    await onPlatform('android', () =>
+      scheduleLinkNotice('7', {
+        title: 'Firefox on Linux is still linked',
+        body: 'Linked on 1 Jan.',
+      })
+    );
+
+    expect(lastCall()).toEqual(
+      expect.objectContaining({
+        identifier: 'link-notice-7',
+        content: expect.objectContaining({
+          title: 'Firefox on Linux is still linked',
+          body: 'Linked on 1 Jan.',
+        }),
+        trigger: { type: 'timeInterval', seconds: 86400, channelId: 'veloq-link' },
+      })
+    );
+  });
+
+  it('takes the notice of a removed device down, under its identifier', async () => {
+    await cancelLinkNotice('7');
+
+    expect(Notifications.cancelScheduledNotificationAsync).toHaveBeenCalledWith('link-notice-7');
+  });
+
+  it('keeps the notices of listed devices and takes the others down, leaving every other entry', async () => {
+    (Notifications.getAllScheduledNotificationsAsync as jest.Mock).mockResolvedValueOnce([
+      { identifier: 'link-notice-1' },
+      { identifier: 'link-notice-2' },
+      { identifier: 'link-wake-2' },
+      { identifier: 'activity-a' },
+    ]);
+
+    await keepLinkNotices(['1']);
+
+    expect(Notifications.cancelScheduledNotificationAsync).toHaveBeenCalledTimes(1);
+    expect(Notifications.cancelScheduledNotificationAsync).toHaveBeenCalledWith('link-notice-2');
+  });
+
+  it('opens the device page on a tap on the notice', () => {
+    const { router } = require('expo-router') as { router: { navigate: jest.Mock } };
+
+    routeFromNotificationData({ event_type: LINK_NOTICE_EVENT, device: '7' });
+
+    expect(router.navigate).toHaveBeenCalledWith('/linked-devices/7');
+  });
+
+  it('opens the ride from an entry the background Garmin check posted under the open library', () => {
+    const { router } = require('expo-router') as { router: { push: jest.Mock } };
+
+    routeFromNotificationData(
+      { route: '/activity/src-garmin-7001', activityId: 'src-garmin-7001', libraryId: 'lib-1' },
+      'lib-1'
+    );
+
+    expect(router.push).toHaveBeenCalledWith('/activity/src-garmin-7001');
+  });
+
+  it('opens the backup screen on a tap on the recovery key reminder', () => {
+    const { router } = require('expo-router') as { router: { navigate: jest.Mock } };
+
+    routeFromNotificationData({ event_type: 'BACKUP_KEY_REMINDER' });
+
+    expect(router.navigate).toHaveBeenCalledWith('/backup-settings');
   });
 });
 

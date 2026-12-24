@@ -307,6 +307,7 @@ fn six_efforts_rank_by_time_and_state_the_rankers_improvement() {
     assert_eq!(progress.effort_count, 6);
     assert_eq!(progress.improvement_change, change);
     assert_eq!(progress.improvement_basis, basis);
+    assert_eq!(progress.improvement_since, Some(date_of(&data, "first")));
     assert_eq!(basis, Some(crate::FfiImprovementBasis::MedianOfThree));
     assert!((change.unwrap() - (110.0 - 100.6) / 110.0).abs() < 1e-9);
     assert_eq!(progress.record_falls, 3);

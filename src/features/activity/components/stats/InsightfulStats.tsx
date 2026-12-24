@@ -44,10 +44,8 @@ interface InsightfulStatsProps {
   summary?: ActivitySummary | undefined;
   /** The hold on the ride, from the detail screen read. */
   heldBack?: FfiActivityHeldBack | null | undefined;
-  /** Who worked the ride's figures out, from the same read. */
-  origins?: { figuresComputedHere: boolean; serverFigures: boolean } | null | undefined;
-  /** The FTP Veloq estimated when that judged the ride's load, from the detail screen read */
-  estimatedFtp?: number | undefined;
+  /** Whether intervals.icu has served the ride's figures, from the same read. */
+  origins?: { serverFigures: boolean } | null | undefined;
   /** The streams whose lanes are drawn on the chart, whose titles already print their figure. */
   shownLanes?: readonly StatStream[] | undefined;
 }
@@ -68,7 +66,6 @@ export function InsightfulStats({
   summary,
   heldBack,
   origins,
-  estimatedFtp,
   shownLanes = NO_LANES,
 }: InsightfulStatsProps) {
   const { isDark } = useTheme();
@@ -89,7 +86,6 @@ export function InsightfulStats({
     summary,
     heldBack,
     origins,
-    estimatedFtp,
   });
 
   const handleStatPress = useCallback(

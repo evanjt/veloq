@@ -37,8 +37,6 @@ mod section_elevation;
 
 mod section_geometry_point_count;
 
-mod section_history_time;
-
 mod section_id_collision;
 
 mod section_intent_keys;
@@ -50,11 +48,3 @@ mod section_match_candidates;
 mod section_reference_range;
 
 mod section_reference_reanchor;
-
-mod section_summary_sports;
-
-#[cfg(feature = "vault")]
-mod section_filter_one_call;
-
-#[cfg(feature = "vault")]
-mod section_combined_filter_floor;

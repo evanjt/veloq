@@ -464,6 +464,16 @@ export function verdictColor(rung: VerdictRung, isDark: boolean): string {
   return isDark ? verdict[rung].dark : verdict[rung].light;
 }
 
+/** The metal of the gold trophy: its gradient ends and the glint that sweeps across it. */
+export function trophyMetal(isDark: boolean): { top: string; bottom: string; glint: string } {
+  const record = verdictColor('record', isDark);
+  return {
+    top: record,
+    bottom: isDark ? brand.gold : record,
+    glint: isDark ? ink.white : brand.goldLight,
+  };
+}
+
 // A chip wants a translucent fill behind the rung's text, which the ladder has
 // no tone for. Rather than a second set of hues, which is the split this
 // replaces, the fill is the rung itself at two alpha steps: 0x18 for a chip

@@ -11,6 +11,7 @@ import {
 import { remoteLink } from '@/features/settings/lib/deviceLink/remoteLinkSession';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { DisconnectReason, LinkWakePlatform, remote } from 'veloqrs';
+import { createNameAnnouncement } from '@/features/settings/lib/deviceLink/linkAnnouncement';
 import { HEARTBEAT_MS, PING, PONG } from '@/shared/link/relayHeartbeat';
 
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub'));
@@ -73,6 +74,7 @@ function harness(
   const toggle = { direct: false, refused: false, promptUp: false };
   const keepAwake = { on: jest.fn(), off: jest.fn() };
   const multicast = { hold: jest.fn() };
+  const names = { sync: jest.fn() };
   const engine: RemoteLinkEngine & { rooms: string[]; relays: Record<string, string> } = {
     rooms,
     relays: {},
@@ -85,6 +87,7 @@ function harness(
     disconnectAll: jest.fn(),
     setInFront: jest.fn(),
     connectedClients: jest.fn(() => []),
+    roomsConnectedDirectly: jest.fn(() => []),
     transferUnderWay: jest.fn(() => false),
     directListen: jest.fn(async (open: boolean) => open),
     pairingAdmitted: jest.fn(() => false),
@@ -93,6 +96,7 @@ function harness(
   const link = createRemoteLink({
     engine,
     multicast,
+    names,
     direct: () => toggle.direct,
     refused: () => toggle.refused,
     promptUp: () => toggle.promptUp,
@@ -106,7 +110,7 @@ function harness(
     keepAwake,
   });
   const live = () => opened.filter((socket) => !socket.closed);
-  return { engine, keepAwake, link, multicast, opened, live, toggle };
+  return { engine, keepAwake, link, multicast, names, opened, live, toggle };
 }
 
 beforeEach(() => jest.useFakeTimers());
@@ -836,6 +840,35 @@ describe('direct listener', () => {
     expect(held(multicast).at(-1)).toBe(false);
   });
 
+  const wantedNames = (names: { sync: jest.Mock }) =>
+    names.sync.mock.calls.map(([wanted]: [boolean]) => wanted);
+
+  it('keeps the private names registered from the link with no screen mounted, and withdraws them on background', async () => {
+    const { link, names, toggle } = harness([ROOM_A]);
+    toggle.direct = true;
+    link.foreground();
+    jest.advanceTimersByTime(2_000);
+    await flush();
+    expect(wantedNames(names).at(-1)).toBe(true);
+    link.background();
+    await flush();
+    expect(wantedNames(names).at(-1)).toBe(false);
+  });
+
+  it('registers no private name with no link, or with the setting off', async () => {
+    const none = harness([]);
+    none.toggle.direct = true;
+    none.link.foreground();
+    jest.advanceTimersByTime(2_000);
+    await flush();
+    expect(wantedNames(none.names)).not.toContain(true);
+    const off = harness([ROOM_A]);
+    off.link.foreground();
+    jest.advanceTimersByTime(2_000);
+    await flush();
+    expect(wantedNames(off.names)).not.toContain(true);
+  });
+
   it('holds no lock when the engine opened no listener, with no link and no pairing', async () => {
     const { engine, link, multicast, toggle } = harness([]);
     (engine.directListen as jest.Mock).mockImplementation(async () => false);
@@ -892,6 +925,7 @@ describe('relay room after the direct listener', () => {
     link.foreground();
     jest.advanceTimersByTime(DIRECT_GRACE_MS / 2);
     (engine.connectedClients as jest.Mock).mockReturnValue(up(1));
+    (engine.roomsConnectedDirectly as jest.Mock).mockReturnValue([ROOM_A]);
     jest.advanceTimersByTime(DIRECT_GRACE_MS);
     expect(opened).toHaveLength(0);
   });
@@ -901,8 +935,89 @@ describe('relay room after the direct listener', () => {
     toggle.direct = true;
     link.foreground();
     (engine.connectedClients as jest.Mock).mockReturnValue(up(1));
+    (engine.roomsConnectedDirectly as jest.Mock).mockReturnValue([ROOM_A]);
     jest.advanceTimersByTime(DIRECT_GRACE_MS);
-    expect(live()).toHaveLength(2);
+    expect(live().map((socket) => socket.url)).toEqual([RELAY + ROOM_B]);
+  });
+
+  it('sits in a linked room after the grace while the one connected device holds no room', () => {
+    const { engine, link, toggle, live } = harness([ROOM_B]);
+    toggle.direct = true;
+    link.foreground();
+    // A device set to connect only directly has no room, so it covers none.
+    (engine.connectedClients as jest.Mock).mockReturnValue(up(1));
+    jest.advanceTimersByTime(DIRECT_GRACE_MS);
+    expect(live().map((socket) => socket.url)).toEqual([RELAY + ROOM_B]);
+  });
+
+  it('leaves a room on the next poll once its device connects directly, and stays out while it is', () => {
+    const { engine, link, toggle, opened, live } = harness([ROOM_A]);
+    toggle.direct = true;
+    link.foreground();
+    jest.advanceTimersByTime(DIRECT_GRACE_MS);
+    const [socket] = live();
+    socket.open();
+    (engine.connectedClients as jest.Mock).mockReturnValue(up(1));
+    (engine.roomsConnectedDirectly as jest.Mock).mockReturnValue([ROOM_A]);
+    jest.advanceTimersByTime(2_000);
+    expect(socket.closed).toBe(true);
+    expect(socket.sent.filter((message) => message === PING)).toHaveLength(0);
+    jest.advanceTimersByTime(15 * 60_000);
+    expect(opened).toHaveLength(1);
+  });
+
+  it('sits again a grace after the direct connection ends while the listener stays open', () => {
+    const { engine, link, toggle, live } = harness([ROOM_A]);
+    toggle.direct = true;
+    link.foreground();
+    (engine.connectedClients as jest.Mock).mockReturnValue(up(1));
+    (engine.roomsConnectedDirectly as jest.Mock).mockReturnValue([ROOM_A]);
+    jest.advanceTimersByTime(DIRECT_GRACE_MS * 3);
+    expect(live()).toHaveLength(0);
+    (engine.connectedClients as jest.Mock).mockReturnValue([]);
+    (engine.roomsConnectedDirectly as jest.Mock).mockReturnValue([]);
+    jest.advanceTimersByTime(2_000);
+    expect(live()).toHaveLength(0);
+    jest.advanceTimersByTime(DIRECT_GRACE_MS);
+    expect(live().map((socket) => socket.url)).toEqual([RELAY + ROOM_A]);
+  });
+
+  it('sits at once when the direct setting is turned off after the device connected directly', () => {
+    const { engine, link, toggle, live } = harness([ROOM_A]);
+    toggle.direct = true;
+    link.foreground();
+    (engine.connectedClients as jest.Mock).mockReturnValue(up(1));
+    (engine.roomsConnectedDirectly as jest.Mock).mockReturnValue([ROOM_A]);
+    jest.advanceTimersByTime(DIRECT_GRACE_MS);
+    expect(live()).toHaveLength(0);
+    (engine.connectedClients as jest.Mock).mockReturnValue([]);
+    (engine.roomsConnectedDirectly as jest.Mock).mockReturnValue([]);
+    toggle.direct = false;
+    link.refresh();
+    expect(live().map((socket) => socket.url)).toEqual([RELAY + ROOM_A]);
+  });
+
+  it('sits at once once the listener closes, while the engine still counts the direct connection', () => {
+    const { engine, link, toggle, live } = harness([ROOM_A]);
+    toggle.direct = true;
+    link.foreground();
+    (engine.roomsConnectedDirectly as jest.Mock).mockReturnValue([ROOM_A]);
+    jest.advanceTimersByTime(DIRECT_GRACE_MS);
+    expect(live()).toHaveLength(0);
+    toggle.direct = false;
+    link.refresh();
+    expect(live().map((socket) => socket.url)).toEqual([RELAY + ROOM_A]);
+  });
+
+  it('sits in a linked room after the grace when the engine cannot say which rooms are connected', () => {
+    const { engine, link, toggle, live } = harness([ROOM_A]);
+    toggle.direct = true;
+    (engine.roomsConnectedDirectly as jest.Mock).mockImplementation(() => {
+      throw new Error('engine unavailable');
+    });
+    link.foreground();
+    jest.advanceTimersByTime(DIRECT_GRACE_MS);
+    expect(live().map((socket) => socket.url)).toEqual([RELAY + ROOM_A]);
   });
 
   it('opens the room at once when a wake names it, and no other', () => {
@@ -997,6 +1112,36 @@ describe('a pairing room after a scan', () => {
     expect((engine.directListen as jest.Mock).mock.calls.at(-1)).toEqual([true]);
   });
 
+  it('keeps waiting for the page while the system prompt is up, then joins', async () => {
+    const { link, live, toggle } = await listening();
+    toggle.promptUp = true;
+    link.join(ROOM_A, DIALLED);
+    await flush();
+    jest.advanceTimersByTime(PAIRING_LOCAL_WAIT_MS * 3);
+    expect(live()).toHaveLength(0);
+    toggle.promptUp = false;
+    jest.advanceTimersByTime(PAIRING_LOCAL_WAIT_MS);
+    expect(live().map((socket) => socket.url)).toEqual([RELAY + ROOM_A]);
+  });
+
+  it('is joined at once when local network access is already refused', async () => {
+    const { link, live, toggle } = await listening();
+    toggle.refused = true;
+    link.join(ROOM_A, DIALLED);
+    await flush();
+    expect(live().map((socket) => socket.url)).toEqual([RELAY + ROOM_A]);
+  });
+
+  it('is joined on the next poll when the refusal shows up during the wait', async () => {
+    const { link, live, toggle } = await listening();
+    link.join(ROOM_A, DIALLED);
+    await flush();
+    expect(live()).toHaveLength(0);
+    toggle.refused = true;
+    jest.advanceTimersByTime(2_000);
+    expect(live().map((socket) => socket.url)).toEqual([RELAY + ROOM_A]);
+  });
+
   it("is not joined at the wait's end once the pairing was left", async () => {
     const { link, live } = await listening();
     link.join(ROOM_A, DIALLED);
@@ -1051,5 +1196,32 @@ describe('relay room when local network access is refused', () => {
     toggle.promptUp = false;
     jest.advanceTimersByTime(DIRECT_GRACE_MS);
     expect(live()).toHaveLength(1);
+  });
+});
+
+describe('name announcement', () => {
+  const first = { name: 'aaaa.local', address: '192.0.2.7' };
+  const second = { name: 'bbbb.local', address: '192.0.2.7' };
+  const make = (names: unknown[]) => {
+    const state = { names };
+    const announcer = { syncNames: jest.fn() };
+    const announcement = createNameAnnouncement({
+      engine: { directAnnouncement: () => ({ names: state.names }) as never },
+      announcer,
+    });
+    return { state, announcer, announcement };
+  };
+
+  it('registers the names the engine lists and withdraws one it drops', () => {
+    const { state, announcer, announcement } = make([first, second]);
+    announcement.sync(true);
+    expect(announcer.syncNames).toHaveBeenLastCalledWith([first, second]);
+    announcement.sync(true);
+    expect(announcer.syncNames).toHaveBeenCalledTimes(1);
+    state.names = [second];
+    announcement.sync(true);
+    expect(announcer.syncNames).toHaveBeenLastCalledWith([second]);
+    announcement.sync(false);
+    expect(announcer.syncNames).toHaveBeenLastCalledWith([]);
   });
 });

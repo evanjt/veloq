@@ -40,13 +40,23 @@ impl AnsweredDays {
     }
 }
 
-/// Whether the stored answered run covers every day of the window, whoever
-/// it was answered for: a switch of account clears the run with the rows.
-pub(crate) fn answered_wellness_covers(value: &str, oldest: &str, newest: &str) -> bool {
+/// Whether the stored answered run covers every day of the window, for the
+/// account `owner` names. A run answered for another account says nothing
+/// about the connected one, the way the sync's own read (`answered_wellness`)
+/// ignores it. An `owner` that is empty, because the library names no account,
+/// takes a run whoever it was answered for.
+pub(crate) fn answered_wellness_covers(
+    value: &str,
+    owner: &str,
+    oldest: &str,
+    newest: &str,
+) -> bool {
     let day = |text: &str| chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").ok();
     match (AnsweredDays::decode_any(value), day(oldest), day(newest)) {
-        (Some((_, run)), Some(oldest), Some(newest)) => {
-            run.contains(oldest) && run.contains(newest)
+        (Some((answered_for, run)), Some(oldest), Some(newest)) => {
+            (owner.is_empty() || answered_for == owner)
+                && run.contains(oldest)
+                && run.contains(newest)
         }
         _ => false,
     }

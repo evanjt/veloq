@@ -2,6 +2,9 @@ import {
   saveProvisionalActivity,
   removeActivity,
   setActivityLabels,
+  pairLift,
+  partLift,
+  settleUnseenHealthSessions,
 } from '../../../modules/veloqrs/src/delegates/activities';
 import type { DelegateHost } from '../../../modules/veloqrs/src/delegates/host';
 import type { FfiActivityBody } from '../../../modules/veloqrs/src/generated/veloqrs';
@@ -139,5 +142,78 @@ describe('setActivityLabels', () => {
     });
     expect(set).toHaveBeenCalledWith(['i1', 'i2'], ['Gravel'], []);
     expect(h.notifyAll).toHaveBeenCalledWith('activities');
+  });
+});
+
+describe('the announcements of a lift pairing and a settle', () => {
+  function announcing(activities: Record<string, unknown>) {
+    const announce = jest.fn();
+    const host = {
+      ready: true,
+      timed: <T>(_label: string, fn: () => T) => fn(),
+      timedAsync: async <T>(_label: string, fn: () => Promise<T>) => fn(),
+      notifyAll: jest.fn(),
+      announce,
+      engine: { activities: () => activities },
+    } as unknown as Host;
+    return { host, announce };
+  }
+
+  beforeAll(() => {
+    useVariant('../../../modules/veloqrs/src/conversions', 0);
+  });
+
+  it('announces both keys as parsed, and the store, when two recordings are paired', async () => {
+    const { host, announce } = announcing({ pairLift: () => 'watch-1' });
+
+    expect(await pairLift(host, 'phone-1', 'watch-1')).toEqual({ ok: true, key: 'watch-1' });
+
+    expect(announce.mock.calls).toEqual([
+      ['fitParsed', 'phone-1'],
+      ['fitParsed', 'watch-1'],
+      ['activitiesStored'],
+    ]);
+  });
+
+  it('announces the key that left, and the store, when a pair is parted', async () => {
+    const { host, announce } = announcing({ partLift: () => 'phone-1' });
+
+    expect(await partLift(host, 'watch-1')).toEqual({ ok: true, key: 'phone-1' });
+
+    expect(announce.mock.calls).toEqual([
+      ['fitParsed', 'watch-1'],
+      ['fitParsed', 'phone-1'],
+      ['activitiesStored'],
+    ]);
+  });
+
+  it('announces nothing when the pairing is refused', async () => {
+    const { host, announce } = announcing({
+      pairLift: () => {
+        throw new Error('refused');
+      },
+    });
+
+    expect((await pairLift(host, 'phone-1', 'watch-1')).ok).toBe(false);
+    expect(announce).not.toHaveBeenCalled();
+  });
+
+  it('announces the store, the groups and the detection when a settle removed a row', async () => {
+    const { host, announce } = announcing({ settleUnseenHealthSessions: () => 1 });
+
+    expect(await settleUnseenHealthSessions(host, 'healthConnect' as never, [], 0, 10)).toBe(1);
+
+    expect(announce.mock.calls.map(([event]) => event)).toEqual([
+      'activitiesStored',
+      'groupsChanged',
+      'detectionApplied',
+    ]);
+  });
+
+  it('announces nothing when a settle removed nothing', async () => {
+    const { host, announce } = announcing({ settleUnseenHealthSessions: () => 0 });
+
+    expect(await settleUnseenHealthSessions(host, 'healthConnect' as never, [], 0, 10)).toBe(0);
+    expect(announce).not.toHaveBeenCalled();
   });
 });

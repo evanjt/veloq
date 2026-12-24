@@ -12,6 +12,8 @@ claims:
     proof: modules/veloqrs/rust/veloq-link/src/endpoints.rs
   - says: An invitation carries the relay choice to the phone so both ends meet at the same place.
     proof: modules/veloqrs/rust/veloq-link/src/endpoints.rs
+  - says: veloq relay serves wss when given a PEM certificate chain and key, and refuses one without the other.
+    proof: modules/veloqrs/rust/veloq-cli/src/args.rs#RelayCli
   - says: The phone's Relay address and STUN server fields are under Advanced on the Linked devices screen, and a blank field returns to Veloq's.
     proof: src/i18n/locales/en-GB.json#relayHint
   - says: The phone checks a relay address it is given and says whether it answered.
@@ -42,6 +44,14 @@ veloq relay
 
 It prints the address to give the phone, ending in a slash. `--listen` chooses the address and port to listen on, and without it the relay takes every network address of the computer on port 8787.
 
+To reach the relay over TLS without a second program, give it a certificate chain and its key, both PEM files:
+
+```
+veloq relay --cert chain.pem --key key.pem
+```
+
+It then serves `wss` on the same port, and gives the phone a `wss://` address to fill in with a name the certificate is for. Giving one of the two without the other is refused. The relay does not renew or fetch certificates, so restart it after replacing the files.
+
 On the phone, open **{{label remoteLink.title}}**, then **{{label remoteLink.advancedTitle}}**, and enter the address in **{{label remoteLink.relayLabel}}**. The phone checks it and says **{{label remoteLink.relayAnswered}}** or **{{label remoteLink.relayNoAnswer}}** A blank field goes back to Veloq's relay. **{{label remoteLink.stunLabel}}** works the same way for the STUN server, as `host:port`.
 
 {{walk settings-linked-devices}}
@@ -61,6 +71,6 @@ Each release also attaches the page as a zip, so you can host it on a server of 
 Two things do not move to your relay.
 
 - **Wakes.** A relay of your own introduces devices, and has no route for a wake. The phone registers its wake only with Veloq's helper server, which answers wake requests only for the origins it lists. Veloq's helper server answers wakes for its own page and for `veloq connect` on its default port, at `127.0.0.1` or `localhost`. A page on any other origin, including that copy on a port you chose, cannot wake a closed Veloq, and reads only while the app is open on the phone. [What the link sends](../what-the-link-sends/) says how wakes work.
-- **A page over https.** A page loaded over a secure address can only open secure sockets, so give such a page a relay at a `wss` address, with a TLS proxy in front of `veloq relay`.
+- **A page over https.** A page loaded over a secure address can only open secure sockets, so give such a page a relay at a `wss` address, by running `veloq relay` with `--cert` and `--key`, or with a TLS proxy in front of it.
 
 A relay you run is only as private as the machine it runs on, and it can read the setup messages, which name both ends' addresses. It cannot read the library, because the channel is encrypted between the two devices.

@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import * as TaskManager from 'expo-task-manager';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { updateWidgetSnapshot } from '@/features/home';
 import { awaitActivityBody } from '@/features/insights/lib/awaitActivityBody';
 import { presentActivityNotification } from '@/features/settings/lib/notifications/notificationService';
@@ -42,6 +42,30 @@ jest.mock('expo-task-manager', () =>
     }),
   ])
 );
+
+const mockWakeCalls: string[] = [];
+
+function setAppState(state: string) {
+  Object.defineProperty(AppState, 'currentState', { value: state, configurable: true });
+}
+jest.mock('@/shared/native/appGroup', () => ({
+  ...jest.requireActual('@/shared/native/appGroup'),
+  beginBackgroundTask: jest.fn(() => {
+    mockWakeCalls.push('begin');
+    return 1;
+  }),
+  endBackgroundTask: jest.fn(() => {
+    mockWakeCalls.push('end');
+  }),
+  resumeEngineForWake: jest.fn(() => {
+    mockWakeCalls.push('resume');
+    return true;
+  }),
+  prepareEngineForSuspension: jest.fn(async () => {
+    mockWakeCalls.push('stop');
+    return true;
+  }),
+}));
 
 jest.mock('@/features/insights/lib/taskRunLog', () => ({
   appendTaskRun: jest.fn(async () => undefined),
@@ -352,6 +376,41 @@ describe('pushReadiesActivityBodies', () => {
         error: null,
       });
     }
+
+    describe('on a suspended engine', () => {
+      beforeEach(() => {
+        mockWakeCalls.length = 0;
+        setAppState('background');
+        mockReadyActivityBodies.mockImplementation(async () => {
+          mockWakeCalls.push('ready');
+          return true;
+        });
+      });
+
+      it('resumes the engine before readying and stops it before the task ends', async () => {
+        await deliver();
+
+        expect(mockWakeCalls).toEqual(['begin', 'resume', 'ready', 'stop', 'end']);
+      });
+
+      it('stops the engine when readying throws', async () => {
+        mockReadyActivityBodies.mockImplementation(async () => {
+          throw new Error('engine closed');
+        });
+
+        await deliver();
+
+        expect(mockWakeCalls).toEqual(['begin', 'resume', 'stop', 'end']);
+      });
+
+      it('leaves the engine alone when the app is in front', async () => {
+        setAppState('active');
+
+        await deliver();
+
+        expect(mockWakeCalls).toEqual(['ready']);
+      });
+    });
 
     it('readies the activity once its detail has landed and logs that it is ready', async () => {
       await deliver();

@@ -16,7 +16,7 @@ import { parseDay } from '@/shared/time/localDay';
 export type PrimarySport = 'Cycling' | 'Running' | 'Swimming';
 
 /** The charts on the fitness tab a link can open. */
-export const FITNESS_CHARTS = [
+const FITNESS_CHARTS = [
   'fitness',
   'form',
   'ftp',

@@ -1,19 +1,7 @@
-import { KM_TO_MI, YARDS_100_IN_METRES } from './format';
+import { paceDistance } from './paceUnits';
 import { parseDay } from '@/shared/time/localDay';
 
-const METRES_PER_KM = 1000;
-const METRES_PER_MILE = METRES_PER_KM / KM_TO_MI;
-const METRES_PER_SWIM_PACE = 100;
 const SECONDS_PER_MINUTE = 60;
-
-/**
- * The distance a pace is told over: a kilometre, or a mile when the athlete
- * reads imperial, and for a swim 100 m, or 100 yd when imperial.
- */
-function paceDistance(isMetric: boolean, swim: boolean): number {
-  if (swim) return isMetric ? METRES_PER_SWIM_PACE : YARDS_100_IN_METRES;
-  return isMetric ? METRES_PER_KM : METRES_PER_MILE;
-}
 
 /**
  * Threshold pace as the athlete enters it, `m:ss` per the distance of

@@ -45,7 +45,3 @@ pub mod option {
             .transpose()
     }
 }
-
-#[cfg(test)]
-#[path = "tests/bytes.rs"]
-mod tests;

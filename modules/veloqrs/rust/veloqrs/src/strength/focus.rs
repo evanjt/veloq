@@ -224,6 +224,8 @@ pub struct FocusState {
     pub ended_at: Option<i64>,
     /// Whether a next set still to do lies elsewhere than the one in hand.
     pub can_next_set: bool,
+    /// Whether a set lies before the one in hand.
+    pub can_previous_set: bool,
     /// Whether another exercise has a set still to do.
     pub can_next_exercise: bool,
     /// The effort of the sets done so far on each muscle, by the rule a saved session's
@@ -330,6 +332,8 @@ impl StrengthSession {
             self.position_after(here.0, here.1)
                 .is_some_and(|next| next != here)
         });
+        let can_previous_set =
+            position.is_some_and(|here| self.position_before(here.0, here.1).is_some());
         let can_next_exercise = position.is_some_and(|(e, _)| {
             (0..self.exercises.len())
                 .filter(|&other| other != e as usize)
@@ -346,6 +350,7 @@ impl StrengthSession {
             rest_ends_at,
             ended_at: self.ended_at,
             can_next_set,
+            can_previous_set,
             can_next_exercise,
             session_volumes: self.session_volumes(),
         }
@@ -401,6 +406,8 @@ mod tests {
             current_set: None,
             rest_started_at: None,
             rest_target_secs: None,
+            paired_event_id: None,
+            line_id: None,
             heart_rate: Vec::new(),
             notes: Vec::new(),
         };
@@ -516,6 +523,61 @@ mod tests {
         s.complete_set(0, 0, None, NOW).unwrap();
     }
 
+    fn focus_on(s: &mut StrengthSession, exercise: u32, set: u32) {
+        s.apply(&LiveEdit::Focus { exercise, set }, NOW).unwrap();
+    }
+
+    /// Scenario: two exercises of two sets, the first set done, focus on (0,1).
+    /// Expected behaviour: previous set steps back through done sets and into the
+    /// exercise before, changes no done mark or value, stops at the first set.
+    #[test]
+    fn previous_set_goes_back_over_done_sets_and_stops_at_the_first() {
+        let read =
+            |s: &StrengthSession| s.focus_state(WeightUnit::Kilogram, &EquipmentSetup::default());
+        let mut s = session(vec![exercise(0, 2), exercise(7, 2)]);
+        s.complete_set(0, 0, Some(6), NOW).unwrap();
+        focus_on(&mut s, 0, 1);
+        assert!(read(&s).can_previous_set);
+        s.apply(&LiveEdit::PreviousSet, NOW + 5).unwrap();
+        assert_eq!(position(&s), (0, 0));
+        assert!(s.exercises[0].sets[0].done);
+        assert_eq!(s.exercises[0].sets[0].reps, Some(6));
+        assert_eq!(s.exercises[0].sets[0].weight_kg, Some(40.0));
+
+        assert!(!read(&s).can_previous_set);
+        s.apply(&LiveEdit::PreviousSet, NOW + 6).unwrap();
+        assert_eq!(position(&s), (0, 0));
+
+        focus_on(&mut s, 1, 0);
+        s.apply(&LiveEdit::PreviousSet, NOW + 7).unwrap();
+        assert_eq!(position(&s), (0, 1));
+    }
+
+    #[test]
+    fn previous_set_ends_a_running_rest_without_a_set_starting() {
+        let mut s = session(vec![exercise(0, 3)]);
+        s.complete_set(0, 0, None, NOW).unwrap();
+        assert!(s.rest_started_at.is_some());
+        s.apply(&LiveEdit::PreviousSet, NOW + 20).unwrap();
+        assert_eq!(position(&s), (0, 0));
+        assert!(s.rest_started_at.is_none());
+        assert!(s.exercises[0].sets[0].done);
+    }
+
+    /// Scenario: a superset of two exercises of two sets, then a lone exercise.
+    /// Expected behaviour: going back retraces the rounds, A1 B1 A2 B2, and from
+    /// the lone exercise into the last set of the round before.
+    #[test]
+    fn previous_set_goes_back_by_rounds_through_a_superset() {
+        let mut s = session(vec![exercise(0, 2), exercise(7, 2), exercise(23, 1)]);
+        s.group_exercises(1, 0).unwrap();
+        focus_on(&mut s, 2, 0);
+        for expected in [(1, 1), (0, 1), (1, 0), (0, 0), (0, 0)] {
+            s.apply(&LiveEdit::PreviousSet, NOW).unwrap();
+            assert_eq!(position(&s), expected);
+        }
+    }
+
     #[test]
     fn a_set_to_do_names_its_place_and_the_exercises_either_side() {
         let mut s = session(vec![exercise(0, 3), exercise(7, 2), exercise(23, 2)]);
@@ -608,6 +670,7 @@ mod tests {
                 duration_secs: None,
                 start_time: None,
                 corrected_from: None,
+                side: None,
             },
         )])
         .muscle_volumes;

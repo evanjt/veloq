@@ -126,7 +126,9 @@ describe('ordering of the engine credential and the sync range', () => {
 
   it('puts the credential back and rethrows when the wipe fails', async () => {
     const drop = jest.spyOn(AuthStoreModule, 'dropEngineCredential').mockImplementation(() => {});
-    const push = jest.spyOn(AuthStoreModule, 'pushCredentialsToEngine').mockImplementation(() => {});
+    const push = jest
+      .spyOn(AuthStoreModule, 'pushCredentialsToEngine')
+      .mockImplementation(() => {});
     clearAccountDataMock.mockRejectedValueOnce(new Error('wipe failed'));
     const clearCredentials = jest.fn().mockResolvedValue(undefined);
     useAuthStore.setState({ clearCredentials });

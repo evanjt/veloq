@@ -1,19 +1,24 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
+import { FfiSourceKind } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
 import { goBack } from '@/shared/app/navigation';
 import { useSheetOpener, useSheetRequest } from '@/shared/app/sheetRequest';
-import { Button, Row, SheetActions, SheetHeader, TextField } from '@/shared/ui';
+import { useDiscardGuard } from '@/shared/app/useDiscardGuard';
+import { Button, Row, SheetActions, SheetHeader, Stack, TextField } from '@/shared/ui';
 import { SheetScrollView } from '@/shared/ui/SheetScrollView';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
 import { toActivityType } from '@/types';
+import { SOURCE_NAME_KEY } from '@/shared/format/syncErrorReason';
 import {
   activityEditForm,
   activityEditOf,
+  activityEditSourceForm,
+  changedActivityEditFields,
   isActivityEdited,
   saveActivityEdit,
 } from '@/features/activity';
@@ -22,10 +27,40 @@ import { RpeSlider } from '@/features/recording';
 /** The middle of the effort scale, where a first rating starts. */
 const FIRST_EFFORT = 5;
 
+/** The source's value under a field that differs from it, with a control to use it. */
+function SourceValue({
+  field,
+  name,
+  value,
+  color,
+  onUse,
+}: {
+  field: string;
+  name: string;
+  value: string;
+  color: string;
+  onUse: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Stack row>
+      <Text testID={`activity-edit-${field}-source`} style={[styles.source, { color }]}>
+        {t('activityDetail.edit.source', { name, value })}
+      </Text>
+      <Button
+        testID={`activity-edit-${field}-use`}
+        label={t('activityDetail.edit.useSource')}
+        variant="ghost"
+        onPress={onUse}
+      />
+    </Stack>
+  );
+}
+
 /**
  * The athlete's edit of an activity's name, sport, description and effort. Done stores the
- * edit through the engine, which keeps it over every later sync; Restore original clears it, so
- * each field shows the source's value again. Nothing is sent to the source.
+ * edit through the engine, which keeps it over every later sync; Restore original puts the source's
+ * values in the form, so Done stores them and Cancel leaves the stored edit. Nothing is sent to the source.
  */
 function ActivityEditSheetContent() {
   const { t } = useTranslation();
@@ -34,16 +69,34 @@ function ActivityEditSheetContent() {
   const openSheet = useSheetOpener();
   const [form, setForm] = useState(() => (input ? activityEditForm(input.edits) : null));
   const [error, setError] = useState<string | null>(null);
+  // Done stores the edit and then leaves. The hold comes off first, because leaving is a go-back
+  // and a held one would ask about changes that were just kept.
+  const [stored, setStored] = useState(false);
+  const typed =
+    !!input && !!form && changedActivityEditFields(form, activityEditForm(input.edits)).length > 0;
+  useDiscardGuard(typed && !stored);
+  useEffect(() => {
+    if (stored) resolve(true);
+  }, [stored, resolve]);
   if (!input || !form) return null;
 
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
   const store = (edit: Parameters<typeof saveActivityEdit>[1]) => {
-    if (saveActivityEdit(input.activityId, edit)) {
-      resolve(true);
+    const changed = changedActivityEditFields(form, activityEditForm(input.edits));
+    if (saveActivityEdit(input.activityId, edit, changed)) {
+      setStored(true);
       return;
     }
     setError(t('activityDetail.edit.failed'));
   };
+
+  const sourceName = t(SOURCE_NAME_KEY[input.sourceKind ?? FfiSourceKind.Intervals]);
+  const source = input.edits.source;
+  const sourceForm = activityEditSourceForm(source);
+  const nameDiffers = source.name !== undefined && form.name.trim() !== sourceForm.name.trim();
+  const sportDiffers = source.sport !== undefined && form.sport !== sourceForm.sport;
+  const descriptionDiffers = form.description !== sourceForm.description;
+  const edited = isActivityEdited(input.edits);
 
   const chooseSport = async () => {
     const result = await openSheet('sheets/activity-type', {
@@ -82,6 +135,15 @@ function ActivityEditSheetContent() {
         returnKeyType="done"
         error={error}
       />
+      {nameDiffers ? (
+        <SourceValue
+          name={sourceName}
+          field="name"
+          value={sourceForm.name}
+          color={textSecondary}
+          onUse={() => setForm({ ...form, name: sourceForm.name })}
+        />
+      ) : null}
       <Row
         testID="activity-edit-sport"
         behaviour="navigate"
@@ -93,6 +155,15 @@ function ActivityEditSheetContent() {
       >
         <Text style={styles.label}>{t('recording.activityType')}</Text>
       </Row>
+      {sportDiffers && sourceForm.sport ? (
+        <SourceValue
+          name={sourceName}
+          field="sport"
+          value={t(`activityTypes.${sourceForm.sport}`, sourceForm.sport)}
+          color={textSecondary}
+          onUse={() => setForm({ ...form, sport: sourceForm.sport })}
+        />
+      ) : null}
       <TextField
         testID="activity-edit-description"
         label={t('activityDetail.edit.description')}
@@ -102,6 +173,15 @@ function ActivityEditSheetContent() {
         multiline
         style={styles.field}
       />
+      {descriptionDiffers ? (
+        <SourceValue
+          name={sourceName}
+          field="description"
+          value={sourceForm.description}
+          color={textSecondary}
+          onUse={() => setForm({ ...form, description: sourceForm.description })}
+        />
+      ) : null}
       <Text style={[styles.label, styles.field]}>{t('recording.rpe')}</Text>
       {form.rpe === undefined ? (
         <Button
@@ -118,13 +198,15 @@ function ActivityEditSheetContent() {
           textSecondary={textSecondary}
         />
       )}
-      <Text style={[styles.note, { color: textSecondary }]}>{t('activityDetail.edit.kept')}</Text>
-      {isActivityEdited(input.edits) ? (
+      <Text style={[styles.note, { color: textSecondary }]}>
+        {t('activityDetail.edit.kept', { name: sourceName })}
+      </Text>
+      {edited ? (
         <Button
           testID="activity-edit-restore"
           label={t('activityDetail.edit.restore')}
           variant="ghost"
-          onPress={() => store({})}
+          onPress={() => setForm(sourceForm)}
           style={styles.start}
         />
       ) : null}
@@ -136,6 +218,7 @@ const styles = StyleSheet.create({
   body: { paddingHorizontal: layout.screenPadding, paddingBottom: spacing.lg },
   field: { marginTop: spacing.md },
   label: { ...typography.body, flex: 1 },
+  source: { ...typography.caption, flex: 1 },
   note: { ...typography.caption, marginTop: spacing.md },
   start: { marginTop: spacing.sm, alignSelf: 'flex-start' },
 });

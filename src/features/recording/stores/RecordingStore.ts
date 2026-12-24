@@ -5,7 +5,12 @@ import { create } from 'zustand';
 
 import { getMaxPlausibleSpeed } from '@/features/recording/lib/sportCategoryDetector';
 import type { PauseInterval } from '@/features/recording/lib/pausedTime';
-import { readFixClock, unsetFixClock, type FixClock } from '@/features/recording/lib/fixClock';
+import {
+  readFixClock,
+  stepFixClock,
+  unsetFixClock,
+  type FixClock,
+} from '@/features/recording/lib/fixClock';
 import { clockStep, type ClockLook } from '@/features/recording/lib/clockStep';
 import { getRecordingMode } from '@/features/recording/lib/recordingModes';
 import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
@@ -92,6 +97,11 @@ interface RecordingState {
   athleteId: string | null;
   activityType: ActivityType | null;
   mode: RecordingMode | null;
+  /**
+   * Names the ride for as long as it lasts: the phone clock as it started, which a later step of
+   * the phone clock does not move. `startTime` moves with a step, so it never names the ride.
+   */
+  sessionId: number | null;
   startTime: number | null;
   /** The receiver's clock minus the phone's, in ms, so a fix is placed at `timestamp - fixClock.offset`. */
   fixClock: FixClock;
@@ -166,7 +176,11 @@ interface RecordingState {
    * it latches is ridden.
    */
   resumeRecording: (at?: number, options?: { continuous?: boolean }) => void;
-  stopRecording: () => void;
+  /**
+   * `at` is when Finish was pressed, for a press drained after the process that took it was gone:
+   * the ride ends there and keeps no sample after it.
+   */
+  stopRecording: (at?: number) => void;
   /**
    * Take a stopped, unsaved ride back to a paused recording. The time since the
    * stop is a pause, so the moving clock reads what it read at the stop.
@@ -187,7 +201,7 @@ interface RecordingState {
   addIndoorSample: () => void;
   addLap: () => void;
   /** Mark the session saved, only while the store still holds that athlete's ride. */
-  markSavedToLibrary: (athleteId: string, startTime: number) => void;
+  markSavedToLibrary: (athleteId: string, sessionId: number) => void;
   /** Merge an edit into the review draft, only while the ride is stopped and unsaved. */
   editReview: (edit: ReviewDraft) => void;
   reset: () => void;
@@ -210,6 +224,33 @@ function clampStamp(at: number | undefined, floor: number): number {
   const now = Date.now();
   if (at === undefined) return now;
   return Math.min(now, Math.max(floor, at));
+}
+
+/** The streams, totals and laps cut to the samples taken up to `cut` elapsed seconds. */
+function endedAtPress(
+  state: { streams: RecordingStreams; laps: RecordingLap[] },
+  cut: number
+): { streams?: RecordingStreams; totals?: RecordingTotals; laps?: RecordingLap[] } {
+  const { streams, laps } = state;
+  const kept = streams.time.filter((t) => t <= cut).length;
+  const lapsKept = laps.filter((lap) => lap.startTime < cut || lap.startTime === 0);
+  const lapsChanged = lapsKept.length !== laps.length || laps.some((lap) => lap.endTime > cut);
+  const out: { streams?: RecordingStreams; totals?: RecordingTotals; laps?: RecordingLap[] } = {};
+  if (kept < streams.time.length) {
+    const cutStreams = Object.fromEntries(
+      Object.entries(streams).map(([key, column]) => [key, (column as number[]).slice(0, kept)])
+    ) as unknown as RecordingStreams;
+    out.streams = cutStreams;
+    out.totals = streamTotals(cutStreams);
+  }
+  if (lapsChanged) {
+    out.laps = lapsKept.map((lap) => ({
+      ...lap,
+      endTime: Math.min(lap.endTime, cut),
+      endIndex: Math.min(lap.endIndex, kept - 1),
+    }));
+  }
+  return out;
 }
 
 function keptOnReopen(review: ReviewDraft | null): ReviewDraft | null {
@@ -245,6 +286,7 @@ function idleState() {
     athleteId: null,
     activityType: null,
     mode: null,
+    sessionId: null,
     startTime: null,
     fixClock: unsetFixClock,
     stopTime: null,
@@ -272,13 +314,15 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
 
   startRecording: (type, mode, pairedEventId, lineId) => {
     lastClockLook = null;
+    const now = Date.now();
     set({
       ...idleState(),
       status: 'recording',
       athleteId: recordingOwnerId(),
       activityType: type,
       mode,
-      startTime: Date.now(),
+      sessionId: now,
+      startTime: now,
       fixClock: unsetFixClock,
       pairedEventId: pairedEventId ?? null,
       lineId: lineId ?? null,
@@ -306,8 +350,9 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
         cadence: shifted(latestSensor.cadence),
         speed: shifted(latestSensor.speed),
       },
-      // The fix clock is the receiver's minus the phone's, so it is taken again from the next fixes.
-      fixClock: unsetFixClock,
+      // The fix clock is the receiver's minus the phone's. The offset is kept and the step noted,
+      // and the next fixes say whether they follow the receiver, which did not move.
+      fixClock: stepFixClock(get().fixClock, step),
     });
   },
 
@@ -358,17 +403,19 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
     });
   },
 
-  stopRecording: () => {
+  stopRecording: (at) => {
     get().observeClock();
     const state = get();
-    const { status, _pauseStart } = state;
+    const { status, _pauseStart, startTime } = state;
     if (status !== 'recording' && status !== 'paused') return;
-    const now = Date.now();
+    const stopAt = clampStamp(at, startTime ?? 0);
+    const openPause = status === 'paused' && _pauseStart !== null && _pauseStart <= stopAt;
     set({
       status: 'stopped',
-      stopTime: now,
-      ...withPauseClosed(state, status === 'paused' ? _pauseStart : null, now),
+      stopTime: stopAt,
+      ...withPauseClosed(state, openPause ? _pauseStart : null, stopAt),
       _pauseStart: null,
+      ...(startTime && at !== undefined ? endedAtPress(state, (stopAt - startTime) / 1000) : {}),
     });
   },
 
@@ -461,11 +508,15 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
       // dt runs from the same fix the delta does, so an indoor stretch between
       // them cannot shrink the interval and inflate the implied speed.
       const dt = elapsedSec - (streams.time[prevIndex] ?? 0);
-      speed = dt > 0 ? delta / dt : (reportedSpeed(point.speed) ?? 0);
+      // The receiver's speed is its own velocity measurement, so a position
+      // error does not move it: it is stored when reported. The position-derived
+      // speed judges the jump below and is stored only when none is reported.
+      const derived = dt > 0 ? delta / dt : null;
+      speed = reportedSpeed(point.speed) ?? derived ?? 0;
       // Teleport guard: a jump implying an implausible speed for this sport is
       // GPS noise (multipath, cold-fix snap), not movement. Drop the point so
       // distance and pace are not poisoned.
-      if (activityType && dt > 0 && speed > getMaxPlausibleSpeed(activityType)) {
+      if (activityType && derived !== null && derived > getMaxPlausibleSpeed(activityType)) {
         // Fixes that agree with each other but not with the anchor mean the
         // anchor was the outlier (a cold-fix snap). Re-anchor on the third and
         // add no distance across the jump, as for a gap.
@@ -474,7 +525,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
           set({ _rejectedFixes: run });
           return;
         }
-        speed = 0;
+        speed = reportedSpeed(point.speed) ?? 0;
       } else {
         dist = prevDist + delta;
       }
@@ -608,9 +659,9 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
     set({ review: { ...review, ...edit } });
   },
 
-  markSavedToLibrary: (athleteId, startTime) => {
-    const { athleteId: owner, startTime: start, status } = get();
-    if (status === 'idle' || owner !== athleteId || start !== startTime) return;
+  markSavedToLibrary: (athleteId, sessionId) => {
+    const { athleteId: owner, sessionId: session, status } = get();
+    if (status === 'idle' || owner !== athleteId || session !== sessionId) return;
     set({ savedToLibrary: true });
   },
 

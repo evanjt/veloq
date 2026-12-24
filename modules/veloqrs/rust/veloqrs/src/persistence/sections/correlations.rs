@@ -162,6 +162,19 @@ pub(crate) fn section_correlations(
         // HashMap order is arbitrary and the coefficient sums floats.
         attempts.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
 
+        // The sources of the HRV the direction's attempts read, so the row can
+        // name where its figures came from rather than the library's source.
+        let mut hrv_sources: Vec<crate::persistence::library_sources::FfiSourceKind> = Vec::new();
+        for kind in attempts
+            .iter()
+            .filter_map(|(_, _, d)| d.filter(|d| d.hrv.is_some()).and_then(|d| d.hrv_source))
+        {
+            if !hrv_sources.contains(&kind) {
+                hrv_sources.push(kind);
+            }
+        }
+        hrv_sources.sort_by_key(|kind| kind.as_str());
+
         let speeds: Vec<Option<f64>> = attempts.iter().map(|(s, _, _)| Some(*s)).collect();
         // The date is held fixed so a drift speed and a variable share over the
         // seasons is not read as a link between them.
@@ -224,6 +237,11 @@ pub(crate) fn section_correlations(
                 reading: reading.to_string(),
                 attempts_needed,
                 demoted,
+                hrv_sources: if name == "hrv" {
+                    hrv_sources.clone()
+                } else {
+                    Vec::new()
+                },
             }
         }));
     }
@@ -397,6 +415,7 @@ mod tests {
             best_reverse_is_pr: false,
             forward_stats: None,
             reverse_stats: None,
+            outing_copies: Vec::new(),
         }
     }
 
@@ -684,5 +703,33 @@ mod tests {
             Some(FfiCorrelation::Mover { n: 11, r, .. }) => assert!(*r > 0.9),
             other => panic!("got {other:?}"),
         }
+    }
+
+    #[test]
+    fn the_hrv_row_names_the_sources_of_the_days_it_read() {
+        use crate::persistence::library_sources::FfiSourceKind;
+        let (all, mut wellness) = series(12);
+        for (i, d) in wellness.iter_mut().enumerate() {
+            d.hrv_source = Some(if i % 2 == 0 {
+                FfiSourceKind::Garmin
+            } else {
+                FfiSourceKind::Intervals
+            });
+        }
+        // A day with no HRV names nothing, whatever source its row carries.
+        wellness[0].hrv = None;
+        wellness[0].hrv_source = Some(FfiSourceKind::AppleHealth);
+        let out = section_correlations(&all, i64::MIN, i64::MAX, &wellness, true);
+        let hrv: Vec<_> = out.iter().filter(|c| c.variable == "hrv").collect();
+        assert_eq!(hrv.len(), 1);
+        assert_eq!(
+            hrv[0].hrv_sources,
+            vec![FfiSourceKind::Garmin, FfiSourceKind::Intervals]
+        );
+        assert!(
+            out.iter()
+                .filter(|c| c.variable != "hrv")
+                .all(|c| c.hrv_sources.is_empty())
+        );
     }
 }

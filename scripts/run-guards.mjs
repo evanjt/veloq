@@ -342,6 +342,13 @@ const GUARDS = [
     catches: 'the generated sport taxonomy drifting from its Rust source',
   },
   {
+    name: 'check:readable',
+    kind: 'correctness',
+    cmd: tsx('generate-readable-table.ts', '--check'),
+    catches:
+      'a format the import walk learns, or a type it names, missing from the picker, the opened and shared file types, Connect or the share filter, so a file the phone reads is refused before it reaches the walk',
+  },
+  {
     name: 'check:trend',
     kind: 'correctness',
     cmd: tsx('generate-trend-table.ts', '--check'),
@@ -395,6 +402,13 @@ const GUARDS = [
     cmd: node('lint-connect-day-format.mjs'),
     catches:
       'a connect page that prints an ISO day in a table cell, an axis or a palette row beside days the page locale writes, so one page shows two date formats',
+  },
+  {
+    name: 'lint:connect-unit-text',
+    kind: 'correctness',
+    cmd: node('lint-connect-unit-text.mjs'),
+    catches:
+      'a connect page that ends a figure with a hand-written kg, °C or metre unit, so an athlete who reads imperial sees metric beside charts and tiles that convert',
   },
   {
     name: 'lint:connect-css-elements',
@@ -612,6 +626,13 @@ const GUARDS = [
     cmd: node('lint-bare-thread-spawn.mjs'),
     catches:
       'a long engine pass spawned unnamed, so a per-thread sampler reads it as the JavaScript thread',
+  },
+  {
+    name: 'lint:job-slot',
+    kind: 'correctness',
+    cmd: node('lint-job-slot.mjs'),
+    catches:
+      'a background pass that frees its one-run flag on its last line, so a panic leaves every later start answering busy',
   },
   {
     name: 'lint:connect-theme-subset',
@@ -884,6 +905,13 @@ const GUARDS = [
       'a Rust test reading the global engine install without the serial lock, which is refused only in filtered or loaded runs when a parallel test moves the install',
   },
   {
+    name: 'lint:rust-test-files',
+    kind: 'correctness',
+    cmd: node('lint-rust-test-files.mjs'),
+    catches:
+      'a Rust test file holding only a header or a bare import, whose comment reads as a suite that the tree does not run',
+  },
+  {
     name: 'lint:test-temp-dirs',
     kind: 'correctness',
     cmd: node('lint-test-temp-dirs.mjs'),
@@ -1010,6 +1038,13 @@ const GUARDS = [
     kind: 'correctness',
     cmd: node('lint-locale-overrides.mjs'),
     catches: 'a copied regional string masking a later change to its base translation',
+  },
+  {
+    name: 'lint:locale-stale',
+    kind: 'correctness',
+    cmd: node('lint-locale-stale.mjs'),
+    catches:
+      'a commit that rewords en-GB, or the base a regional bundle overrides, without the locale following in the same change, so the locale keeps the English it was translated from and reads the old meaning in its own language',
   },
   {
     name: 'lint:widget-image-labels',
@@ -1346,6 +1381,13 @@ const GUARDS = [
     catches: 'motion that ignores Reduce Motion',
   },
   {
+    name: 'lint:unprompted-dialogs',
+    kind: 'correctness',
+    cmd: node('lint-unprompted-dialogs.mjs'),
+    catches:
+      'a dialog raised from an effect, or from a launch, sign-out or linked-browser module, which blocks the athlete with a warning they never asked for instead of leaving it in the notification panel',
+  },
+  {
     name: 'lint:modal-sheets',
     kind: 'style',
     cmd: node('lint-modal-sheets.mjs'),
@@ -1434,6 +1476,13 @@ const GUARDS = [
       'an Android target of 37 or more with no ACCESS_LOCAL_NETWORK declared, which closes the direct listener on every phone, or the permission declared while the target is below 37',
   },
   {
+    name: 'lint:ios-privacy-manifests',
+    kind: 'correctness',
+    cmd: node('lint-ios-privacy-manifests.mjs'),
+    catches:
+      'an iOS extension whose Swift calls a required reason API with no privacy manifest listing it, which App Store Connect warns about or refuses at upload',
+  },
+  {
     name: 'lint:module-link',
     kind: 'environment',
     cmd: node('lint-module-link.mjs'),
@@ -1473,7 +1522,7 @@ const GUARDS = [
     kind: 'correctness',
     cmd: node('lint-test-placement.mjs'),
     catches:
-      'a per-bug test file, a second test file for a unit that already has one, a test that matches the text of a source file, or an app-side Jest file count that grows back',
+      'a per-bug test file, a second test file for a unit that already has one, or a test that matches the text of a source file',
   },
   {
     name: 'lint:test-tree-git',
@@ -1526,6 +1575,10 @@ function unstagedPaths() {
     ]),
   ];
 }
+
+// A guard that could not run (a missing compiler, a tool it needs) exits with this status. It judged
+// nothing, so it refuses the run but blames no rule and no build.
+const NOT_JUDGED = 75;
 
 const DEFAULT_BOUND = 120;
 const TIMEOUT_RETRIES = 1;
@@ -1660,7 +1713,14 @@ async function main() {
   const limit = guardWorkers();
   const started = Date.now();
   const results = await runAll(guards, limit);
-  const failed = results.filter((r) => r.code !== 0);
+  const notJudged = results.filter((r) => r.code === NOT_JUDGED && !r.timedOut);
+  const failed = results.filter((r) => r.code !== 0 && !notJudged.includes(r));
+  for (const r of notJudged) {
+    console.error(
+      `\n--- ${r.guard.name} not judged (${r.guard.kind}): it could not run, so no rule failed and no build is to blame`
+    );
+    process.stderr.write(r.output.endsWith('\n') ? r.output : `${r.output}\n`);
+  }
   for (const r of failed) {
     if (r.timedOut) {
       console.error(
@@ -1684,6 +1744,12 @@ async function main() {
       `\nrun-guards: ${failed.length} of ${results.length} ${set} guards failed in ${seconds} s`
     );
     process.exit(1);
+  }
+  if (notJudged.length > 0) {
+    console.error(
+      `\nrun-guards: ${notJudged.length} of ${results.length} ${set} guards not judged in ${seconds} s`
+    );
+    process.exit(NOT_JUDGED);
   }
   console.log(`run-guards: ${results.length} ${set} guards passed in ${seconds} s`);
 }

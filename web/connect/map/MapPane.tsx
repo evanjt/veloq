@@ -455,7 +455,9 @@ function LoadedMapPane(props: MapPaneProps) {
     if (!state?.ready) return;
     const { light: on, out } = highlightChange(state.lit, ids);
     for (const source of geojsonSources(spec)) {
-      for (const id of out) state.map.removeFeatureState({ source, id }, 'highlighted');
+      // The whole state of the id is cleared, not its one key: the renderer throws when asked to
+      // delete a key from a feature that holds no state, as after its source was replaced.
+      for (const id of out) state.map.removeFeatureState({ source, id });
       for (const id of on) state.map.setFeatureState({ source, id }, { highlighted: true });
     }
     state.lit = ids;

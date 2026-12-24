@@ -1,13 +1,9 @@
-mod chart_words;
 mod clock;
-mod demo;
 mod fixtures;
 mod form_zones;
 mod native;
 mod numbers;
 mod pace;
 mod snapshot;
-mod spoken;
-mod strength;
 mod verdict;
 mod wellness_source;

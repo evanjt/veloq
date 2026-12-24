@@ -1,109 +1,649 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The Summary widget large from 300dp wide: on the left the headline, its plot and fatigue, as a number or with a plot of its own; on the right the chosen figures and form over six weeks of its zones; the age, refresh and record along the bottom. No bottom padding: the 48dp action targets take it, as the size rule counts them. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
   android:id="@android:id/background"
   android:clipToOutline="true"
   android:layout_width="match_parent"
   android:layout_height="match_parent"
   android:orientation="vertical"
-  android:padding="@dimen/widget_padding"
+  android:paddingStart="@dimen/widget_padding"
+  android:paddingEnd="@dimen/widget_padding"
+  android:paddingTop="@dimen/widget_gap"
+  android:paddingBottom="0dp"
   android:background="@drawable/widget_background">
 
-  <include layout="@layout/widget_summary_head" />
-
-  <!-- The chart runs the card's full width under the head, at the height it is drawn at. -->
-  <ImageView
-    android:id="@+id/sum_sparkline"
-    android:layout_width="match_parent"
-    android:layout_height="52dp"
-    android:layout_marginTop="4dp"
-    android:scaleType="fitXY" />
-
-  <include layout="@layout/widget_summary_chart_caption" />
-
-  <TextView
-    android:fontFamily="@font/widget_manrope"
-    android:layout_width="match_parent"
-    android:layout_height="1dp"
-    android:layout_marginTop="@dimen/widget_gap"
-    android:layout_marginBottom="@dimen/widget_gap"
-    android:background="@color/widget_border" />
-
-  <include layout="@layout/widget_summary_cells" />
-
   <LinearLayout
-    android:id="@+id/sum_form_header"
-    android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:layout_marginTop="@dimen/widget_gap"
-    android:orientation="horizontal"
-    android:gravity="center_vertical">
-
-    <TextView
-      android:fontFamily="@font/widget_manrope"
-      android:id="@+id/sum_form_title"
-      android:layout_width="wrap_content"
-      android:layout_height="wrap_content"
-      android:maxLines="1"
-      android:ellipsize="end"
-      android:textSize="@dimen/widget_text_caption"
-      android:textColor="@color/widget_text_secondary"
-      android:textAllCaps="true"
-      android:letterSpacing="0.05" />
-
-    <TextView
-      android:fontFamily="@font/widget_manrope"
-      android:id="@+id/sum_form_zone"
-      android:layout_width="wrap_content"
-      android:layout_height="wrap_content"
-      android:layout_marginStart="6dp"
-      android:maxLines="1"
-      android:ellipsize="end"
-      android:textSize="@dimen/widget_text_caption"
-      android:textStyle="bold"
-      android:textColor="@color/widget_text_primary" />
-
-    <TextView
-      android:fontFamily="@font/widget_manrope"
-      android:id="@+id/sum_form_span"
-      android:layout_width="0dp"
-      android:layout_height="wrap_content"
-      android:layout_weight="1"
-      android:layout_marginStart="6dp"
-      android:gravity="end"
-      android:maxLines="1"
-      android:ellipsize="end"
-      android:textSize="@dimen/widget_text_caption"
-      android:textColor="@color/widget_text_secondary" />
-  </LinearLayout>
-
-  <!-- Drawn at the height the placement leaves it; where the host lays it out at another, the
-       bitmap is scaled whole, so its axis labels keep their proportions. -->
-  <ImageView
-    android:id="@+id/sum_form_zones"
     android:layout_width="match_parent"
     android:layout_height="0dp"
-    android:layout_weight="1"
-    android:minHeight="48dp"
-    android:scaleType="fitCenter" />
+    android:orientation="horizontal"
+    android:layout_weight="1">
 
+    <LinearLayout
+      android:id="@+id/sum_left"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:orientation="vertical">
+
+      <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <ImageView
+          android:id="@+id/sum_key"
+          android:layout_width="6dp"
+          android:layout_height="6dp"
+          android:layout_gravity="center_vertical"
+          android:layout_marginEnd="4dp"
+          android:importantForAccessibility="no"
+          android:src="@drawable/widget_tone_dot"
+          android:visibility="gone" />
+        <TextView
+          android:fontFamily="@font/widget_manrope"
+          android:id="@+id/sum_label"
+          android:layout_width="0dp"
+          android:layout_height="wrap_content"
+          android:layout_weight="1"
+          android:maxLines="1"
+          android:ellipsize="end"
+          android:hyphenationFrequency="none"
+          android:textSize="@dimen/widget_text_label"
+          android:textColor="@color/widget_text_secondary"
+          android:importantForAccessibility="no" />
+        <TextView
+          android:fontFamily="@font/widget_manrope"
+          android:id="@+id/sum_span"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:maxLines="1"
+          android:ellipsize="end"
+          android:hyphenationFrequency="none"
+          android:textSize="@dimen/widget_text_caption"
+          android:textColor="@color/widget_text_secondary"
+          android:visibility="gone" />
+      </LinearLayout>
+      <LinearLayout
+        android:id="@+id/sum_hero"
+        android:layout_width="wrap_content"
+        android:layout_height="44dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextView
+          android:fontFamily="@font/widget_manrope"
+          android:id="@+id/sum_value"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:maxLines="1"
+          android:ellipsize="end"
+          android:hyphenationFrequency="none"
+          android:textSize="32dp"
+          android:textStyle="bold"
+          android:textColor="@color/widget_text_primary"
+          android:includeFontPadding="false"
+          android:importantForAccessibility="no" />
+        <LinearLayout
+          android:id="@+id/sum_pair"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:orientation="vertical"
+          android:layout_marginStart="8dp"
+          android:importantForAccessibility="no"
+          android:visibility="gone">
+
+          <TextView
+            android:fontFamily="@font/widget_manrope"
+            android:id="@+id/sum_change"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:hyphenationFrequency="none"
+            android:textSize="@dimen/widget_text_label"
+            android:textStyle="bold"
+            android:textColor="@color/widget_text_secondary" />
+          <TextView
+            android:fontFamily="@font/widget_manrope"
+            android:id="@+id/sum_period"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:hyphenationFrequency="none"
+            android:textSize="@dimen/widget_text_caption"
+            android:textColor="@color/widget_text_secondary" />
+        </LinearLayout>
+        <TextView
+          android:fontFamily="@font/widget_manrope"
+          android:id="@+id/sum_change_words"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:maxLines="1"
+          android:ellipsize="end"
+          android:hyphenationFrequency="none"
+          android:textSize="@dimen/widget_text_label"
+          android:textStyle="bold"
+          android:textColor="@color/widget_text_primary"
+          android:visibility="gone"
+          android:layout_marginStart="8dp"
+          android:importantForAccessibility="no" />
+      </LinearLayout>
+      <FrameLayout
+        android:id="@+id/sum_plot_box"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:visibility="gone">
+        <ImageView
+          android:id="@+id/sum_sparkline"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:scaleType="center"
+          android:visibility="visible" />
+        <TextView
+          android:id="@+id/sum_period"
+          android:fontFamily="@font/widget_manrope"
+          android:layout_width="wrap_content"
+          android:layout_height="48dp"
+          android:minWidth="48dp"
+          android:layout_gravity="end|top"
+          android:gravity="center"
+          android:paddingStart="8dp"
+          android:paddingEnd="8dp"
+          android:drawableEnd="@drawable/widget_period_chevron"
+          android:drawablePadding="2dp"
+          android:drawableTint="@color/widget_text_secondary"
+          android:maxLines="1"
+          android:textSize="@dimen/widget_text_caption"
+          android:textColor="@color/widget_text_secondary"
+          android:visibility="gone" />
+      </FrameLayout>
+      <LinearLayout
+        android:id="@+id/sum_fat"
+        android:layout_marginTop="4dp"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <ImageView
+          android:id="@+id/sum_fat_key"
+          android:layout_width="6dp"
+          android:layout_height="6dp"
+          android:layout_gravity="center_vertical"
+          android:layout_marginEnd="4dp"
+          android:importantForAccessibility="no"
+          android:src="@drawable/widget_tone_dot"
+          android:visibility="gone" />
+        <LinearLayout
+          android:layout_width="0dp"
+          android:layout_height="wrap_content"
+          android:orientation="vertical"
+          android:layout_weight="1">
+
+          <TextView
+            android:fontFamily="@font/widget_manrope"
+            android:id="@+id/sum_fat_label"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxLines="2"
+            android:hyphenationFrequency="none"
+            android:textSize="@dimen/widget_text_label"
+            android:textColor="@color/widget_text_secondary" />
+          <TextView
+            android:fontFamily="@font/widget_manrope"
+            android:id="@+id/sum_fat_zone"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:hyphenationFrequency="none"
+            android:textSize="@dimen/widget_text_caption"
+            android:textColor="@color/widget_text_secondary"
+            android:visibility="gone" />
+        </LinearLayout>
+        <TextView
+          android:fontFamily="@font/widget_manrope"
+          android:id="@+id/sum_fat_value"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:maxLines="1"
+          android:ellipsize="end"
+          android:hyphenationFrequency="none"
+          android:textSize="@dimen/widget_text_label"
+          android:textStyle="bold"
+          android:textColor="@color/widget_text_primary"
+          android:layout_marginStart="6dp" />
+        <TextView
+          android:fontFamily="@font/widget_manrope"
+          android:id="@+id/sum_fat_arrow"
+          android:layout_width="14dp"
+          android:layout_height="wrap_content"
+          android:maxLines="1"
+          android:ellipsize="end"
+          android:hyphenationFrequency="none"
+          android:textSize="@dimen/widget_text_caption"
+          android:textColor="@color/widget_text_secondary"
+          android:visibility="gone"
+          android:gravity="end" />
+      </LinearLayout>
+      <ImageView
+        android:id="@+id/sum_fatigue_plot"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:scaleType="center"
+        android:visibility="gone" />
+      <TextView
+        android:fontFamily="@font/widget_manrope"
+        android:id="@+id/sum_fat_span"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:hyphenationFrequency="none"
+        android:textSize="@dimen/widget_text_caption"
+        android:textColor="@color/widget_text_secondary"
+        android:visibility="gone"
+        android:gravity="end" />
+    </LinearLayout>
+    <LinearLayout
+      android:layout_width="0dp"
+      android:layout_height="match_parent"
+      android:orientation="vertical"
+      android:layout_weight="1">
+
+      <LinearLayout
+        android:id="@+id/sum_row0"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:visibility="gone">
+
+        <ImageView
+          android:id="@+id/sum_row0_key"
+          android:layout_width="6dp"
+          android:layout_height="6dp"
+          android:layout_gravity="center_vertical"
+          android:layout_marginEnd="4dp"
+          android:importantForAccessibility="no"
+          android:src="@drawable/widget_tone_dot"
+          android:visibility="gone" />
+        <LinearLayout
+          android:layout_width="0dp"
+          android:layout_height="wrap_content"
+          android:orientation="vertical"
+          android:layout_weight="1">
+
+          <TextView
+            android:fontFamily="@font/widget_manrope"
+            android:id="@+id/sum_row0_label"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxLines="2"
+            android:hyphenationFrequency="none"
+            android:textSize="@dimen/widget_text_label"
+            android:textColor="@color/widget_text_secondary" />
+          <TextView
+            android:fontFamily="@font/widget_manrope"
+            android:id="@+id/sum_row0_zone"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:hyphenationFrequency="none"
+            android:textSize="@dimen/widget_text_caption"
+            android:textColor="@color/widget_text_secondary"
+            android:visibility="gone" />
+        </LinearLayout>
+        <TextView
+          android:fontFamily="@font/widget_manrope"
+          android:id="@+id/sum_row0_value"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:maxLines="1"
+          android:ellipsize="end"
+          android:hyphenationFrequency="none"
+          android:textSize="@dimen/widget_text_label"
+          android:textStyle="bold"
+          android:textColor="@color/widget_text_primary"
+          android:layout_marginStart="6dp" />
+        <TextView
+          android:fontFamily="@font/widget_manrope"
+          android:id="@+id/sum_row0_arrow"
+          android:layout_width="14dp"
+          android:layout_height="wrap_content"
+          android:maxLines="1"
+          android:ellipsize="end"
+          android:hyphenationFrequency="none"
+          android:textSize="@dimen/widget_text_caption"
+          android:textColor="@color/widget_text_secondary"
+          android:visibility="gone"
+          android:gravity="end" />
+      </LinearLayout>
+      <LinearLayout
+        android:id="@+id/sum_row1"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:visibility="gone">
+
+        <ImageView
+          android:id="@+id/sum_row1_key"
+          android:layout_width="6dp"
+          android:layout_height="6dp"
+          android:layout_gravity="center_vertical"
+          android:layout_marginEnd="4dp"
+          android:importantForAccessibility="no"
+          android:src="@drawable/widget_tone_dot"
+          android:visibility="gone" />
+        <LinearLayout
+          android:layout_width="0dp"
+          android:layout_height="wrap_content"
+          android:orientation="vertical"
+          android:layout_weight="1">
+
+          <TextView
+            android:fontFamily="@font/widget_manrope"
+            android:id="@+id/sum_row1_label"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxLines="2"
+            android:hyphenationFrequency="none"
+            android:textSize="@dimen/widget_text_label"
+            android:textColor="@color/widget_text_secondary" />
+          <TextView
+            android:fontFamily="@font/widget_manrope"
+            android:id="@+id/sum_row1_zone"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:hyphenationFrequency="none"
+            android:textSize="@dimen/widget_text_caption"
+            android:textColor="@color/widget_text_secondary"
+            android:visibility="gone" />
+        </LinearLayout>
+        <TextView
+          android:fontFamily="@font/widget_manrope"
+          android:id="@+id/sum_row1_value"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:maxLines="1"
+          android:ellipsize="end"
+          android:hyphenationFrequency="none"
+          android:textSize="@dimen/widget_text_label"
+          android:textStyle="bold"
+          android:textColor="@color/widget_text_primary"
+          android:layout_marginStart="6dp" />
+        <TextView
+          android:fontFamily="@font/widget_manrope"
+          android:id="@+id/sum_row1_arrow"
+          android:layout_width="14dp"
+          android:layout_height="wrap_content"
+          android:maxLines="1"
+          android:ellipsize="end"
+          android:hyphenationFrequency="none"
+          android:textSize="@dimen/widget_text_caption"
+          android:textColor="@color/widget_text_secondary"
+          android:visibility="gone"
+          android:gravity="end" />
+      </LinearLayout>
+      <LinearLayout
+        android:id="@+id/sum_row2"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:visibility="gone">
+
+        <ImageView
+          android:id="@+id/sum_row2_key"
+          android:layout_width="6dp"
+          android:layout_height="6dp"
+          android:layout_gravity="center_vertical"
+          android:layout_marginEnd="4dp"
+          android:importantForAccessibility="no"
+          android:src="@drawable/widget_tone_dot"
+          android:visibility="gone" />
+        <LinearLayout
+          android:layout_width="0dp"
+          android:layout_height="wrap_content"
+          android:orientation="vertical"
+          android:layout_weight="1">
+
+          <TextView
+            android:fontFamily="@font/widget_manrope"
+            android:id="@+id/sum_row2_label"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxLines="2"
+            android:hyphenationFrequency="none"
+            android:textSize="@dimen/widget_text_label"
+            android:textColor="@color/widget_text_secondary" />
+          <TextView
+            android:fontFamily="@font/widget_manrope"
+            android:id="@+id/sum_row2_zone"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:hyphenationFrequency="none"
+            android:textSize="@dimen/widget_text_caption"
+            android:textColor="@color/widget_text_secondary"
+            android:visibility="gone" />
+        </LinearLayout>
+        <TextView
+          android:fontFamily="@font/widget_manrope"
+          android:id="@+id/sum_row2_value"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:maxLines="1"
+          android:ellipsize="end"
+          android:hyphenationFrequency="none"
+          android:textSize="@dimen/widget_text_label"
+          android:textStyle="bold"
+          android:textColor="@color/widget_text_primary"
+          android:layout_marginStart="6dp" />
+        <TextView
+          android:fontFamily="@font/widget_manrope"
+          android:id="@+id/sum_row2_arrow"
+          android:layout_width="14dp"
+          android:layout_height="wrap_content"
+          android:maxLines="1"
+          android:ellipsize="end"
+          android:hyphenationFrequency="none"
+          android:textSize="@dimen/widget_text_caption"
+          android:textColor="@color/widget_text_secondary"
+          android:visibility="gone"
+          android:gravity="end" />
+      </LinearLayout>
+      <LinearLayout
+        android:id="@+id/sum_row3"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:visibility="gone">
+
+        <ImageView
+          android:id="@+id/sum_row3_key"
+          android:layout_width="6dp"
+          android:layout_height="6dp"
+          android:layout_gravity="center_vertical"
+          android:layout_marginEnd="4dp"
+          android:importantForAccessibility="no"
+          android:src="@drawable/widget_tone_dot"
+          android:visibility="gone" />
+        <LinearLayout
+          android:layout_width="0dp"
+          android:layout_height="wrap_content"
+          android:orientation="vertical"
+          android:layout_weight="1">
+
+          <TextView
+            android:fontFamily="@font/widget_manrope"
+            android:id="@+id/sum_row3_label"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxLines="2"
+            android:hyphenationFrequency="none"
+            android:textSize="@dimen/widget_text_label"
+            android:textColor="@color/widget_text_secondary" />
+          <TextView
+            android:fontFamily="@font/widget_manrope"
+            android:id="@+id/sum_row3_zone"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:hyphenationFrequency="none"
+            android:textSize="@dimen/widget_text_caption"
+            android:textColor="@color/widget_text_secondary"
+            android:visibility="gone" />
+        </LinearLayout>
+        <TextView
+          android:fontFamily="@font/widget_manrope"
+          android:id="@+id/sum_row3_value"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:maxLines="1"
+          android:ellipsize="end"
+          android:hyphenationFrequency="none"
+          android:textSize="@dimen/widget_text_label"
+          android:textStyle="bold"
+          android:textColor="@color/widget_text_primary"
+          android:layout_marginStart="6dp" />
+        <TextView
+          android:fontFamily="@font/widget_manrope"
+          android:id="@+id/sum_row3_arrow"
+          android:layout_width="14dp"
+          android:layout_height="wrap_content"
+          android:maxLines="1"
+          android:ellipsize="end"
+          android:hyphenationFrequency="none"
+          android:textSize="@dimen/widget_text_caption"
+          android:textColor="@color/widget_text_secondary"
+          android:visibility="gone"
+          android:gravity="end" />
+      </LinearLayout>
+      <TextView
+        android:fontFamily="@font/widget_manrope"
+        android:id="@+id/sum_rule"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginBottom="8dp"
+        android:importantForAccessibility="no"
+        android:background="@color/widget_border" />
+      <LinearLayout
+        android:id="@+id/sum_form_row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <ImageView
+          android:id="@+id/sum_form_row_key"
+          android:layout_width="6dp"
+          android:layout_height="6dp"
+          android:layout_gravity="center_vertical"
+          android:layout_marginEnd="4dp"
+          android:importantForAccessibility="no"
+          android:src="@drawable/widget_tone_dot"
+          android:visibility="gone" />
+        <LinearLayout
+          android:layout_width="0dp"
+          android:layout_height="wrap_content"
+          android:orientation="vertical"
+          android:layout_weight="1">
+
+          <TextView
+            android:fontFamily="@font/widget_manrope"
+            android:id="@+id/sum_form_row_label"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxLines="2"
+            android:hyphenationFrequency="none"
+            android:textSize="@dimen/widget_text_label"
+            android:textColor="@color/widget_text_secondary" />
+          <TextView
+            android:fontFamily="@font/widget_manrope"
+            android:id="@+id/sum_form_row_zone"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:hyphenationFrequency="none"
+            android:textSize="@dimen/widget_text_caption"
+            android:textColor="@color/widget_text_secondary"
+            android:visibility="gone" />
+        </LinearLayout>
+        <TextView
+          android:fontFamily="@font/widget_manrope"
+          android:id="@+id/sum_form_row_value"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:maxLines="1"
+          android:ellipsize="end"
+          android:hyphenationFrequency="none"
+          android:textSize="@dimen/widget_text_label"
+          android:textStyle="bold"
+          android:textColor="@color/widget_text_primary"
+          android:layout_marginStart="6dp" />
+        <TextView
+          android:fontFamily="@font/widget_manrope"
+          android:id="@+id/sum_form_row_arrow"
+          android:layout_width="14dp"
+          android:layout_height="wrap_content"
+          android:maxLines="1"
+          android:ellipsize="end"
+          android:hyphenationFrequency="none"
+          android:textSize="@dimen/widget_text_caption"
+          android:textColor="@color/widget_text_secondary"
+          android:visibility="gone"
+          android:gravity="end" />
+      </LinearLayout>
+      <ImageView
+        android:id="@+id/sum_form_zones"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:scaleType="center"
+        android:visibility="gone" />
+      <TextView
+        android:fontFamily="@font/widget_manrope"
+        android:id="@+id/sum_form_span"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:hyphenationFrequency="none"
+        android:textSize="@dimen/widget_text_caption"
+        android:textColor="@color/widget_text_secondary"
+        android:gravity="end" />
+    </LinearLayout>
+  </LinearLayout>
   <LinearLayout
+    android:id="@+id/sum_actions"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
+    android:layout_height="48dp"
     android:orientation="horizontal"
     android:gravity="center_vertical">
 
     <TextView
       android:fontFamily="@font/widget_manrope"
-      android:id="@+id/large_updated"
+      android:id="@+id/sum_updated"
       android:layout_width="0dp"
       android:layout_height="wrap_content"
-      android:layout_weight="1"
       android:maxLines="2"
+      android:hyphenationFrequency="none"
       android:textSize="@dimen/widget_text_caption"
-      android:textColor="@color/widget_text_secondary" />
-
+      android:textColor="@color/widget_text_secondary"
+      android:layout_weight="1"
+      android:gravity="end" />
     <include layout="@layout/widget_refresh_control" />
-
     <ImageView
       android:id="@+id/sum_record"
       android:layout_width="48dp"

@@ -11,10 +11,17 @@
 import {
   acceptPackOffer,
   declineHeldPacks,
+  discardOwedRestore,
   offerRestoredPacks,
+  owedRestoreAwaitingKey,
   resumeOwedPackOffer,
   type PackOfferEngine,
 } from '@/features/settings/lib/backup/restorePackOffer';
+import {
+  declineShownPackOffer,
+  letHeldPacksGo,
+} from '@/features/settings/lib/backup/offerBesideRecord';
+import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 import { settings } from 'veloqrs';
 import { queryClient } from '@/shared/query/QueryProvider';
 import type { StagedFiles } from '@/features/settings/lib/backup/packRestore';
@@ -134,6 +141,61 @@ describe('offerRestoredPacks', () => {
     });
     expect(result?.offer.rides).toBe(3);
     expect(opened).toEqual(['secret']);
+  });
+
+  it('owes the offer from the moment it is made, so a restart finds it again', async () => {
+    const { e } = engine();
+    const owed = store();
+    const result = await offerRestoredPacks({
+      engine: e,
+      carrier: carrier(),
+      entryId: 'rec.sealed',
+      recordPath: '/r',
+      files,
+      platformKey: platform,
+      owed,
+    });
+    expect(result?.offer.rides).toBe(3);
+    expect(owed.value).toEqual({
+      carrierId: 'webdav',
+      entryId: 'rec.sealed',
+      consented: false,
+      keyId: SEAL_KEY_ID,
+    });
+
+    const resumed = await resumeOwedPackOffer({
+      engine: e,
+      carriers: [carrier()],
+      files,
+      platformKey: platform,
+      owed,
+      holdsKey: async () => true,
+      restoreCopy: async () => '/r',
+    });
+    expect(resumed?.kind).toBe('offer');
+  });
+
+  it('leaves a hold from a pack run as it was', async () => {
+    const { e } = engine();
+    const owed = store();
+    const held = {
+      carrierId: 'webdav',
+      entryId: 'rec.sealed',
+      consented: false,
+      held: true,
+      keyId: SEAL_KEY_ID,
+    };
+    owed.value = held;
+    await offerRestoredPacks({
+      engine: e,
+      carrier: carrier(),
+      entryId: 'rec.sealed',
+      recordPath: '/r',
+      files,
+      platformKey: platform,
+      owed,
+    });
+    expect(owed.value).toEqual(held);
   });
 
   it('shows the ride count and size, with nothing fetched but the manifest', async () => {
@@ -544,6 +606,73 @@ describe('resumeOwedPackOffer', () => {
     expect(owed.value).toBeNull();
   });
 
+  it("does not carry another carrier's owed parts into a new accept, and a resume then fetches every month", async () => {
+    const { e, imported } = engine();
+    const owed = store();
+    owed.value = {
+      carrierId: 'drive',
+      entryId: 'old.sealed',
+      consented: true,
+      parts: { months: [], activity: false },
+    };
+    const c = carrier();
+    const release = gatedFetch(c);
+    const run = acceptPackOffer({
+      engine: e,
+      carrier: c,
+      entryId: 'rec.sealed',
+      pending: { seal: SEAL, offer: OFFER },
+      files,
+      owed,
+    });
+    expect(owed.value).toEqual({
+      carrierId: 'webdav',
+      entryId: 'rec.sealed',
+      consented: true,
+      keyId: SEAL_KEY_ID,
+    });
+    release();
+    await run;
+    const acceptedCount = imported.length;
+
+    owed.value = {
+      carrierId: 'webdav',
+      entryId: 'rec.sealed',
+      consented: true,
+      keyId: SEAL_KEY_ID,
+    };
+    await resumeOwedPackOffer({
+      engine: e,
+      carriers: [carrier()],
+      files,
+      platformKey: platform,
+      owed,
+      holdsKey: async () => true,
+      restoreCopy: async () => '/r',
+    });
+    expect(imported.length - acceptedCount).toBe(2);
+  });
+
+  it('keeps its own parts when the same record is taken up again with a narrowed offer', async () => {
+    const { e } = engine();
+    const owed = store();
+    const parts = { months: ['2024-01'], activity: false };
+    owed.value = { carrierId: 'webdav', entryId: 'rec.sealed', consented: true, parts };
+    const c = carrier();
+    const release = gatedFetch(c);
+    const run = acceptPackOffer({
+      engine: e,
+      carrier: c,
+      entryId: 'rec.sealed',
+      pending: { seal: SEAL, offer: { ...OFFER, packs: [OFFER.packs[1]!], rides: 2, bytes: 2000 } },
+      files,
+      owed,
+    });
+    expect(owed.value).toMatchObject({ parts });
+    release();
+    await run;
+  });
+
   it('fetches only the months the ledger names', async () => {
     const { e, imported } = engine();
     const owed = store();
@@ -621,7 +750,13 @@ describe('declineHeldPacks', () => {
 
   it('lets the rides go under the offer key and clears the offer', () => {
     const owed = store();
-    owed.write({ carrierId: 'webdav', entryId: 'rec', consented: false, held: true, keyId: 'ab12' });
+    owed.write({
+      carrierId: 'webdav',
+      entryId: 'rec',
+      consented: false,
+      held: true,
+      keyId: 'ab12',
+    });
 
     expect(declineHeldPacks(owed)).toBe(true);
 
@@ -634,7 +769,13 @@ describe('declineHeldPacks', () => {
       throw new Error('refused');
     });
     const owed = store();
-    const offer = { carrierId: 'webdav', entryId: 'rec', consented: false, held: true, keyId: 'ab12' };
+    const offer = {
+      carrierId: 'webdav',
+      entryId: 'rec',
+      consented: false,
+      held: true,
+      keyId: 'ab12',
+    };
     owed.write(offer);
 
     expect(declineHeldPacks(owed)).toBe(false);
@@ -642,12 +783,113 @@ describe('declineHeldPacks', () => {
     expect(owed.value).toEqual(offer);
   });
 
-  it('lets nothing go for an offer that is not a hold, or a hold with no key', () => {
+  it('clears an offer made beside a restored record that was not agreed to, letting no ride go', () => {
     const owed = store();
     owed.write({ carrierId: 'webdav', entryId: 'rec', consented: false, keyId: 'ab12' });
+
     expect(declineHeldPacks(owed)).toBe(false);
+
+    expect(owed.value).toBeNull();
+    expect(settings.setSetting).not.toHaveBeenCalled();
+  });
+
+  it('keeps an offer the athlete has agreed to when a card is dismissed', () => {
+    const owed = store();
+    const agreed = { carrierId: 'webdav', entryId: 'rec', consented: true, keyId: 'ab12' };
+    owed.write(agreed);
+
+    declineHeldPacks(owed);
+
+    expect(owed.value).toEqual(agreed);
+  });
+
+  it('lets nothing go for a hold with no key, and keeps it', () => {
+    const owed = store();
     owed.write({ carrierId: 'webdav', entryId: 'rec', consented: false, held: true });
     expect(declineHeldPacks(owed)).toBe(false);
+    expect(owed.value).not.toBeNull();
     expect(settings.setSetting).not.toHaveBeenCalled();
+  });
+});
+
+describe('the held offer on show', () => {
+  /**
+   * Scenario: a pack run is held for rides the library lacks, the offer is on the feed, and the
+   * athlete taps 'Not now'.
+   * Expected behaviour: the card goes and the offer stays owed, so nothing is let go and the next
+   * backup does not replace the packs. Only the separate let-them-go action releases the rides.
+   */
+  const held = { carrierId: 'webdav', entryId: 'rec', consented: false, held: true, keyId: 'ab12' };
+
+  beforeEach(() => {
+    (settings.setSetting as jest.Mock).mockReset();
+    (settings.getSetting as jest.Mock).mockReset();
+    (settings.getSetting as jest.Mock).mockReturnValue(JSON.stringify(held));
+    useWhatsNewStore.setState({
+      packOffer: { offer: { carrier: {}, entryId: 'rec', pending: {} }, running: false },
+    } as never);
+  });
+
+  it("'Not now' hides the card, writes no release and leaves the ledger entry", () => {
+    declineShownPackOffer();
+
+    expect(useWhatsNewStore.getState().packOffer).toBeNull();
+    expect(settings.setSetting).not.toHaveBeenCalled();
+  });
+
+  it('let-them-go releases the rides under the key and clears the card', () => {
+    expect(letHeldPacksGo()).toBe(true);
+
+    expect(settings.setSetting).toHaveBeenCalledWith('__pack_rides_released', 'ab12');
+    expect(useWhatsNewStore.getState().packOffer).toBeNull();
+  });
+
+  it('let-them-go keeps the card when the engine refuses the write', () => {
+    (settings.setSetting as jest.Mock).mockImplementation(() => {
+      throw new Error('refused');
+    });
+
+    expect(letHeldPacksGo()).toBe(false);
+
+    expect(useWhatsNewStore.getState().packOffer).not.toBeNull();
+  });
+});
+
+describe('an owed restore whose key is not held', () => {
+  /**
+   * Scenario: a restore left ride packs owed under a record key this phone does not hold.
+   * Expected behaviour: the owed restore reads as waiting for its key, naming its destination, so
+   * the card can offer Enter key and Discard. A held key, an unknown key id, no owed entry and a
+   * destination no longer set up read as none waiting. Discarding clears the ledger.
+   */
+  const owedEntry = { carrierId: 'webdav', entryId: 'rec', consented: true, keyId: 'ab12' };
+  const withoutKeyId = ({ keyId: _keyId, ...rest }: typeof owedEntry) => rest;
+
+  it('waits when the record key is not held', async () => {
+    const owed = store();
+    owed.write(owedEntry);
+    expect(
+      await owedRestoreAwaitingKey({ owed, carriers: [carrier()], holdsKey: async () => false })
+    ).toEqual({ carrierId: 'webdav' });
+  });
+
+  it.each([
+    ['the key is held', owedEntry, true],
+    ['the key id is unknown', withoutKeyId(owedEntry), false],
+    ['nothing is owed', null, false],
+    ['the destination is gone', { ...owedEntry, carrierId: 'gone' }, false],
+  ])('does not wait when %s', async (_name, entry, holds) => {
+    const owed = store();
+    owed.write(entry);
+    expect(
+      await owedRestoreAwaitingKey({ owed, carriers: [carrier()], holdsKey: async () => holds })
+    ).toBeNull();
+  });
+
+  it('clears the ledger on discard, so backups are no longer held back', () => {
+    const owed = store();
+    owed.write(owedEntry);
+    discardOwedRestore(owed);
+    expect(owed.value).toBeNull();
   });
 });

@@ -133,7 +133,9 @@ function withAfterRenderer(html: string, script: string | undefined): string {
   if (!script) return html;
   const start = html.indexOf('<script id="maplibre-gl"');
   const end = html.indexOf('</script>', start) + '</script>'.length;
-  return `${html.slice(0, end)}<script>${script}</script>${html.slice(end)}`;
+  // The host runs this as one of the page's own scripts, so it carries the page's nonce.
+  const nonce = /<script id="maplibre-gl" nonce="([^"]+)"/.exec(html)?.[1] ?? '';
+  return `${html.slice(0, end)}<script nonce="${nonce}">${script}</script>${html.slice(end)}`;
 }
 
 /** What the stand-in network answers one request with. */

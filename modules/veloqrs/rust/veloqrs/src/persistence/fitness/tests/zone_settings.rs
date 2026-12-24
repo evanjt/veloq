@@ -1,9 +1,8 @@
-//! Scenario: a sport's zone bounds can come from the athlete, the sport
-//! settings intervals.icu holds, or Veloq's defaults.
+//! Scenario: a sport's zone bounds come from the sport settings intervals.icu
+//! holds, or Veloq's defaults. An earlier build kept bounds the athlete typed.
 //!
-//! Expected behaviour: the athlete's own answer first, the sport settings
-//! next and the defaults last; a list that cannot be binned by is refused and
-//! changes nothing; clearing hands the sport back to what answered before.
+//! Expected behaviour: the sport settings answer first and the defaults last;
+//! a stored row of the athlete's is kept and answers nothing.
 
 use super::*;
 use crate::persistence::PersistentEngine;
@@ -17,12 +16,17 @@ fn with_sport_settings(engine: &PersistentEngine) {
 }
 
 fn bounds(engine: &PersistentEngine, sport: &str, kind: ZoneKind) -> ZoneBounds {
-    zone_bounds(&engine.db, &SportSettings::read(&engine.db), sport, kind)
+    zone_bounds(&SportSettings::read(&engine.db), sport, kind)
+}
+
+fn place_athletes(engine: &PersistentEngine, kind: &str, upper: &str) {
+    assert!(place_zone_row(&engine.db, "Ride", kind, upper, 0).unwrap());
 }
 
 #[test]
-fn the_athletes_bounds_answer_before_the_sport_settings_and_the_defaults() {
+fn a_stored_row_of_the_athletes_answers_after_the_sport_settings_and_the_defaults() {
     let engine = PersistentEngine::in_memory().unwrap();
+    place_athletes(&engine, "power", "[50,70,85,100,115,140]");
     assert_eq!(
         bounds(&engine, "Ride", ZoneKind::Power),
         ZoneBounds {
@@ -39,40 +43,22 @@ fn the_athletes_bounds_answer_before_the_sport_settings_and_the_defaults() {
             source: FfiZoneSource::SportSettings,
         }
     );
-
-    set_zones(
-        &engine.db,
-        "Ride",
-        ZoneKind::Power,
-        Some(&[50.0, 70.0, 85.0, 100.0, 115.0, 140.0]),
-    )
-    .unwrap();
-    let mine = ZoneBounds {
-        upper: vec![50.0, 70.0, 85.0, 100.0, 115.0, 140.0, 999.0],
-        source: FfiZoneSource::Athlete,
-    };
-    assert_eq!(bounds(&engine, "Ride", ZoneKind::Power), mine);
     assert_eq!(
-        bounds(&engine, "GravelRide", ZoneKind::Power),
-        mine,
-        "a sport of the same family shares the athlete's bounds"
+        bounds(&engine, "GravelRide", ZoneKind::Power).source,
+        FfiZoneSource::Default,
+        "a sport the sport settings do not list takes the defaults"
     );
-    assert_eq!(
-        bounds(&engine, "Ride", ZoneKind::HeartRate).source,
-        FfiZoneSource::SportSettings,
-        "setting one kind leaves the other where it was"
-    );
-
-    set_zones(&engine.db, "Ride", ZoneKind::Power, None).unwrap();
-    assert_eq!(
-        bounds(&engine, "Ride", ZoneKind::Power).source,
-        FfiZoneSource::SportSettings
-    );
+    let kept: i64 = engine
+        .db
+        .query_row("SELECT count(*) FROM zone_settings", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(kept, 1, "the stored row is kept as written");
 }
 
 #[test]
-fn the_live_reader_bands_by_the_athletes_heart_rate_zones() {
+fn the_live_reader_does_not_band_by_a_stored_row_of_the_athletes() {
     let engine = PersistentEngine::in_memory().unwrap();
+    place_athletes(&engine, "hr", "[110,130,150,165,180]");
     let live = |bpm| crate::persistence::screens::hr_zone_for_sport(&engine.db, "Ride", bpm);
     assert_eq!(
         live(168.0),
@@ -80,18 +66,7 @@ fn the_live_reader_bands_by_the_athletes_heart_rate_zones() {
         "no sport settings and no maximum, so no zone"
     );
 
-    set_zones(
-        &engine.db,
-        "Ride",
-        ZoneKind::HeartRate,
-        Some(&[110.0, 130.0, 150.0, 165.0, 180.0]),
-    )
-    .unwrap();
-    assert_eq!(live(168.0), Some(5));
+    with_sport_settings(&engine);
+    assert_eq!(live(168.0), Some(4));
     assert_eq!(live(100.0), Some(1));
-    assert_eq!(
-        crate::persistence::screens::hr_zone_for_sport(&engine.db, "GravelRide", 168.0),
-        Some(5),
-        "a sport of the same family shares the athlete's zones"
-    );
 }

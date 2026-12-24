@@ -2,7 +2,10 @@
 //!
 //! The open reads 16 header bytes and quarantines only when the open or the
 //! load fails, so a damaged interior page lets the engine open and say
-//! nothing. `PRAGMA quick_check` walks every b-tree and reports it. The check
+//! nothing. `PRAGMA integrity_check` walks every b-tree, compares each index
+//! with its table and reports it. When every line names an index, one
+//! `REINDEX` of each repairs the file in place and the library is not rebuilt.
+//! A lost index page fails that and stays with the rebuild. The check
 //! runs on its own read connection on its own thread, under the suspension
 //! read guard, so a suspend waits for it and a long run never holds a read
 //! mark in the background.
@@ -17,7 +20,9 @@ use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OpenFlags, Result as SqlResult};
 
+use crate::persistence::job_failures::FfiJobFailureReason;
 use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
+use crate::persistence::open_failure::{is_corruption_error, is_disk_full};
 use crate::persistence::schema_info;
 
 /// A check younger than this is not run again.
@@ -33,6 +38,7 @@ const CHECKED_AT: &str = "library_check_at";
 const DURATION_MS: &str = "library_check_duration_ms";
 const REPORT: &str = "library_check_report";
 const DAMAGED: &str = "library_damaged";
+const REPAIRED: &str = "library_repaired_indexes";
 
 /// The last check of the library file.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
@@ -50,26 +56,157 @@ pub struct LibraryCheck {
     pub report: String,
 }
 
-/// What `PRAGMA quick_check` says of the file at `path`: `None` when clean,
-/// else the first lines it reported. A file whose check cannot run is damaged,
-/// and says why.
-fn quick_check(path: &str) -> Option<String> {
+/// How long the checking connection waits on a locked file before the check
+/// is called not run.
+const CHECK_BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// What a check found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Verdict {
+    Clean,
+    /// A page, tree, freelist or index is broken, or SQLite said the file is
+    /// unusable.
+    Damaged(String),
+    /// Rows that break a `NOT NULL` or `CHECK` rule. The pages are sound and a
+    /// rebuild would copy the same rows across.
+    Constraint(String),
+    /// The check could not run, so the file is neither cleared nor accused.
+    NotRun {
+        why: String,
+        reason: FfiJobFailureReason,
+    },
+}
+
+fn is_constraint_line(line: &str) -> bool {
+    line.starts_with("NULL value in ") || line.starts_with("CHECK constraint failed")
+}
+
+/// The verdict of the lines `PRAGMA integrity_check` reported.
+fn verdict_of_report(lines: &[String]) -> Verdict {
+    if lines == ["ok"] || lines.is_empty() {
+        return Verdict::Clean;
+    }
+    let first = |keep_constraint: bool| {
+        lines
+            .iter()
+            .filter(|line| is_constraint_line(line) == keep_constraint)
+            .take(REPORT_LINES)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    if lines.iter().any(|line| !is_constraint_line(line)) {
+        Verdict::Damaged(first(false))
+    } else {
+        Verdict::Constraint(first(true))
+    }
+}
+
+/// The index a report line names, `None` for any other line.
+fn index_named(line: &str) -> Option<&str> {
+    let rest = line
+        .strip_prefix("wrong # of entries in index ")
+        .or_else(|| line.strip_prefix("non-unique entry in index "));
+    let name = match rest {
+        Some(name) => name,
+        None => {
+            line.strip_prefix("row ")?
+                .split_once(" missing from index ")?
+                .1
+        }
+    };
+    let name = name.trim();
+    (!name.is_empty()).then_some(name)
+}
+
+/// The indexes to rebuild when every line of the report names one, `None`
+/// when any line says something else.
+fn repairable_indexes(lines: &[String]) -> Option<Vec<String>> {
+    let mut names: Vec<String> = Vec::new();
+    for line in lines.iter().filter(|l| !l.starts_with("*** in database")) {
+        let name = index_named(line)?;
+        if !names.iter().any(|n| n == name) {
+            names.push(name.to_string());
+        }
+    }
+    (!names.is_empty()).then_some(names)
+}
+
+/// The verdict of a statement or open that failed with `e`.
+fn verdict_of_error(e: &rusqlite::Error) -> Verdict {
+    if is_corruption_error(e) {
+        return Verdict::Damaged(e.to_string());
+    }
+    let reason = if is_disk_full(e) {
+        FfiJobFailureReason::StorageFull
+    } else {
+        FfiJobFailureReason::Other
+    };
+    // Whatever else failed says nothing of the pages, `transient_open_failure`
+    // causes included.
+    Verdict::NotRun {
+        why: e.to_string(),
+        reason,
+    }
+}
+
+/// The lines `PRAGMA integrity_check` reports of the file at `path`, or the
+/// verdict when it could not run.
+fn report_lines(path: &str, busy: Duration) -> Result<Vec<String>, Verdict> {
     let opened = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         // A read-only open cannot create the `-shm` a WAL file needs.
         .or_else(|_| Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE));
-    let conn = match opened {
-        Ok(conn) => conn,
-        Err(e) => return Some(e.to_string()),
+    let conn = opened.map_err(|e| verdict_of_error(&e))?;
+    conn.busy_timeout(busy).map_err(|e| verdict_of_error(&e))?;
+    let lines: SqlResult<Vec<String>> = conn
+        .prepare("PRAGMA integrity_check")
+        .and_then(|mut stmt| stmt.query_map([], |row| row.get::<_, String>(0))?.collect());
+    lines.map_err(|e| verdict_of_error(&e))
+}
+
+/// What `PRAGMA integrity_check` says of the file at `path`.
+fn integrity_check(path: &str, busy: Duration) -> Verdict {
+    match report_lines(path, busy) {
+        Ok(lines) => verdict_of_report(&lines),
+        Err(verdict) => verdict,
+    }
+}
+
+/// `REINDEX` each index through the library's own connection.
+fn reindex(conn: &Connection, names: &[String]) -> SqlResult<()> {
+    for name in names {
+        conn.execute_batch(&format!("REINDEX \"{}\"", name.replace('"', "\"\"")))?;
+    }
+    Ok(())
+}
+
+/// The verdict of the file, after a repair when the report names only
+/// indexes. The indexes returned are those a clean second check vouches for.
+fn check_and_repair(
+    conn: &Connection,
+    path: &str,
+    busy: Duration,
+) -> Option<(Verdict, Vec<String>)> {
+    let lines = {
+        let _read = crate::persistence::suspension::begin_read()?;
+        match report_lines(path, busy) {
+            Ok(lines) => lines,
+            Err(verdict) => return Some((verdict, Vec::new())),
+        }
     };
-    let lines: SqlResult<Vec<String>> = conn.prepare("PRAGMA quick_check").and_then(|mut stmt| {
-        stmt.query_map([], |row| row.get::<_, String>(0))?
-            .take(REPORT_LINES)
-            .collect()
-    });
-    match lines {
-        Ok(lines) if lines == ["ok"] => None,
-        Ok(lines) => Some(lines.join("\n")),
-        Err(e) => Some(e.to_string()),
+    let verdict = verdict_of_report(&lines);
+    let Some(names) = repairable_indexes(&lines).filter(|_| matches!(verdict, Verdict::Damaged(_)))
+    else {
+        return Some((verdict, Vec::new()));
+    };
+    let _write = crate::persistence::suspension::begin_write()?;
+    match reindex(conn, &names) {
+        Ok(()) if integrity_check(path, busy) == Verdict::Clean => Some((Verdict::Clean, names)),
+        Ok(()) => Some((verdict, Vec::new())),
+        Err(e) => {
+            log::warn!("veloqrs: [library check] REINDEX failed, leaving it to the rebuild: {e}");
+            Some((verdict, Vec::new()))
+        }
     }
 }
 
@@ -112,50 +249,76 @@ pub fn clear_damaged(conn: &Connection) -> SqlResult<()> {
 /// is the library's own connection. Returns the check, `None` when the engine
 /// is suspended and this thread may not wait.
 pub fn run_check(conn: &Connection, db_path: &str) -> Option<LibraryCheck> {
+    run_check_waiting(conn, db_path, CHECK_BUSY_TIMEOUT)
+}
+
+fn run_check_waiting(conn: &Connection, db_path: &str, busy: Duration) -> Option<LibraryCheck> {
     let started_at = crate::persistence::attempts::now_ms();
     let started = Instant::now();
-    let finding = {
-        let _read = crate::persistence::suspension::begin_read()?;
-        quick_check(db_path)
-    };
+    let (verdict, repaired) = check_and_repair(conn, db_path, busy)?;
     let duration_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
     let finished_at = crate::persistence::attempts::now_ms();
     let _write = crate::persistence::suspension::begin_write()?;
     let stored = (|| -> SqlResult<()> {
-        // The time goes last: a reader that sees it sees the whole verdict.
-        if let Some(report) = &finding {
-            schema_info::set(conn, DAMAGED, report)?;
+        match &verdict {
+            // A check that did not run leaves the time alone, so it is owed
+            // again at the next launch.
+            Verdict::NotRun { .. } => return Ok(()),
+            Verdict::Damaged(report) => schema_info::set(conn, DAMAGED, report)?,
+            Verdict::Clean | Verdict::Constraint(_) => {}
         }
+        if repaired.is_empty() {
+            schema_info::delete(conn, REPAIRED)?;
+        } else {
+            schema_info::set(conn, REPAIRED, &repaired.join("\n"))?;
+        }
+        let report = match &verdict {
+            Verdict::Constraint(report) => report.as_str(),
+            _ => "",
+        };
         schema_info::set(conn, DURATION_MS, &duration_ms.to_string())?;
-        schema_info::set(conn, REPORT, finding.as_deref().unwrap_or(""))?;
+        schema_info::set(conn, REPORT, report)?;
+        // The time goes last: a reader that sees it sees the whole verdict.
         schema_info::set(conn, CHECKED_AT, &finished_at.to_string())?;
         Ok(())
     })();
     if let Err(e) = stored {
         log::warn!("veloqrs: [library check] Could not record the verdict: {e}");
     }
+    let (outcome, ended_because) = match &verdict {
+        Verdict::Clean => (RunOutcome::Complete, FfiRunEnd::Finished),
+        Verdict::Damaged(_) => (
+            RunOutcome::Failed,
+            FfiRunEnd::error(FfiJobFailureReason::UnreadableFile),
+        ),
+        Verdict::Constraint(_) => (
+            RunOutcome::Failed,
+            FfiRunEnd::error(FfiJobFailureReason::Other),
+        ),
+        Verdict::NotRun { why, reason } => {
+            log::warn!("veloqrs: [library check] The check could not run: {why}");
+            (RunOutcome::Failed, FfiRunEnd::error(*reason))
+        }
+    };
+    if !repaired.is_empty() {
+        log::info!(
+            "veloqrs: [library check] Repaired in place: {}",
+            repaired.join(", ")
+        );
+    }
+    let failed = u32::from(verdict != Verdict::Clean);
     record_job_run(
         conn,
         &JobRun {
             job: BackgroundJob::LibraryCheck,
             finished_at: finished_at.into(),
-            outcome: if finding.is_some() {
-                RunOutcome::Failed
-            } else {
-                RunOutcome::Complete
-            },
+            outcome,
             handled: 1,
             added: 0,
-            changed: 0,
+            changed: u32::try_from(repaired.len()).unwrap_or(u32::MAX),
             retired: 0,
-            failed: u32::from(finding.is_some()),
-            ended_because: Some(if finding.is_some() {
-                FfiRunEnd::error(
-                    crate::persistence::job_failures::FfiJobFailureReason::UnreadableFile,
-                )
-            } else {
-                FfiRunEnd::Finished
-            }),
+            failed,
+            ended_because: Some(ended_because),
             left: Some(0),
         },
         Some(started_at),

@@ -5,8 +5,8 @@
 //! Expected behaviour: every screen read still answers from the library, the
 //! same rows as before the refusal; the process governor holds a cooldown the
 //! length the server asked for; the sync status names the instant downloads
-//! resume and reads as rate limited and idle; and the next default sync is
-//! held until that instant without sending a request.
+//! resume and reads as idle; and the next default sync is held until that
+//! instant without sending a request.
 
 use super::*;
 use crate::error::with_reader;
@@ -137,6 +137,7 @@ fn seed_library(now: i64) {
                         duration_secs: None,
                         start_time: None,
                         corrected_from: None,
+                        side: None,
                     }],
                 )
                 .expect("sets");

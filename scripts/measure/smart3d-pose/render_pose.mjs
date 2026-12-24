@@ -144,7 +144,7 @@ P.on('Fetch.requestPaused', async (a, s) => {
     code = 200;
   try {
     r = await reply(a.request.url, pg.html);
-  } catch (e) {
+  } catch {
     r = ['text/plain', ''];
     code = 404;
   }

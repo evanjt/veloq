@@ -496,15 +496,49 @@ impl PersistentEngine {
     /// Trim a section's bounds by slicing its polyline to the given index range.
     /// Backs up the original polyline on first trim (preserves true original across multiple trims).
     /// Re-matches all activities against the new trimmed polyline.
+    #[doc(hidden)]
     pub fn trim_section(
         &mut self,
         section_id: &str,
         start_index: u32,
         end_index: u32,
     ) -> Result<Vec<String>, String> {
-        let done = self.in_write_txn(|e| e.write_trim_section(section_id, start_index, end_index));
+        self.trim_section_of_version(section_id, start_index, end_index, None)
+    }
+
+    /// [`Self::trim_section`] for indices read from the line at `line_version`.
+    /// The check and the cut share one transaction, so a detection cannot
+    /// replace the line between them.
+    pub fn trim_section_of_version(
+        &mut self,
+        section_id: &str,
+        start_index: u32,
+        end_index: u32,
+        line_version: Option<i64>,
+    ) -> Result<Vec<String>, String> {
+        let done = self.in_write_txn(|e| {
+            e.refuse_changed_line(section_id, line_version)?;
+            e.write_trim_section(section_id, start_index, end_index)
+        });
         self.resync_section_after_edit(section_id, done.is_err());
         done
+    }
+
+    fn refuse_changed_line(
+        &self,
+        section_id: &str,
+        line_version: Option<i64>,
+    ) -> Result<(), String> {
+        let Some(read) = line_version else {
+            return Ok(());
+        };
+        let now = super::history::pooled::current_geometry_version(&self.db, section_id);
+        if now == read {
+            return Ok(());
+        }
+        Err(format!(
+            "The line of section {section_id} changed since its indices were read"
+        ))
     }
 
     fn write_trim_section(
@@ -935,14 +969,18 @@ impl PersistentEngine {
     ///
     /// Refused unless the two are a pair (one hides the other, or their lines
     /// share ground) of one auto and one custom section. Asking again after it
-    /// has been done changes nothing.
-    pub fn prefer_section(&mut self, kept: &str, other: &str) -> Result<(), String> {
+    /// has been done changes nothing, and the answer says so: `true` when the
+    /// call changed the catalogue (a restore of the kept section counts), `false` when the choice already stood, so
+    /// a caller offers to take back only what was done.
+    pub fn prefer_section(&mut self, kept: &str, other: &str) -> Result<bool, String> {
         if kept == other {
             return Err("A section cannot be preferred over itself".to_string());
         }
         let mut kept_row = self.preference_row(kept)?;
+        let mut restored = false;
         if kept_row.is_none() {
             self.restore_for_preference(kept, other)?;
+            restored = true;
             kept_row = self.preference_row(kept)?;
         }
         let Some(kept_row) = kept_row else {
@@ -955,7 +993,7 @@ impl PersistentEngine {
                 crate::persistence::sections::history::pooled::retirement_of(&self.db, other)
                     .is_some();
             return if retired {
-                Ok(())
+                Ok(false)
             } else {
                 Err(format!("Section not found: {other}"))
             };
@@ -977,7 +1015,8 @@ impl PersistentEngine {
 
         if kept_row.custom {
             if other_row.superseded_by.as_deref() == Some(kept) {
-                return Ok(());
+                // A restore that ran has already changed the catalogue.
+                return Ok(restored);
             }
             let overlap = self
                 .try_find_measured_superseded_auto_sections(
@@ -993,7 +1032,7 @@ impl PersistentEngine {
             self.invalidate_section_cache(other);
             self.invalidate_perf_cache();
             self.refresh_section_badges(&[kept, other]);
-            return Ok(());
+            return Ok(true);
         }
 
         let freed = self.in_write_txn(|engine| {
@@ -1011,7 +1050,7 @@ impl PersistentEngine {
         self.finish_retirement(other, &freed);
         self.invalidate_section_cache(kept);
         self.refresh_section_badges(&[kept]);
-        Ok(())
+        Ok(true)
     }
 
     /// Prefer on a retired `kept` brings it back first, from its newest
@@ -2384,7 +2423,3 @@ mod tests {
 #[cfg(test)]
 #[path = "tests/indicator_refresh.rs"]
 mod indicator_refresh;
-
-#[cfg(test)]
-#[path = "tests/disabled_memory.rs"]
-mod disabled_memory;

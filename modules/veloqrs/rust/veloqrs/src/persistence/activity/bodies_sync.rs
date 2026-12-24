@@ -8,6 +8,40 @@ pub(super) fn stamp_served(conn: &rusqlite::Connection, id: &str) -> SqlResult<(
     super::super::ride_parts::stamp_now(conn, id, Part::ServerFigures, Origin::INTERVALS)
 }
 
+/// `raw`, a body intervals.icu served for `id`, with the figures a file gave
+/// the stored body and the served one lacks kept.
+fn with_file_figures(conn: &rusqlite::Connection, id: &str, raw: &str) -> SqlResult<String> {
+    let stored: Option<String> = conn
+        .query_row(
+            "SELECT raw FROM activity_bodies WHERE activity_id = ?1",
+            params![id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(match stored {
+        Some(stored) => {
+            let file_stamped = matches!(
+                super::super::ride_parts::origin_of(conn, id, Part::Body)?,
+                Some(Origin::Source(kind)) if kind != crate::persistence::SourceKind::Intervals
+            );
+            crate::net::garmin::ingest::carry_file_figures_from(&stored, raw, file_stamped)
+        }
+        None => raw.to_string(),
+    })
+}
+
+/// Record that the `raw` body just stored for `id` is one intervals.icu
+/// served, or withdraw the record when it is a stub, which serves no figures.
+pub(super) fn stamp_body_served(conn: &rusqlite::Connection, id: &str, raw: &str) -> SqlResult<()> {
+    let stub = serde_json::from_str::<crate::net::intervals::wire::ActivityRecord>(raw)
+        .is_ok_and(|record| record.is_held_back());
+    if stub {
+        super::super::ride_parts::clear(conn, id, Part::ServerFigures)
+    } else {
+        stamp_served(conn, id)
+    }
+}
+
 impl PersistentEngine {
     // ========================================================================
     // Activity Bodies (untyped intervals.icu payloads)
@@ -30,9 +64,14 @@ impl PersistentEngine {
                     updated_at = excluded.updated_at",
             )?;
             for (activity_id, date, raw) in rows {
+                if super::super::activity_held_back::keeps_stored_body(&tx, activity_id, raw)? {
+                    super::super::activity_held_back::sync_from_body(&tx, activity_id, raw)?;
+                    continue;
+                }
+                let raw = with_file_figures(&tx, activity_id, raw)?;
                 stmt.execute(params![activity_id, date, raw])?;
                 super::super::body_check::stamp(&tx, activity_id)?;
-                stamp_served(&tx, activity_id)?;
+                stamp_body_served(&tx, activity_id, &raw)?;
                 ride_metrics::take_served_figures(&tx, activity_id)?;
             }
         }
@@ -235,9 +274,14 @@ impl PersistentEngine {
         keep_arrival: bool,
         inside: impl FnOnce(&rusqlite::Connection) -> SqlResult<T>,
     ) -> SqlResult<T> {
+        let carried: Vec<String> = rows
+            .iter()
+            .map(|(id, _, raw)| with_file_figures(&self.db, id, raw))
+            .collect::<SqlResult<_>>()?;
         let metrics: Vec<ActivityMetrics> = rows
             .iter()
-            .map(|(id, date, raw)| metrics_from_body(raw, *date, id))
+            .zip(&carried)
+            .map(|((id, date, _), raw)| metrics_from_body(raw, *date, id))
             .collect::<SqlResult<_>>()?;
         let upsert = if keep_arrival {
             "INSERT INTO activity_bodies (activity_id, date, raw, updated_at)
@@ -250,14 +294,36 @@ impl PersistentEngine {
                  date=excluded.date, raw=excluded.raw, updated_at=excluded.updated_at"
         };
         crate::persistence::begin_write_txn(&self.db)?;
+        let mut kept = vec![false; rows.len()];
+        let mut settled: Vec<(String, String)> = Vec::new();
         let result = (|| {
-            for (id, date, raw) in rows {
-                self.db.execute(upsert, params![id, date, raw])?;
+            for (((id, date, raw), carried), keeps) in
+                rows.iter().zip(&carried).zip(kept.iter_mut())
+            {
+                *keeps = super::super::activity_held_back::keeps_stored_body(&self.db, id, raw)?;
+                if *keeps {
+                    super::super::activity_held_back::sync_from_body(&self.db, id, raw)?;
+                    continue;
+                }
+                self.db.execute(upsert, params![id, date, carried])?;
                 super::super::body_check::stamp(&self.db, id)?;
-                stamp_served(&self.db, id)?;
+                stamp_body_served(&self.db, id, carried)?;
                 ride_metrics::take_served_figures(&self.db, id)?;
             }
-            self.write_activity_metrics(&metrics.iter().collect::<Vec<_>>(), true)?;
+            let written: Vec<&ActivityMetrics> = metrics
+                .iter()
+                .zip(&kept)
+                .filter(|(_, keeps)| !**keeps)
+                .map(|(metric, _)| metric)
+                .collect();
+            self.write_activity_metrics(&written, true)?;
+            for metric in &written {
+                if let Some(sport) =
+                    super::edits::join_sport_of_held_session(&self.db, &metric.activity_id)?
+                {
+                    settled.push((metric.activity_id.clone(), sport));
+                }
+            }
             let answer = inside(&self.db)?;
             crate::persistence::commit_write_txn(&self.db)?;
             Ok(answer)
@@ -269,8 +335,13 @@ impl PersistentEngine {
                 return Err(error);
             }
         };
-        for metric in metrics {
-            self.cache_metrics(metric);
+        for (mut metric, keeps) in metrics.into_iter().zip(kept) {
+            if !keeps {
+                if let Some((_, sport)) = settled.iter().find(|(id, _)| *id == metric.activity_id) {
+                    metric.sport_type = sport.clone();
+                }
+                self.cache_metrics(metric);
+            }
         }
         self.invalidate_perf_cache();
         Ok(answer)
@@ -344,14 +415,14 @@ impl PersistentEngine {
                     orphans.push(upstream_id.clone());
                 }
             }
-            // A stub says nothing about a ride whose row holds the original
-            // from Garmin, so that row keeps its body and its figures.
-            let keeps_original: Vec<bool> = rows
+            // A stub says nothing about a ride whose row keeps a body of its
+            // own, so that row keeps its body and its figures.
+            let keeps_body: Vec<bool> = rows
                 .iter()
                 .map(|(key, _, raw)| {
-                    super::super::garmin_link::stub_for_original(&self.db, key, raw)
+                    super::super::activity_held_back::keeps_stored_body(&self.db, key, raw)
                 })
-                .collect();
+                .collect::<SqlResult<_>>()?;
             let stored_detail = detail_body_present("activity_bodies.raw");
             let incoming_detail = detail_body_present("excluded.raw");
             let mut body = self.db.prepare(&format!(
@@ -388,30 +459,13 @@ impl PersistentEngine {
                 &self.db,
                 crate::persistence::SourceKind::Intervals,
             )?;
-            for (((local_id, date, raw), upstream_id), keeps) in
-                rows.iter().zip(upstream_ids).zip(&keeps_original)
+            let mut keeps_body = keeps_body;
+            for (index, (((local_id, date, raw), upstream_id), keeps)) in rows
+                .iter()
+                .zip(upstream_ids)
+                .zip(keeps_body.clone())
+                .enumerate()
             {
-                if !keeps {
-                    let before = stored_raw(&self.db, local_id)?;
-                    body.execute(params![local_id, date, raw, athlete_id, upstream_id])?;
-                    if let Some(before) = before
-                        && stored_raw(&self.db, local_id)?.is_some_and(|after| after != before)
-                    {
-                        changed += 1;
-                    }
-                    super::super::body_check::stamp(&self.db, local_id)?;
-                    stamp_served(&self.db, local_id)?;
-                    ride_metrics::take_served_figures(&self.db, local_id)?;
-                    if super::super::activity_held_back::sync_from_body(&self.db, local_id, raw)? {
-                        newly_held_back += 1;
-                    }
-                }
-                if *keeps {
-                    super::super::activity_held_back::sync_from_body(&self.db, local_id, raw)?;
-                }
-                if invalidate.execute(params![athlete_id, upstream_id, local_id])? > 0 {
-                    super::super::ride_parts::clear(&self.db, local_id, Part::Laps)?;
-                }
                 super::super::ride_sources::record(
                     &self.db,
                     local_id,
@@ -420,17 +474,50 @@ impl PersistentEngine {
                     upstream_id,
                     chrono::Utc::now().timestamp(),
                 )?;
+                // A ride two intervals.icu copies hold shows the one copy the
+                // engine asks about, so the other copy's body leaves it alone.
+                let other_copy = super::super::ride_sources::named_upstream(&self.db, local_id)
+                    .is_some_and(|named| named != *upstream_id);
+                keeps_body[index] = keeps || other_copy;
+                if !keeps && !other_copy {
+                    let before = stored_raw(&self.db, local_id)?;
+                    body.execute(params![local_id, date, raw, athlete_id, upstream_id])?;
+                    if let Some(before) = before
+                        && stored_raw(&self.db, local_id)?.is_some_and(|after| after != before)
+                    {
+                        changed += 1;
+                    }
+                    super::super::body_check::stamp(&self.db, local_id)?;
+                    stamp_body_served(&self.db, local_id, raw)?;
+                    ride_metrics::take_served_figures(&self.db, local_id)?;
+                    if super::super::activity_held_back::sync_from_body(&self.db, local_id, raw)? {
+                        newly_held_back += 1;
+                    }
+                }
+                if keeps {
+                    super::super::activity_held_back::sync_from_body(&self.db, local_id, raw)?;
+                }
+                if invalidate.execute(params![athlete_id, upstream_id, local_id])? > 0 {
+                    super::super::ride_parts::clear(&self.db, local_id, Part::Laps)?;
+                }
             }
             drop(body);
             drop(invalidate);
             super::super::activity_held_back::add_to_last_download(&self.db, newly_held_back)?;
-            let written: Vec<bool> = keeps_original.iter().map(|keeps| !keeps).collect();
+            let written: Vec<bool> = keeps_body.iter().map(|keeps| !keeps).collect();
             metrics = std::mem::take(&mut metrics)
                 .into_iter()
                 .zip(&written)
                 .filter_map(|(metric, write)| write.then_some(metric))
                 .collect();
             self.write_activity_metrics(&metrics.iter().collect::<Vec<_>>(), true)?;
+            for metric in &mut metrics {
+                if let Some(sport) =
+                    super::edits::join_sport_of_held_session(&self.db, &metric.activity_id)?
+                {
+                    metric.sport_type = sport;
+                }
+            }
             // The page has replaced what it names, so what is still marked as
             // Veloq's in a library that now holds intervals.icu goes.
             metrics.extend(self.drop_veloq_figures()?);

@@ -1,5 +1,7 @@
 // How the page writes a measurement.
 
+import type { FfiCadenceUnit } from './schema';
+
 let locale = 'en-GB';
 let units: 'metric' | 'imperial' = 'metric';
 
@@ -10,6 +12,11 @@ export function setUnitSystem(system: 'metric' | 'imperial') {
 
 /** The unit system distances and speeds are written in now. */
 export const unitSystemNow = () => units;
+
+/** The label a cadence is written in: rpm for revolutions, spm for steps and strokes a minute. */
+export function cadenceUnitLabel(cadenceUnit: FfiCadenceUnit | undefined): 'rpm' | 'spm' {
+  return cadenceUnit === undefined || cadenceUnit === 'rpm' ? 'rpm' : 'spm';
+}
 
 const METRES_PER_MILE = 1609.344;
 
@@ -65,6 +72,50 @@ export const distanceValue = (metres: number) =>
 /** Metres for a number typed in the unit `distanceUnit` names. */
 export const metresOfDistance = (value: number) =>
   units === 'imperial' ? value * METRES_PER_MILE : value * 1000;
+
+const FEET_PER_METRE = 3.280839895;
+const KG_PER_POUND = 0.45359237;
+
+/** A climb or height in metres as a number in the unit `climbUnit` names, whole and grouped. */
+export const climbValue = (metres: number) =>
+  groupedNumber(units === 'imperial' ? metres * FEET_PER_METRE : metres);
+
+/** The unit a climb is written in: feet for an imperial athlete, metres otherwise. */
+export const climbUnit = () => (units === 'imperial' ? 'ft' : 'm');
+
+/** A climb or height in metres with its unit, `1,201 ft` or `366 m`; null for none. */
+export const climb = (metres: number | null | undefined) =>
+  metres == null || !Number.isFinite(metres) ? null : `${climbValue(metres)} ${climbUnit()}`;
+
+/** A temperature in Celsius as a number in the unit `temperatureUnit` names. */
+export const temperatureValue = (celsius: number) =>
+  units === 'imperial' ? (celsius * 9) / 5 + 32 : celsius;
+
+/** The unit a temperature is written in. */
+export const temperatureUnit = () => (units === 'imperial' ? '°F' : '°C');
+
+/** A temperature in Celsius with its unit, whole degrees: `68 °F`; null for none. */
+export const temperature = (celsius: number | null | undefined) =>
+  celsius == null || !Number.isFinite(celsius)
+    ? null
+    : `${Math.round(temperatureValue(celsius))} ${temperatureUnit()}`;
+
+/** A body weight in kilograms as a number in the unit `weightUnit` names. */
+export const weightValue = (kilograms: number) =>
+  units === 'imperial' ? kilograms / KG_PER_POUND : kilograms;
+
+/** Kilograms for a weight typed in the unit `weightUnit` names. */
+export const kilogramsOfWeight = (value: number) =>
+  units === 'imperial' ? value * KG_PER_POUND : value;
+
+/** The unit a body weight is written in. */
+export const weightUnit = () => (units === 'imperial' ? 'lb' : 'kg');
+
+/** A body weight in kilograms with its unit, to one decimal without a trailing zero: `176.4 lb`. */
+export const weight = (kilograms: number | null | undefined) =>
+  kilograms == null || !Number.isFinite(kilograms)
+    ? null
+    : `${plainNumber(weightValue(kilograms))} ${weightUnit()}`;
 
 /** The unit distances are written in. */
 export const distanceUnit = () => (units === 'imperial' ? 'mi' : 'km');

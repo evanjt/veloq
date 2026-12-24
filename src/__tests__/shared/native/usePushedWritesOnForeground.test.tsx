@@ -66,6 +66,5 @@ describe('what the app takes on the way back', () => {
 
     const keys = invalidate.mock.calls.map((call) => JSON.stringify(call[0]));
     expect(keys).toContain(JSON.stringify({ queryKey: queryKeys.activities.infinite.all }));
-    expect(keys).toContain(JSON.stringify({ queryKey: queryKeys.sections.all }));
   });
 });

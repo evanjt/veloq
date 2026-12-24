@@ -15,7 +15,8 @@ class Lift {
         SET_REST,
         SET_PLACE,
         SET_OF,
-        SET_LAST
+        SET_LAST,
+        SET_WEIGHTS
     }
 
     // An event as it waits for the phone.
@@ -28,7 +29,8 @@ class Lift {
         EV_SET,
         EV_MEANING,
         EV_HR,
-        EV_COUNT
+        EV_COUNT,
+        EV_WEIGHT
     }
 
     var id as String or Null = null;
@@ -47,6 +49,8 @@ class Lift {
     var stopped as Boolean = false;
     // Sets done this session by address, each with the reps corrected on the watch or -1.
     var done as Dictionary = {};
+    // The weight corrected on the watch for a set done, by address, in the plan's unit.
+    var weights as Dictionary = {};
 
     var mPartsId as String or Null = null;
     var mPartsRev as Number = 0;
@@ -54,7 +58,12 @@ class Lift {
 
     function hasPlan() as Boolean { return id != null && sets.size() > 0; }
 
-    function finished() as Boolean { return hasPlan() && index >= sets.size(); }
+    // A lift is held and not stopped, whether or not it has sets left to do. A lift started empty
+    // and one whose sets are all done are both live, and the timer, the heart rate and the start
+    // list follow this and not the sets.
+    function live() as Boolean { return id != null && !stopped; }
+
+    function finished() as Boolean { return live() && index >= sets.size(); }
 
     function current() as Array or Null {
         return index < sets.size() ? sets[index] as Array : null;
@@ -64,9 +73,69 @@ class Lift {
 
     function total() as Number { return done.size() + sets.size() - index; }
 
+    function inPlan(at as Number) as Boolean { return at >= 0 && at < sets.size(); }
+
     function repsDone(at as Number) as Number {
-        var reps = done.get(key(sets[at] as Array));
+        return inPlan(at) ? repsOf(sets[at] as Array) : -1;
+    }
+
+    // The reps corrected on the watch for a set, or -1.
+    function repsOf(set as Array) as Number {
+        var reps = done.get(key(set));
         return reps == null ? -1 : reps as Number;
+    }
+
+    // The weights the plan offers for the set at `at`, or null when it carries none.
+    function weightChoices(at as Number) as Array or Null {
+        return inPlan(at) ? choicesOf(sets[at] as Array) : null;
+    }
+
+    static function choicesOf(set as Array) as Array or Null {
+        if (set.size() <= SET_WEIGHTS || !(set[SET_WEIGHTS] instanceof Array)) { return null; }
+        var choices = set[SET_WEIGHTS] as Array;
+        return choices.size() > 0 ? choices : null;
+    }
+
+    // The weight corrected for the set at `at`, or null when none was.
+    function weightDone(at as Number) {
+        return inPlan(at) ? weightOf(sets[at] as Array) : null;
+    }
+
+    // The weight corrected on the watch for a set, or null when none was.
+    function weightOf(set as Array) {
+        return weights.get(key(set));
+    }
+
+    // The set done last, the one a correction names, or null when none is.
+    function lastSet() as Array or Null {
+        return index > 0 && index <= sets.size() ? sets[index - 1] as Array : null;
+    }
+
+    // A correction names the set its menu opened on, and counts only while that set is still the
+    // one done last. A place or a plan taken meanwhile moves the last set, and then nothing counts.
+    function isLast(set as Array or Null) as Boolean {
+        var last = lastSet();
+        return set != null && last != null && key(set as Array) == key(last as Array);
+    }
+
+    // The unit a target names, its last word, such as "kg" for "8 × 31 kg".
+    static function unitOf(target as String) as String {
+        var chars = target.toCharArray();
+        for (var i = chars.size() - 1; i >= 0; i--) {
+            if (chars[i] == ' ') { return target.substring(i + 1, target.length()) as String; }
+        }
+        return "";
+    }
+
+    // A weight as the menu writes it: whole when it is whole, else to two decimals.
+    static function weightText(weight) as String {
+        var whole = weight.toNumber();
+        if (weight.toFloat() == whole.toFloat()) { return whole.toString(); }
+        var text = weight.toFloat().format("%.2f");
+        if (text.substring(text.length() - 1, text.length()).equals("0")) {
+            text = text.substring(0, text.length() - 1) as String;
+        }
+        return text;
     }
 
     function restLeft(now as Number) as Number {
@@ -81,7 +150,7 @@ class Lift {
     // One step on, as LAP or a skip makes it. Null when the workout is done.
     function forward(now as Number, hr as Number) as Array or Null {
         var set = current();
-        if (set == null) { return null; }
+        if (set == null || stopped) { return null; }
         if (resting) {
             resting = false;
             return event(set, "start", now, hr, null);
@@ -99,12 +168,14 @@ class Lift {
 
     // Takes back the step before. Null when there is none in this plan.
     function back(now as Number) as Array or Null {
+        if (stopped) { return null; }
         if (resting || index >= sets.size()) {
             if (index == 0) { return null; }
             resting = false;
             index--;
             var set = sets[index] as Array;
             done.remove(key(set));
+            weights.remove(key(set));
             return event(set, "undoEnd", now, 0, null);
         }
         if (index == 0) { return null; }
@@ -113,19 +184,59 @@ class Lift {
         return event(sets[index] as Array, "undoStart", now, 0, null);
     }
 
-    // The reps of the set done last.
-    function reps(count as Number, now as Number) as Array or Null {
-        if (index == 0 || sets.size() == 0) { return null; }
-        var set = sets[index - 1] as Array;
-        done.put(key(set), count);
-        return event(set, "reps", now, 0, count);
+    // The reps of the set named, which counts only while it is the set done last.
+    function reps(count as Number, now as Number, set as Array or Null) as Array or Null {
+        if (stopped || !isLast(set)) { return null; }
+        done.put(key(set as Array), count);
+        return event(set as Array, "reps", now, 0, count);
+    }
+
+    // The weight of the set named, one of its choices, while it is the set done last.
+    function weight(value, now as Number, set as Array or Null) as Array or Null {
+        if (stopped || !isLast(set) || choicesOf(set as Array) == null) { return null; }
+        weights.put(key(set as Array), value);
+        var sent = event(set as Array, "weight", now, 0, null);
+        sent[EV_WEIGHT] = value;
+        return sent;
     }
 
     function stop(now as Number) as Array or Null {
-        if (stopped || !hasPlan()) { return null; }
+        if (!live()) { return null; }
         stopped = true;
-        var at = index < sets.size() ? index : sets.size() - 1;
-        return event(sets[at] as Array, "stop", now, 0, null);
+        return event(placed(), "stop", now, 0, null);
+    }
+
+    // The activity ended where nothing is sent back: mark the lift stopped without numbering an event,
+    // so a resume from the phone by place alone is still taken. The next start drops it.
+    function settle() as Void {
+        if (live()) { stopped = true; }
+    }
+
+    // The timer stopped or started again while the field still runs. Neither ends the lift.
+    function pause(now as Number) as Array or Null { return timer("pause", now); }
+
+    function resume(now as Number) as Array or Null { return timer("resume", now); }
+
+    function timer(word as String, now as Number) as Array or Null {
+        if (!live()) { return null; }
+        return event(placed(), word, now, 0, null);
+    }
+
+    // The set a timer event names: the one in hand, else the last, else none when the plan holds no
+    // sets, which the phone reads as exercise 0 and set 0.
+    function placed() as Array or Null {
+        if (sets.size() == 0) { return null; }
+        return sets[index < sets.size() ? index : sets.size() - 1] as Array;
+    }
+
+    // The hello the phone hears: the version, and the session and plan revision when a plan is held.
+    function hello(app as String) as Dictionary {
+        var message = { "k" => "hello", "v" => 1, "app" => app };
+        if (live()) {
+            message["id"] = id;
+            message["rev"] = rev;
+        }
+        return message;
     }
 
     // Takes back the number of an event that could not be queued.
@@ -158,11 +269,15 @@ class Lift {
         mParts = [];
         mPartsId = null;
         if (same) {
-            for (var i = 0; i < all.size(); i++) { done.remove(key(all[i] as Array)); }
+            for (var i = 0; i < all.size(); i++) {
+                done.remove(key(all[i] as Array));
+                weights.remove(key(all[i] as Array));
+            }
         } else {
             id = planId;
             made = 0;
             done = {};
+            weights = {};
             stopped = false;
             resting = false;
             restStart = 0;
@@ -182,10 +297,21 @@ class Lift {
         if (!(placeId instanceof String) || !placeId.equals(id) || whole(message["rev"]) != rev) {
             return false;
         }
+        // A place older than what the watch holds is a join answering before the presses made in
+        // between were heard: a lower place number, or the same one that has not heard them all.
+        var p = whole(message["p"]);
+        if (p < place || (p == place && whole(message["q"]) < made)) { return false; }
+        // A lift the phone carried on after a stop runs again, once the phone has heard the stop
+        // and so the field's own is no longer waiting. A place that does not say so leaves it.
+        if (stopped) {
+            if (whole(message["run"]) != 1 || whole(message["q"]) < made) { return false; }
+            stopped = false;
+        }
         var at = sets.size();
         if (message["e"] != null) {
             var exercise = whole(message["e"]);
             var set = whole(message["s"]);
+            at = -1;
             for (var i = 0; i < sets.size(); i++) {
                 var row = sets[i] as Array;
                 if (row[SET_EXERCISE] == exercise && row[SET_SET] == set) {
@@ -193,11 +319,14 @@ class Lift {
                     break;
                 }
             }
+            // A set the plan does not hold is no place to follow, and is not the end.
+            if (at < 0) { return false; }
         }
         for (var i = 0; i < sets.size(); i++) {
             var address = key(sets[i] as Array);
             if (i >= at) {
                 done.remove(address);
+                weights.remove(address);
             } else if (!done.hasKey(address)) {
                 done.put(address, -1);
             }
@@ -221,10 +350,45 @@ class Lift {
         if (q > made) { made = q; }
     }
 
+    // The phone says the lift `message` names was finished or discarded there. The lift held is
+    // let go when it is that one, and an `over` for another session changes nothing. True when
+    // the lift was let go.
+    function takeOver(message as Dictionary) as Boolean {
+        var overId = message["id"];
+        if (!(overId instanceof String) || id == null || !overId.equals(id)) { return false; }
+        drop();
+        return true;
+    }
+
+    // Lets go of the lift held, as when the phone says none is live. The phone can still resume
+    // it, and it then comes back as a new plan.
+    function drop() as Void {
+        id = null;
+        rev = 0;
+        sets = [];
+        index = 0;
+        resting = false;
+        restStart = 0;
+        restEnd = 0;
+        place = 0;
+        made = 0;
+        stopped = false;
+        done = {};
+        weights = {};
+        mPartsId = null;
+        mPartsRev = 0;
+        mParts = [];
+    }
+
+    // Raises the last event number made, so a resumed lift never reuses a number still waiting.
+    function reach(seq as Number) as Void {
+        if (seq > made) { made = seq; }
+    }
+
     function keep() as Dictionary {
         return { "id" => id, "rev" => rev, "sets" => sets, "i" => index, "r" => resting,
             "rs" => restStart, "re" => restEnd, "p" => place, "q" => made, "x" => stopped,
-            "d" => done };
+            "d" => done, "w" => weights };
     }
 
     function restore(kept as Dictionary) as Void {
@@ -240,12 +404,23 @@ class Lift {
         made = whole(kept["q"]);
         stopped = kept["x"] == true;
         done = kept["d"] instanceof Dictionary ? kept["d"] as Dictionary : {};
+        weights = kept["w"] instanceof Dictionary ? kept["w"] as Dictionary : {};
+        // A lift that was stopped belongs to a finished activity, so a new one starts with none.
+        if (stopped) { drop(); }
     }
 
-    function event(set as Array, meaning as String, now as Number, hr as Number,
+    function event(set as Array or Null, meaning as String, now as Number, hr as Number,
             count as Number or Null) as Array {
         made++;
-        return [id, made, place, now, set[SET_EXERCISE], set[SET_SET], meaning, hr, count];
+        var exercise = set == null ? 0 : set[SET_EXERCISE];
+        var number = set == null ? 0 : set[SET_SET];
+        return [id, made, place, now, exercise, number, meaning, hr, count, null];
+    }
+
+    // Whether the set carries a last-time line: the plan sends an empty string for none.
+    static function hasLast(set as Array) as Boolean {
+        var last = set[SET_LAST];
+        return last instanceof String && !last.equals("");
     }
 
     static function key(set as Array) as Number {

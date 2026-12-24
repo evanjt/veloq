@@ -1,22 +1,6 @@
-//! Suite #2, geometry & metadata edit survival + side effects.
-//!
-//! The believability core beyond accept/hide (the accept and hide tests): when a user
-//! renames, re-references, trims or resets a section, the edit
-//! must survive later resyncs and must not corrupt geometry or the performance
-//! view. These behaviours live in the persistence layer.
-//!
-//! What this suite pins down (default corpus):
-//! - A bare rename stays metadata only, and an edited (trimmed) section survives
-//!   the next resync with its edited extent intact.
-//! - set_section_reference honours the real-trace invariant: the new polyline is
-//!   a contiguous slice of ONE reference activity, never the whole track.
-//! - reset_section_bounds is the complete reset: it restores the original
-//!   geometry, clears the backup, and leaves the row deletable so the resync
-//!   wipe-rebuild proceeds.
-//! - reset_section_reference restores the replaced geometry as well as clearing
-//!   the backup, so it is a complete reset.
-//! - A geometry edit invalidates the performance cache, so
-//!   get_section_performances does not serve pre-edit laps.
+//! Suite #2, geometry edit survival: trimming, resetting, disabling and
+//! re-enabling a section keeps its id and its exclusion through a detect, and a
+//! reset of the bounds restores the original geometry.
 //!
 //! Every gate runs in the default lane.
 //!

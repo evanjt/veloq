@@ -20,6 +20,7 @@ import { pushCredentialsToEngine, useAuthStore } from '@/shared/app/AuthStore';
 import { seedDemoEngine } from '@/shared/app/seedDemoEngine';
 import { handleAppBackground } from '@/composition/appBackground';
 import { useAppOrientation } from '@/shared/app/appOrientation';
+import { signedOutRouteNeedsLogin } from '@/shared/app/signedOutRoute';
 import { useAppLockFeed } from '@/shared/app/useAppLockFeed';
 import { useLockCovered, whenFrontUnlocked } from '@/shared/app/appLock';
 import { AppLockGate } from '@/composition/AppLockGate';
@@ -72,6 +73,7 @@ import {
   RecordingReturnPill,
   installRecordingSession,
   crashRideSource,
+  followLiveLiftOnWatch,
   startUploadQueue,
 } from '@/features/recording';
 import { sensorSessionPort } from '@/features/sensors';
@@ -87,6 +89,7 @@ import {
   BottomTabBar,
   FloatingPillStack,
   NoticeHost,
+  DialogHost,
   GlobalErrorBoundary,
   Spinner,
 } from '@/shared/ui';
@@ -95,7 +98,6 @@ import { GlobalDataSync } from '@/composition/GlobalDataSync';
 import { EngineInitBanner } from '@/shared/app/EngineInitBanner';
 import {
   captureQuarantineReport,
-  LibraryRebuiltNotice,
   runLaunchRestores,
   resumeImportAtLaunch,
   onAppForeground,
@@ -104,8 +106,10 @@ import {
   reconcilePushRegistrationOnLaunch,
   reconcilePushRegistrationOnForeground,
   WhatsNewModal,
+  GarminAllowPrompt,
   TourReturnPill,
   initialiseNotifications,
+  startBackupKeyReminder,
   dismissLinkWakeNotifications,
   setupNotificationReceivedHandler,
   setupNotificationResponseHandler,
@@ -113,6 +117,8 @@ import {
   restoreGarminKey,
   remoteLink,
   RemoteLinkBanner,
+  useLinkedSettingsFollowEngine,
+  useLinkNoticesFollowEngine,
 } from '@/features/settings';
 import { takePostEntryRoute } from '@/shared/app/postEntryRoute';
 import { getEngine, getRouteDbPath } from '@/shared/native/engine';
@@ -143,7 +149,7 @@ import { initialiseApp, retryStartupAreas } from '@/composition/launch';
 import '@/shared/app/splash';
 // eslint-disable-next-line import/no-duplicates
 import { FEED_HOLD_MS, releaseSplash, shouldReleaseSplash } from '@/shared/app/splash';
-import { openLibrary } from '@/shared/storage/routeDbLocation';
+import { openLibraryAsync } from '@/shared/storage/routeDbLocation';
 import { StartupErrorBanner, type StartupArea } from '@/shared/ui/StartupErrorBanner';
 import { rootScreenLayout } from '@/shared/ui/rootScreenLayout';
 import { ReduceMotionSync } from '@/shared/ui/reduceMotion';
@@ -248,9 +254,16 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   // A linked browser can change the detection settings this store hydrated once.
   useRouteSettingsFollowsEngine();
 
+  // Theme, units and primary sport can be written by a linked browser too.
+  useLinkedSettingsFollowEngine();
+
+  // A linked computer can unlink itself while the phone is on any screen.
+  useLinkNoticesFollowEngine();
+
   // Initialise Rust route engine with persistent storage when authenticated
   // Data persists in SQLite - GPS tracks, routes, sections load instantly
   const setEngineInitFailed = useEngineStatus((s) => s.setInitFailed);
+  const setLibraryOpening = useEngineStatus((s) => s.setLibraryOpening);
   const setEngineInitFailureReason = useEngineStatus((s) => s.setInitFailureReason);
   const setEngineStorageShortfall = useEngineStatus((s) => s.setStorageShortfall);
   const engineRetryNonce = useEngineStatus((s) => s.retryNonce);
@@ -260,6 +273,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     launchIdentityRef.current = 'pending';
     const settleLaunchIdentity = (state: 'settled' | 'unopened') => {
       launchIdentityRef.current = state;
+      setLibraryOpening(false);
       setIdentitySettledRun((previous) => previous + 1);
     };
     if (isAuthenticated) {
@@ -361,7 +375,10 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         let wipeRejected = false;
 
         const attemptInit = async (attempt: number): Promise<EngineInitAttempt> => {
-          if (openLibrary(engine, dbPath)) {
+          if (await openLibraryAsync(engine, dbPath)) {
+            // The run can end while an upgrade runs (a sign-out, a retry). Nothing
+            // below may then reach the athlete's identity or a wipe.
+            if (!run.live) return 'failed';
             captureQuarantineReport();
             // An older build's crash backups go to this library's own id, read
             // before the identity check below can wipe it. A demo library is the
@@ -405,8 +422,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
                   throw error;
                 }
               },
-              reopen: () => {
-                const opened = openLibrary(engine, dbPath);
+              reopen: async () => {
+                const opened = await openLibraryAsync(engine, dbPath);
                 if (opened) captureQuarantineReport();
                 return opened;
               },
@@ -424,6 +441,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         // a directory nothing can be written to answer the same way in 500 ms,
         // so the athlete waits a second to be told what they could have been
         // told at once.
+        setLibraryOpening(true);
         void runEngineInit(run, {
           attempt: attemptInit,
           retryable: () => !wipeRejected && isRetryableInit(engine.initOutcome()),
@@ -441,11 +459,15 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         });
       }
     }
-    return () => run.cancel();
+    return () => {
+      run.cancel();
+      setLibraryOpening(false);
+    };
   }, [
     isAuthenticated,
     initialiseRange,
     setEngineInitFailed,
+    setLibraryOpening,
     setEngineInitFailureReason,
     setEngineStorageShortfall,
     engineRetryNonce,
@@ -466,6 +488,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
       }
       if (state === 'active') {
         onAppForeground();
+        // A lift the watch can still change takes its link back once the app is in front.
+        followLiveLiftOnWatch();
         // Coming to front joins every linked room, so the fallback entry is done.
         joinLinkedRooms(() => void dismissLinkWakeNotifications());
         const today = formatLocalDate(new Date());
@@ -487,7 +511,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
     const inLoginScreen = routeParts.includes('login' as never);
 
-    if (!isAuthenticated && !inLoginScreen) {
+    if (!isAuthenticated && signedOutRouteNeedsLogin(routeParts)) {
       // Defer navigation so Android finishes the current render pass before
       // the tab navigator is torn down. Without this delay, Android crashes
       // with NullPointerException in ViewGroup.dispatchGetDisplayList.
@@ -637,9 +661,11 @@ export default function RootLayout() {
   useEffect(() => {
     initialiseNotifications();
     registerBackgroundNotificationTask();
+    const stopKeyReminder = startBackupKeyReminder();
     const receivedSub = setupNotificationReceivedHandler();
     const responseSub = setupNotificationResponseHandler();
     return () => {
+      stopKeyReminder();
       receivedSub.remove();
       responseSub.remove();
     };
@@ -664,6 +690,9 @@ export default function RootLayout() {
   useEffect(() => {
     if (engineReadyNonce === 0 || AppState.currentState !== 'active') return;
     joinLinkedRooms();
+    // The watch link belongs to the lift, so a lift the app was closed in follows it again here
+    // rather than when its screen is next opened.
+    followLiveLiftOnWatch();
   }, [engineReadyNonce]);
 
   // Re-register push token on app open (refreshes TTL on server)
@@ -702,8 +731,8 @@ export default function RootLayout() {
                     <GlobalDataSync />
                     <DemoBanner />
                     <RemoteLinkBanner />
-                    <LibraryRebuiltNotice />
                     <WhatsNewModal />
+                    <GarminAllowPrompt />
                     <BottomPillStack
                       pills={{
                         recording: <RecordingReturnPill />,
@@ -751,6 +780,7 @@ export default function RootLayout() {
                   </AuthGate>
                   {/* Beside the stack, never around it: the screens beneath stay mounted. */}
                   <AppLockGate covered={lockCovered} />
+                  <DialogHost />
                 </PaperProvider>
               </MapPreferencesProvider>
             </TopSafeAreaProvider>

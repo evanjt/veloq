@@ -16,7 +16,13 @@ import {
 } from 'react-native';
 import { Picture, Skia } from '@shopify/react-native-skia';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { runOnJS, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import Animated, {
+  FadeIn,
+  FadeOut,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+} from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 import type { HeatmapDay } from 'veloqrs';
 
@@ -120,15 +126,36 @@ export function PeriodDayBar({
 
   return (
     <View>
-      {selectedDate ? (
-        <DayLine
-          text={dayParts(selectedDate).join(' · ')}
-          activities={onDay}
-          onClear={onDaySelect}
-        />
-      ) : (
-        <PeriodPicker testID="fitness-range" value={value} options={options} onChange={onChange} />
-      )}
+      {/* The segments always hold the bar's height, and the day line lies over them. */}
+      <View>
+        <View
+          pointerEvents={selectedDate ? 'none' : 'auto'}
+          importantForAccessibility={selectedDate ? 'no-hide-descendants' : 'auto'}
+          accessibilityElementsHidden={selectedDate !== null}
+          style={selectedDate ? styles.covered : undefined}
+        >
+          <PeriodPicker
+            testID="fitness-range"
+            value={value}
+            options={options}
+            onChange={onChange}
+          />
+        </View>
+        {selectedDate ? (
+          <Animated.View
+            testID="fitness-range-day-overlay"
+            entering={FadeIn}
+            exiting={FadeOut}
+            style={styles.overlay}
+          >
+            <DayLine
+              text={dayParts(selectedDate).join(' · ')}
+              activities={onDay}
+              onClear={onDaySelect}
+            />
+          </Animated.View>
+        ) : null}
+      </View>
       <DayGrid
         training={training}
         days={days}
@@ -422,6 +449,14 @@ const DayGrid = React.memo(function DayGrid({
 });
 
 const styles = StyleSheet.create({
+  covered: {
+    opacity: 0,
+  },
+  // The line takes the segments' own place and height.
+  overlay: {
+    ...StyleSheet.absoluteFill,
+    justifyContent: 'center',
+  },
   grid: {
     marginTop: GRID_GAP,
   },

@@ -7,7 +7,7 @@
 
 import type { TFunction } from 'i18next';
 import { Alert } from 'react-native';
-import { FfiSourceKind } from 'veloqrs';
+import { FfiBackupScope, FfiSourceKind } from 'veloqrs';
 
 import { showRestoreNotice } from '@/features/settings/lib/backup/restoreNotice';
 import { showNotice } from '@/shared/ui/Notice';
@@ -109,6 +109,45 @@ it('asks to set the home again or disregard it when the restore holds none', () 
   expect(mockDisregard).toHaveBeenCalledTimes(1);
 });
 
+it('says the last phone backed up more and opens Destinations', () => {
+  showRestoreNotice(
+    {
+      notRestored: 0,
+      namesNotRestored: 0,
+      exportHomeLeftOut: false,
+      widerScopes: [FfiBackupScope.Activity, FfiBackupScope.Wellness],
+    },
+    t
+  );
+  expect(shownMessage().split('\n')).toEqual(['backup.recordRestored', 'backup.widerScopesBoth']);
+  shown().action?.onPress();
+  expect(mockNavigate).toHaveBeenCalledWith('/backup-destinations');
+  expect(shown().action?.label).toBe('backup.sectionDestinations');
+});
+
+it('names the one scope the last phone backed up when it is only one', () => {
+  const report = { notRestored: 0, namesNotRestored: 0, exportHomeLeftOut: false };
+  showRestoreNotice({ ...report, widerScopes: [FfiBackupScope.Wellness] }, t);
+  expect(shownMessage().split('\n')).toEqual([
+    'backup.recordRestored',
+    'backup.widerScopesWellness',
+  ]);
+  showRestoreNotice({ ...report, widerScopes: [FfiBackupScope.Activity] }, t);
+  expect(shownMessage().split('\n')).toEqual([
+    'backup.recordRestored',
+    'backup.widerScopesActivity',
+  ]);
+});
+
+it('says nothing of scopes when the last phone backed up no more', () => {
+  showRestoreNotice(
+    { notRestored: 0, namesNotRestored: 0, exportHomeLeftOut: false, widerScopes: [] },
+    t
+  );
+  expect(shownMessage()).toBe('backup.recordRestored');
+  expect(shown().action).toBeUndefined();
+});
+
 it('asks nothing when the restore needs no home', () => {
   showRestoreNotice({ notRestored: 0, namesNotRestored: 0, exportHomeLeftOut: false }, t);
   expect(alertSpy).not.toHaveBeenCalled();
@@ -151,6 +190,7 @@ it('ignores a removed intervals.icu source', () => {
 it.each([
   ['adopted', 'backup.recoveryKeyStays'],
   ['older', 'backup.recoveryKeyNewOlder'],
+  ['unlisted', 'backup.recoveryKeyNewUnlisted'],
   ['platform', 'backup.recoveryKeyNew'],
 ] as const)('says what became of the recovery key after a restore: %s', (recoveryKey, line) => {
   showRestoreNotice(
@@ -166,4 +206,36 @@ it('says nothing of the recovery key when a saved key was left alone', () => {
     t
   );
   expect(shownMessage()).toBe('backup.recordRestored');
+});
+
+it('says a database copy holds no activities, beside the restored line, when no intervals.icu source is connected', () => {
+  mockSources = [connected(FfiSourceKind.Files)];
+  showRestoreNotice(
+    { notRestored: 0, namesNotRestored: 0, exportHomeLeftOut: false, databaseCopy: true },
+    t
+  );
+  expect(shownMessage().split('\n')).toEqual([
+    'backup.recordRestoredNoRides',
+    'backup.databaseCopyNoActivities',
+  ]);
+});
+
+it('names intervals.icu as the source of a database copy activities when it is connected', () => {
+  showRestoreNotice(
+    { notRestored: 0, namesNotRestored: 0, exportHomeLeftOut: false, databaseCopy: true },
+    t
+  );
+  expect(shownMessage().split('\n')).toEqual([
+    'backup.recordRestored',
+    'backup.databaseCopyActivities',
+  ]);
+});
+
+it('says nothing of activities for a restore that is not a database copy', () => {
+  mockSources = [connected(FfiSourceKind.Files)];
+  showRestoreNotice(
+    { notRestored: 0, namesNotRestored: 0, exportHomeLeftOut: false, databaseCopy: false },
+    t
+  );
+  expect(shownMessage()).toBe('backup.recordRestoredNoRides');
 });

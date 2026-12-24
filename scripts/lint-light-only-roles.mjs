@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 import { treeView } from './lib/indexedSources.mjs';
-import { settleRatchet } from './lib/baselineRatchet.mjs';
+import { lowerCountMap, settleRatchet } from './lib/baselineRatchet.mjs';
 import { guardRoot } from './lib/guardArgs.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -147,6 +147,16 @@ if (WRITE) {
 }
 
 const baseline = JSON.parse(readFileSync(BASELINE_FILE, 'utf8'));
+if (process.argv.includes('--lower')) {
+  const lowered = Object.fromEntries(
+    Object.keys(KINDS).map((kind) => [kind, lowerCountMap(baseline[kind] ?? {}, counts[kind])])
+  );
+  if (JSON.stringify(lowered) !== JSON.stringify(baseline)) {
+    writeFileSync(BASELINE_FILE, JSON.stringify(lowered, null, 2) + '\n');
+    console.log(`${BASELINE_FILE}\tlight-only-roles`);
+  }
+  process.exit(0);
+}
 const over = [];
 const under = [];
 for (const kind of Object.keys(KINDS)) {

@@ -142,6 +142,7 @@ function liveFixture(resting: boolean): LiveFixture {
     workingSetsDone: 1,
     volume: 500,
     lastDoneExercise: 0,
+    watchFinishOffered: false,
   };
   return { session, focus: focusState(resting ? FfiFocusPhase.Rest : FfiFocusPhase.Set) };
 }
@@ -173,6 +174,7 @@ function focusState(phase: FfiFocusPhase): FfiFocusState {
     startedAt: now - 900,
     current,
     next: { exerciseCategory: 23, setsDone: 0, setCount: 2 },
+    canPreviousSet: true,
     canNextSet: true,
     canNextExercise: true,
     sessionVolumes: [
@@ -207,6 +209,7 @@ function focusProps(phase: FfiFocusPhase): FocusFixture {
     onStep: noop,
     onAdjustRest: noop,
     onNextSet: noop,
+    onPreviousSet: noop,
     onNextExercise: noop,
     onFinish: noop,
     onAddExercise: noop,
@@ -242,6 +245,7 @@ function LiveWorkout({ session, focus }: LiveFixture) {
         onAdjustRest={noop}
         onFinish={noop}
         onAddExercise={noop}
+        covered={false}
       />
     </View>
   );

@@ -56,7 +56,10 @@ export async function restoreBackendEntry(
   });
   try {
     await backend.download(entry.id, destPath);
-    const origin = { carrierId: backend.id, entryId: entry.id };
+    // Worked out before the hold, since a held file is restored later with the engine open and
+    // the destination is not asked again.
+    const newest = await isNewestAtDestination(backend, entry);
+    const origin = { carrierId: backend.id, entryId: entry.id, newest };
     if (await holdImportWhileSignedOut(destPath, entry.id, origin)) {
       // A held record has no engine check yet; its name decides, and a sealed name's magic was checked.
       const plainFromDestination = !isSealedBackupName(entry.id);
@@ -65,7 +68,6 @@ export async function restoreBackendEntry(
       return 'declined';
     }
     // The copy's name carries the kind the entry's name gave it.
-    const newest = await isNewestAtDestination(backend, entry);
     const outcome = await restoreCheckedFile(
       destPath,
       destPath,

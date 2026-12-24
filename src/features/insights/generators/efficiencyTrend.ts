@@ -5,20 +5,23 @@ import { EFFICIENCY_DIRECTION } from '../lib/engineEnums';
 import type { DataPoint, Insight } from '../types';
 import { INSIGHTS_CONFIG, confidenceFrom, maxPerCategoryFor } from '../lib/config';
 import { sparkline } from '../lib/sparkline';
-import { formatDecimal, formatSigned } from '@/shared/format';
+import { formatDecimal, formatMonthYear, formatSigned } from '@/shared/format';
 import { efficiencyReference } from '@/shared/format/efficiencyReference';
+import { comparedBlocksQuery } from '@/shared/format/efficiencyBlocks';
 import { verdictRung } from '@/shared/format/trend';
 import { printedValue } from '../lib/printedValue';
+import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
 
 /**
  * Heart rate at a matched pace Insights
  *
- * Reports the change in heart rate at one pace (or one power, for rides) over
- * repeat efforts on a section. The engine regresses each effort's mean heart
- * rate on the day and on speed together; the day coefficient over the window
- * is the change, and it calls a direction only from eight efforts of three
- * minutes or more, when its 95% interval excludes zero and the change is more
- * than 2% of the mean heart rate.
+ * Reports the change in heart rate at one pace (or one power, for rides)
+ * between a section's most recent activities and the ones before them. The
+ * engine takes one effort per activity, the newest fifteen at most and none
+ * over 760 days old, compares the newest five with up to ten before them, and
+ * regresses heart rate on the block and on speed together. It calls a
+ * direction only from eight activities, past 1.25 times the 95% margin and
+ * past 2% of the mean heart rate, and orders the claims by that evidence.
  *
  * Evidence base:
  * Buchheit, M. (2014). Monitoring training status with HR measures: do all
@@ -49,19 +52,21 @@ export function generateEfficiencyTrendInsights(
   const insights: Insight[] = [];
   const quantity = t('insights.efficiencyTrend.quantity');
 
-  const ordered = [...trends].sort(
-    (a, b) =>
-      Number(a.direction !== EFFICIENCY_DIRECTION.improving) -
-      Number(b.direction !== EFFICIENCY_DIRECTION.improving)
-  );
-  for (const trend of ordered) {
+  // The engine orders the claims by the strength of their evidence.
+  for (const trend of trends) {
     if (insights.length >= cap) break;
-    if (trend.direction === EFFICIENCY_DIRECTION.flat || trend.effortCount < minEfforts) continue;
+    const comparison = trend.comparison;
+    if (
+      !comparison ||
+      trend.direction === EFFICIENCY_DIRECTION.flat ||
+      trend.effortCount < minEfforts
+    ) {
+      continue;
+    }
 
     const reference = efficiencyReference(trend, isMetric);
     const hrChange = formatSigned(trend.hrChangeBpm, 0);
     const interval = formatDecimal(trend.hrChangeIntervalBpm, 1);
-    const firstEffort = trend.points[0];
     const lastEffort = trend.points[trend.points.length - 1];
     const heartRateChange: DataPoint = {
       key: 'hrChange',
@@ -82,8 +87,10 @@ export function generateEfficiencyTrendInsights(
         reference,
         hrChange,
       }),
-      subtitle: t('insights.efficiencyTrend.subtitle', {
-        count: trend.effortCount,
+      subtitle: t('insights.efficiencyTrend.compared', {
+        recent: comparison.recentCount,
+        baseline: comparison.baselineCount,
+        since: formatMonthYear(wallClockSecondsToLocalDate(comparison.baselineFrom)),
         interval,
       }),
       line: t('insights.line.efficiency', {
@@ -92,9 +99,9 @@ export function generateEfficiencyTrendInsights(
         name: trend.sectionName,
       }),
       body: t('insights.efficiencyTrend.body', { name: trend.sectionName, reference }),
-      navigationTarget: `/section/${trend.sectionId}`,
+      navigationTarget: `/section/${trend.sectionId}${comparedBlocksQuery(comparison)}`,
       timestamp: now,
-      isNew: false,
+      isNew: comparison.isNew,
       confidence: confidenceFrom('efficiency_trend', trend.effortCount),
       meta: {
         sourceTimestamp: now,
@@ -113,10 +120,20 @@ export function generateEfficiencyTrendInsights(
           `/section/${trend.sectionId}`,
           {
             unit: 'bpm',
-            mark:
-              firstEffort && lastEffort
-                ? { from: firstEffort.date, to: lastEffort.date }
-                : undefined,
+            efforts: true,
+            // A lower heart rate at the same pace is better, drawn higher.
+            inverted: true,
+            // Each block's mean level, the earlier one to where the recent one starts.
+            levels: [
+              {
+                from: comparison.baselineFrom,
+                to: comparison.recentFrom,
+                value: comparison.baselineHrBpm,
+              },
+              { from: comparison.recentFrom, to: Infinity, value: comparison.recentHrBpm },
+            ],
+            // The recent block, against the earlier one left unmarked.
+            mark: lastEffort ? { from: comparison.recentFrom, to: lastEffort.date } : undefined,
             format: (bpm) => `${Math.round(bpm)} bpm`,
           }
         ),

@@ -241,7 +241,7 @@ export function describeRetiredSelection(
  * The riding area the retired layer opens on: the one holding the most retired lines, so the
  * first frame shows something. The first area when none hold any, null when there are no areas.
  */
-export function busiestCentre<C extends PreviewAreaCentre>(
+function busiestCentre<C extends PreviewAreaCentre>(
   centres: readonly C[],
   data: FfiRetiredMapData,
   decode: (polyline: ArrayBuffer) => LngLat[] = decodeLngLat

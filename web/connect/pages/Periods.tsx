@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { familyLabel } from '../families';
 import { DURATION_TICKS, curveDuration } from '../charts/scale';
 import { settledNow } from '../fitness';
-import { totalClock, dayTextOf, groupedNumber, km } from '../format';
+import { totalClock, dayTextOf, groupedNumber, km, climb } from '../format';
 import {
   comparisonScopes,
   curveAsk,
@@ -56,7 +56,7 @@ function figureText(id: MetricId, value: number | null): string {
     case 'distance':
       return km(value) ?? '';
     case 'climb':
-      return `${groupedNumber(Math.round(value))} m`;
+      return climb(value) ?? '';
     default:
       return groupedNumber(Math.round(value));
   }

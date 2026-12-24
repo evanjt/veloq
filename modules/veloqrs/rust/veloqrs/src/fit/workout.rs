@@ -835,26 +835,65 @@ fn gathered(done: &[Done], groups: &[(usize, usize)]) -> Vec<ParsedExercise> {
     exercises
 }
 
+/// One workout step message as the step it plans, refused when the plan is past the cap
+/// with it, `steps` steps and `total` sets in.
+fn step_read(
+    record: &fitparser::FitDataRecord,
+    steps: usize,
+    titles: &HashMap<(u16, u16), String>,
+    total: usize,
+) -> Result<(u16, Read), StrengthDocumentRefusal> {
+    if steps >= MAX_PLAYED {
+        return Err(too_many());
+    }
+    let step = fields(record);
+    let row = steps as u32 + 1;
+    let index = code::<u16>(&step, "message_index").unwrap_or(row as u16 - 1);
+    let duration = code::<u8>(&step, "duration_type");
+    let read = if duration == Some(DURATION_REPEAT_UNTIL_STEPS_COMPLETE) {
+        Read::Repeat {
+            from: number(&step, &["duration_step", "duration_value"])
+                .and_then(|n| u16::try_from(n as u64).ok())
+                .ok_or(StrengthDocumentRefusal::BadRepeat { row })?,
+            count: number(&step, &["repeat_steps", "target_value"])
+                .map_or(1, |n| n.min(f64::from(u32::MAX)) as u32),
+        }
+    } else if duration.is_some_and(|d| {
+        (DURATION_REPEAT_UNTIL_STEPS_COMPLETE..=DURATION_REPEAT_LAST).contains(&d)
+    }) {
+        // A repeat until a time, a distance or an effort has no count of rounds.
+        return Err(out_of_range("duration_type", Some(row)));
+    } else if code::<u8>(&step, "intensity") == Some(INTENSITY_REST) {
+        let secs = number(&step, &["duration_time"])
+            .filter(|_| duration == Some(DURATION_TIME))
+            .map(|secs| checked_measure(secs, "duration_time", row))
+            .transpose()?;
+        Read::Rest(secs.map(|secs| secs.round() as u32))
+    } else if let Some(category) = pair_part(&step, "exercise_category") {
+        pair_step(&step, category, titles, row)?
+    } else {
+        line_step(&step, row)?
+    };
+    if total + size(&read) > MAX_PLAYED {
+        return Err(too_many());
+    }
+    Ok((index, read))
+}
+
+/// Whether a FIT workout file reads as a plan, for the memory test.
+pub fn read_workout_steps(data: &[u8]) -> bool {
+    read_workout_fit(data, "file").is_ok()
+}
+
 /// The workout a FIT workout file plans.
 pub(crate) fn read_workout_fit(
     data: &[u8],
     file_stem: &str,
 ) -> Result<ParsedSession, StrengthDocumentRefusal> {
-    let mut records = Vec::new();
-    veloq_import::fit::for_each_record(data, |record| {
-        if matches!(
-            record.kind(),
-            MesgNum::Workout | MesgNum::ExerciseTitle | MesgNum::WorkoutStep
-        ) {
-            records.push(record.clone());
-        }
-        Ok(())
-    })
-    .map_err(|_| StrengthDocumentRefusal::Unreadable)?;
     let mut name = None;
     let mut strength = false;
     let mut titles: HashMap<(u16, u16), String> = HashMap::new();
-    for record in &records {
+    veloq_import::fit::for_each_record(data, |record| {
         let found = fields(record);
         match record.kind() {
             MesgNum::Workout => {
@@ -872,50 +911,37 @@ pub(crate) fn read_workout_fit(
             }
             _ => {}
         }
-    }
+        Ok(())
+    })
+    .map_err(|_| StrengthDocumentRefusal::Unreadable)?;
 
+    // A second pass builds each step as it arrives, so a title that follows its step
+    // still names it and no message is kept whole.
     let mut steps: Vec<(u16, Read)> = Vec::new();
     let mut named = false;
     let mut total = 0;
-    for record in records.iter().filter(|r| r.kind() == MesgNum::WorkoutStep) {
-        if steps.len() >= MAX_PLAYED {
-            return Err(too_many());
+    let mut refused: Option<StrengthDocumentRefusal> = None;
+    let streamed = veloq_import::fit::for_each_record(data, |record| {
+        if record.kind() != MesgNum::WorkoutStep {
+            return Ok(());
         }
-        let step = fields(record);
-        let row = steps.len() as u32 + 1;
-        let index = code::<u16>(&step, "message_index").unwrap_or(row as u16 - 1);
-        let duration = code::<u8>(&step, "duration_type");
-        let read = if duration == Some(DURATION_REPEAT_UNTIL_STEPS_COMPLETE) {
-            Read::Repeat {
-                from: number(&step, &["duration_step", "duration_value"])
-                    .and_then(|n| u16::try_from(n as u64).ok())
-                    .ok_or(StrengthDocumentRefusal::BadRepeat { row })?,
-                count: number(&step, &["repeat_steps", "target_value"])
-                    .map_or(1, |n| n.min(f64::from(u32::MAX)) as u32),
+        match step_read(record, steps.len(), &titles, total) {
+            Ok((index, read)) => {
+                named |= matches!(read, Read::Sets { .. });
+                total += size(&read);
+                steps.push((index, read));
+                Ok(())
             }
-        } else if duration.is_some_and(|d| {
-            (DURATION_REPEAT_UNTIL_STEPS_COMPLETE..=DURATION_REPEAT_LAST).contains(&d)
-        }) {
-            // A repeat until a time, a distance or an effort has no count of rounds.
-            return Err(out_of_range("duration_type", Some(row)));
-        } else if code::<u8>(&step, "intensity") == Some(INTENSITY_REST) {
-            let secs = number(&step, &["duration_time"])
-                .filter(|_| duration == Some(DURATION_TIME))
-                .map(|secs| checked_measure(secs, "duration_time", row))
-                .transpose()?;
-            Read::Rest(secs.map(|secs| secs.round() as u32))
-        } else if let Some(category) = pair_part(&step, "exercise_category") {
-            pair_step(&step, category, &titles, row)?
-        } else {
-            line_step(&step, row)?
-        };
-        named |= matches!(read, Read::Sets { .. });
-        total += size(&read);
-        if total > MAX_PLAYED {
-            return Err(too_many());
+            Err(refusal) => {
+                refused = Some(refusal);
+                Err(veloq_import::fit::FitParseError::Empty)
+            }
         }
-        steps.push((index, read));
+    });
+    if let Some(refusal) = refused {
+        return Err(refusal);
     }
+    streamed.map_err(|_| StrengthDocumentRefusal::Unreadable)?;
     if !strength && !named {
         return Err(StrengthDocumentRefusal::NotStrength);
     }
@@ -987,6 +1013,8 @@ mod tests {
             current_set: None,
             rest_started_at: None,
             rest_target_secs: None,
+            paired_event_id: None,
+            line_id: None,
             heart_rate: Vec::new(),
             notes: Vec::new(),
         }

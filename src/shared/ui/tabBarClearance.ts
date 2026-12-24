@@ -41,7 +41,7 @@ export function isTabBarRoute(segments: readonly string[]): boolean {
  * it draws over on a tab screen, and elsewhere the inset with a floor, so a control keeps a margin
  * from the edge on a phone that reports none. What a safe area above already took is subtracted.
  */
-export function bottomClearance(onTabs: boolean, inset: number, insetTaken: boolean): number {
+function bottomClearance(onTabs: boolean, inset: number, insetTaken: boolean): number {
   const fromEdge = onTabs ? TAB_BAR_SAFE_PADDING + inset : Math.max(inset, spacing.md);
   return fromEdge - (insetTaken ? inset : 0);
 }
@@ -75,7 +75,7 @@ export function bottomPillStack({ clearance, cover, heights }: PillStackInput): 
  * that lets it (`contentInsetAdjustmentBehavior: 'automatic'`) by what it overlaps, so it adds
  * nothing there, and nothing under a safe area that already took the inset.
  */
-export function scrollEndInset(
+function scrollEndInset(
   onTabs: boolean,
   inset: number,
   insetTaken: boolean,

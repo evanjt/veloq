@@ -14,7 +14,7 @@ export const typeface = {
   weights: ['400', '600', '700'],
 } as const;
 
-export type FaceWeight = (typeof typeface.weights)[number];
+type FaceWeight = (typeof typeface.weights)[number];
 
 /**
  * Whether the system's bold text setting was on at launch. The roles below are
@@ -30,7 +30,7 @@ function readBoldText(): boolean {
   }
 }
 
-export const BOLD_TEXT = readBoldText();
+const BOLD_TEXT = readBoldText();
 
 // One file up the face's weights, the heaviest staying where it is.
 const heavierFace: Record<FaceWeight, FaceWeight> = { '400': '600', '600': '700', '700': '700' };

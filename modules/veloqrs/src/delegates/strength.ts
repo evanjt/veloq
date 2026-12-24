@@ -34,6 +34,8 @@ import type {
   FfiStrengthStartData,
   FfiStrengthSummary,
   FfiWatchAnswer,
+  FfiWatchLinkFacts,
+  FfiWatchStatus,
   StrengthFile,
   StrengthFitFile,
 } from '../generated/veloqrs';
@@ -46,6 +48,8 @@ const EMPTY_SESSION: FfiExerciseSession = {
   totalVolumeKg: 0,
   totalDurationSecs: 0,
   phoneRecorded: false,
+  uploaded: false,
+  replacementOwed: false,
 };
 
 export function getExerciseSets(host: DelegateHost, activityId: string): FfiExerciseSession {
@@ -173,11 +177,12 @@ export function setExerciseLabels(host: DelegateHost, labels: Map<string, string
 
 export function getExerciseDetailData(
   host: DelegateHost,
-  exerciseCategory: number
+  exerciseCategory: number,
+  exerciseName: number | undefined
 ): FfiExerciseDetailData | null {
   if (!host.ready) return null;
   return host.timed('getExerciseDetailData', () =>
-    host.engine.strength().getExerciseDetailData(exerciseCategory)
+    host.engine.strength().getExerciseDetailData(exerciseCategory, exerciseName)
   );
 }
 
@@ -386,17 +391,21 @@ export function startLiveStrengthSession(
 
 /**
  * Start the live session from the lines of a planned workout: the engine reads each line into
- * an exercise with its sets, a rest or a session note. Null while the engine is closed; the
- * engine refuses a start while a session is live, and the refusal throws.
+ * an exercise with its sets, a rest or a session note. The session is paired to `pairedEventId`
+ * when given, and the finish carries that pairing into the recording. `lineId` is the week plan
+ * line it was started from, which the engine keeps with the session. Null while the engine is
+ * closed; the engine refuses a start while a session is live, and the refusal throws.
  */
 export function startLiveStrengthSessionFromPlan(
   host: DelegateHost,
   lines: string[],
+  pairedEventId: number | undefined,
+  lineId: string | undefined,
   now: number
 ): FfiLiveStrengthSession | null {
   if (!host.ready) return null;
   return host.timed('startLiveStrengthSessionFromPlan', () =>
-    host.engine.strength().startLiveStrengthSessionFromPlan(lines, now)
+    host.engine.strength().startLiveStrengthSessionFromPlan(lines, pairedEventId, lineId, now)
   );
 }
 
@@ -460,12 +469,31 @@ export function watchOwed(host: DelegateHost, now: number): string[] {
 }
 
 /**
+ * The JSON message that tells a watch the lift it followed was finished or discarded on the
+ * phone: one, handed over once, or none. Empty while the engine is closed.
+ */
+export function watchOver(host: DelegateHost, now: number): string[] {
+  if (!host.ready) return [];
+  return host.timed('watchOver', () => host.engine.strength().watchOver(now));
+}
+
+/**
  * Apply one JSON message from the watch, as it came, and answer the message to send back with
  * the session after it. Null while the engine is closed, so the watch sends it again.
  */
 export function watchMessage(host: DelegateHost, message: string): FfiWatchAnswer | null {
   if (!host.ready) return null;
   return host.timed('watchMessage', () => host.engine.strength().watchMessage(message));
+}
+
+/**
+ * The watch link's status: its stage, the one action that fits it, when the watch was last heard,
+ * whether the lift screen is open and whether the plan on the watch is the live one. `facts` are
+ * what only the phone's link knows. Null while the engine is closed.
+ */
+export function watchStatus(host: DelegateHost, facts: FfiWatchLinkFacts): FfiWatchStatus | null {
+  if (!host.ready) return null;
+  return host.timed('watchStatus', () => host.engine.strength().watchStatus(facts));
 }
 
 /** Whether the last press from the watch can be undone. False while the engine is closed. */

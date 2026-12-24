@@ -25,6 +25,13 @@ jest.mock('@/shared/native/engine', () => ({
     clearSyncCredentials: jest.fn(),
   })),
 }));
+jest.mock('@/shared/native/appGroup', () => ({
+  ...jest.requireActual('@/shared/native/appGroup'),
+  beginBackgroundTask: jest.fn(() => 1),
+  endBackgroundTask: jest.fn(),
+  resumeEngineForWake: jest.fn(() => true),
+  prepareEngineForSuspension: jest.fn(async () => true),
+}));
 jest.mock('expo-task-manager', () => ({
   ...jest.requireActual('expo-task-manager'),
   defineTask: jest.fn(),

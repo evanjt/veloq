@@ -1079,6 +1079,61 @@ describe('authWorkerRoutes', () => {
         });
       }
 
+      describe('webhook secret during a rotation', () => {
+        const originalFetch = global.fetch;
+
+        function signedBy(secret: string) {
+          return new Request('https://auth.veloq.fit/webhook/intervals', {
+            method: 'POST',
+            body: JSON.stringify({ secret, events: [] }),
+          });
+        }
+
+        function rotationEnv(previous: string | undefined) {
+          return {
+            WEBHOOK_SECRET: 'current-secret',
+            WEBHOOK_SECRET_PREVIOUS: previous,
+            OAUTH_STATES: memoryStore(),
+            DEVICE_TOKENS: tokenStore({}, []),
+          };
+        }
+
+        beforeEach(() => {
+          jest.spyOn(console, 'error').mockImplementation(() => {});
+          jest.spyOn(console, 'log').mockImplementation(() => {});
+          global.fetch = jest.fn(async () => new Response('{}')) as typeof fetch;
+        });
+
+        afterEach(() => {
+          global.fetch = originalFetch;
+          jest.restoreAllMocks();
+        });
+
+        it('accepts the current secret with or without a previous one set', async () => {
+          const withPrevious = rotationEnv('old-secret');
+          expect((await worker.fetch(signedBy('current-secret'), withPrevious)).status).toBe(200);
+          expect(
+            (await worker.fetch(signedBy('current-secret'), rotationEnv(undefined))).status
+          ).toBe(200);
+        });
+
+        it('accepts the previous secret only while it is set', async () => {
+          expect(
+            (await worker.fetch(signedBy('old-secret'), rotationEnv('old-secret'))).status
+          ).toBe(200);
+          expect((await worker.fetch(signedBy('old-secret'), rotationEnv(undefined))).status).toBe(
+            401
+          );
+          expect((await worker.fetch(signedBy('old-secret'), rotationEnv(''))).status).toBe(401);
+        });
+
+        it('refuses a value matching neither secret', async () => {
+          expect((await worker.fetch(signedBy('other'), rotationEnv('old-secret'))).status).toBe(
+            401
+          );
+        });
+      });
+
       describe('webhook delivery after a transient failure', () => {
         const originalFetch = global.fetch;
         let pushedTo: string[];
@@ -1196,6 +1251,140 @@ describe('authWorkerRoutes', () => {
           const response = await worker.fetch(delivery(['alice']), env);
           expect(response.status).toBe(200);
           expect(pushedTo).toEqual([device('alice').token]);
+        });
+
+        describe('a push the delivery service refuses for load', () => {
+          const accepted = () =>
+            new Response(JSON.stringify({ data: { status: 'ok', id: 'ticket-1' } }), {
+              status: 200,
+            });
+          const busy = () => new Response('busy', { status: 503, headers: { 'Retry-After': '0' } });
+
+          it('retries inside the request and keeps the receipt of the accepted push', async () => {
+            const answers = [busy, accepted];
+            global.fetch = jest.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+              pushedTo.push((JSON.parse(String(init?.body)) as { to: string }).to);
+              return (answers.shift() ?? accepted)();
+            }) as typeof fetch;
+            const tokens = tokenStore({ alice: [device('alice')] }, []);
+            const env = {
+              WEBHOOK_SECRET: 'test-secret',
+              OAUTH_STATES: memoryStore(),
+              DEVICE_TOKENS: tokens,
+            };
+
+            const response = await worker.fetch(delivery(['alice']), env);
+
+            expect(response.status).toBe(200);
+            expect(pushedTo).toEqual([device('alice').token, device('alice').token]);
+            expect(tokens.put).toHaveBeenCalledWith(
+              expect.stringContaining('ticket-1'),
+              '',
+              expect.anything()
+            );
+          });
+
+          it('retries a transport error and a 429 as well', async () => {
+            const answers: (() => Response)[] = [
+              () => {
+                throw new Error('network down');
+              },
+              () => new Response('slow down', { status: 429, headers: { 'Retry-After': '0' } }),
+              accepted,
+            ];
+            global.fetch = jest.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+              pushedTo.push((JSON.parse(String(init?.body)) as { to: string }).to);
+              return (answers.shift() ?? accepted)();
+            }) as typeof fetch;
+            const env = {
+              WEBHOOK_SECRET: 'test-secret',
+              OAUTH_STATES: memoryStore(),
+              DEVICE_TOKENS: tokenStore({ alice: [device('alice')] }, []),
+            };
+
+            const response = await worker.fetch(delivery(['alice']), env);
+
+            expect(response.status).toBe(200);
+            expect(pushedTo).toHaveLength(3);
+          });
+
+          it('releases the claim and answers 500 when no device accepted a push', async () => {
+            global.fetch = jest.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+              pushedTo.push((JSON.parse(String(init?.body)) as { to: string }).to);
+              return busy();
+            }) as typeof fetch;
+            const env = {
+              WEBHOOK_SECRET: 'test-secret',
+              OAUTH_STATES: memoryStore(),
+              DEVICE_TOKENS: tokenStore({ alice: [device('alice')] }, []),
+            };
+
+            const first = await worker.fetch(delivery(['alice']), env);
+            expect(first.status).toBe(500);
+            expect([...env.OAUTH_STATES.values.keys()]).toEqual([]);
+
+            global.fetch = jest.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+              pushedTo.push((JSON.parse(String(init?.body)) as { to: string }).to);
+              return accepted();
+            }) as typeof fetch;
+            const before = pushedTo.length;
+            const second = await worker.fetch(delivery(['alice']), env);
+            expect(second.status).toBe(200);
+            expect(pushedTo.length).toBe(before + 1);
+          });
+
+          it('keeps the claim when one device accepted a push and another did not', async () => {
+            global.fetch = jest.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+              const to = (JSON.parse(String(init?.body)) as { to: string }).to;
+              pushedTo.push(to);
+              return to === device('alice').token ? accepted() : busy();
+            }) as typeof fetch;
+            const env = {
+              WEBHOOK_SECRET: 'test-secret',
+              OAUTH_STATES: memoryStore(),
+              DEVICE_TOKENS: tokenStore({ alice: [device('alice'), device('bea')] }, []),
+            };
+
+            const response = await worker.fetch(delivery(['alice']), env);
+
+            expect(response.status).toBe(200);
+            expect(env.OAUTH_STATES.values.size).toBe(1);
+          });
+
+          it('does not retry a refused ticket or release its claim', async () => {
+            global.fetch = jest.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+              pushedTo.push((JSON.parse(String(init?.body)) as { to: string }).to);
+              return new Response(
+                JSON.stringify({ data: { status: 'error', details: { error: 'MessageTooBig' } } }),
+                { status: 200 }
+              );
+            }) as typeof fetch;
+            const env = {
+              WEBHOOK_SECRET: 'test-secret',
+              OAUTH_STATES: memoryStore(),
+              DEVICE_TOKENS: tokenStore({ alice: [device('alice')] }, []),
+            };
+
+            const response = await worker.fetch(delivery(['alice']), env);
+
+            expect(response.status).toBe(200);
+            expect(pushedTo).toHaveLength(1);
+            expect(env.OAUTH_STATES.values.size).toBe(1);
+          });
+        });
+
+        it('makes no dedupe write for an event whose athlete has no device rows', async () => {
+          const states = memoryStore();
+          const env = {
+            WEBHOOK_SECRET: 'test-secret',
+            OAUTH_STATES: states,
+            DEVICE_TOKENS: tokenStore({}, []),
+          };
+
+          const response = await worker.fetch(delivery(['alice']), env);
+          expect(response.status).toBe(200);
+          expect(states.put).not.toHaveBeenCalled();
+          expect(pushedTo).toEqual([]);
         });
       });
     });
@@ -2145,7 +2334,7 @@ const {
   compareWorkerBuild: (body: string, expected: string) => { ok: boolean; reason: string };
   deployArguments: (build: string) => string[];
   isWorkerSource: (path: string) => boolean;
-  workerBuildHash: (files: Array<[string, string]>) => string;
+  workerBuildHash: (files: [string, string][]) => string;
 };
 
 const BUILD = '5b1e9c0f2a7d';
@@ -2182,7 +2371,7 @@ describe('worker build', () => {
   });
 
   describe('workerBuildHash', () => {
-    const sources: Array<[string, string]> = [
+    const sources: [string, string][] = [
       ['oauth-proxy/src/worker.ts', 'export default {};\n'],
       ['oauth-proxy/wrangler.toml', 'name = "veloq-oauth-proxy"\n'],
       ['oauth-proxy/package-lock.json', '{}\n'],
@@ -2197,7 +2386,7 @@ describe('worker build', () => {
     });
 
     it('changes when one source byte changes', () => {
-      const edited: Array<[string, string]> = [
+      const edited: [string, string][] = [
         ['oauth-proxy/src/worker.ts', 'export default { };\n'],
         sources[1],
         sources[2],

@@ -8,6 +8,7 @@
 use crate::net::governor::{
     self, Admission, AfterRefusal, AuthMethod, Dispatch, Governor, Lane, RateBudget,
 };
+use futures::StreamExt;
 use reqwest::Client;
 use serde::de::DeserializeOwned;
 use std::sync::Arc;
@@ -16,6 +17,11 @@ use std::time::{Duration, Instant};
 /// Retries for transient failures (429 / 5xx / transport). Matches the prior
 /// axios client (`maxRetries = 3`).
 pub(crate) const MAX_RETRIES: u32 = 3;
+
+/// The most a response body may hold. Twice the FIT cap the import reads, so a
+/// zipped original always fits, and a server that streams without end cannot
+/// fill memory.
+const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
 
 /// How long each lane may spend on one request, and how long the whole retry
 /// loop may run for the lane a user is waiting on.
@@ -270,6 +276,8 @@ fn build_client_entered(timeouts: LaneTimeouts) -> Result<Client, String> {
         .connect_timeout(timeouts.connect)
         // The floor for a request that names no lane ceiling of its own.
         .timeout(timeouts.backfill)
+        .redirect(crate::net::client::same_host_policy())
+        .https_only(crate::net::client::HTTPS_ONLY)
         .build()
         .map_err(|e| format!("failed to build HTTP client: {}", e))
 }
@@ -290,7 +298,7 @@ fn build_credential_client_entered(https_only: bool) -> Result<Client, String> {
         .timeout(LaneTimeouts::default().backfill)
         // A credential goes to the host it was built for and nowhere else, so
         // a redirect answer is an error rather than a second request.
-        .redirect(reqwest::redirect::Policy::none())
+        .redirect(crate::net::client::no_redirect())
         .https_only(https_only)
         .build()
         .map_err(|e| format!("failed to build HTTP client: {}", e))
@@ -483,11 +491,13 @@ impl Transport {
                         if lane != Lane::Garmin && !path.ends_with("/streams.json") {
                             crate::net::connectivity::note_link_proof();
                         }
-                        return resp
-                            .bytes()
-                            .await
-                            .map(|b| b.to_vec())
-                            .map_err(|e| NetError::Transport(e.to_string()));
+                        return match read_body(resp, MAX_BODY_BYTES).await {
+                            Ok((body, true)) => Ok(body),
+                            Ok((_, false)) => Err(NetError::Decode(format!(
+                                "the answer is larger than {MAX_BODY_BYTES} bytes"
+                            ))),
+                            Err(e) => Err(NetError::Transport(e.to_string())),
+                        };
                     }
                     if status == reqwest::StatusCode::UNAUTHORIZED {
                         return Err(NetError::Unauthorized);
@@ -513,7 +523,7 @@ impl Transport {
                         continue;
                     }
                     let code = status.as_u16();
-                    let body = resp.text().await.unwrap_or_default();
+                    let body = answer_text(resp).await;
                     let failed = NetError::Http { status: code, body };
                     if status.is_server_error() && attempt < MAX_RETRIES {
                         let wait = governor::decide_backoff(
@@ -590,6 +600,17 @@ impl Transport {
         dispatch: impl Into<Dispatch>,
     ) -> Result<Vec<u8>, NetError> {
         self.write_json(reqwest::Method::PUT, path, Some(body), dispatch.into())
+            .await
+    }
+
+    /// DELETE with no body, returning the raw response bytes, under the same
+    /// write retry policy as `post_json`.
+    pub async fn delete(
+        &self,
+        path: &str,
+        dispatch: impl Into<Dispatch>,
+    ) -> Result<Vec<u8>, NetError> {
+        self.write_json(reqwest::Method::DELETE, path, None, dispatch.into())
             .await
     }
 
@@ -758,7 +779,7 @@ impl Transport {
     ) -> AfterRefusal {
         let status = resp.status().as_u16();
         let headers = resp.headers().clone();
-        let body = resp.bytes().await.unwrap_or_default();
+        let body = answer_bytes(resp).await;
         if lane == Lane::Garmin {
             // Garmin's refusal holds Garmin's lane and nothing of
             // intervals.icu's budget.
@@ -798,8 +819,14 @@ impl Transport {
             // The status says the server applied the write. A body that breaks
             // off after it loses only the answer's detail, and reporting a
             // transport failure would have the caller send the write again.
-            let body = match resp.bytes().await {
-                Ok(bytes) => bytes.to_vec(),
+            let body = match read_body(resp, MAX_BODY_BYTES).await {
+                Ok((bytes, true)) => bytes,
+                Ok((_, false)) => {
+                    log::warn!(
+                        "veloqrs: [transport] a write landed but its answer is past the cap"
+                    );
+                    Vec::new()
+                }
                 Err(e) => {
                     log::warn!("veloqrs: [transport] a write landed but its answer broke off: {e}");
                     Vec::new()
@@ -827,7 +854,7 @@ impl Transport {
             ));
         }
         let code = status.as_u16();
-        let body = resp.text().await.unwrap_or_default();
+        let body = answer_text(resp).await;
         WriteStep::Done(Err(NetError::Http { status: code, body }))
     }
 }
@@ -900,6 +927,39 @@ async fn streamed_file_part(file: &FilePart<'_>) -> Result<reqwest::multipart::P
 /// app's own document directory, never user-typed text.
 pub(crate) fn strip_file_scheme(path: &str) -> &str {
     path.strip_prefix("file://").unwrap_or(path)
+}
+
+/// The first `limit` bytes of a body, and whether the body ended within them.
+/// Reads stop at `limit`, so a body with no end holds no more than that.
+async fn read_body(
+    resp: reqwest::Response,
+    limit: usize,
+) -> Result<(Vec<u8>, bool), reqwest::Error> {
+    let mut body = Vec::new();
+    let mut chunks = resp.bytes_stream();
+    while let Some(chunk) = chunks.next().await {
+        let chunk = chunk?;
+        let room = limit - body.len();
+        if chunk.len() > room {
+            body.extend_from_slice(&chunk[..room]);
+            return Ok((body, false));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok((body, true))
+}
+
+/// A refusal's body for the log and the error, cut short at the cap. A body
+/// that breaks off leaves none, as the answer did before the cap.
+async fn answer_bytes(resp: reqwest::Response) -> Vec<u8> {
+    read_body(resp, MAX_BODY_BYTES)
+        .await
+        .map(|(bytes, _)| bytes)
+        .unwrap_or_default()
+}
+
+async fn answer_text(resp: reqwest::Response) -> String {
+    String::from_utf8_lossy(&answer_bytes(resp).await).into_owned()
 }
 
 /// `Retry-After` and the `X-RateLimit-*` pair, whichever a response carries.
@@ -1503,6 +1563,89 @@ mod tests {
 
         assert!(matches!(&res, Ok(body) if body.is_empty()), "{res:?}");
         assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    /// One byte past the response cap, which no honest answer reaches.
+    const OVER_THE_CAP: usize = 64 * 1024 * 1024 + 1;
+
+    /// A fake server that answers its first request with `status` and a body
+    /// of `len` bytes, sent until the client stops reading.
+    fn fake_answer(status: &'static str, len: usize) -> std::net::SocketAddr {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        crate::threads::spawn_named("veloq-test-fake", move || {
+            if let Some(mut stream) = listener.incoming().flatten().next() {
+                let mut request = [0u8; 4096];
+                let _ = stream.read(&mut request);
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n"
+                );
+                let chunk = vec![b'a'; 64 * 1024];
+                let mut sent = 0;
+                while sent < len {
+                    let n = chunk.len().min(len - sent);
+                    if stream.write_all(&chunk[..n]).is_err() {
+                        break;
+                    }
+                    sent += n;
+                }
+            }
+        });
+        addr
+    }
+
+    /// Scenario: a read is answered with a body one byte past the response cap.
+    /// Expected behaviour: the read fails and holds no more than the cap.
+    #[test]
+    fn a_read_answer_past_the_cap_is_refused() {
+        let addr = fake_answer("200 OK", OVER_THE_CAP);
+        let t = fast_transport(format!("http://{addr}"), AuthMethod::ApiKey("k"));
+
+        let res =
+            crate::runtime::block_on(t.get_bytes("/athlete/i1/streams", &[], Lane::Interactive))
+                .map(|b| b.len());
+
+        assert!(matches!(res, Err(NetError::Decode(_))), "{res:?}");
+    }
+
+    /// Scenario: a create is answered with 200 and a body one byte past the
+    /// response cap.
+    /// Expected behaviour: the write is reported landed with an empty answer,
+    /// once, so the caller does not send it again.
+    #[test]
+    fn a_write_whose_answer_passes_the_cap_is_landed() {
+        let addr = fake_answer("200 OK", OVER_THE_CAP);
+        let t = fast_transport(format!("http://{addr}"), AuthMethod::ApiKey("k"));
+
+        let res = crate::runtime::block_on(t.post_json(
+            "/athlete/i1/activities/manual",
+            &json!({}),
+            Lane::Interactive,
+        ))
+        .map(|b| b.len());
+
+        assert!(matches!(res, Ok(0)), "{res:?}");
+    }
+
+    /// Scenario: a refusal is answered with a body one byte past the response
+    /// cap.
+    /// Expected behaviour: the refusal is reported with its body cut short at
+    /// the cap, not replaced by a new error.
+    #[test]
+    fn an_error_answer_past_the_cap_is_cut_short() {
+        let addr = fake_answer("400 Bad Request", OVER_THE_CAP);
+        let t = fast_transport(format!("http://{addr}"), AuthMethod::ApiKey("k"));
+
+        let res =
+            crate::runtime::block_on(t.get_bytes("/athlete/i1/streams", &[], Lane::Interactive))
+                .map(|b| b.len());
+
+        assert!(
+            matches!(&res, Err(NetError::Http { status: 400, body }) if body.len() == OVER_THE_CAP - 1),
+            "{res:?}"
+        );
     }
 
     fn brisk_timeouts() -> LaneTimeouts {

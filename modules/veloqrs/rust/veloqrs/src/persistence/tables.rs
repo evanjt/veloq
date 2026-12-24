@@ -606,6 +606,11 @@ static TABLES: &[Table] = &[
         "the rides this library removed itself, so a backup set's ride that has no row is told from a ride the athlete deleted; a sign-out takes them and a backup never carries them",
     ).feeds_none(),
     t(
+        "merged_rides",
+        Identity,
+        "the key each ride that joined another went under and the key it joined, so an address naming the key that went opens the row that stays; a sign-out takes them and a backup never carries them",
+    ).feeds_none(),
+    t(
         "removed_link_writes",
         Identity,
         "what each removed computer had changed, with what each kept write replaced, copied from \
@@ -651,6 +656,11 @@ static TABLES: &[Table] = &[
         "the rides whose kept original has been read for the temperature it carries, so a file with none is decoded once; rebuilt when the original is read again",
     ).feeds_none(),
     t(
+        "phone_series_checked",
+        Derived,
+        "the phone recordings whose file has been read for the series and clock an earlier save left out, so a file that cannot give them is read once; rebuilt when the file is read again",
+    ).feeds_none(),
+    t(
         "pack_state",
         Derived,
         "what the last ride pack run sealed for each month, the digest of its bytes and the rides it listed; a month with no row is sealed again",
@@ -691,13 +701,14 @@ static TABLES: &[Table] = &[
          event applied, the phone's moves and the plan last sent; a backup never \
          carries it",
     ).feeds_none(),
-    t(
+    mixed(
         "lift_pairs",
         Device,
         "each phone lift paired with a recording of it from elsewhere: the sets that \
          recording had before the phone's replaced them, and when the athlete parted the \
-         pair by hand, after which the ride door pairs it with nothing again; a backup never \
-         carries them",
+         pair by hand, after which the ride door pairs it with nothing again; a wipe \
+         keeps the parting and empties the sets and the carried edit and labels",
+        "the parting and the sets set aside, by the phone recording's id",
     ).feeds_none(),
     t(
         "remote_spent",
@@ -780,7 +791,17 @@ static TABLES: &[Table] = &[
         Record,
         "the number each route is shown under, which the athlete knows it by",
     ).feeds(&[item(Routes, "route_id")]),
+    t(
+        "schema_migrations",
+        Meta,
+        "the migrations the library has applied, by name",
+    ).feeds_none(),
     t("schema_info", Meta, "the schema version").feeds_none(),
+    t(
+        "library_rebuilds",
+        Meta,
+        "why each of the last five rebuilds of the library file happened, with what it carried across; a sign-out keeps it and no backup carries it",
+    ).feeds_none(),
     mixed(
         "section_activities",
         Derived,
@@ -930,7 +951,7 @@ static TABLES: &[Table] = &[
     t(
         "wellness_computed",
         Derived,
-        "the fitness series and eFTP Veloq works out of a day from the activities",
+        "the fitness series and eFTP earlier builds worked out of a day, which the pass at open clears",
     ).feeds_none(),
     t(
         "wellness_intervals",
@@ -958,6 +979,15 @@ pub enum BackupScope {
 }
 
 impl BackupScope {
+    /// The name a record carries for the scope.
+    pub const fn name(self) -> &'static str {
+        match self {
+            BackupScope::Metadata => "metadata",
+            BackupScope::Activity => "activity",
+            BackupScope::Wellness => "wellness",
+        }
+    }
+
     /// Every scope, in the order a backup writes them.
     pub const ALL: [BackupScope; 3] = [
         BackupScope::Metadata,
@@ -1077,6 +1107,13 @@ static SCOPES: &[(&str, Scoping)] = &[
                     ],
                 ),
             ],
+        },
+    ),
+    (
+        "lift_pairs",
+        Scoping::Columns {
+            keys: &["recording_id"],
+            parts: &[(Metadata, &["parted_at"]), (Activity, &["partner_sets"])],
         },
     ),
     ("manual_entries", Scoping::Whole(Metadata)),
@@ -1236,4 +1273,59 @@ pub fn tables_of(class: TableClass) -> impl Iterator<Item = &'static str> {
         .iter()
         .filter(move |t| t.class == class)
         .map(|t| t.name)
+}
+
+/// What happens to a table's rows for an activity when two rows of one ride
+/// settle onto one key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OnMerge {
+    /// `ride_rows::move_record_rows` moves the rows to the key that stays.
+    Follows,
+    /// The rows are the going key's own and stay under it, with the reason.
+    Stays(&'static str),
+    /// The rows are dropped with the going key, with the reason.
+    Dropped(&'static str),
+}
+
+/// Each table keyed by an activity that holds an athlete's decision or a
+/// record, and what a merge does to it.
+const MERGE_RULES: &[(&str, OnMerge)] = &[
+    ("activity_edits", OnMerge::Follows),
+    ("activity_labels", OnMerge::Follows),
+    ("heatmap_hidden_activities", OnMerge::Follows),
+    ("exercise_set_corrections", OnMerge::Follows),
+    ("manual_entries", OnMerge::Follows),
+    ("section_forced_matches", OnMerge::Follows),
+    ("section_activities", OnMerge::Follows),
+    ("activity_matches", OnMerge::Follows),
+    ("ride_sources", OnMerge::Follows),
+    ("ride_originals", OnMerge::Follows),
+    ("ride_original_extras", OnMerge::Follows),
+    ("ride_uploads", OnMerge::Follows),
+    (
+        "ride_identity",
+        OnMerge::Stays("it describes the going key's own body, which the merge removes"),
+    ),
+    (
+        "removed_rides",
+        OnMerge::Stays("it is the tombstone of the going key, written when that row is removed"),
+    ),
+    (
+        "import_entries",
+        OnMerge::Stays(
+            "it is the import run's own account of a file, whatever key the ride settles on",
+        ),
+    ),
+    (
+        "import_seen",
+        OnMerge::Stays("it is what this library read of a file, whatever key the ride settles on"),
+    ),
+];
+
+/// What a merge does to a table's rows, or `None` for a table that has not said.
+pub fn merge_rule_of(name: &str) -> Option<OnMerge> {
+    MERGE_RULES
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, r)| *r)
 }

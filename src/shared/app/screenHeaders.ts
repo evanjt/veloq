@@ -23,7 +23,7 @@ import { HeroBackButton } from '@/shared/app/HeroHeaderButtons';
 
 import { colors, colorWithOpacity, darkColors, SHEET_CORNER_RADIUS, spacing } from '@/theme';
 
-export interface ScreenHeader {
+interface ScreenHeader {
   /** i18n key for the title. Resolved in the layout, so the screen stays pure. */
   titleKey?: ParseKeys;
   /** Literal title, for the developer screen, which is not translated. */
@@ -55,9 +55,9 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   'sheets/plan-line': null,
   'sheets/plan-fill': null,
   'sheets/recorded-set': null,
-  'sheets/threshold-editor': null,
   'sheets/strength-set': null,
   'sheets/strength-import': null,
+  'sheets/strength-watch': null,
   'sheets/recovery-key': null,
   'sheets/export-form': null,
   'sheets/webdav': null,
@@ -101,6 +101,7 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   'section/history/[id]': { titleKey: 'sectionHistory.title', largeTitle: true },
 
   about: { titleKey: 'about.title', largeTitle: true },
+  'health-data': { titleKey: 'healthData.title', largeTitle: true },
   account: { titleKey: 'settings.account', largeTitle: true },
   'athlete-thresholds': { titleKey: 'thresholds.title', largeTitle: true },
   'background-jobs': { titleKey: 'backgroundJobs.title', largeTitle: true },
@@ -127,6 +128,7 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   sources: null,
   'source/[kind]': { titleKey: 'sources.title', dynamic: true },
   'garmin-connector': { titleKey: 'garmin.title', largeTitle: true },
+  'garmin-watch': { titleKey: 'garminWatch.title', largeTitle: true },
   'import-collection': { titleKey: 'importCollection.title', largeTitle: true },
   'insights-category': { titleKey: 'insights.title', dynamic: true },
   'import-entries': { titleKey: 'importEntries.title' },
@@ -196,7 +198,7 @@ export const TAB_TITLE_KEYS: Record<string, ParseKeys> = {
  * eye cannot see. Not fully transparent, because that packs to 0 and the Android header reads a
  * title colour of 0 as unset and draws its default colour instead.
  */
-export const OVER_MAP_TITLE_COLOR = colorWithOpacity(colors.textOnFill, 1 / 255);
+const OVER_MAP_TITLE_COLOR = colorWithOpacity(colors.textOnFill, 1 / 255);
 
 /**
  * The transition a root-stack route opens with. The tabs switch instantly. Every
@@ -217,7 +219,7 @@ export function screenAnimation(name: string): 'none' | 'default' {
  * - `choose`: a picker or long list, opening at 60% and dragging to the full window.
  * - `fullscreen`: a long scrolling body that takes the whole window at one stop.
  */
-export const SHEET_PURPOSES = {
+const SHEET_PURPOSES = {
   read: 'fitToContents',
   form: 'fitToContents',
   choose: [0.6, 1],
@@ -251,7 +253,7 @@ export const SCREEN_SHEETS: Record<string, SheetEntry> = {
   'sheets/recorded-set': 'form',
   'sheets/strength-set': 'form',
   'sheets/strength-import': 'choose',
-  'sheets/threshold-editor': 'form',
+  'sheets/strength-watch': 'read',
   'sheets/recovery-key': 'choose',
   'sheets/export-form': 'choose',
   'sheets/webdav': 'form',
@@ -287,7 +289,7 @@ export const SCREEN_SHEETS: Record<string, SheetEntry> = {
 };
 
 /** The stops a sheet route rests at, or undefined for a route that is not a sheet. */
-export function sheetDetents(name: string): number[] | 'fitToContents' | undefined {
+function sheetDetents(name: string): number[] | 'fitToContents' | undefined {
   const entry = SCREEN_SHEETS[name];
   if (!entry) return undefined;
   const detents = typeof entry === 'string' ? SHEET_PURPOSES[entry] : entry.detents;
@@ -461,11 +463,7 @@ function iosSheetFloat(osVersion: string | number, window: SheetWindow) {
 }
 
 /** Where the top edge of an iOS sheet at this fraction of its largest height sits in the window. */
-export function iosSheetTop(
-  fraction: number,
-  osVersion: string | number,
-  window: SheetWindow
-): number {
+function iosSheetTop(fraction: number, osVersion: string | number, window: SheetWindow): number {
   const largest = iosSheetLargest(window);
   if (fraction >= 1) return window.height - window.bottomInset - largest;
   const { scale, lift } = iosSheetFloat(osVersion, window);
@@ -629,6 +627,12 @@ export function sheetSurface(
   return isDark ? darkColors.surface : colors.surface;
 }
 
+/** How many stops a sheet route rests at; one where it is sized to its content. */
+export function sheetDetentCount(name: string): number {
+  const detents = sheetDetents(name);
+  return Array.isArray(detents) ? detents.length : 1;
+}
+
 /** Whether a sheet route rests at more than one detent, so it can be dragged between them. */
 export function sheetHasDetents(name: string): boolean {
   const detents = sheetDetents(name);
@@ -664,7 +668,7 @@ export function sheetFrame(
  * Whether a route's header is a large title. Only iOS has one, only an entry that sets
  * `largeTitle` takes it, and a transparent `overMap` header or a `dynamic` custom title never does.
  */
-export function headerLargeTitle(
+function headerLargeTitle(
   name: string,
   os: string,
   headers: Record<string, ScreenHeader | null> = SCREEN_HEADERS

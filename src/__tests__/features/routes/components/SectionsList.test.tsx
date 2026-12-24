@@ -747,7 +747,7 @@ describe('SectionsList', () => {
         });
 
         const controls = tree.getByTestId('sections-controls');
-        await fireEvent.press(within(controls).getByLabelText('Expand date range'));
+        await fireEvent.press(within(controls).getByLabelText(/^Expand date range/));
 
         expect(openHistoryRange).toHaveBeenCalledTimes(1);
         expect(tree.queryByTestId('routes-date-range-summary')).toBeNull();

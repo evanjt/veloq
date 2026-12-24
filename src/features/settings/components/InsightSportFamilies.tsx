@@ -4,6 +4,7 @@ import { settings, FfiSportFamily, type FfiSportFamilyChoice } from 'veloqrs';
 import { SwitchRow } from '@/shared/ui';
 import { sportFamilyIcon, sportFamilyLabel } from '@/shared/activity/sportCategories';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
+import { runSettingCommand } from '@/shared/storage/settingsStorage';
 import { SubsectionHeader } from './SubsectionHeader';
 
 /**
@@ -23,7 +24,7 @@ export function useInsightSportChoices(category: string) {
   const setFamily = useCallback(
     (family: FfiSportFamily, on: boolean) => {
       const off = choices.filter((c) => (c.family === family ? !on : !c.on)).map((c) => c.family);
-      settings.setInsightsSportFamilies(category, off);
+      if (!runSettingCommand(() => settings.setInsightsSportFamilies(category, off))) return;
       setRevision((n) => n + 1);
     },
     [category, choices]

@@ -289,6 +289,11 @@ describe('the page asks the helper server to wake the phone when it finds none i
     expect(page.session.get().state.name).toBe('waiting');
     expect(page.posts).toHaveLength(1);
     await page.clock.advance(20 * MINUTE);
+    expect(page.posts).toHaveLength(1);
+    page.session.resume();
+    await settle();
+    await page.open();
+    await page.clock.advance(wakeModule.WAKE_AFTER_MS);
     expect(page.posts).toHaveLength(2);
   });
 

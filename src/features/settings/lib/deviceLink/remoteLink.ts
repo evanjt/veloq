@@ -3,9 +3,12 @@
  *
  * While the app is in front and a browser is linked, the phone waits in that
  * browser's room. With connecting directly on, the listener opens first and a
- * linked room is joined only once `DIRECT_GRACE_MS` has passed with no device
- * connected, or at once when a wake push names it. A session longer than that
- * with the laptop closed still joins every room. A browser's offer goes to the engine, which refuses any
+ * linked room is joined only once `DIRECT_GRACE_MS` has passed without its own
+ * device connected directly, or at once when a wake push names it. While that
+ * device stays connected directly the phone is out of its room; it waits the
+ * grace again once the connection ends, and sits at once once the listener
+ * closes. A session longer than that with the laptop closed still joins every
+ * room. A browser's offer goes to the engine, which refuses any
  * browser not linked, and the answer goes back the same way. Nothing else is
  * read or sent here: the data itself flows over the WebRTC channel the engine
  * serves. Leaving the foreground closes every room and ends every connection,
@@ -50,6 +53,8 @@ export interface RemoteLinkEngine {
   setInFront(inFront: boolean): void;
   /** Who is connected now, name and kind. */
   connectedClients(): FfiConnectedClient[];
+  /** The rooms of `linkedRooms` whose own device is connected to the listener now. */
+  roomsConnectedDirectly(): string[];
   /** Whether a linked device's import or export is under way, kept after its link drops. */
   transferUnderWay(): boolean;
   /**
@@ -97,6 +102,12 @@ interface RemoteLinkOptions {
   keepAwake: KeepAwake;
   /** Held while the engine's listener is open, none where nothing needs holding. */
   multicast?: MulticastLock | undefined;
+  /**
+   * Keeps the system's responder answering the phone's private network names.
+   * Told `true` while the listener is open and a browser is linked, `false`
+   * otherwise, and again on every poll so a moved address is followed.
+   */
+  names?: { sync(wanted: boolean): void } | undefined;
   /**
    * This phone's push token, null when the lookup failed. Without it no token
    * is handed over.
@@ -165,7 +176,7 @@ export interface RemoteLink {
 }
 
 /** How a scanned invitation's client reaches the phone, as the engine read it. */
-export interface PairingRoute {
+interface PairingRoute {
   /** The invitation gave the phone a certificate to present at its listener, so the client dials it. */
   direct: boolean;
   /** The client never waits in the room, so the phone does not either. */
@@ -272,6 +283,7 @@ export function createRemoteLink({
   releaseWakeToken,
   diagnose,
   multicast,
+  names,
 }: RemoteLinkOptions): RemoteLink {
   const seats = new Map<string, Seat>();
   const wakes = new Map<string, Wake>();
@@ -337,13 +349,33 @@ export function createRemoteLink({
   // rebinds it when the phone's address changed. It is asked to close only
   // after it was opened, so a phone with the setting off is never touched.
   // Resolves whether the listener is open after the call.
+  // Names are answered only once the athlete has linked a device, which is
+  // where they were asked for local network access.
+  const syncNames = (open: boolean) => {
+    if (!names) return;
+    let wanted = false;
+    try {
+      wanted = open && engine.linkedRooms().length > 0;
+    } catch {
+      wanted = false;
+    }
+    try {
+      names.sync(wanted);
+    } catch (error) {
+      diagnose?.(`private names: ${errorMessage(error)}`);
+    }
+  };
+
   const syncDirect = (): Promise<boolean> => {
     const wanted = inFront && direct();
     if (!wanted && !listening) return Promise.resolve(false);
     listening = wanted;
     const call = ++listenCall;
     const holdIfNewest = (open: boolean) => {
-      if (call === listenCall) multicast?.hold(open);
+      if (call === listenCall) {
+        multicast?.hold(open);
+        syncNames(open);
+      }
       return open;
     };
     if (!wanted) holdIfNewest(false);
@@ -372,9 +404,13 @@ export function createRemoteLink({
 
   const tick = () => {
     directRefused = readRefused();
-    if (directRefused) sitWaiting();
+    if (directRefused) {
+      sitWaiting();
+      for (const room of [...pairingWaits.keys()]) meetPairing(room);
+    }
     publish(engine.connectedClients(), engine.transferUnderWay());
     void syncDirect();
+    followDirect();
     if (seats.size === 0 && state.connected === 0 && !state.transferUnderWay && !listening) {
       stopPoll();
     }
@@ -584,9 +620,20 @@ export function createRemoteLink({
       );
     });
 
-  // A connection made while no room is open can only be a direct one. Linked
-  // devices are not told apart, so the room is skipped only when the connected
-  // devices cover every link.
+  // The linked rooms whose own device is connected to the listener, none while
+  // the listener is closed or the engine cannot say: a room is left only on
+  // the engine's word that its device reached the phone without the relay.
+  const connectedDirectly = (): Set<string> => {
+    if (!listening) return new Set();
+    try {
+      return new Set(engine.roomsConnectedDirectly());
+    } catch {
+      return new Set();
+    }
+  };
+
+  // A room whose device connected directly within the grace is left with an
+  // empty seat, which `followDirect` arms again once that connection ends.
   const waitForDirect = (room: string, seat: Seat) => {
     seat.grace = setTimeout(() => {
       seat.grace = null;
@@ -595,15 +642,39 @@ export function createRemoteLink({
         waitForDirect(room, seat);
         return;
       }
-      let covered = false;
-      try {
-        covered = engine.connectedClients().length >= engine.linkedRooms().length;
-      } catch {
-        covered = false;
-      }
-      if (!covered) sit(room, seat);
+      if (!connectedDirectly().has(room)) sit(room, seat);
     }, DIRECT_GRACE_MS);
   };
+
+  // The one rule for a seat with nothing under way: while a device on this
+  // network may still connect directly a linked room waits the grace, and
+  // otherwise it sits at once.
+  const arm = (room: string, seat: Seat) => {
+    if (listening && !directRefused && !pairing.has(room)) waitForDirect(room, seat);
+    else sit(room, seat);
+  };
+
+  // A linked room whose device is connected directly holds nothing on the
+  // relay, so the phone neither pings nor rejoins it. A seat left empty that
+  // way, with no socket, retry or grace, is armed again once its device is no
+  // longer connected directly or the listener has closed. A pairing room is
+  // met by its own wait.
+  function followDirect() {
+    if (!inFront) return;
+    const held = connectedDirectly();
+    for (const [room, seat] of seats) {
+      if (pairing.has(room)) continue;
+      const idle = seat.socket === null && seat.retry === null && seat.grace === null;
+      if (!held.has(room)) {
+        if (idle) arm(room, seat);
+        continue;
+      }
+      if (idle) continue;
+      unseat(seat);
+      seat.delay = FIRST_RETRY_MS;
+      publish();
+    }
+  }
 
   // The rooms that were waiting for a direct connection sit now.
   function sitWaiting() {
@@ -635,9 +706,9 @@ export function createRemoteLink({
         offers: { answering: false, waiting: null },
       };
       seats.set(room, seat);
-      if (listening && !directRefused && !pairing.has(room)) waitForDirect(room, seat);
-      else sit(room, seat);
+      arm(room, seat);
     }
+    followDirect();
     // The count is polled while a room is open, and also while a connection is
     // still counted after its room closed, so the screen is released once it ends.
     if (inFront && (seats.size > 0 || state.connected > 0 || state.transferUnderWay || listening)) {
@@ -659,31 +730,44 @@ export function createRemoteLink({
   // and the room joined only if nothing was admitted. A client that never waits
   // in the room is never met there. Anything that keeps the client off the
   // listener (no certificate, the switch off, no listener) joins the room at once.
+  const meetPairing = (room: string) => {
+    stopPairingWait(room);
+    pairing.add(room);
+    void reconcile();
+  };
+
+  // The wait runs out only once the system prompt is gone: an athlete reading
+  // it cannot yet have let the page reach the listener.
+  const waitForPairingClient = (room: string) => {
+    const waiting = setTimeout(() => {
+      if (pairingWaits.get(room) !== waiting) return;
+      pairingWaits.delete(room);
+      if (promptUp?.() === true) {
+        waitForPairingClient(room);
+        return;
+      }
+      if (!engine.pairingAdmitted()) meetPairing(room);
+    }, PAIRING_LOCAL_WAIT_MS);
+    pairingWaits.set(room, waiting);
+  };
+
   const joinPairing = (room: string, route: PairingRoute | undefined) => {
     stopPairingWait(room);
     pairing.delete(room);
-    const meet = () => {
-      stopPairingWait(room);
-      pairing.add(room);
-      void reconcile();
-    };
     if (route?.onlyDirect) {
       void reconcile();
       return;
     }
     if (!route?.direct || !inFront || !direct()) {
-      meet();
+      meetPairing(room);
       return;
     }
-    const waiting = setTimeout(() => {
-      if (pairingWaits.get(room) !== waiting) return;
-      pairingWaits.delete(room);
-      if (!engine.pairingAdmitted()) meet();
-    }, PAIRING_LOCAL_WAIT_MS);
-    pairingWaits.set(room, waiting);
+    waitForPairingClient(room);
+    const waiting = pairingWaits.get(room);
     void reconcile().then((open) => {
-      if (pairingWaits.get(room) !== waiting || open) return;
-      meet();
+      if (pairingWaits.get(room) !== waiting) return;
+      // No listener, or access refused: nothing on this network can reach it.
+      if (!open || directRefused) meetPairing(room);
     });
   };
 

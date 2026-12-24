@@ -1,4 +1,5 @@
 import React from 'react';
+import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
@@ -18,6 +19,7 @@ import type { MuscleVolume, ExerciseSummary } from '@/types';
 import { formatWeightRounded as formatWeight } from '@/shared/format/weight';
 import { Row, textStyle } from '@/shared/ui';
 
+import { exerciseHistoryPath } from '../lib/exerciseHistoryPath';
 import { muscleName } from '../lib/muscleNames';
 import { navigateTo } from '@/shared/app/navigation';
 import { NameText } from '@/shared/ui/NameText';
@@ -45,17 +47,23 @@ export const StrengthExerciseList = React.memo(function StrengthExerciseList({
       </Text>
       {exerciseSummary.exercises.map((exercise, index) => (
         <View
-          key={exercise.exerciseCategory}
+          key={`${exercise.exerciseCategory}.${exercise.exerciseNameId ?? ''}`}
           style={[index > 0 && styles.itemBorder, index > 0 && isDark && styles.itemBorderDark]}
         >
           <Row
             inset="none"
             behaviour="navigate"
-            onPress={() => navigateTo(`/exercise/${exercise.exerciseCategory}`)}
-            accessibilityLabel={t('strength.openExerciseHistory', {
-              exercise: exercise.exerciseName,
-            })}
-            testID={`exercise-history-${exercise.exerciseCategory}`}
+            onPress={() =>
+              navigateTo(exerciseHistoryPath(exercise.exerciseCategory, exercise.exerciseNameId))
+            }
+            accessibilityLabel={composeAccessibilityLabel(
+              t('strength.openExerciseHistory', { exercise: exercise.exerciseName }),
+              t('strength.setsCount', { count: exercise.totalSets }),
+              t('strength.exerciseWorkoutCount', { count: exercise.activityCount }),
+              t('strength.repsCount', { count: exercise.totalReps }),
+              exercise.volumeKg > 0 && formatWeight(exercise.volumeKg, isMetric)
+            )}
+            testID={`exercise-history-${exercise.exerciseCategory}${exercise.exerciseNameId === undefined ? '' : `-${exercise.exerciseNameId}`}`}
           >
             <View style={[styles.dot, { backgroundColor: roles.primary }]} />
             <View style={styles.content}>

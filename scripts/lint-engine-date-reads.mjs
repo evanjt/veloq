@@ -19,7 +19,7 @@
 import { dirname, join, relative, resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { settleRatchet } from './lib/baselineRatchet.mjs';
+import { lowerFlatBaseline, settleRatchet } from './lib/baselineRatchet.mjs';
 import { refuseEmptyListing, treeSources } from './lib/indexedSources.mjs';
 import { guardRoot } from './lib/guardArgs.mjs';
 
@@ -77,6 +77,16 @@ try {
   baseline = JSON.parse(readFileSync(BASELINE_FILE, 'utf8'));
 } catch {
   baseline = {};
+}
+
+if (process.argv.includes('--lower')) {
+  process.exit(
+    lowerFlatBaseline({
+      baselineFile: BASELINE_FILE,
+      counts: Object.fromEntries(counts),
+      label: 'engine-date-reads',
+    })
+  );
 }
 
 const problems = blank.map((at) => `${at}: a true-instant marker needs a reason`);

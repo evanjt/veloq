@@ -48,6 +48,7 @@ import type { ParamEditorSheetInput } from '../../lib/paramEditorSheet';
 import { distanceEditorUnit, toEditorText, type EditorUnit } from '../../lib/paramUnits';
 import { formatDecimal } from '@/shared/format';
 import { Txt } from '@/shared/ui/Txt';
+import { SheetDragRegion } from '@/shared/ui/SheetDragRegion';
 
 interface PreviewParamPanelProps {
   params: PreviewParams;
@@ -153,26 +154,28 @@ export function PreviewParamPanel({
           formatDecimal(params.divergenceThreshold, 2)
         )}
 
-        <View style={styles.presetRow}>
-          <Txt
-            style={[
-              styles.presetLabel,
-              { color: isDark ? darkColors.textSecondary : colors.textSecondary },
-            ]}
-          >
-            {t('settings.sectionPresets')}
-          </Txt>
-          {DETECTION_PRESET_NAMES.map((name) => (
-            <ToggleButton
-              key={name}
-              testID={`preset-${name}`}
-              label={t(PRESET_LABELS[name])}
-              selected={active === name}
-              onPress={() => settle({ ...DETECTION_PRESETS[name] })}
-              disabled={disabled}
-            />
-          ))}
-        </View>
+        <SheetDragRegion testID="preview-preset-drag">
+          <View style={styles.presetRow}>
+            <Txt
+              style={[
+                styles.presetLabel,
+                { color: isDark ? darkColors.textSecondary : colors.textSecondary },
+              ]}
+            >
+              {t('settings.sectionPresets')}
+            </Txt>
+            {DETECTION_PRESET_NAMES.map((name) => (
+              <ToggleButton
+                key={name}
+                testID={`preset-${name}`}
+                label={t(PRESET_LABELS[name])}
+                selected={active === name}
+                onPress={() => settle({ ...DETECTION_PRESETS[name] })}
+                disabled={disabled}
+              />
+            ))}
+          </View>
+        </SheetDragRegion>
       </ScrollView>
     </Card>
   );
@@ -212,17 +215,19 @@ function ParamRow({
   const { min, max, step } = DETECTION_PARAM_RANGES[paramKey];
   return (
     <View style={styles.paramRow}>
-      <Button
-        label={label}
-        icon="pencil"
-        variant="ghost"
-        size="sm"
-        onPress={onEdit}
-        disabled={disabled}
-        testID={`param-edit-${paramKey}`}
-        accessibilityHint={t('settings.sectionParamEditHint')}
-        style={styles.editRow}
-      />
+      <SheetDragRegion testID={`param-edit-${paramKey}-drag`}>
+        <Button
+          label={label}
+          icon="pencil"
+          variant="ghost"
+          size="sm"
+          onPress={onEdit}
+          disabled={disabled}
+          testID={`param-edit-${paramKey}`}
+          accessibilityHint={t('settings.sectionParamEditHint')}
+          style={styles.editRow}
+        />
+      </SheetDragRegion>
       <Slider
         testID={`param-slider-${paramKey}`}
         accessibilityLabel={label}

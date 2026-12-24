@@ -21,6 +21,8 @@ const ALLOWED = new Set([
   'src/shared/app/AuthStore.ts',
   'src/features/settings/lib/garmin/garminConnector.ts',
   'src/features/settings/components/GarminConnector.tsx',
+  // Deletes the item on a fresh install, where the keychain outlived the app; it never reads it.
+  'src/shared/app/freshInstall.ts',
 ]);
 const NAMES = /GARMIN_KEY_STORAGE_KEY|garmin_personal_key/;
 

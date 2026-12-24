@@ -21,6 +21,7 @@ import { LINK_WAKE_EVENT, type LinkWake } from '@/features/insights/light';
 import { handleLinkWake, openLibraryForWake, type LinkWakeDeps } from './linkWake';
 import {
   dismissLinkWakeNotifications,
+  keepLinkNotices,
   presentLinkWakeNotification,
 } from '../notifications/notificationService';
 import { WAKE_WINDOW_MS } from './remoteLink';
@@ -120,6 +121,11 @@ async function carryOut(
       deadline === null ? Promise.resolve(false) : relayController().serveWake(room, deadline),
     notify: (room) => notify(room, wake),
     dismiss: (room) => dismissLinkWakeNotifications(room),
+    keepNotices: async () => {
+      if (!isEngineReady()) return;
+      const { browsers } = remote.linkedDevicesScreen(0, 0);
+      await keepLinkNotices(browsers.map(({ device }) => device.id));
+    },
   };
   return handleLinkWake(wake, deps);
 }

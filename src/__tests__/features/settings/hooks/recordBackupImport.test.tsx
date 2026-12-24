@@ -1,3 +1,4 @@
+import { FfiRecordAccount, FfiSourceKind } from 'veloqrs';
 import { act, renderHook } from '@testing-library/react-native';
 import { Alert, Platform } from 'react-native';
 import * as Notice from '@/shared/ui/Notice';
@@ -30,7 +31,14 @@ jest.mock('expo-file-system/legacy', () => ({
   readAsStringAsync: jest.fn(async () => '{"version":1}'),
   deleteAsync: jest.fn(async () => undefined),
 }));
-const mockCheck = { writtenAt: null, namesAccount: true, names: 0, settings: 1, decisions: 0 };
+const mockCheck = {
+  writtenAt: null,
+  account: FfiRecordAccount.Matched,
+  accountKinds: [FfiSourceKind.Intervals],
+  names: 0,
+  settings: 1,
+  decisions: 0,
+};
 const mockChecks = {
   checkRecordBackup: jest.fn(async (_uri: string) => mockCheck),
   checkLegacyBackup: jest.fn(async (_json: string) => mockCheck),

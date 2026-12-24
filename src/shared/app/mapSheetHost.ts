@@ -78,11 +78,7 @@ export function mapSheetHostKey(kind: MapSheetKind, id: string): string {
 }
 
 /** The hosts with this one opened: a root card of its own subject, or one more holder. */
-export function openMapSheetHost(
-  hosts: MapSheetHosts,
-  kind: MapSheetKind,
-  id: string
-): MapSheetHosts {
+function openMapSheetHost(hosts: MapSheetHosts, kind: MapSheetKind, id: string): MapSheetHosts {
   const key = mapSheetHostKey(kind, id);
   const entry = hosts[key];
   if (entry) return { ...hosts, [key]: { ...entry, holders: entry.holders + 1 } };
@@ -90,7 +86,7 @@ export function openMapSheetHost(
 }
 
 /** The hosts with one holder of this one gone, and the entry with it once none is left. */
-export function closeMapSheetHost(hosts: MapSheetHosts, key: string): MapSheetHosts {
+function closeMapSheetHost(hosts: MapSheetHosts, key: string): MapSheetHosts {
   const entry = hosts[key];
   if (!entry) return hosts;
   if (entry.holders > 1) return { ...hosts, [key]: { ...entry, holders: entry.holders - 1 } };
@@ -100,11 +96,7 @@ export function closeMapSheetHost(hosts: MapSheetHosts, key: string): MapSheetHo
 }
 
 /** The hosts with a card pushed on top of this host's stack, or the same hosts for one not open. */
-export function pushCard(
-  hosts: MapSheetHosts,
-  key: string,
-  subject: MapSheetCardSubject
-): MapSheetHosts {
+function pushCard(hosts: MapSheetHosts, key: string, subject: MapSheetCardSubject): MapSheetHosts {
   const entry = hosts[key];
   if (!entry) return hosts;
   const card: MapSheetCard = {
@@ -117,7 +109,7 @@ export function pushCard(
 }
 
 /** The hosts with this host's top card popped. The root card stays, so a lone root changes nothing. */
-export function popCard(hosts: MapSheetHosts, key: string): MapSheetHosts {
+function popCard(hosts: MapSheetHosts, key: string): MapSheetHosts {
   const entry = hosts[key];
   if (!entry || entry.cards.length <= 1) return hosts;
   return { ...hosts, [key]: { ...entry, cards: entry.cards.slice(0, -1) } };
@@ -147,7 +139,7 @@ export function patchCard(
 }
 
 /** The hosts with the top card's state merged with `patch`, as `patchCard` does. */
-export function patchTopCard(
+function patchTopCard(
   hosts: MapSheetHosts,
   key: string,
   patch: Readonly<Record<string, unknown>>
@@ -157,7 +149,7 @@ export function patchTopCard(
 }
 
 /** The hosts with this host's 3D mode set. The same hosts come back for a host not open or a mode unchanged. */
-export function setTerrain3D(
+function setTerrain3D(
   hosts: MapSheetHosts,
   key: string,
   on: boolean,

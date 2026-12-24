@@ -1,7 +1,5 @@
 mod corpus_migration;
 
-mod corpus_preview_identity;
-
 use std::sync::{Mutex, MutexGuard};
 
 static SERIAL_STATE: Mutex<()> = Mutex::new(());

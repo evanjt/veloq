@@ -10,7 +10,7 @@ claims:
     proof: src/features/home/components/FeedScreen.tsx
 ---
 
-A run, a swim, a ski, a ride on the turbo trainer: each lands in Veloq as an **activity**. These pages are about looking at them.
+A run, a swim, a ski, a turbo trainer session: each lands in Veloq as an **activity**. These pages are about looking at them.
 
 - [The feed](the-feed/): the list on the first tab, and what is on a card.
 - [Finding an activity](finding-an-activity/): search and filters.

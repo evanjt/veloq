@@ -18,12 +18,16 @@ const log = debug.create('PushToken');
 const TOKEN_REFRESHED_AT_KEY = 'veloq-push-token-refreshed-at';
 
 /**
- * How long the server keeps a verified row without a write. A renewal that
- * carries the release key alone is only attempted while the last success is
- * inside this, less a day for a request in flight.
+ * How long the server keeps a verified row without a write, and how far into
+ * that life it writes one: a renewal inside the first half answers 200 and
+ * changes nothing. So a 200 stamped on the phone proves the row is no more
+ * than half its life old, and its life reaches at least half a life past the
+ * stamp. A renewal that carries the release key alone is only attempted inside
+ * that, less a day for a request in flight; past it the credential goes too,
+ * since the row may have lapsed and a key cannot recreate it.
  */
 const SERVER_ROW_LIFE_MS = 30 * TIME.DAY;
-const KEY_ONLY_RENEWAL_WINDOW_MS = SERVER_ROW_LIFE_MS - TIME.DAY;
+const KEY_ONLY_RENEWAL_WINDOW_MS = SERVER_ROW_LIFE_MS / 2 - TIME.DAY;
 
 /** The token the server was last told about, for the same bookkeeping. */
 const TOKEN_REGISTERED_KEY = 'veloq-push-token-registered';
@@ -171,6 +175,13 @@ export function getExpoPushToken(): Promise<string | null> {
  */
 let registrationEnded = false;
 
+/**
+ * Raised by every registration that starts. An unregister that settles after a
+ * later registration began must not end the registration, or it deletes the
+ * token the newer one just sent to the server.
+ */
+let registrationsStarted = 0;
+
 async function switchOffRegistration(): Promise<void> {
   try {
     await Notifications.setAutoServerRegistrationEnabledAsync(false);
@@ -223,6 +234,7 @@ export async function registerPushToken(athleteId: string): Promise<boolean> {
   const credentials = getStoredCredentials();
   const authorization = authorizationHeader(credentials);
   if (!authorization || credentials.athleteId !== athleteId) return false;
+  registrationsStarted += 1;
   const lookup = getExpoPushToken();
   const releaseKey = await ensurePushReleaseKey();
   const pushKey = await ensurePushKey();
@@ -313,10 +325,13 @@ export async function unregisterPushToken(
   athleteId: string,
   options: { credential?: boolean } = {}
 ): Promise<boolean> {
+  const startedAt = registrationsStarted;
   try {
     return await unregisterFromWorker(athleteId, options);
   } finally {
-    await endPushRegistrationUnlessNeeded({ pushOn: false });
+    if (registrationsStarted === startedAt) {
+      await endPushRegistrationUnlessNeeded({ pushOn: false });
+    }
   }
 }
 

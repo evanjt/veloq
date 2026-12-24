@@ -29,15 +29,27 @@ fn an_upgraded_landed_lift_owes_a_replacement_only_once_corrected() {
          INSERT INTO strength_session_sets
              (session_id, exercise_position, set_index, reps, weight_kg, done, done_at)
              VALUES ('lift', 0, 0, 8, 21.0, 1, 1800000100),
-                    ('lift', 0, 1, 8, 21.0, 1, 1800000200);",
+                    ('lift', 0, 1, 8, 21.0, 1, 1800000200);
+         INSERT INTO ride_uploads (activity_id, target, state, upstream_ref)
+             VALUES ('i5', 'intervals', 'uploaded', 'i5');",
     )
     .unwrap();
     drop(seed);
 
     let mut engine = PersistentEngine::new(path.to_str().unwrap()).expect("open");
     engine.load().expect("load");
-    assert!(engine.owed_strength_file_replacements().unwrap().is_empty());
+    assert!(
+        engine
+            .owed_strength_file_replacements("", i64::MAX)
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(engine.project_recorded_sessions().unwrap(), 1);
+    assert_eq!(
+        engine.strength_description_sent("lift").unwrap(),
+        None,
+        "an upgraded lift has no description kept, so none is rewritten"
+    );
 
     engine
         .edit_recorded_strength_set(
@@ -52,7 +64,9 @@ fn an_upgraded_landed_lift_owes_a_replacement_only_once_corrected() {
         )
         .unwrap();
 
-    let owed = engine.owed_strength_file_replacements().unwrap();
+    let owed = engine
+        .owed_strength_file_replacements("", i64::MAX)
+        .unwrap();
     assert_eq!(owed.len(), 1);
     assert_eq!(owed[0].intervals_id, "i5");
     let session = engine.get_strength_session("lift").unwrap().unwrap();

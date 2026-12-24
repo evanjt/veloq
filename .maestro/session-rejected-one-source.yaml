@@ -1,0 +1,52 @@
+# A rejected session on a library intervals.icu alone fills
+# Tests: when intervals.icu refuses the session's credential and no other
+# source fills the library, the app ends at the login screen and says the
+# session ended, rather than reading as a failed sign-in.
+#
+# Demo mode has no credential to refuse, so this starts with no account, seeds
+# intervals.icu through the development build's link and then opens the link
+# that parks the sync service as a refused credential parks it. The app takes
+# the same way out from there that a real refusal sends it. A release build
+# refuses both links.
+#
+# It clears the app's data first, so it carries no tier tag and no suite picks
+# it up. Run it on a test handset or an emulator through the wrapper, never on
+# a phone someone uses day to day:
+#
+#   scripts/with-maestro.sh test .maestro/session-rejected-one-source.yaml
+#
+# Delete the screenshots it leaves afterwards.
+
+appId: ${APP_ID}
+---
+- runFlow:
+    file: helpers/start-without-account.yaml
+
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://dev-seed-sources?sources=intervals"
+      TARGET: "activity-card-i90000001"
+- extendedWaitUntil:
+    visible:
+      id: "activity-card-i90000001"
+    timeout: 20000
+
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://dev-reject-session"
+      TARGET: "login-screen"
+- extendedWaitUntil:
+    visible:
+      id: "login-screen"
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: "login-session-notice"
+    timeout: 10000
+- assertNotVisible:
+    text: "NaN"
+- assertNotVisible:
+    text: "undefined"
+- takeScreenshot: "screenshots/session-rejected-one-source"

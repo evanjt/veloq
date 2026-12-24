@@ -2114,7 +2114,7 @@
     },
     {
       "clock": [],
-      "doc": "Sets the name, sport, description and effort the athlete gives one activity, as the phone's edit sheet does; a field left out is the source's value and every field out clears the edit. Answers the edits the activity held before, so an undo restores them. The phone's own refusals come back as the refusal text.",
+      "doc": "Sets the name, sport, description and effort the athlete gives one activity, as the phone's edit sheet does; a field left out is the source's value and every field out clears the edit. With `changed` naming fields, only those are written over what the activity holds now, so a field another device set meanwhile stays. Answers the edits the activity held before, so an undo restores them. The phone's own refusals come back as the refusal text.",
       "hold": null,
       "item": null,
       "name": "activity.setEdit",
@@ -2411,30 +2411,6 @@
       "params": "FfiLinkWeekFillAcceptAsk",
       "reads": [],
       "result": "FfiWeekPlanChange",
-      "scope": "edit",
-      "write": true
-    },
-    {
-      "clock": [],
-      "doc": "Sets one sport's threshold.",
-      "hold": null,
-      "item": null,
-      "name": "settings.setThreshold",
-      "params": "FfiLinkThresholdAsk",
-      "reads": [],
-      "result": "FfiLinkWriteDone",
-      "scope": "edit",
-      "write": true
-    },
-    {
-      "clock": [],
-      "doc": "Sets one sport's zone bounds of a kind.",
-      "hold": null,
-      "item": null,
-      "name": "settings.setZones",
-      "params": "FfiLinkZoneBoundsAsk",
-      "reads": [],
-      "result": "FfiLinkWriteDone",
       "scope": "edit",
       "write": true
     },

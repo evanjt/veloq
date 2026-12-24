@@ -36,3 +36,11 @@ export function readPlannedWorkouts(oldest: string, newest: string): FfiPlannedE
     (e) => e.category === FfiPlannedCategory.Workout && e.owner === FfiPlanOwner.Source
   );
 }
+
+/**
+ * Whether an activity has answered a source's planned workout. The source pairs the two, and the
+ * engine carries that pairing as given; no screen matches by day or sport.
+ */
+export function isAnsweredWorkout(event: FfiPlannedEvent): boolean {
+  return event.pairedActivityId != null;
+}

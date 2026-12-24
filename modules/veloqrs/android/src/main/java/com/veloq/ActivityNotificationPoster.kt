@@ -41,10 +41,11 @@ object ActivityNotificationPoster {
     athleteId: String?,
     title: String,
     body: String,
-    type: String? = null
+    type: String? = null,
+    link: Uri? = null
   ): Boolean {
     ActivityChannels.ensure(context)
-    val tap = Intent(Intent.ACTION_VIEW, activityLink(activityId, athleteId))
+    val tap = Intent(Intent.ACTION_VIEW, link ?: activityLink(activityId, athleteId))
       .setPackage(context.packageName)
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     val pending = PendingIntent.getActivity(

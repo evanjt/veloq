@@ -1,8 +1,9 @@
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import type { ScrollView } from 'react-native';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
+import type { FfiSourceKind } from 'veloqrs';
 import { useQueryClient } from '@tanstack/react-query';
 
 import {
@@ -48,7 +49,10 @@ import {
   GarminKeySheet,
   SessionExpiredNotice,
 } from '@/features/auth';
-import { readStartRows } from '@/features/auth/lib/startComparison';
+import { installedStore, platformStore, readStartRows } from '@/features/auth/lib/startComparison';
+import { connectStoreAfterEntry } from '@/features/auth/lib/connectHealthSource';
+import { useEngineStatus } from '@/shared/native/engineStatus';
+import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
 function LoginScreenContent() {
@@ -57,6 +61,7 @@ function LoginScreenContent() {
   const largeText = useLargeText();
   const enterDemoMode = useAuthStore((state) => state.enterDemoMode);
   const enterFilesMode = useAuthStore((state) => state.enterFilesMode);
+  const libraryOpening = useEngineStatus((s) => s.libraryOpening);
   const queryClient = useQueryClient();
   const resetSyncDateRange = useSyncDateRange((state) => state.reset);
   const [showRestore, setShowRestore] = useState(false);
@@ -66,7 +71,14 @@ function LoginScreenContent() {
   const [garminSheetOpen, setGarminSheetOpen] = useState(entrySection === 'garmin');
   const [otherWaysOpen, setOtherWaysOpen] = useState(entrySection === 'apiKey');
   // What each start brings, from the engine's comparison.
-  const [startRows] = useState(readStartRows);
+  // An Android phone lists the health store start once it has said it has Health Connect.
+  const [store, setStore] = useState<FfiSourceKind | undefined>(platformStore);
+  useEffect(() => {
+    // empty-on-error: a phone whose store cannot be read is offered no store start.
+    installedStore().then(setStore, () => setStore(undefined));
+  }, []);
+  const readStarts = useEngineRead([], [store]);
+  const startRows = useMemo(() => readStarts(() => readStartRows(store)), [store, readStarts]);
 
   // A card-level error (OAuth, demo, a failed start) sits at the top of the card.
   // A refused key or Garmin key sits beside its own field instead.
@@ -169,6 +181,34 @@ function LoginScreenContent() {
     enterFilesMode();
   };
 
+  const storeRow = startRows.find((row) => row.store !== undefined);
+  const handleStoreStart = () => {
+    if (!storeRow?.store) return;
+    enterFilesMode();
+    void connectStoreAfterEntry(t, storeRow.store);
+  };
+
+  /** What one start brings and when it alerts, drawn under its own button. */
+  const renderBrings = (id: 'intervals' | 'garmin' | 'local' | 'store') => {
+    const row = startRows.find((r) => r.id === id);
+    if (!row) return null;
+    return (
+      <View testID={`login-compare-${row.id}`} style={styles.brings}>
+        <Txt role="bodySmall" tone="secondary">
+          {t('login.compareBrings', { kinds: row.kindKeys.map((key) => t(key)).join(', ') })}
+        </Txt>
+        {row.writeKey ? (
+          <Txt role="bodySmall" tone="secondary">
+            {t(row.writeKey)}
+          </Txt>
+        ) : null}
+        <Txt role="bodySmall" tone="secondary">
+          {t(row.notifyKey)}
+        </Txt>
+      </View>
+    );
+  };
+
   const handleCreateAccount = () => {
     void openExternal(INTERVALS_URLS.signup);
   };
@@ -233,6 +273,16 @@ function LoginScreenContent() {
               />
             ) : null}
 
+            {libraryOpening && !error ? (
+              <InlineNotice
+                testID="login-upgrading-text"
+                tone="neutral"
+                icon="database-sync-outline"
+                title={t('login.upgradingLibrary')}
+                style={styles.notice}
+              />
+            ) : null}
+
             {queuedMessage && !error ? (
               <InlineNotice
                 testID="login-queued-text"
@@ -252,7 +302,11 @@ function LoginScreenContent() {
               />
             ) : null}
 
+            <SectionTitle level="section" style={styles.startHeading}>
+              {t('login.loginHeading')}
+            </SectionTitle>
             <OAuthLoginForm onLogin={handleIntervalsStart} isLoading={isLoading} />
+            {renderBrings('intervals')}
             <Button
               testID="login-garmin-start-button"
               label={t('login.startGarmin')}
@@ -262,6 +316,7 @@ function LoginScreenContent() {
               icon="key-outline"
               style={styles.importButton}
             />
+            {renderBrings('garmin')}
             <Button
               testID="login-both-button"
               label={t('login.startBoth')}
@@ -271,14 +326,34 @@ function LoginScreenContent() {
               icon="link-variant"
               style={styles.importButton}
             />
+            <View testID="login-compare-both" style={styles.brings}>
+              <Txt role="bodySmall" tone="secondary">
+                {t('login.compareBothDescription')}
+              </Txt>
+            </View>
             <Button
               testID="login-start-without-account-button"
               label={t('login.startWithoutAccount')}
-              onPress={() => handleFilesEntry('/import-collection')}
+              onPress={() => handleFilesEntry('/import-collection?pick=1')}
               disabled={isLoading || isApiKeyLoading}
               icon="file-import-outline"
               style={styles.importButton}
             />
+            {renderBrings('local')}
+            {storeRow?.storeKey ? (
+              <>
+                <Button
+                  testID="login-store-start-button"
+                  label={t('login.startStore', { store: t(storeRow.storeKey) })}
+                  variant="secondary"
+                  onPress={handleStoreStart}
+                  disabled={isLoading || isApiKeyLoading}
+                  icon="heart-pulse"
+                  style={styles.importButton}
+                />
+                {renderBrings('store')}
+              </>
+            ) : null}
             <Button
               testID="login-link-browser-button"
               label={t('login.importFromComputer')}
@@ -289,29 +364,9 @@ function LoginScreenContent() {
               style={styles.importButton}
             />
             <Text style={[styles.demoCaption, isDark && styles.textDark]}>
-              {t('filesSource.caption')}
+              {t('login.noAccountCaption')}
             </Text>
 
-            {/* What each start brings, so the choice is made with the trade-off in view */}
-            <Stack gap="sm" style={styles.compare}>
-              {startRows.map((row) => (
-                <View key={row.start} testID={`login-compare-${row.id}`}>
-                  <Txt role="label">
-                    {row.storeKey
-                      ? t('login.compareStoreTitle', { store: t(row.storeKey) })
-                      : t(row.titleKey as Exclude<typeof row.titleKey, 'login.compareStoreTitle'>)}
-                  </Txt>
-                  <Txt role="bodySmall" tone="secondary">
-                    {t('login.compareBrings', {
-                      kinds: row.kindKeys.map((key) => t(key)).join(', '),
-                    })}
-                  </Txt>
-                  <Txt role="bodySmall" tone="secondary">
-                    {t(row.notifyKey)}
-                  </Txt>
-                </View>
-              ))}
-            </Stack>
             <Button
               testID="login-create-account-button"
               label={t('login.createAccount')}
@@ -345,9 +400,7 @@ function LoginScreenContent() {
             {/* Restore, the API key and Garmin: each enters a different way in */}
             <CollapsibleSection
               testID="login-other-ways-button"
-              title={t('login.otherWays', {
-                defaultValue: 'Other ways to sign in',
-              })}
+              title={t('login.otherWays')}
               expanded={otherWaysOpen}
               onToggle={setOtherWaysOpen}
               icon="dots-horizontal"
@@ -453,8 +506,11 @@ const styles = StyleSheet.create({
   importButton: {
     marginTop: spacing.sm,
   },
-  compare: {
-    marginTop: spacing.md,
+  startHeading: {
+    marginBottom: spacing.sm,
+  },
+  brings: {
+    marginTop: spacing.xs,
   },
   scrollContent: {
     flexGrow: 1,

@@ -416,6 +416,56 @@ describe('PowerCurveChart', () => {
     });
   });
 
+  describe('powerCurveWorkedOutOnPhone', () => {
+    beforeAll(() => {
+      useVariant('@/features/stats/hooks/usePowerCurve', 1);
+      useVariant('@/features/activity', 1);
+      useVariant('@/features/stats/hooks/usePaceCurve', 1);
+      useVariant('@/shared/charts', 0);
+    });
+
+    /**
+     * Scenario: a week offline takes the activity that held the 42-day 5-minute best
+     * out of the window. The phone refills that point from a ride intervals.icu does
+     * not serve, and the server's body still carries the rest of the curve, so the
+     * chart drew a power the server never measured and named no source for it.
+     *
+     * Expected behaviour: a curve with points the phone worked out says so under the
+     * chart, in words that hold for a curve part server and part phone. A curve the
+     * phone worked out whole keeps its own note, and a server curve with no such point
+     * draws none.
+     */
+
+    beforeEach(() => {
+      mockCurve.current = baseCurve;
+    });
+
+    it('names the points worked out on this phone in a curve the server mostly holds', async () => {
+      mockCurve.current = { ...baseCurve, source: 'intervals', localPoints: 3 };
+      await render(<PowerCurveChart ftp={300} />);
+
+      expect(screen.getByTestId('power-curve-source')).toHaveTextContent(
+        'stats.curveSomePointsOnPhone'
+      );
+    });
+
+    it('draws no note for a server curve with no point worked out on this phone', async () => {
+      mockCurve.current = { ...baseCurve, source: 'intervals', localPoints: 0 };
+      await render(<PowerCurveChart ftp={300} />);
+
+      expect(screen.queryByTestId('power-curve-source')).toBeNull();
+    });
+
+    it('keeps the whole-curve note for a curve the phone worked out', async () => {
+      mockCurve.current = { ...baseCurve, source: 'veloq', localPoints: 0 };
+      await render(<PowerCurveChart ftp={300} />);
+
+      expect(screen.getByTestId('power-curve-source')).toHaveTextContent(
+        'stats.curveWorkedOutOnPhone'
+      );
+    });
+  });
+
   describe('powerCurveReadout', () => {
     beforeAll(() => {
       useVariant('@/features/stats/hooks/usePowerCurve', 3);

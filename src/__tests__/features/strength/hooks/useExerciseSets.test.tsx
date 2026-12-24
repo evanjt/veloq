@@ -331,7 +331,7 @@ describe('exerciseSetsNotDownloaded', () => {
       expect(screen.getByText(/strength.restBetweenSets: 1:00/)).toBeTruthy();
       expect(screen.queryByText(/strength.restBetweenSets: 3:00/)).toBeNull();
       await fireEvent.press(screen.getByRole('button', { name: 'strength.openExerciseHistory' }));
-      expect(mockRouterPush).toHaveBeenCalledWith('/exercise/0');
+      expect(mockRouterPush).toHaveBeenCalledWith('/exercise/0?name=1');
     });
   });
 

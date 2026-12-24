@@ -13,10 +13,10 @@ import { boundsOfLngLat, type LngLat, type LngLatBounds } from '@/features/maps'
 export const PREVIEW_BIN_DEG = 0.045;
 
 /** Fractional padding applied to the framed geometry before clamping. */
-export const PREVIEW_AREA_BOUNDS_SPAN_SHARE = 0.15;
+const PREVIEW_AREA_BOUNDS_SPAN_SHARE = 0.15;
 
 /** Floor under the framed box, so a single point does not fit to max zoom. */
-export const PREVIEW_MIN_EXTENT_DEG = 0.0045;
+const PREVIEW_MIN_EXTENT_DEG = 0.0045;
 
 export interface PreviewAreaCentre {
   /** "lat_bin:lng_bin" at ~5 km, the key the engine ranks areas by. */

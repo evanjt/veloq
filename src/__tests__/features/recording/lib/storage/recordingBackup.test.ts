@@ -15,6 +15,7 @@ import * as replaceFileModule from '@/shared/native/replaceFile';
 import { writeReviewedRideBackup } from '@/features/recording/lib/rideBackup';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+import { engine } from 'veloqrs';
 
 jest.mock('@/shared/debug/debug', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/debug/debug', [
@@ -417,7 +418,7 @@ describe('recordingBackup', () => {
     });
 
     it('rejects a backup of a version no build wrote', async () => {
-      mockFileStore.set(BACKUP_PATH, JSON.stringify({ ...makeVersionOneBackup(), version: 3 }));
+      mockFileStore.set(BACKUP_PATH, JSON.stringify({ ...makeVersionOneBackup(), version: 5 }));
       expect(await loadRecordingBackup()).toBeNull();
     });
 
@@ -507,6 +508,98 @@ describe('recordingBackup', () => {
         await clearRecordingBackup('i1', next);
       }
       expect(offered).toEqual([1_000_000, 2_000_000, 3_000_000, 4_000_000]);
+    });
+
+    describe('when the phone clock is set while the ride records', () => {
+      const T = 1_700_000_000_000;
+      let phoneNow = T;
+      let phoneAheadOfBoot = 0;
+
+      beforeEach(() => {
+        phoneNow = T;
+        phoneAheadOfBoot = 0;
+        jest.spyOn(Date, 'now').mockImplementation(() => phoneNow);
+        jest.spyOn(engine, 'bootElapsedMs').mockImplementation(() => phoneNow - phoneAheadOfBoot);
+        useRecordingStore.getState().reset();
+      });
+
+      afterEach(() => {
+        useRecordingStore.getState().reset();
+      });
+
+      const tick = (ms: number) => {
+        phoneNow += ms;
+      };
+      const step = (ms: number) => {
+        phoneAheadOfBoot += ms;
+        phoneNow += ms;
+        useRecordingStore.getState().observeClock();
+      };
+      const saveLive = async () => {
+        const backup = buildRecordingBackup(useRecordingStore.getState())!;
+        await saveRecordingBackup(backup);
+        return backup;
+      };
+
+      it('stays one ride, so clearing it as the save does leaves nothing to offer', async () => {
+        useRecordingStore.getState().startRecording('Ride', 'gps');
+        await saveLive();
+        tick(10_000);
+        step(5_000);
+        const later = await saveLive();
+        expect(later.startTime).toBe(T + 5_000);
+
+        await clearRecordingBackup('i1', later);
+        expect(await loadRecordingBackup()).toBeNull();
+      });
+
+      it('stays one ride across a step either way and a second step', async () => {
+        useRecordingStore.getState().startRecording('Ride', 'gps');
+        await saveLive();
+        tick(10_000);
+        step(-600_000);
+        await saveLive();
+        tick(10_000);
+        step(30_000);
+        const last = await saveLive();
+
+        await clearRecordingBackup('i1', last);
+        expect(await loadRecordingBackup()).toBeNull();
+      });
+
+      it('still sets aside a different ride that started at the shifted start', async () => {
+        useRecordingStore.getState().startRecording('Ride', 'gps');
+        await saveLive();
+        tick(10_000);
+        step(5_000);
+        await saveLive();
+        // A ride started later whose start lands where the first ride's moved to.
+        await saveRecordingBackup(owned(T + 5_000, { sessionId: T + 5_000 }));
+
+        await clearRecordingBackup('i1', owned(T + 5_000, { sessionId: T + 5_000 }));
+        expect((await loadRecordingBackup())?.sessionId).toBe(T);
+      });
+
+      it('reads a ride a build before the id saved as the ride it restores to', async () => {
+        const older: Record<string, unknown> = { ...owned(T), version: 3 };
+        delete older.sessionId;
+        mockFileStore.set(
+          '/mock/docs/recording-drafts/recording_backup_i1.json',
+          JSON.stringify(older)
+        );
+        const loaded = await loadRecordingBackup();
+        expect(loaded?.sessionId).toBe(T);
+        restoreRecordingBackup(loaded!, { headless: true });
+        // A restored ride takes its first look at the clocks on its next stamp.
+        useRecordingStore.getState().observeClock();
+        tick(10_000);
+        step(5_000);
+        const later = await saveLive();
+        expect(later.sessionId).toBe(T);
+
+        await clearRecordingBackup('i1', later);
+        expect(await loadRecordingBackup()).toBeNull();
+      });
     });
 
     it('writes the new ride when the file on disk is unreadable', async () => {
@@ -645,7 +738,7 @@ describe('recordingBackup', () => {
       expect(loaded?.stopTime).toBeNull();
       expect(loaded?.streams.latlng).toEqual(makeStreams().latlng);
       expect(loaded?.streams.time).toEqual(makeStreams().time);
-      expect(JSON.parse(mockFileStore.get(ATHLETE_PATH)!).version).toBe(3);
+      expect(JSON.parse(mockFileStore.get(ATHLETE_PATH)!).version).toBe(4);
       expect(mockFileStore.has(BACKUP_PATH)).toBe(false);
     });
 

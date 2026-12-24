@@ -10,6 +10,7 @@
 import type { TFunction } from 'i18next';
 
 import type { BackupEntry, RestoreSource } from '../autobackup/backends';
+import { isSealedBackupName } from './backupFileKind';
 
 /** One carrier's restore points, newest first. */
 export interface RestorePointGroup {
@@ -34,6 +35,23 @@ interface RestorePointListing {
   setUpDestination: boolean;
   /** The first failure a carrier raised, reported once. */
   firstError: unknown;
+}
+
+/**
+ * How many plain copies each destination lists beside a sealed one, by
+ * carrier id. A destination with no sealed copy listed, or with no plain copy,
+ * has no key. The device's own older copies are not a destination and are
+ * left out. This reads the listing the history already reads, so the count
+ * and the rows it opens cannot differ.
+ */
+export function plainCopiesBesideSealed(groups: RestorePointGroup[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const { backend, entries } of groups) {
+    if (backend.id === 'local' || !entries.some((entry) => isSealedBackupName(entry.id))) continue;
+    const plain = entries.filter((entry) => !isSealedBackupName(entry.id)).length;
+    if (plain > 0) counts[backend.id] = plain;
+  }
+  return counts;
 }
 
 /** The name a carrier is shown under. */

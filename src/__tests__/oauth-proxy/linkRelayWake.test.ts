@@ -209,11 +209,7 @@ describe('linkRelayWake', () => {
         wakeOrigins(
           'https://connect.example.net, http://localhost:8080,https://connect.example.net'
         )
-      ).toEqual([
-        ...WAKE_ORIGINS,
-        'https://connect.example.net',
-        'http://localhost:8080',
-      ]);
+      ).toEqual([...WAKE_ORIGINS, 'https://connect.example.net', 'http://localhost:8080']);
     });
 
     it('ignores a wildcard, a path and a scheme that is not a web page', () => {

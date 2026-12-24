@@ -62,7 +62,7 @@ jest.mock('@/features/settings', () =>
       useNotificationPreferences: jest.requireActual(
         '@/features/settings/stores/NotificationPreferencesStore'
       ).useNotificationPreferences,
-      useLastBackupTimestamp: () => null,
+      useBackupRowDate: () => ({ kind: 'never' }),
       useAccountScreen: () => ({ data: undefined, reload: () => undefined }),
       useExperimental: () => false,
       useAutoBackupEnabled: () => true,
@@ -97,7 +97,7 @@ jest.mock('@/features/settings', () =>
       useNotificationPreferences: jest.requireActual(
         '@/features/settings/stores/NotificationPreferencesStore'
       ).useNotificationPreferences,
-      useLastBackupTimestamp: () => null,
+      useBackupRowDate: () => ({ kind: 'never' }),
       useAccountScreen: () => ({ data: undefined, reload: () => undefined }),
       useExperimental: () => false,
       useAutoBackupEnabled: () => true,

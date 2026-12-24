@@ -65,14 +65,20 @@ class LastActivityWidgetTest {
       .put("formAfterText", "-4")
       .put("formBeforeZone", "optimal")
       .put("formAfterZone", "greyZone")
+      .put("formBeforeZoneText", "Optimal zone")
+      .put("formAfterZoneText", "Grey zone")
 
-  private fun snapshot(headline: JSONObject?, withImpact: Boolean = true): WidgetSnapshot {
+  private fun snapshot(
+    headline: JSONObject?,
+    withImpact: Boolean = true,
+    impactJson: JSONObject = impact,
+  ): WidgetSnapshot {
     val root =
       JSONObject()
         .put("emptyLibrary", false)
         .put("latest", latest(headline))
         .put("display", JSONObject().put("metricLabels", JSONObject().put("form", "Form")))
-    if (withImpact) root.put("impact", impact)
+    if (withImpact) root.put("impact", impactJson)
     return WidgetSnapshot.parse(root)
   }
 
@@ -164,6 +170,37 @@ class LastActivityWidgetTest {
     assertEquals("-4", form.after)
     assertEquals("optimal", form.beforeZone)
     assertEquals("greyZone", form.afterZone)
+    assertEquals("Optimal zone", form.beforeZoneText)
+    assertEquals("Grey zone", form.afterZoneText)
+    assertEquals("Form 12 Optimal zone → -4 Grey zone", form.spoken)
+  }
+
+  @Test
+  fun a_form_change_that_stays_in_one_zone_says_the_zone_once() {
+    val sameZone =
+      JSONObject(impact.toString())
+        .put("formAfterZone", "optimal")
+        .put("formAfterZoneText", "Optimal zone")
+    val form = content(snapshot(matchedHeadline, impactJson = sameZone), SummarySize.LARGE).form!!
+
+    assertNull(form.beforeZoneText)
+    assertEquals("Optimal zone", form.afterZoneText)
+  }
+
+  @Test
+  fun a_snapshot_without_the_zone_words_draws_the_figures_alone() {
+    val withoutWords =
+      JSONObject(impact.toString())
+        .apply {
+          remove("formBeforeZoneText")
+          remove("formAfterZoneText")
+        }
+    val snap = snapshot(matchedHeadline, impactJson = withoutWords)
+    val form = content(snap, SummarySize.LARGE).form!!
+
+    assertNull(form.beforeZoneText)
+    assertNull(form.afterZoneText)
+    assertEquals("Form 12 → -4", form.spoken)
   }
 
   @Test

@@ -24,7 +24,7 @@
 //! row. [`start_backfill`] works it off on a thread of its own, in pages.
 
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
 use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 
@@ -402,18 +402,15 @@ pub fn start_backfill() -> FfiStartOutcome {
         Ok(Ok(_)) => {}
         _ => return FfiStartOutcome::NotReady,
     }
-    if RUNNING
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
+    let Some(slot) = crate::threads::JobSlot::claim(&RUNNING) else {
         return FfiStartOutcome::Busy;
-    }
+    };
     let install = super::engine_install();
     crate::threads::spawn_named("veloq-climb", move || {
+        let _slot = slot;
         if run_pass(install) > 0 {
             crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
         }
-        RUNNING.store(false, Ordering::SeqCst);
     });
     FfiStartOutcome::Started
 }

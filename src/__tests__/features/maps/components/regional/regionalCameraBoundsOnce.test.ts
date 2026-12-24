@@ -38,7 +38,11 @@ function activity(id: string, lat: number, lng: number): ActivityBoundsItem {
 const BERN = [activity('a1', 46.94, 7.44), activity('a2', 46.95, 7.45)];
 const PLUS_ONE = [...BERN, activity('a3', 46.96, 7.46)];
 
-const surface = { fitBounds: jest.fn(), setCamera: jest.fn() };
+const surface = {
+  fitBounds: jest.fn(),
+  setCamera: jest.fn(),
+  cameraCommanded: () => false,
+};
 const commands = () => surface.fitBounds.mock.calls.length + surface.setCamera.mock.calls.length;
 
 const OVERVIEW = { top: 120, right: 40, bottom: 200, left: 40 };
@@ -112,6 +116,17 @@ describe('the regional map opening camera', () => {
 
       await rerender({ activities: PLUS_ONE });
       expect(commands()).toBe(1);
+    });
+
+    it('leaves the camera to a command made before the first settle', async () => {
+      const { result, rerender } = await render(BERN);
+      const commanded = jest.spyOn(surface, 'cameraCommanded').mockReturnValue(true);
+
+      await act(() => result.current.markUserInteracted());
+      await rerender({ activities: PLUS_ONE });
+
+      expect(commands()).toBe(0);
+      commanded.mockRestore();
     });
 
     it('ignores a user pan once the programmatic window has passed', async () => {

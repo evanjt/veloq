@@ -170,16 +170,24 @@ struct Crc32VerifyingReader<R> {
     expected_value: u64,
     remaining: u64,
     mismatch: bool,
+    /// Set once the mismatch has been returned to a reader, which is how a block
+    /// decoder knows the caller has seen it and can carry on to the next entry.
+    surfaced: Rc<Cell<bool>>,
 }
 
 impl<R: Read> Crc32VerifyingReader<R> {
     fn new(inner: R, remaining: u64, expected_value: u64) -> Self {
+        Self::surfacing(inner, remaining, expected_value, Rc::new(Cell::new(false)))
+    }
+
+    fn surfacing(inner: R, remaining: u64, expected_value: u64, surfaced: Rc<Cell<bool>>) -> Self {
         Self {
             inner,
             crc_digest: Hasher::new(),
             expected_value,
             remaining,
             mismatch: false,
+            surfaced,
         }
     }
 }
@@ -187,6 +195,7 @@ impl<R: Read> Crc32VerifyingReader<R> {
 impl<R: Read> Read for Crc32VerifyingReader<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         if self.mismatch {
+            self.surfaced.set(true);
             return Err(io::Error::other(Error::ChecksumVerificationFailed));
         }
         if self.remaining == 0 {
@@ -201,6 +210,7 @@ impl<R: Read> Read for Crc32VerifyingReader<R> {
             let d = std::mem::replace(&mut self.crc_digest, Hasher::new()).finalize();
             if d as u64 != self.expected_value {
                 self.mismatch = true;
+                self.surfaced.set(true);
                 return Err(std::io::Error::other(Error::ChecksumVerificationFailed));
             }
         }
@@ -2710,13 +2720,19 @@ impl<'a, R: Read + Seek> BlockDecoder<'a, R> {
                     policy: &policy,
                     surplus_seen: false,
                 });
+                let checksum_surfaced = Rc::new(Cell::new(false));
                 if file.has_crc {
                     decoder = if is_last {
                         Box::new(Crc32VerifyingPassthroughReader::new(
                             decoder, file.size, file.crc,
                         ))
                     } else {
-                        Box::new(Crc32VerifyingReader::new(decoder, file.size, file.crc))
+                        Box::new(Crc32VerifyingReader::surfacing(
+                            decoder,
+                            file.size,
+                            file.crc,
+                            Rc::clone(&checksum_surfaced),
+                        ))
                     };
                 }
                 let decision = each(file, &mut *decoder)
@@ -2734,8 +2750,19 @@ impl<'a, R: Read + Seek> BlockDecoder<'a, R> {
                 // Drain the remainder so solid-stream state, actual-output
                 // accounting, CRC verification, and size validation cannot be
                 // bypassed by early callback completion.
-                io::copy(&mut decoder, &mut io::sink())
-                    .map_err(|e| Error::bad_password(e, !self.password.is_empty()))?;
+                if let Err(e) = io::copy(&mut decoder, &mut io::sink()) {
+                    // A checksum mismatch on an entry that is not the block's last is
+                    // reported once the declared length is read, so the stream already
+                    // stands at the next entry. When the callback has seen the failure
+                    // the block goes on, as the entries after it are intact.
+                    let checksum = e
+                        .get_ref()
+                        .and_then(|inner| inner.downcast_ref::<Error>())
+                        .is_some_and(|inner| matches!(inner, Error::ChecksumVerificationFailed));
+                    if !(checksum && checksum_surfaced.get()) {
+                        return Err(Error::bad_password(e, !self.password.is_empty()));
+                    }
+                }
             } else {
                 let empty_reader: &mut dyn Read = &mut ([0u8; 0].as_slice());
                 let decision = each(file, empty_reader)?;

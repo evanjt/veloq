@@ -1,7 +1,9 @@
 mod record_payload;
 use crate::error::{VeloqError, with_engine, with_reader, with_reader_try};
 use crate::init_logging;
-use crate::persistence::library::identity::{Accounts, record_accounts};
+use crate::persistence::library::RecordAccount;
+use crate::persistence::library::identity::{self, Accounts, record_accounts};
+use crate::persistence::library_sources::FfiSourceKind;
 use crate::persistence::{NAME_TRANSLATIONS, PERSISTENT_ENGINE, PersistentEngineStats};
 use crate::poison::Recover;
 use log::info;
@@ -45,6 +47,9 @@ pub struct FfiRecordRestoreResult {
     /// The record left out the export privacy home, so it is unset and the
     /// athlete has to set it again.
     pub export_home_left_out: bool,
+    /// Scopes the restored record's library backed up that this install's
+    /// choice does not send. The choice is left as it was.
+    pub wider_scopes: Vec<crate::persistence::tables::FfiBackupScope>,
 }
 
 /// What an archive import did: which form the zip was, the record it restored,
@@ -62,6 +67,9 @@ pub struct FfiArchiveImport {
     /// Whether the file import started on a zip of recordings, which the
     /// import's progress then follows. Always false for a library.
     pub job_started: bool,
+    /// The writer that refused a zip of recordings, when no job started
+    /// because another import or a record restore holds the library.
+    pub refused_by: Option<crate::net::writer::FfiWriterHolder>,
 }
 
 impl FfiArchiveImport {
@@ -92,9 +100,14 @@ pub struct FfiRecordCheck {
     /// When the record was written, RFC 3339 in UTC, from its own content.
     /// `None` for a record written before records carried the time.
     pub written_at: Option<String>,
-    /// Whether the record names the account it was written for. The check
-    /// refuses one naming another account, so a named one is this account's.
-    pub names_account: bool,
+    /// How the account the record names meets this library's. The check
+    /// refuses a record naming another athlete's account, so a matched one is
+    /// this library's and an unmatched one is a source this library does not hold.
+    pub account: RecordAccount,
+    /// The kinds of the accounts the record names, intervals.icu first, so an
+    /// unmatched record says which source it was written for. Empty when it
+    /// names none.
+    pub account_kinds: Vec<FfiSourceKind>,
     /// Route and section names the record carries.
     pub names: u32,
     /// Settings rows the record carries.
@@ -103,35 +116,35 @@ pub struct FfiRecordCheck {
     pub decisions: u32,
     /// Whether the file was a sealed container, which the secret opened.
     pub sealed: bool,
+    /// The name the phone that wrote the record gave itself, trimmed and
+    /// bounded. `None` for a record that names no phone: one written before
+    /// records carried it, by a phone that gave no name, or converted from an
+    /// older database file.
+    pub device_name: Option<String>,
 }
 
 /// One wrap of the data key in a seal: which secret opens it, its nonce and
 /// the wrapped key.
-#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
-#[serde(rename_all = "camelCase")]
+// link-secret: a wrap of the data key, which every backup file already carries
+#[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiSealWrap {
     /// `secret`, `recovery` or `platform`.
     pub by: String,
-    #[serde(with = "crate::remote::bytes")]
     pub nonce: Vec<u8>,
-    #[serde(with = "crate::remote::bytes")]
     pub wrapped: Vec<u8>,
 }
 
 /// What a run needs to write a sealed record: the data key, its id, the
 /// derivation its wraps share and the wraps. Held in the keychain by the app,
 /// and never logged.
-#[derive(Clone, serde::Serialize, uniffi::Record)]
-#[serde(rename_all = "camelCase")]
+// link-secret: the data key, which opens every backup sealed under it
+#[derive(Clone, uniffi::Record)]
 pub struct FfiSeal {
-    #[serde(with = "crate::remote::bytes")]
     pub dek: Vec<u8>,
-    #[serde(with = "crate::remote::bytes")]
     pub key_id: Vec<u8>,
     pub kdf_m_kib: u32,
     pub kdf_t: u32,
     pub kdf_p: u32,
-    #[serde(with = "crate::remote::bytes")]
     pub kdf_salt: Vec<u8>,
     pub wraps: Vec<FfiSealWrap>,
 }
@@ -172,8 +185,8 @@ impl From<&crate::persistence::seal::Sealing> for FfiSeal {
 
 /// A new backup key: what a run seals with, and the recovery key to show the
 /// athlete. Both are held by the app and never logged.
-#[derive(Clone, serde::Serialize, uniffi::Record)]
-#[serde(rename_all = "camelCase")]
+// link-secret: the data key and the recovery key, which open every backup sealed under them
+#[derive(Clone, uniffi::Record)]
 pub struct FfiBackupKey {
     pub seal: FfiSeal,
     /// 26 base32 characters.
@@ -388,14 +401,27 @@ fn check_record_payload(
     with_reader_try(|conn| {
         crate::persistence::record_restore::check_record_athlete_from_conn(conn, &named, None)
     })?;
+    let signed_in = crate::net::sync::signed_in_athlete_id();
+    let account = with_reader_try(|conn| {
+        crate::persistence::record_restore::record_account_from_conn(
+            conn,
+            &named,
+            signed_in.as_deref(),
+        )
+    })?;
     let counts = crate::persistence::record_restore::record_counts(payload);
     Ok(FfiRecordCheck {
-        names_account: imported.is_some_and(|id| !id.is_empty()),
+        account,
+        account_kinds: identity::account_kinds(&named),
         written_at: payload.written_at.clone(),
         names: counts.names,
         settings: counts.settings,
         decisions: counts.decisions,
         sealed,
+        device_name: payload
+            .device_name
+            .as_deref()
+            .and_then(crate::persistence::record_backup::bounded_device_name),
     })
 }
 
@@ -566,7 +592,9 @@ fn job_error(msg: String) -> VeloqError {
 }
 
 /// A claim on a job slot, released when the work ends however it ends.
-pub(crate) struct InFlight(&'static std::sync::atomic::AtomicBool);
+pub(crate) struct InFlight {
+    _slot: crate::threads::JobSlot,
+}
 
 impl InFlight {
     /// The slot, or the refusal the caller shows.
@@ -574,19 +602,11 @@ impl InFlight {
         flag: &'static std::sync::atomic::AtomicBool,
         taken: &str,
     ) -> Result<Self, VeloqError> {
-        use std::sync::atomic::Ordering;
-        if flag.swap(true, Ordering::SeqCst) {
-            return Err(VeloqError::Busy {
+        crate::threads::JobSlot::claim(flag)
+            .map(|_slot| InFlight { _slot })
+            .ok_or_else(|| VeloqError::Busy {
                 msg: taken.to_string(),
-            });
-        }
-        Ok(InFlight(flag))
-    }
-}
-
-impl Drop for InFlight {
-    fn drop(&mut self) {
-        self.0.store(false, std::sync::atomic::Ordering::SeqCst);
+            })
     }
 }
 
@@ -597,7 +617,7 @@ fn backup_handle(
     record: Option<(
         crate::persistence::record_backup::RecordScope,
         std::sync::Arc<std::sync::atomic::AtomicBool>,
-        Option<crate::persistence::seal::Sealing>,
+        crate::persistence::seal::Sealing,
     )>,
 ) -> Result<crate::persistence::BackupHandle, VeloqError> {
     with_engine(|engine| match record {
@@ -991,18 +1011,16 @@ impl VeloqEngine {
     /// The backup screen's read names the run while it goes, for `cancel_run`.
     /// A stopped run answers `Cancelled` and leaves the destination as it was.
     ///
-    /// With `seal` the record is written as a sealed container under the
-    /// destination's `.sealed` name (`.zip` becomes `.sealed`) and the plain
-    /// zip of that name is removed.
+    /// The record is written as a sealed container under the destination's
+    /// `.sealed` name (`.zip` becomes `.sealed`) and the plain zip of that name
+    /// is removed.
     async fn run_record_backup(
         &self,
         dest_path: String,
         scope: crate::persistence::record_backup::RecordScope,
-        seal: Option<FfiSeal>,
+        seal: FfiSeal,
     ) -> Result<(), VeloqError> {
-        let seal = seal
-            .map(crate::persistence::seal::Sealing::try_from)
-            .transpose()?;
+        let seal = crate::persistence::seal::Sealing::try_from(seal)?;
         let slot = InFlight::claim(&BACKUP_IN_FLIGHT, "A backup is already running")?;
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let run = RunSlot::open(&RECORD_BACKUP_RUN, std::sync::Arc::clone(&cancel));
@@ -1216,7 +1234,7 @@ impl VeloqEngine {
             .spawn_blocking(move || refuse_another_signed_in_athlete(&named))
             .await
             .map_err(|e| VeloqError::database(e.to_string()))??;
-        let _writer = claim_record_restore()?;
+        let _writer = claim_record_restore().await?;
         let result = crate::persistence::with_persistent_engine_blocking(move |engine| {
             engine.restore_activity_payload(payload)
         })
@@ -1544,7 +1562,7 @@ impl VeloqEngine {
         json: String,
     ) -> Result<FfiRecordRestoreResult, VeloqError> {
         let payload = crate::persistence::record_restore::parse_record_payload(&json)?;
-        let _writer = claim_record_restore()?;
+        let _writer = claim_record_restore().await?;
         restore_record_payload(payload).await
     }
 
@@ -1645,16 +1663,33 @@ pub(crate) async fn import_prepared(
     path: std::path::PathBuf,
     prepared: crate::persistence::archive_import::Prepared,
 ) -> Result<FfiArchiveImport, VeloqError> {
+    import_prepared_counted(path, prepared)
+        .await
+        .map_err(|(why, _)| why)
+}
+
+/// [`import_prepared`] that says what the rides already written stored when it
+/// fails, for the job that reports them.
+pub(crate) async fn import_prepared_counted(
+    path: std::path::PathBuf,
+    prepared: crate::persistence::archive_import::Prepared,
+) -> Result<FfiArchiveImport, (VeloqError, crate::net::import::Progress)> {
+    let none = crate::net::import::Progress::default;
     let install = crate::persistence::engine_install();
     let form = prepared.form;
     let record = match prepared.record.as_ref() {
-        Some(opened) => Some(restore_record_payload(opened.payload.clone()).await?),
+        Some(opened) => Some(
+            restore_record_payload(opened.payload.clone())
+                .await
+                .map_err(|e| (e, none()))?,
+        ),
         None => None,
     };
     let rides = crate::runtime::ASYNC_RUNTIME
         .spawn_blocking(move || crate::net::import::archive::rides(install, &path, &prepared))
         .await
-        .map_err(|e| VeloqError::database(e.to_string()))??;
+        .map_err(|e| (VeloqError::database(e.to_string()), none()))?
+        .map_err(|(why, kept)| (VeloqError::database(why), kept))?;
     crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
     Ok(FfiArchiveImport {
         form,
@@ -1663,6 +1698,7 @@ pub(crate) async fn import_prepared(
         rides_skipped: rides.skipped,
         rides_refused: rides.refused,
         job_started: false,
+        refused_by: None,
     })
 }
 
@@ -1690,29 +1726,31 @@ async fn import_archive_with(
         .map_err(|e| VeloqError::database(e.to_string()))??;
     if prepared.form == ArchiveForm::Files {
         let install = crate::persistence::engine_install();
+        let started =
+            crate::net::import::start(install, location, crate::net::import::Origin::Opened);
         return Ok(FfiArchiveImport {
             form: ArchiveForm::Files,
             record: None,
             rides_stored: 0,
             rides_skipped: 0,
             rides_refused: 0,
-            job_started: crate::net::import::start(
-                install,
-                location,
-                crate::net::import::Origin::Opened,
-            ),
+            job_started: started.is_ok(),
+            refused_by: started.err(),
         });
     }
-    let _writer = claim_record_restore()?;
+    let _writer = claim_record_restore().await?;
     import_prepared(location, prepared).await
 }
 
 /// The claim a record restore holds while it writes, refused when another bulk
 /// writer runs. The import job holds its own and restores through
 /// [`import_prepared`] without taking a second.
-fn claim_record_restore() -> Result<crate::net::writer::Claim, VeloqError> {
-    crate::net::writer::claim(crate::net::writer::FfiWriterHolder::RecordRestore)
-        .map_err(|held| VeloqError::database(format!("not restored: {held} is running")))
+async fn claim_record_restore() -> Result<crate::net::garmin::pull::RestoreClaim, VeloqError> {
+    crate::net::garmin::pull::claim_for_restore(crate::persistence::engine_install())
+        .await
+        .map_err(|held| VeloqError::Busy {
+            msg: format!("not restored: {held} is running"),
+        })
 }
 
 /// The key an archive import opens a sealed record with, owned so it crosses
@@ -1765,10 +1803,6 @@ mod platform_key_export_tests;
 #[cfg(test)]
 #[path = "tests/engine_clear_detection.rs"]
 mod clear_detection_tests;
-
-#[cfg(test)]
-#[path = "tests/engine_time_streams_pooled.rs"]
-mod time_streams_pooled_tests;
 
 #[cfg(test)]
 #[path = "tests/pack_backup.rs"]
@@ -2039,6 +2073,7 @@ mod tests {
             "version": 1,
             "athlete_id": "athlete-1",
             "written_at": "2026-10-01T12:00:00.000Z",
+            "device_name": "  Kestrel Tablet  ",
             "entries": []
         }))
         .unwrap();
@@ -2073,11 +2108,19 @@ mod tests {
             own.is_ok(),
             "refused the signed-in athlete's own zip: {own:?}"
         );
-        assert_eq!(own.unwrap().written_at, None, "an undated zip named a time");
+        let own = own.unwrap();
+        assert_eq!(own.written_at, None, "an undated zip named a time");
+        assert_eq!(own.device_name, None, "a zip naming no phone named one");
+        let dated = dated.unwrap();
         assert_eq!(
-            dated.unwrap().written_at.as_deref(),
+            dated.written_at.as_deref(),
             Some("2026-10-01T12:00:00.000Z"),
             "the check lost the time the zip was written"
+        );
+        assert_eq!(
+            dated.device_name.as_deref(),
+            Some("Kestrel Tablet"),
+            "the check lost the phone that wrote the zip"
         );
         assert!(other.is_err(), "accepted another signed-in athlete's zip");
         assert!(
@@ -2103,6 +2146,9 @@ mod tests {
     /// both return when it was written, whether it names an account, and how
     /// many names, settings and other decisions it would place. A JSON record
     /// naming no account says so, and JSON that is not a record is refused.
+    /// A record naming an account the library does not hold says it is
+    /// unmatched and which kind it names, and one naming the library's own
+    /// account says it is matched.
     #[test]
     fn record_check_says_what_the_record_would_place() {
         let _guard = serial_global_state();
@@ -2157,7 +2203,12 @@ mod tests {
                 Some("2026-10-01T12:00:00.000Z"),
                 "the {label} check lost the time"
             );
-            assert!(checked.names_account, "the {label} check lost the account");
+            assert_eq!(
+                checked.account,
+                RecordAccount::Matched,
+                "the {label} check lost the account"
+            );
+            assert_eq!(checked.account_kinds, vec![FfiSourceKind::Intervals]);
             assert_eq!(
                 checked.names, 3,
                 "{label}: a route, a section and a hand-cut name"
@@ -2169,8 +2220,9 @@ mod tests {
             );
         }
         let unnamed = unnamed.unwrap();
-        assert!(
-            !unnamed.names_account,
+        assert_eq!(
+            unnamed.account,
+            RecordAccount::Unnamed,
             "an anonymous record named an account"
         );
         assert_eq!(unnamed.written_at, None);
@@ -2179,6 +2231,59 @@ mod tests {
             (0, 0, 0)
         );
         assert!(not_a_record.is_err(), "accepted JSON that is not a record");
+
+        // A Garmin-only library: nobody is signed in to intervals.icu, and the
+        // library holds one Garmin account. An intervals.icu record names an
+        // account this library does not hold, so it is not this athlete's
+        // account and the check must not say it is. A Garmin record naming the
+        // library's own account is.
+        crate::net::sync::give_credentials("none", String::new(), String::new()).unwrap();
+        with_persistent_engine(|e| {
+            crate::persistence::library_sources::add(
+                &e.db,
+                FfiSourceKind::Garmin,
+                None,
+                Some("garmin-1"),
+                1,
+            )
+            .unwrap()
+        })
+        .unwrap();
+        let garmin_record = serde_json::json!({
+            "version": 1,
+            "athlete_id": null,
+            "written_at": "2026-10-01T12:00:00.000Z",
+            "entries": [
+                {"table": "library_sources", "values": {"kind": "garmin", "account_ref": "garmin-1"}},
+                {"table": "settings", "values": {"key": "units", "value": "miles"}}
+            ]
+        });
+        let intervals_on_garmin = check(FfiRecordSource::Json {
+            json: record.to_string(),
+        });
+        let garmin_on_garmin = check(FfiRecordSource::Json {
+            json: garmin_record.to_string(),
+        });
+        crate::net::sync::clear_test_credentials();
+
+        let intervals_on_garmin =
+            intervals_on_garmin.expect("refused an intervals.icu record of a Garmin-only library");
+        assert_eq!(
+            intervals_on_garmin.account,
+            RecordAccount::Unmatched,
+            "an intervals.icu record was said to be written for a Garmin-only library's account"
+        );
+        assert_eq!(
+            intervals_on_garmin.account_kinds,
+            vec![FfiSourceKind::Intervals]
+        );
+        let garmin_on_garmin = garmin_on_garmin.expect("refused the library's own Garmin record");
+        assert_eq!(
+            garmin_on_garmin.account,
+            RecordAccount::Matched,
+            "a Garmin record of the library's own account was not said to be written for it"
+        );
+
         let stored = with_persistent_engine(|e| e.get_setting("units").unwrap()).unwrap();
         assert_eq!(stored, None, "the check wrote the record");
     }
@@ -2208,6 +2313,12 @@ mod tests {
             .unwrap();
         let failed = crate::runtime::block_on(VeloqEngine.restore_record_json(json.to_string()));
         assert!(failed.is_err());
+        let sources: i64 = with_persistent_engine(|e| {
+            e.db.query_row("SELECT COUNT(*) FROM library_sources", [], |r| r.get(0))
+                .unwrap()
+        })
+        .unwrap();
+        assert_eq!(sources, 0, "a failed import left its account connected");
         with_persistent_engine(|e| {
             e.db.execute_batch("DROP TRIGGER temp.refuse_progress")
                 .unwrap()
@@ -2259,8 +2370,12 @@ mod tests {
         seed_activity("a2");
 
         // A synced activity is re-derivable, so the derived clear takes it and
-        // keeps only what a section still references.
+        // keeps only what a section still references. It takes them only
+        // while a credential is held to fetch them again.
+        crate::net::sync::set_credentials_from_native("api_key", "test-secret", "athlete-1")
+            .unwrap();
         let derived = crate::runtime::block_on(engine.run_clear_derived()).unwrap();
+        crate::net::sync::clear_test_credentials();
         assert_eq!(derived.activities_removed, 2);
         assert_eq!(derived.activities_kept, 0);
         assert_eq!(derived.sections_removed, 0);

@@ -16,7 +16,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -24,6 +23,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { gitFreeEnv, runGit } from '../__shared__/gitFixture';
+import { fileText } from '../__shared__/scriptFixture';
 
 const HOOK = join(__dirname, '../../../.husky/pre-commit');
 
@@ -92,7 +92,7 @@ function commit(
 
 function hookRan(ran: string): string[] {
   if (!existsSync(ran)) return [];
-  return readFileSync(ran, 'utf8').trim().split('\n');
+  return fileText(ran).trim().split('\n');
 }
 
 describe('concluding a conflicted merge with git commit', () => {

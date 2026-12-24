@@ -1,0 +1,30 @@
+{
+  "note": "The link's credentials and setup messages as the first release that carries the link made them, frozen. Never regenerate this file: a later change to a derivation must keep answering a client built from it.",
+  "inputs": {
+    "browserFingerprint": "sha-256 AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA",
+    "phoneFingerprint": "sha-256 BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB",
+    "secretHex": "0707070707070707070707070707070707070707070707070707070707070707",
+    "day": 19675,
+    "setupOffer": "{\"type\":\"offer\",\"sdp\":\"v=0\\r\\na=fingerprint:sha-256 AA:AA\\r\\n\"}"
+  },
+  "outputs": {
+    "direct": {
+      "ufrag": "732ef2ff9b471961",
+      "pwd": "e6a33c52552ce4364bc807e2c3cdeaaeb2f40db2f6b239bc4b04d6e9a518a41c"
+    },
+    "pairing": {
+      "ufrag": "f2bf283dca9e5624",
+      "pwd": "9f39e51c9cf2f189f258dc7c0023a1bd0381eee17143769b09202e30e62810a6"
+    },
+    "names": {
+      "link": "85b96c74-cd6c-47e7-b8c5-9d7b1d146177.local",
+      "pairing": "96ccc232-1754-47b9-b334-b1570b3c13fe.local"
+    },
+    "setup": {
+      "at": 1700000000,
+      "browserKeyHex": "cdd8f3d99f87632a83cd07d48a6f3027ce86a2476951fa2eeb3e3a187e5df47f",
+      "sealedOffer": "{\"sealed\":\"AQEBAQEBAQEBAQEBH5IyqnKuU_cbqWpiBdwtcsUf4Qhum0_3PZX-yx4Os2K-7gN9XIwtpTripGEQdcMKq1DSUxlaBjwBdcfohNqBey4BbItVoVsawQVaVom5UH6wk9fEXBLDj1BmR6nDv3xuhSjpjQ36is0fcgG3d-K4BQAljawS3w\",\"type\":\"offer\"}"
+    },
+    "room": "M8sMNhmaEYcQGQ89QbptspCePtFBRDXc6AmtLsB0b44"
+  }
+}

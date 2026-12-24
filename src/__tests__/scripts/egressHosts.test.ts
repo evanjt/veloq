@@ -2,8 +2,11 @@
 // are compared with a list per stage.
 // Expected behaviour: an unlisted name fails and is named, a listed name passes, and a lookup in a
 // stage that lists nothing fails.
-import { execFileSync } from 'child_process';
+import { execFileSync, spawnSync } from 'child_process';
+import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
+import { gitFreeEnv } from '../__shared__/gitFixture';
 
 const MODULE = path.resolve(__dirname, '../../../scripts/lib/egress.mjs');
 
@@ -11,7 +14,10 @@ function run<T>(call: string, ...args: unknown[]): T {
   const program = `import * as m from ${JSON.stringify(MODULE)};
 console.log(JSON.stringify(m.${call}(...${JSON.stringify(args)})));`;
   return JSON.parse(
-    execFileSync('node', ['--input-type=module', '-e', program], { encoding: 'utf8' })
+    execFileSync('node', ['--input-type=module', '-e', program], {
+      encoding: 'utf8',
+      env: gitFreeEnv(),
+    })
   );
 }
 
@@ -59,5 +65,63 @@ describe('compareEgress', () => {
   it('does not match a suffix wildcard against its bare parent or a lookalike', () => {
     const found = compareEgress({ first: ['google.com', 'evilgoogle.com'] }, allowed);
     expect(found.map((f) => f.name)).toEqual(['google.com', 'evilgoogle.com']);
+  });
+});
+
+describe('nightly-egress lane', () => {
+  const SCRIPT = path.resolve(__dirname, '../../../scripts/nightly-egress.sh');
+
+  // A host whose shared emulator already runs another image: the stub boot refuses unless asked
+  // for a dedicated emulator, and the stub npm ends the run right after the boot.
+  function lane(alreadyRunning: boolean) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'egress-lane-'));
+    const bin = path.join(dir, 'bin');
+    fs.mkdirSync(path.join(dir, 'scripts'), { recursive: true });
+    fs.mkdirSync(bin);
+    fs.copyFileSync(SCRIPT, path.join(dir, 'scripts/nightly-egress.sh'));
+    const stub = (file: string, body: string) =>
+      fs.writeFileSync(file, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    stub(
+      path.join(dir, 'scripts/boot-emulator.sh'),
+      [
+        '[ "${VELOQ_EMULATOR_DEDICATED:-}" = 1 ] || { echo "this host runs one emulator at a time" >&2; exit 3; }',
+        'echo packets > "$3"',
+        'echo emulator-5562',
+      ].join('\n')
+    );
+    stub(path.join(dir, 'scripts/with-device-lock.sh'), 'VELOQ_DEVICE_LOCK_HELD=1 exec "$@"');
+    stub(path.join(bin, 'tcpdump'), 'exit 0');
+    stub(path.join(bin, 'npm'), 'exit 7');
+    stub(
+      path.join(bin, 'adb'),
+      [
+        `if [ "$1" = devices ]; then echo "List of devices attached"; ${
+          alreadyRunning ? 'printf "emulator-5562\\tdevice\\n"' : 'true'
+        }; exit 0; fi`,
+        `echo "$*" >> "${dir}/adb.log"`,
+      ].join('\n')
+    );
+    const run = spawnSync('sh', [path.join(dir, 'scripts/nightly-egress.sh')], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...gitFreeEnv(), PATH: `${bin}:${process.env.PATH}` },
+    });
+    const log = fs.existsSync(path.join(dir, 'adb.log'))
+      ? fs.readFileSync(path.join(dir, 'adb.log'), 'utf8')
+      : '';
+    fs.rmSync(dir, { recursive: true, force: true });
+    return { status: run.status, log };
+  }
+
+  it('boots its own emulator when the shared one runs another image, and stops it on exit', () => {
+    const run = lane(false);
+    expect(run.status).toBe(7);
+    expect(run.log).toContain('-s emulator-5562 emu kill');
+  });
+
+  it('leaves an emulator it found already running to its owner', () => {
+    const run = lane(true);
+    expect(run.status).toBe(7);
+    expect(run.log).not.toContain('emu kill');
   });
 });

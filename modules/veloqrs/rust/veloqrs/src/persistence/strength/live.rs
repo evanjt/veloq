@@ -11,14 +11,16 @@ use std::collections::HashMap;
 use crate::persistence::exercise_usage::{LastTime, last_time};
 use crate::persistence::settings::{setting_from, settings_keys};
 use crate::persistence::strength_sessions::{
-    HEART_RATE_RANGE, SessionExercise, SessionKind, StrengthSession, read_session,
+    HEART_RATE_RANGE, LIVE_HEART_RATE_WINDOW_SECS, SessionExercise, SessionKind, StrengthSession,
+    read_session,
 };
 use crate::strength::live_edit::Removal;
 pub use crate::strength::live_edit::{LiveEdit, LiveError, LiveOutcome, StartFrom};
 pub(crate) use crate::strength::live_edit::{prefilled_sets, prepared_from, settle_groups};
 use crate::strength::plan_line::{PlanLineReading, read_line};
 
-/// The last removal and the last watch press, in memory only, so a restart drops them.
+/// The last removal, the last watch press and what was heard from the watch,
+/// in memory only, so a restart drops them.
 #[derive(Debug, Default)]
 pub(crate) struct LiveUndo {
     /// The edits made to the live session by this engine, watch presses included.
@@ -27,6 +29,16 @@ pub(crate) struct LiveUndo {
     last: Option<(u64, Removal)>,
     /// The session before the last watch press that changed it, undoable at that edit count.
     pub(crate) watch: Option<(u64, StrengthSession)>,
+    /// The live session and the time of the last strap reading kept on it, so
+    /// the watch's readings give way to the strap while it is sending.
+    strap: Option<(String, i64)>,
+    /// When the watch was last heard and what its latest hello said.
+    pub(crate) heard: crate::strength::watch_link::WatchHeard,
+    /// When the watch last joined the live lift, so a press made before that and applied after
+    /// it owes the watch a place.
+    pub(crate) joined_at: Option<i64>,
+    /// The followed lift the phone finished or discarded, whose watch is owed an `over`.
+    pub(crate) over: Option<String>,
 }
 
 impl From<rusqlite::Error> for LiveError {
@@ -166,6 +178,8 @@ impl PersistentEngine {
                         current_set: None,
                         rest_started_at: None,
                         rest_target_secs: None,
+                        paired_event_id: None,
+                        line_id: None,
                         heart_rate: Vec::new(),
                         notes: Vec::new(),
                     },
@@ -178,7 +192,11 @@ impl PersistentEngine {
                     }
                     _ => return Ok(Err(LiveError::NoSuchSource(source.clone()))),
                 },
-                StartFrom::Plan(lines) => self.session_for_plan(lines, id, now)?,
+                StartFrom::Plan {
+                    lines,
+                    paired_event_id,
+                    line_id,
+                } => self.session_for_plan(lines, *paired_event_id, line_id.clone(), id, now)?,
                 StartFrom::Activity(activity) => {
                     match self.session_for_activity(activity, id, now)? {
                         Some(session) => session,
@@ -186,7 +204,7 @@ impl PersistentEngine {
                     }
                 }
             };
-            if matches!(from, StartFrom::Plan(_) | StartFrom::Activity(_)) {
+            if matches!(from, StartFrom::Plan { .. } | StartFrom::Activity(_)) {
                 take_default_rest(&self.db, &mut session.exercises)?;
             }
             session.begin(now);
@@ -201,6 +219,8 @@ impl PersistentEngine {
     fn session_for_plan(
         &self,
         lines: &[String],
+        paired_event_id: Option<i64>,
+        line_id: Option<String>,
         id: String,
         now: i64,
     ) -> SqlResult<StrengthSession> {
@@ -250,6 +270,8 @@ impl PersistentEngine {
             current_set: None,
             rest_started_at: None,
             rest_target_secs: None,
+            paired_event_id,
+            line_id,
             heart_rate: Vec::new(),
             notes,
         };
@@ -306,6 +328,8 @@ impl PersistentEngine {
             current_set: None,
             rest_started_at: None,
             rest_target_secs: None,
+            paired_event_id: None,
+            line_id: None,
             heart_rate: Vec::new(),
             notes: Vec::new(),
         };
@@ -389,16 +413,47 @@ impl PersistentEngine {
     /// filled in for a pause. Returns whether the reading was kept.
     pub fn record_live_heart_rate(&self, bpm: u32, now: i64) -> SqlResult<bool> {
         in_connection_write_txn(&self.db, |_| match self.live_strength_session()? {
-            Some(session) => keep_heart_rate(&self.db, &session, bpm, now),
+            Some(session) => {
+                let kept = keep_heart_rate(&self.db, &session, bpm, now)?;
+                if kept {
+                    self.live_undo().strap = Some((session.id.clone(), now));
+                }
+                Ok(kept)
+            }
             None => Ok(false),
         })
+    }
+
+    /// Keep a watch's reading taken at `at`, unless a strap has sent on this
+    /// session within [`LIVE_HEART_RATE_WINDOW_SECS`] of it: a strap and the
+    /// watch are not both counted, so the strap's series is not mixed with
+    /// the wrist's. The caller passes the [`LiveUndo`] guard it holds, because
+    /// the lock is not re-entrant and a press holds it across this call.
+    pub(crate) fn keep_watch_heart_rate(
+        &self,
+        undo: &LiveUndo,
+        session: &StrengthSession,
+        bpm: u32,
+        at: i64,
+    ) -> SqlResult<bool> {
+        let strap_sending = undo.strap.as_ref().is_some_and(|(id, last)| {
+            *id == session.id && (at - last).abs() <= LIVE_HEART_RATE_WINDOW_SECS
+        });
+        if strap_sending {
+            return Ok(false);
+        }
+        keep_heart_rate(&self.db, session, bpm, at)
     }
 
     /// Drop the live session and everything in it. The library is unchanged:
     /// a live session wrote nothing there.
     pub fn discard_live_strength_session(&self) -> SqlResult<()> {
+        let mut followed = None;
         in_connection_write_txn(&self.db, |_| {
             if let Some(session) = self.live_strength_session()? {
+                followed =
+                    crate::persistence::strength::watch_link::is_followed(&self.db, &session.id)?
+                        .then(|| session.id.clone());
                 for table in &crate::persistence::strength_sessions::SESSION_TABLES[1..] {
                     self.db.execute(
                         &format!("DELETE FROM {table} WHERE session_id = ?1"),
@@ -411,7 +466,11 @@ impl PersistentEngine {
             crate::persistence::strength::watch_link::forget_other_links(&self.db, None)?;
             self.forget_live_removal();
             Ok(())
-        })
+        })?;
+        if followed.is_some() {
+            self.live_undo().over = followed;
+        }
+        Ok(())
     }
 }
 
@@ -464,6 +523,8 @@ mod tests {
             current_set: None,
             rest_started_at: None,
             rest_target_secs: None,
+            paired_event_id: None,
+            line_id: None,
             heart_rate: Vec::new(),
             notes: Vec::new(),
         };
@@ -897,6 +958,7 @@ mod tests {
             duration_secs: None,
             start_time: None,
             corrected_from: None,
+            side: None,
         }
     }
 
@@ -1449,7 +1511,43 @@ mod tests {
     }
 
     fn plan(lines: &[&str]) -> StartFrom {
-        StartFrom::Plan(lines.iter().map(|line| line.to_string()).collect())
+        StartFrom::Plan {
+            lines: lines.iter().map(|line| line.to_string()).collect(),
+            paired_event_id: None,
+            line_id: None,
+        }
+    }
+
+    #[test]
+    fn the_week_plan_line_a_session_started_from_survives_reopening_the_database() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("routes.db");
+        {
+            let engine = PersistentEngine::new(path.to_str().unwrap()).unwrap();
+            engine
+                .start_live_strength_session(
+                    &StartFrom::Plan {
+                        lines: vec!["Goblet squat 16kg 3x10".to_string()],
+                        paired_event_id: None,
+                        line_id: Some("plan-1".to_string()),
+                    },
+                    NOW,
+                )
+                .unwrap();
+        }
+
+        let reopened = PersistentEngine::new(path.to_str().unwrap()).unwrap();
+        let live = reopened.live_strength_session().unwrap().unwrap();
+        assert_eq!(live.line_id.as_deref(), Some("plan-1"));
+    }
+
+    #[test]
+    fn a_plan_started_without_a_line_keeps_none() {
+        let (_dir, engine) = engine();
+        let session = engine
+            .start_live_strength_session(&plan(&["Goblet squat 16kg 3x10"]), NOW)
+            .unwrap();
+        assert_eq!(session.line_id, None);
     }
 
     #[test]

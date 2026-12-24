@@ -45,6 +45,17 @@ function pickConnectSource(input: {
   );
 }
 
+function pickKeptSource(input: {
+  runs: string[];
+  sources: Record<string, string | null>;
+  fallback: string;
+}): { ref: string; kind: string } {
+  return inNode(
+    'm.pickKeptSource({ runs: input.runs, readSource: async (id) => input.sources[id] ?? null, fallback: input.fallback })',
+    input
+  );
+}
+
 function compareLivePage(
   manifest: Record<string, string>,
   live: Record<string, string>
@@ -55,7 +66,7 @@ function compareLivePage(
         manifest: input.manifest,
         fetchBytes: async (p) => (p in input.live ? Buffer.from(input.live[p]) : null),
         sha256: (b) => createHash('sha256').update(b).digest('hex'),
-        referencedPaths: (_p, b) => m.localReferences(b.toString('utf8')),
+        referencedPaths: (p, b) => m.localReferences(b.toString('utf8'), p),
       })`,
       { manifest, live }
     )
@@ -135,6 +146,50 @@ describe('compareLivePage', () => {
     const problems = await compareLivePage(hashed, { ...files, 'index.html': withExtra });
     expect(problems).toEqual(['index.html names extra.js, which is not in the manifest']);
   });
+
+  it('ignores a link that leaves the connect folder, such as the shared icon', async () => {
+    const iconPage =
+      '<html><link rel="icon" href="../icon.png" /><script src="app.js"></script></html>';
+    const hashed = { ...manifest, 'index.html': sha256(Buffer.from(iconPage)) };
+    expect(await compareLivePage(hashed, { ...files, 'index.html': iconPage })).toEqual([]);
+  });
+
+  it('resolves a reference against the page folder, so a versioned copy is checked', async () => {
+    const deep = '<html><link href="../../icon.png" /><script src="../app.js"></script></html>';
+    const deepManifest = { ...manifest, 'v2/index.html': sha256(Buffer.from(deep)) };
+    const live = { ...files, 'v2/index.html': deep };
+    expect(await compareLivePage(deepManifest, live)).toEqual([]);
+    const bad = deep.replace('../app.js', '../gone.js');
+    const badManifest = { ...manifest, 'v2/index.html': sha256(Buffer.from(bad)) };
+    expect(await compareLivePage(badManifest, { ...files, 'v2/index.html': bad })).toEqual([
+      'v2/index.html names gone.js, which is not in the manifest',
+    ]);
+  });
+});
+
+describe('pickKeptSource', () => {
+  it('takes the newest recent deploy that kept a source', () => {
+    expect(
+      pickKeptSource({
+        runs: ['3', '2', '1'],
+        sources: { '3': null, '2': 'abc', '1': 'old' },
+        fallback: 'main',
+      })
+    ).toEqual({ ref: 'abc', kind: 'previous' });
+  });
+
+  it('builds from the fallback when no recent deploy has a manifest', () => {
+    expect(
+      pickKeptSource({ runs: ['3', '2'], sources: { '3': null, '2': '  ' }, fallback: 'main' })
+    ).toEqual({ ref: 'main', kind: 'fallback' });
+  });
+
+  it('builds from the fallback when there is no recent deploy', () => {
+    expect(pickKeptSource({ runs: [], sources: {}, fallback: 'main' })).toEqual({
+      ref: 'main',
+      kind: 'fallback',
+    });
+  });
 });
 
 describe('deploy-website workflow', () => {
@@ -159,5 +214,35 @@ describe('deploy-website workflow', () => {
       step.uses?.startsWith('actions/upload-pages-artifact')
     );
     expect(String(upload?.with?.['include-hidden-files'])).toBe('true');
+  });
+
+  it('hands the docs over with hidden files, so /.well-known/security.txt survives', () => {
+    const upload = (workflow.jobs.docs.steps ?? []).find(
+      (step) => step.uses?.startsWith('actions/upload-artifact') && step.with?.name === 'docs-site'
+    );
+    expect(String(upload?.with?.['include-hidden-files'])).toBe('true');
+  });
+
+  it('keeps a page without needing the last deploy to hold a manifest', () => {
+    const steps = workflow.jobs['connect-source'].steps ?? [];
+    const kept = steps.find((step) => step.id === 'previous');
+    expect(kept?.run).toContain('keep-connect-source.mjs');
+    expect(kept?.run).not.toContain('--limit 1');
+  });
+});
+
+describe.each(['check-live-connect', 'live-fence'])('%s workflow', (name) => {
+  const steps = Object.values(loadWorkflow(name).jobs).flatMap((job) => job.steps ?? []);
+
+  it('reads the live site on every scheduled run, whatever an earlier run recorded', () => {
+    for (const step of steps) {
+      expect(step.if ?? '').not.toMatch(/cache-matched-key|\.outcome/);
+      expect(step.uses ?? '').not.toMatch(/^actions\/cache/);
+    }
+  });
+
+  it('checks the scripts out unconditionally', () => {
+    const checkout = steps.find((step) => step.uses?.startsWith('actions/checkout'));
+    expect(checkout?.if).toBeUndefined();
   });
 });

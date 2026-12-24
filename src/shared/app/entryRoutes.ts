@@ -24,6 +24,17 @@ export function isForSignedInAthlete(
 }
 
 /**
+ * Whether an entry stamped with a library id belongs to the library open now.
+ * An id that could not be read opens nothing, on either side.
+ */
+export function isForOpenLibrary(
+  named: string | undefined,
+  open: string | null | undefined
+): boolean {
+  return !!open && named === open;
+}
+
+/**
  * The query parameter naming the athlete on the activity link the native
  * Android poster opens (`ActivityNotificationPoster.kt`).
  */
@@ -55,11 +66,16 @@ const ENTRY_ROUTES: readonly RegExp[] = [
   /^(fitness|insights|map)$/,
   /^(activity|route|recordings)\/[^/]+$/,
   /^section\/((history|laps)\/)?[^/]+$/,
+  /^background-jobs\/[^/]+(\/runs\/[^/]+)?$/,
   RECORDING_ENTRY_SCREEN,
   /^(record|recordings|routes)$/,
   /^oauth\/callback$/,
   /^(settings|account|about|display-settings|cache-settings|summary-card-settings)$/,
   /^(notification-settings|backup-settings|linked-devices|recording-data-fields)$/,
+  // The Garmin key refusal notice, which opens the connector to replace the key.
+  /^garmin-connector$/,
+  // The page Health Connect's permission intents open, which MainActivity links to (no athlete).
+  /^health-data$/,
 ];
 
 /** The developer screens, which a link opens only for a developer. */

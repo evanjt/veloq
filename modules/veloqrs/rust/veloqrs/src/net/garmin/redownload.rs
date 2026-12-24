@@ -5,7 +5,8 @@
 //! downloaded and stored through [`keep_original`] under the row's own key. A
 //! ride from a source that does not serve originals, or a download Garmin
 //! refuses or answers with something that is not a FIT file, leaves the ride as
-//! it was and says so.
+//! it was and says so. A download that could not be made at all is told apart
+//! from those, since only a refusal says Garmin holds nothing to fetch.
 
 use crate::persistence::SourceKind;
 use crate::persistence::originals::{keep_original, original_of};
@@ -31,8 +32,12 @@ pub enum Redownloaded {
     Downloaded,
     /// The ride's source does not serve originals: the next step owns it.
     NotServed,
-    /// The source did not give a usable file; the ride is unchanged.
+    /// Garmin answered that it holds no file, or sent something that is not
+    /// one: the ride is unchanged and asking again will not help.
     Refused(String),
+    /// The download could not be made (no key, no network, a rate limit or a
+    /// server error): the ride is unchanged and Garmin may still hold the file.
+    Unavailable(String),
 }
 
 /// Replace the damaged original of `key` with a fresh download from `source`.
@@ -62,7 +67,7 @@ pub fn redownload_original(
     let fit = match source.original(garmin_id) {
         Ok(Some(fit)) => fit,
         Ok(None) => return Ok(Redownloaded::Refused("Garmin holds no FIT original".into())),
-        Err(reason) => return Ok(Redownloaded::Refused(reason)),
+        Err(reason) => return Ok(Redownloaded::Unavailable(reason)),
     };
     if crate::fit::file_type(&fit).is_none() {
         return Ok(Redownloaded::Refused(

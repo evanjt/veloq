@@ -1,0 +1,4 @@
+{
+  "src/features/recording/hooks/useGpsSessionEffect.ts": "the recorder the athlete opened: a ride that lost its fix asks whether to stop it",
+  "src/features/settings/components/BackupHistoryScreen.tsx": "the backup history screen the athlete opened: its load failure is shown on that screen"
+}

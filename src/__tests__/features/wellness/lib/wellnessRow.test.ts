@@ -9,6 +9,9 @@
 
 import { calendarDays, carriedLoads } from '@/features/wellness/lib/calendarDays';
 import {
+  methodRuns,
+  runMarks,
+  smoothWithinMethod,
   wellnessRowDomain,
   wellnessRowReading,
   wellnessRowStats,
@@ -133,5 +136,57 @@ describe('carriedLoads', () => {
       { ctl: 40, atl: 30 },
     ]);
     expect(carriedLoads([dayRow('2026-12-01')])).toEqual([{ ctl: 0, atl: 0 }]);
+  });
+});
+
+describe('HRV rows that change method', () => {
+  const methods = ['rmssd', 'rmssd', 'rmssd', 'rmssd', 'sdnn', 'sdnn', 'sdnn', 'sdnn'];
+  const readings = [60, 62, 58, 64, 30, 34, 28, 32];
+  const mixed = readings.map((reading, x) => ({
+    x,
+    date: `2026-03-${String(x + 1).padStart(2, '0')}`,
+    value: reading,
+    rawValue: reading,
+    method: methods[x],
+  }));
+
+  it('smooths each method on its own, so no window reads both', () => {
+    const smoothed = smoothWithinMethod(mixed, 7);
+    expect(smoothed.slice(0, 4).every((d) => d.value > 55)).toBe(true);
+    expect(smoothed.slice(4).every((d) => d.value < 40)).toBe(true);
+  });
+
+  it('breaks the line into one run per method', () => {
+    const runs = methodRuns(mixed);
+    expect(runs.map((run) => run.length)).toEqual([4, 4]);
+  });
+
+  it('states the range and average of the one method asked for', () => {
+    const stats = wellnessRowStats(mixed, 'sdnn');
+    expect(stats).toEqual({ low: 28, high: 34, average: 31 });
+  });
+
+  it('draws a lone reading of another method as a dot between two lines', () => {
+    const alternating = ['rmssd', 'sdnn', 'rmssd'].map((method, x) => ({
+      x,
+      date: `2026-03-${String(x + 1).padStart(2, '0')}`,
+      value: 50 + x,
+      rawValue: 50 + x,
+      method,
+    }));
+    expect(runMarks(alternating).map((mark) => mark.kind)).toEqual(['dot', 'dot', 'dot']);
+  });
+
+  it('keeps a run of two or more as a line and a lone day as a dot', () => {
+    const marks = runMarks([
+      ...mixed.slice(0, 4),
+      { ...mixed[4], method: 'sdnn' },
+      { ...mixed[5], method: 'rmssd' },
+    ]);
+    expect(marks.map((mark) => mark.kind)).toEqual(['line', 'dot', 'dot']);
+  });
+
+  it('draws nothing for no points', () => {
+    expect(runMarks([])).toEqual([]);
   });
 });

@@ -15,6 +15,7 @@ export type RestoreRefusal =
   | 'missing'
   | 'unavailable'
   | 'recoveryKeyNeeded'
+  | 'writerBusy'
   | 'failed';
 
 export type RestoreRefusalKey =
@@ -23,6 +24,7 @@ export type RestoreRefusalKey =
   | 'backup.backupMissing'
   | 'backup.readerUnavailable'
   | 'backup.recoveryKeyNeeded'
+  | 'backup.restoreBusy'
   | 'backup.importError';
 
 /** The locale key that words each refusal. */
@@ -32,6 +34,7 @@ export const RESTORE_REFUSAL_KEYS: Record<RestoreRefusal, RestoreRefusalKey> = {
   missing: 'backup.backupMissing',
   unavailable: 'backup.readerUnavailable',
   recoveryKeyNeeded: 'backup.recoveryKeyNeeded',
+  writerBusy: 'backup.restoreBusy',
   failed: 'backup.importError',
 };
 
@@ -41,6 +44,7 @@ const DEVELOPER_MESSAGES: Record<RestoreRefusal, string> = {
   missing: 'Backup file is empty or missing',
   unavailable: 'Backup reader is unavailable',
   recoveryKeyNeeded: 'Backup is sealed and no recovery key was given',
+  writerBusy: 'Another bulk writer holds the library',
   failed: 'Backup import failed',
 };
 
@@ -92,5 +96,6 @@ export function restoreRefusal(error: unknown): RestoreRefusal {
   const named = namedRefusal(error);
   if (named) return named;
   if (engineErrorTag(error) === 'NotInitialized') return 'signInRequired';
+  if (engineErrorTag(error) === 'Busy') return 'writerBusy';
   return 'failed';
 }

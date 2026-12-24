@@ -5,6 +5,7 @@ import {
   readCredentialsWithMigration,
 } from '@/shared/app/credentialKeychain';
 import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { savePendingApiKey } from '@/features/auth/lib/pendingSignIn';
 import fs from 'fs';
@@ -317,6 +318,62 @@ describe('credentialKeychain', () => {
    */
   describe('app-only secrets', () => {
     const KEY = 'backup_key';
+
+    describe('on Android, where there are no access groups', () => {
+      const original = Platform.OS;
+      beforeEach(() => {
+        Platform.OS = 'android';
+      });
+      afterEach(() => {
+        Platform.OS = original;
+      });
+
+      // One slot per key: the options are ignored, and a delete removes whatever is there.
+      function androidIo() {
+        const items = new Map<string, string>();
+        const io = {
+          read: jest.fn(async (key: string) => items.get(key) ?? null),
+          write: jest.fn(async (key: string, value: string) => {
+            items.set(key, value);
+          }),
+          remove: jest.fn(async (key: string) => {
+            items.delete(key);
+          }),
+        };
+        return { io, items };
+      }
+
+      it('keeps a written value readable', async () => {
+        const { io } = androidIo();
+        const vault = appKeychainVault(io, KEY);
+
+        await vault.write('entry-1');
+
+        expect(await vault.read()).toBe('entry-1');
+      });
+
+      it('keeps the value across a second write and a read, and touches no shared copy', async () => {
+        const { io } = androidIo();
+        const vault = appKeychainVault(io, KEY);
+
+        await vault.write('entry-1');
+        await vault.write('entry-2');
+
+        expect(await vault.read()).toBe('entry-2');
+        expect(io.write).toHaveBeenCalledTimes(2);
+        expect(io.remove).not.toHaveBeenCalled();
+      });
+
+      it('removes the one entry', async () => {
+        const { io } = androidIo();
+        const vault = appKeychainVault(io, KEY);
+        await vault.write('entry-1');
+
+        await vault.remove();
+
+        expect(await vault.read()).toBeNull();
+      });
+    });
 
     it('writes the value with no access group and after first unlock', async () => {
       const keychain = fakeKeychain({});

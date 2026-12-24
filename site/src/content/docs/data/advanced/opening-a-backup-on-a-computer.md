@@ -9,19 +9,31 @@ claims:
     proof: modules/veloqrs/rust/veloq-unseal/src/main.rs#USAGE
   - says: The recovery key is read from the VELOQ_RECOVERY_KEY variable, from a key file, or from a prompt, and never from the command line.
     proof: modules/veloqrs/rust/veloq-unseal/src/main.rs#read_key
-  - says: It writes one FIT file for each ride, a record.json, an activity.json where there are recorded strength sessions and a wellness.json where the backup holds wellness rows.
+  - says: It writes one FIT file for each activity, a record.json, an activity.json where there are recorded strength sessions and a wellness.json where the backup holds wellness rows.
     proof: modules/veloqrs/rust/veloq-unseal/src/carrier.rs#Report
   - says: The record has to sit beside the packs, because the recovery key's wrap is kept in it.
     proof: modules/veloqrs/rust/veloq-unseal/src/carrier.rs#NoRecord
-  - says: A ride a pack holds only as the engine's own rows has no FIT file and is named at the end.
+  - says: An activity a pack holds only as the engine's own rows has no FIT file and is named at the end.
     proof: modules/veloqrs/rust/veloq-unseal/src/main.rs#rides_without_fit
   - says: The command exits 0 when nothing went wrong, 1 on a problem and 2 when it was used wrongly or no key was given.
     proof: modules/veloqrs/rust/veloq-unseal/src/main.rs#ExitCode
+  - says: Each release lists the SHA-256 digest of every file it attaches in SHA256SUMS.
+    proof: .github/workflows/release.yml#SHA256SUMS
 ---
 
-You do not need Veloq, or a phone, to read a sealed backup. You need the files and the recovery key. `veloq-unseal` is a small command that opens them and writes your rides out as FIT files, which most training software reads.
+You do not need Veloq, or a phone, to read a sealed backup. You need the files and the recovery key. `veloq-unseal` is a small command that opens them and writes your activities out as FIT files, which most training software reads.
 
 It reads what a destination holds, so first get the files onto the computer: the **Veloq** folder of a WebDAV server, the folder Veloq wrote to, or an encrypted export you made under **{{label backup.sectionExport}}**. A Google Drive backup lives in a hidden folder only Veloq can open, so for that one, make an encrypted export instead. [How backups are sealed](../how-backups-are-sealed/) says what each file is.
+
+## Checking the download
+
+Each release lists the SHA-256 digest of every file it attaches in `SHA256SUMS`. In the folder you downloaded to, check the files you have with:
+
+```text
+sha256sum --ignore-missing -c SHA256SUMS
+```
+
+A line that ends `OK` matches the file the release was built with. `FAILED` means the file was changed or damaged after the release was published, so download it again before you open a backup with it.
 
 ## Running it
 
@@ -40,12 +52,12 @@ The key above is a placeholder and opens nothing.
 
 ## What comes out
 
-- One `<ride key>.fit` for each ride: the original FIT file where the backup holds one, and otherwise one rebuilt from the stored rows.
+- One `<activity key>.fit` for each activity: the original FIT file where the backup holds one, and otherwise one rebuilt from the stored rows.
 - `record.json`: your section names, edits and settings.
 - `activity.json`, when strength sessions you recorded are in the backup.
 - `wellness.json`, when wellness rows are in the backup.
 
-A ride the packs hold only as Veloq's own rows has no FIT file, and the command lists those at the end. Anything refused, missing, or contradicted by the list of months is printed as a problem, and the command exits with 1.
+An activity the packs hold only as Veloq's own rows has no FIT file, and the command lists those at the end. Anything refused, missing, or contradicted by the list of months is printed as a problem, and the command exits with 1.
 
 ## When it stops
 

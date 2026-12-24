@@ -326,7 +326,7 @@ interface Terrain3DInput {
   override: TerrainCamera | null;
 }
 
-export interface Terrain3DVerdict {
+interface Terrain3DVerdict {
   show3D: boolean;
   camera: TerrainCamera | null;
   /**

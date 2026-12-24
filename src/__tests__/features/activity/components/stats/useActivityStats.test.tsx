@@ -18,7 +18,6 @@ import { formatDuration, formatSpeed, formatRelativeDate } from '@/shared/format
 import { FitnessTrendSections } from '@/features/fitness/components/sections/FitnessTrendSections';
 import { useFitnessScreenData } from '@/features/fitness/hooks/useFitnessScreenData';
 import { FitnessChart } from '@/features/fitness/components/FitnessChart';
-import { TodayRows } from '@/features/routes/components/TodayRows';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('react-i18next', () =>
@@ -563,12 +562,6 @@ async function activityFormCard(day: WellnessData) {
   return result.current.stats.find((s) => s.title === 'metrics.trainingLoad');
 }
 
-async function todayBannerForm(text: string) {
-  const tree = await render(<TodayRows form={{ zone: 'fresh', text, asPercent: false }} />);
-  const escaped = text.replace(/[+]/g, '\\+');
-  return tree.queryByText(new RegExp(`activity\\.stats\\.formTSB ${escaped}( \u00B7 |$)`));
-}
-
 const mockGetEngine = jest.fn();
 
 const mockEngineUseActivityBoundsCache = {
@@ -815,6 +808,24 @@ describe('useActivityStats', () => {
         }
         const titled = async (title: string, fields: Parameters<typeof activityRecord>[0]) =>
           (await stats(fields)).find((s) => s.title === title);
+
+        it('never says Veloq worked the load out, whatever the library holds', async () => {
+          mockOrigin = { intervals: false, garmin: true };
+          try {
+            const { result } = await renderHook(() =>
+              useActivityStats({
+                activity: activityRecord({ ...activity, trainingLoad: 60 }),
+                origins: { serverFigures: false },
+                ...settings,
+              })
+            );
+            const stat = result.current.stats.find((s) => s.title === 'metrics.trainingLoad');
+            expect(stat?.explanation).toBe('activity.explanations.trainingLoad');
+            expect(stat?.provenance).toBeUndefined();
+          } finally {
+            mockOrigin = { intervals: true, garmin: false };
+          }
+        });
 
         it('omits intensity when a stored activity has load but no intensity', async () => {
           const stat = await titled('metrics.trainingLoad', { trainingLoad: 60 });
@@ -1157,6 +1168,33 @@ describe('useActivityStats', () => {
           });
         });
 
+        vaultIt('names no source in the note on a speed, pace or cadence card', () => {
+          const run = activityRecord({ ...rideActivityStatsStoredSummary, sportType: 'Run' });
+          const runList = statsActivityStatsStoredSummary(run, {
+            ...rideSummary,
+            shownAveragePaceMetricText: '5:34',
+            shownAveragePaceImperialText: '8:57',
+            maxPaceMetricText: '4:11',
+            maxPaceImperialText: '6:43',
+            averageCadence: 172,
+            cadenceUnit: FfiCadenceUnit.StepsPerMinute,
+          });
+          const rideList = statsActivityStatsStoredSummary(
+            rideActivityStatsStoredSummary,
+            rideSummary
+          );
+          const notes = [
+            cardActivityStatsStoredSummary(rideList, 'Speed'),
+            cardActivityStatsStoredSummary(rideList, 'Cadence'),
+            cardActivityStatsStoredSummary(runList, 'Pace'),
+            cardActivityStatsStoredSummary(runList, 'Cadence'),
+          ];
+          for (const card of notes) {
+            expect(card.explanation).toBeTruthy();
+            expect(card.explanation).not.toContain('intervals.icu');
+          }
+        });
+
         it('leaves out what the activity did not measure', () => {
           const list = statsActivityStatsStoredSummary(rideActivityStatsStoredSummary, {
             movingTime: 1800,
@@ -1467,9 +1505,9 @@ describe('useActivityStats', () => {
        * rounding each load before subtracting and rounding the difference disagree.
        * The engine states the day's form once, from the rounded loads.
        *
-       * Expected behaviour: the fitness tab, the activity Form card and the Today
-       * banner each print the figure and zone the engine stated, and the Fitness and
-       * Fatigue the engine printed beside it, so a card's Form adds up from them.
+       * Expected behaviour: the fitness tab and the activity Form card each print
+       * the figure and zone the engine stated, and the Fitness and Fatigue the
+       * engine printed beside it, so a card's Form adds up from them.
        */
 
       describe.each([
@@ -1511,9 +1549,6 @@ describe('useActivityStats', () => {
           expect(details['activity.stats.fatigueThatDay']).toBe(`${fatigue}`);
         });
 
-        it('the Today banner agrees', async () => {
-          expect(await todayBannerForm(shown)).not.toBeNull();
-        });
       });
 
       describe.each([
@@ -1525,14 +1560,16 @@ describe('useActivityStats', () => {
           await initialiseI18n('en-AU');
         });
 
-        it('the Today banner names that zone beside the form it prints', async () => {
-          const tree = await render(<TodayRows form={{ zone, text: shown, asPercent: false }} />);
-          const escaped = shown.replace(/[+]/g, '\\+');
-          expect(
-            tree.getByText(
-              new RegExp(`^activity\\.stats\\.formTSB ${escaped} \u00B7 ${zoneLabel}$`)
-            )
-          ).toBeTruthy();
+        it('the activity Form card names that zone beside the form it prints', async () => {
+          const card = await activityFormCard({
+            id: '2026-09-05',
+            ctl: 50,
+            atl: 40,
+            formZone: zone,
+            formText: shown,
+          } as WellnessData);
+          const details = Object.fromEntries(figureRows(card).map((d) => [d.label, d.value]));
+          expect(details['activity.stats.yourForm']).toBe(`${shown}, ${zoneLabel}`);
         });
       });
     });

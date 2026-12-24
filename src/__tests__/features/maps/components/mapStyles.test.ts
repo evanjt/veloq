@@ -30,7 +30,7 @@ jest.mock('veloqrs', () =>
       require('@/__tests__/__shared__/veloqrsStub').withOverrides({
         basemapStore: () => ({
           setSourceTemplate: jest.fn(),
-          tileListener: () => ({ ports: [41001, 41002], token: 'a1b2c3d4' }),
+          tileListener: () => ({ port: 41001, token: 'a1b2c3d4', fingerprint: 'ab'.repeat(32) }),
         }),
       }),
     () => require('@/__tests__/__shared__/veloqrsStub').withOverrides(),
@@ -49,7 +49,7 @@ jest.mock('veloqrs', () =>
         basemapStore: () => ({
           setSourceTemplate: mockSetSourceTemplate,
           setCompositeSource: mockSetCompositeSource,
-          tileListener: () => ({ ports: [41001], token: 'a1b2c3d4' }),
+          tileListener: () => ({ port: 41001, token: 'a1b2c3d4', fingerprint: 'ab'.repeat(32) }),
         }),
       }),
   ])
@@ -72,7 +72,7 @@ const request: SnapshotRequest = {
 };
 
 const STORE_DEM = {
-  android: 'http://127.0.0.1:41002/a1b2c3d4/terrain/{z}/{x}/{y}.png',
+  android: 'https://127.0.0.1:41001/a1b2c3d4/terrain/{z}/{x}/{y}.png',
   ios: '/veloq-tile/terrain/{z}/{x}/{y}.png',
 };
 
@@ -1187,6 +1187,16 @@ describe('mapStyles', () => {
         );
       });
     });
+  });
+
+  describe('the credit table', () => {
+    it.each(Object.entries(MAP_SOURCE_CREDITS))(
+      '%s names its licensor and its address over https only',
+      (_id, credit) => {
+        expect(credit.url).not.toMatch(/http:\/\//);
+        expect(credit.fullText).not.toMatch(/http:\/\//);
+      }
+    );
   });
 
   describe('satellite-ign-coverage', () => {

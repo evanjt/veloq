@@ -18,6 +18,7 @@ import {
   consoleBridgeScript,
   mapLibreHead,
   motionDurationExpression,
+  newPageNonce,
   setReduceMotionStatement,
   setStyleStatement,
   terrainReportScript,
@@ -214,10 +215,11 @@ export function buildMapSurfaceHtml(config: MapSurfaceHtmlConfig): string {
   const boundsJSON = camera.bounds ? JSON.stringify(camera.bounds) : 'null';
   const centerJSON = camera.center ? JSON.stringify(camera.center) : 'null';
 
-  return `${mapLibreHead({ title: 'Map' })}
+  const nonce = newPageNonce();
+  return `${mapLibreHead({ title: 'Map', nonce })}
 <body>
   <div id="map"></div>
-  <script>
+  <script nonce="${nonce}">
 ${consoleBridgeScript()}
 
     // Nothing below runs without the renderer, so the watchdog is armed

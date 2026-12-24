@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as Clipboard from 'expo-clipboard';
+import { getEnrolledLevelAsync } from 'expo-local-authentication';
 import { RecoveryKeyScreen } from '@/features/settings/components/RecoveryKeyScreen';
 import { backupKey } from '@/features/settings/lib/backup/backupKey';
 import { goBack } from '@/shared/app/navigation';
@@ -19,10 +20,13 @@ const mockVault = new Map<string, string>();
 const mockRecoveryKeys = ['ABCDEFGHJKLMNPQR', 'STUVWXYZ23456789'];
 const mockMade = { count: 0 };
 const mockVaultReads = { fails: false };
+const mockMarker: { keyId: string | null } = { keyId: null };
 const mockNow = { current: new Date('2026-12-21T09:00:00') };
 
 jest.mock('@/features/settings/lib/backup/backupKey', () => {
-  const { createBackupKeyOwner } = jest.requireActual('@/features/settings/lib/backup/backupKey');
+  const { createBackupKeyOwner, isBackupKeyLost } = jest.requireActual(
+    '@/features/settings/lib/backup/backupKey'
+  );
   const sealFor = (n: number) => ({
     dek: new Uint8Array(32).fill(n + 1).buffer as ArrayBuffer,
     keyId: new Uint8Array(8).fill(n + 2).buffer as ArrayBuffer,
@@ -34,6 +38,7 @@ jest.mock('@/features/settings/lib/backup/backupKey', () => {
   });
   return {
     pickConfirmGroups: () => [0, 1],
+    isBackupKeyLost,
     backupKey: createBackupKeyOwner({
       engine: {
         makeBackupKey: () => {
@@ -58,6 +63,15 @@ jest.mock('@/features/settings/lib/backup/backupKey', () => {
       platform: { ensurePlatformKey: async () => ({ status: 'recovery-required' as const }) },
       authenticate: async () => true,
       now: () => mockNow.current,
+      marker: {
+        read: () => mockMarker.keyId,
+        write: (keyId: string) => {
+          mockMarker.keyId = keyId;
+        },
+        clear: () => {
+          mockMarker.keyId = null;
+        },
+      },
     }),
   };
 });
@@ -93,7 +107,15 @@ jest.mock('@/shared/app/appLock', () => ({
   hideAppPicture: jest.fn(),
 }));
 
-jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true) }));
+jest.mock('expo-clipboard', () => ({
+  ...jest.requireActual('expo-clipboard'),
+  setStringAsync: jest.fn(async () => true),
+}));
+
+jest.mock('expo-local-authentication', () => ({
+  ...jest.requireActual('expo-local-authentication'),
+  getEnrolledLevelAsync: jest.fn(),
+}));
 
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysWithValues());
 
@@ -117,9 +139,13 @@ function leaveAndReturn(): void {
 describe('RecoveryKeyScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    jest
+      .mocked(getEnrolledLevelAsync)
+      .mockResolvedValue(jest.requireActual('expo-local-authentication').SecurityLevel.SECRET);
     mockVault.clear();
     mockMade.count = 0;
     mockVaultReads.fails = false;
+    mockMarker.keyId = null;
     mockNow.current = new Date('2026-12-21T09:00:00');
     useAppLock.setState(initialLockState({ on: false, askAfterMs: 0 }), true);
     jest.mocked(confirmAction).mockImplementation((args) => {
@@ -144,6 +170,48 @@ describe('RecoveryKeyScreen', () => {
 
     await waitFor(() => expect(shownGroups()).toBe(SHOWN_FIRST));
     expect(mockVault.get('entry')).toContain('ABCDEFGHJKLMNPQR');
+  });
+
+  /**
+   * Scenario: the athlete saved their key, then the phone's keystore lost it, so the keychain
+   * answers no entry while the marker still names the key it held.
+   *
+   * Expected behaviour: the screen says the old key is gone and shows no key until the athlete
+   * taps Make a new key, which shows a key that is not yet saved.
+   */
+  it('says the saved key is lost, and makes a new one only on the tap', async () => {
+    mockMarker.keyId = 'abababababababab';
+    render(<RecoveryKeyScreen />);
+
+    await waitFor(() => expect(screen.getByTestId('recovery-key-lost')).toBeTruthy());
+    expect(screen.getByText('backup.recoveryKeyLostMessage')).toBeTruthy();
+    expect(screen.queryByTestId('recovery-key-groups')).toBeNull();
+    expect(mockMade.count).toBe(0);
+
+    fireEvent.press(screen.getByTestId('recovery-key-make-new'));
+
+    await waitFor(() => expect(shownGroups()).toBe(SHOWN_FIRST));
+    expect(mockMade.count).toBe(1);
+    expect(screen.getByTestId('recovery-key-saved')).toBeTruthy();
+    expect(mockMarker.keyId).not.toBe('abababababababab');
+  });
+
+  /**
+   * Scenario: the phone has no screen lock, so showing the key asks nothing and anyone holding
+   * the phone can read it.
+   *
+   * Expected behaviour: the key screen says so beside the key. With a lock set it says nothing.
+   */
+  it('says the key is open to anyone holding a phone with no screen lock', async () => {
+    jest
+      .mocked(getEnrolledLevelAsync)
+      .mockResolvedValue(jest.requireActual('expo-local-authentication').SecurityLevel.NONE);
+    render(<RecoveryKeyScreen />);
+
+    await waitFor(() => expect(shownGroups()).toBe(SHOWN_FIRST));
+    expect(await screen.findByTestId('recovery-key-no-screen-lock')).toHaveTextContent(
+      'backup.recoveryKeyNoScreenLock'
+    );
   });
 
   /**
@@ -474,6 +542,27 @@ describe('RecoveryKeyScreen', () => {
     } finally {
       show.mockRestore();
     }
+  });
+
+  /**
+   * Scenario: a saved key exists, the athlete taps Change, leaves the app and unlocks again.
+   *
+   * Expected behaviour: the new key is still unsaved, so the screen offers "I've saved it" and
+   * the consequence, and never the saved note.
+   */
+  it('keeps a pending key unsaved through an absence and Unlock', async () => {
+    render(<RecoveryKeyScreen />);
+    await waitFor(() => expect(shownGroups()).toBe(SHOWN_FIRST));
+    fireEvent.press(screen.getByTestId('recovery-key-change'));
+    await waitFor(() => expect(shownGroups()).toBe(SHOWN_AFTER_CHANGE));
+
+    leaveAndReturn();
+    fireEvent.press(screen.getByTestId('recovery-key-unlock'));
+
+    await waitFor(() => expect(shownGroups()).toBe(SHOWN_AFTER_CHANGE));
+    expect(screen.getByTestId('recovery-key-saved')).toBeTruthy();
+    expect(screen.queryByTestId('recovery-key-saved-note')).toBeNull();
+    expect(screen.getByTestId('recovery-key-consequence')).toBeTruthy();
   });
 
   /**

@@ -3,9 +3,18 @@ import { View, StyleSheet, Platform } from 'react-native';
 import { FullWindowModal } from '@/shared/ui/FullWindowModal';
 import { useTranslation } from 'react-i18next';
 
-import { Button, Stack, StatusLine, TextField, Txt, type TextFieldHandle } from '@/shared/ui';
+import {
+  Button,
+  ExternalLinkRow,
+  Stack,
+  StatusLine,
+  TextField,
+  Txt,
+  type TextFieldHandle,
+} from '@/shared/ui';
 import { useTheme } from '@/shared/app';
 import { useDiscardGuard } from '@/shared/app/useDiscardGuard';
+import { VELOQ_HOME_SERVER_CERTIFICATE_URL } from '@/shared/app/supportLinks';
 import {
   getWebdavConfig,
   setWebdavConfig,
@@ -82,16 +91,22 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
   }, []);
   // A config that settles while the form is open fills the empty fields, and is
   // stored already, so Remove is offered. Text the athlete has typed is left alone.
-  useEffect(() => {
-    if (typed || !storedWebdav) return;
-    setWebdavUrl(storedWebdav.url);
-    setWebdavUser(storedWebdav.username);
-    setWebdavPass(storedWebdav.password);
-    setWebdavStored(true);
-  }, [storedWebdav, typed]);
+  const [settledWebdav, setSettledWebdav] = useState(storedWebdav);
+  if (settledWebdav !== storedWebdav) {
+    setSettledWebdav(storedWebdav);
+    if (!typed && storedWebdav) {
+      setWebdavUrl(storedWebdav.url);
+      setWebdavUser(storedWebdav.username);
+      setWebdavPass(storedWebdav.password);
+      setWebdavStored(true);
+    }
+  }
   const [testingConnection, setTestingConnection] = useState(false);
   const [connectionResult, setConnectionResult] = useState<'success' | 'error' | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  // Whether the shown error is a certificate the phone does not trust. Every path that
+  // sets an error sets this too, so the guide shows only under a certificate failure.
+  const [certificateRefused, setCertificateRefused] = useState(false);
   const [connectionNotice, setConnectionNotice] = useState<string | null>(null);
   const [showQrScanner, setShowQrScanner] = useState(false);
   const urlInputRef = useRef<TextFieldHandle>(null);
@@ -150,9 +165,10 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
     [t, problemText]
   );
 
-  const showRefusal = useCallback((message: string): WebdavCommit => {
+  const showRefusal = useCallback((message: string, certificate = false): WebdavCommit => {
     setConnectionResult('error');
     setConnectionError(message);
+    setCertificateRefused(certificate);
     setConnectionNotice(null);
     return { kind: 'refused', message };
   }, []);
@@ -221,14 +237,24 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
       url: string,
       user: string,
       password: string
-    ): Promise<{ url: string; notice: string | null; refusal: string | null }> => {
+    ): Promise<{
+      url: string;
+      notice: string | null;
+      refusal: { message: string; certificate: boolean } | null;
+    }> => {
       const bare = isBareWebdavAddress(url);
       if (!bare && !isPlainHttp(url)) return { url, notice: null, refusal: null };
       const outcome = await testWebdavConnection({ url, username: user, password });
       if (outcome.kind === 'ok') {
         return { url: outcome.url, notice: addressNote(url, outcome), refusal: null };
       }
-      if (bare) return { url, notice: null, refusal: failureText(outcome) };
+      if (bare) {
+        return {
+          url,
+          notice: null,
+          refusal: { message: failureText(outcome), certificate: outcome.kind === 'certificate' },
+        };
+      }
       return { url, notice: null, refusal: null };
     },
     [addressNote, failureText]
@@ -273,7 +299,7 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
         return { kind: 'stored' };
       }
       const settled = await settleAddress(webdavUrl, webdavUser, webdavPass);
-      if (settled.refusal) return showRefusal(settled.refusal);
+      if (settled.refusal) return showRefusal(settled.refusal.message, settled.refusal.certificate);
       if (settled.url !== webdavUrl) setWebdavUrl(settled.url);
       return storeWebdav(settled.url, webdavUser, webdavPass, settled.notice);
     },
@@ -348,6 +374,7 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
       if (refused) {
         setConnectionResult('error');
         setConnectionError(refused);
+        setCertificateRefused(false);
         return;
       }
       setConnectionResult(null);
@@ -358,7 +385,7 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
       void settleAddress(webdavEndpoint, user, password).then(async (settled) => {
         setTestingConnection(false);
         if (settled.refusal) {
-          showRefusal(settled.refusal);
+          showRefusal(settled.refusal.message, settled.refusal.certificate);
           return;
         }
         setWebdavUrl(settled.url);
@@ -404,6 +431,7 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
     }
     setConnectionResult('error');
     setConnectionError(failureText(outcome));
+    setCertificateRefused(outcome.kind === 'certificate');
   }, [draftProblem, showRefusal, webdavUrl, webdavUser, webdavPass, failureText, addressNote]);
 
   return (
@@ -528,6 +556,14 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
             )}
           </StatusLine>
         </View>
+        {connectionResult === 'error' && certificateRefused ? (
+          <ExternalLinkRow
+            testID="backup-webdav-certificate-guide"
+            url={VELOQ_HOME_SERVER_CERTIFICATE_URL}
+            label={t('backup.webdavCertificateGuide', "Trust a home server's certificate")}
+            icon="open-in-new"
+          />
+        ) : null}
       </View>
       <FullWindowModal
         visible={showQrScanner}

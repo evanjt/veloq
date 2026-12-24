@@ -3,6 +3,15 @@
 version = 4
 
 [[package]]
+name = "addr2line"
+version = "0.27.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e567177890eb1617b1f774005b66b26b2377afd138a2ca37aae7d8f0c81429d4"
+dependencies = [
+ "gimli",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -302,6 +311,21 @@ dependencies = [
  "dunce",
  "fs_extra",
  "pkg-config",
+]
+
+[[package]]
+name = "backtrace"
+version = "0.3.77"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "42f4220217f3288537b83684130f42fad43320b1c3b805f1910d683d52ded24f"
+dependencies = [
+ "addr2line",
+ "cfg-if",
+ "libc",
+ "miniz_oxide 0.9.1",
+ "object",
+ "rustc-demangle",
+ "windows-link",
 ]
 
 [[package]]
@@ -1685,6 +1709,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "gimli"
+version = "0.34.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b83c778dfa203a4d6e56e6669997027f9ff599f84068cb77b1384f4f2a6628b"
+
+[[package]]
 name = "group"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2799,6 +2829,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "object"
+version = "0.40.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dd229a0361b9d0d4396176e02d65897f487eebeab7caa6d443855ee152ca0b9c"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "oid-registry"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2943,6 +2982,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a97453bc21a968f722df730bfe11bd08745cb50d1300b0df2bda131dece136"
 dependencies = [
  "smallvec",
+]
+
+[[package]]
+name = "pem"
+version = "4.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d354a98a3d1251555de99e8fdd8afda05573c31b82f59063a7b0a29b5527f120"
+dependencies = [
+ "base64 0.23.1",
+ "serde_core",
 ]
 
 [[package]]
@@ -3538,6 +3587,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8774e05a7d0de114588e6a28fe7e71694b82614ed569d86d8b389dfbc98b8ad8"
 dependencies = [
  "aws-lc-rs",
+ "pem",
  "rustls-pki-types",
  "time",
  "x509-parser",
@@ -3728,6 +3778,12 @@ dependencies = [
  "log",
  "rusqlite",
 ]
+
+[[package]]
+name = "rustc-demangle"
+version = "0.1.28"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b74b56ffa8bb2830709a538c2cbcae9aa062db0d2a42563bfb09bdaae44020eb"
 
 [[package]]
 name = "rustc-hash"
@@ -4383,7 +4439,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -4942,8 +4998,11 @@ dependencies = [
  "getrandom 0.4.3",
  "notify",
  "ratatui",
+ "rcgen",
+ "rustls",
  "serde_json",
  "tempfile",
+ "tungstenite",
  "veloq-import",
  "veloq-link",
  "veloq-link-client",
@@ -4959,9 +5018,9 @@ dependencies = [
  "crc32fast",
  "fitparser",
  "flate2",
- "libc",
  "lzma-rust2",
  "quick-xml",
+ "rustix",
  "ruzstd",
  "serde_json",
  "sevenz-rust2",
@@ -4985,6 +5044,8 @@ dependencies = [
  "if-addrs",
  "mdns-sd",
  "mio",
+ "rustls",
+ "rustls-pki-types",
  "serde_json",
  "sha2",
  "socket2",
@@ -5000,6 +5061,7 @@ version = "0.5.0"
 dependencies = [
  "getrandom 0.4.3",
  "qrcode",
+ "rustix",
  "rustls",
  "serde_json",
  "tempfile",
@@ -5044,6 +5106,7 @@ dependencies = [
  "aes-gcm",
  "android_logger",
  "argon2",
+ "backtrace",
  "base64 0.23.1",
  "bytes",
  "chrono",
@@ -5056,7 +5119,10 @@ dependencies = [
  "getrandom 0.4.3",
  "h2",
  "http",
+ "http-body-util",
  "httpmock",
+ "hyper",
+ "hyper-util",
  "image",
  "jni",
  "libc",
@@ -5067,12 +5133,14 @@ dependencies = [
  "postcard",
  "quick-xml",
  "rayon",
+ "rcgen",
  "reqwest",
  "rmp-serde",
  "rmpv",
  "rstar",
  "rusqlite",
  "rusqlite_migration",
+ "rustls",
  "serde",
  "serde_json",
  "sha2",
@@ -5081,6 +5149,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-rustls",
  "tokio-util",
  "tracematch",
  "tungstenite",

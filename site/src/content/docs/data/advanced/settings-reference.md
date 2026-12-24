@@ -8,7 +8,7 @@ claims:
     proof: src/features/settings/screens/SettingsTabScreen.tsx#SettingsScreenContent
   - says: The Activity history row shows only while an intervals.icu source is connected.
     proof: src/shared/app/historyRange.ts#useHistoryRangeOffered
-  - says: Display holds appearance, units, form, Veloq's own fitness figures, primary sport and language.
+  - says: Display holds appearance, units, form, primary sport and language.
     proof: src/features/settings/components/DisplaySettings.tsx
   - says: 3D terrain is Off, Smart or Always, and Smart draws 3D when the lowest and highest points of a route are far enough apart.
     proof: src/features/maps/lib/cameraAngle.ts
@@ -41,7 +41,7 @@ The **Backup & restore** row carries a note instead of a date while backups are 
 
 ## {{label settings.display}}
 
-**{{label settings.appearance}}** is System, Light or Dark. **{{label settings.units}}** is Auto, Metric or Imperial, where Auto uses your intervals.icu preference when one is connected, and otherwise the phone's regional settings. **{{label settings.formDisplay}}** is Auto, Absolute or Percent. **{{label settings.primarySport}}** is Cycling, Running or Swimming. **{{label settings.computedFigures}}** is a switch. On, Veloq works out fitness, fatigue and form for rides intervals.icu does not hold, and for a library with no intervals.icu account. Off, it shows only what intervals.icu serves. [Which figure wins](../../../sources/advanced/which-figure-wins/) covers the order. **{{label settings.language}}** lists the languages the app is translated into, which are {{fact app.locales.length}} locales counting regional variants.
+**{{label settings.appearance}}** is System, Light or Dark. **{{label settings.units}}** is Auto, Metric or Imperial, where Auto uses your intervals.icu preference when one is connected, and otherwise the phone's regional settings. **{{label settings.formDisplay}}** is Auto, Absolute or Percent. **{{label settings.primarySport}}** is Cycling, Running or Swimming. **{{label settings.language}}** lists the languages the app is translated into, which are {{fact app.locales.length}} locales counting regional variants.
 
 ## {{label settings.maps}}
 

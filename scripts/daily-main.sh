@@ -3,7 +3,7 @@
 # this script, and a hand landing runs the merge gates and not these lanes.
 #
 # Usage: scripts/daily-main.sh
-# VELOQ_LAND_SUMMARY: a file the failed lanes' blocks are written to. It is emptied when every lane
+# VELOQ_LAND_SUMMARY: a file the failed style lanes' blocks are written to, the failed names first. It is emptied when every lane
 #   passed, and it is left alone when unset.
 # VELOQ_STEP_TIMEOUT: seconds one command may run, 1800 by default.
 # VELOQ_PROVISION_TIMEOUT: seconds the tree may take to provision, 900 by default.
@@ -163,39 +163,16 @@ wait
 # load, and its failing report joins the summary below.
 lane replay check_replay
 
-# The suites no landing runs. They run after the lanes above, niced, and a failed lane's block
-# joins the summary below.
+# The suites no landing runs. They run after the lanes above, niced, and a failed lane
+# is filed as its own item by the report below.
 nightly_status=0
-VELOQ_LAND_SUMMARY=$logs/nightly.summary scripts/nightly-suites.sh >"$logs/nightly.log" 2>&1 || nightly_status=$?
+mkdir -p "$logs/nightly-logs"
+VELOQ_NIGHTLY_LOGS=$logs/nightly-logs VELOQ_LAND_SUMMARY=$logs/nightly.summary scripts/nightly-suites.sh >"$logs/nightly.log" 2>&1 || nightly_status=$?
 echo "$nightly_status" >"$logs/nightly.status"
 
-failed=
-for name in guards counts lint format docs rustfmt test-tree android clippy replay; do
-  if [ "$(cat "$logs/$name.status" 2>/dev/null)" != 0 ]; then
-    failed="$failed $name"
-  fi
-done
-
-summary=$logs/summary
-: >"$summary"
-for name in $failed; do
-  {
-    echo "--- daily: $name failed"
-    tail -n 40 "$logs/$name.log"
-  } >>"$summary"
-done
-if [ "$nightly_status" -ne 0 ]; then
-  failed="$failed nightly"
-  cat "$logs/nightly.summary" >>"$summary" 2>/dev/null
-fi
+scripts/daily-report.sh "$logs"
+status=$?
 if [ -n "${VELOQ_LAND_SUMMARY:-}" ]; then
-  cp "$summary" "$VELOQ_LAND_SUMMARY" || echo "daily-main: could not write $VELOQ_LAND_SUMMARY" >&2
+  cp "$logs/summary" "$VELOQ_LAND_SUMMARY" || echo "daily-main: could not write $VELOQ_LAND_SUMMARY" >&2
 fi
-
-if [ -z "$failed" ]; then
-  echo "daily-main: every lane passed"
-  exit 0
-fi
-echo "daily-main: failed lanes:$failed"
-cat "$summary"
-exit 1
+exit "$status"

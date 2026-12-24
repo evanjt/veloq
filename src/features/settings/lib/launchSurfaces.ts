@@ -1,10 +1,10 @@
 /**
  * What a launch and a session may raise, decided in one place.
  *
- * A launch interrupts the athlete with one modal at most. A first load opens
- * straight onto the feed: the tour is an ask there from the first session
- * (`tourOffer`). A library the engine had to rebuild is about the athlete's own
- * data, so it is a modal the athlete reads.
+ * A launch raises no modal. A first load opens straight onto the feed: the tour
+ * is an ask there from the first session (`tourOffer`). A library the engine
+ * had to rebuild is told in the notification panel, and only when something
+ * the athlete owns was lost.
  *
  * What's New after an update is never a modal: it is a feed card the athlete
  * opens or dismisses, so an update does not interrupt the first thing they do
@@ -30,7 +30,8 @@
  * or the tour is up.
  */
 
-export type LaunchModal = 'libraryRebuilt';
+/** No surface takes the launch modal slot any more. */
+export type LaunchModal = never;
 
 export type LaunchAsk =
   'restore' | 'sectionsChanged' | 'tourOffer' | 'notifications' | 'garmin' | 'support';
@@ -74,8 +75,6 @@ export interface LaunchFacts {
   currentVersion: string;
   /** Slides added since the seen version. */
   missedSlideCount: number;
-  /** The engine set the library aside and rebuilt it on this launch. */
-  libraryRebuilt: boolean;
   /** A backup was found for an empty library and the offer is unanswered. */
   restoreOffered: boolean;
   tourOpen: boolean;
@@ -122,7 +121,6 @@ export function quietPeriod(
 function launchModal(facts: LaunchFacts): LaunchModal | null {
   if (facts.taken) return facts.taken;
   if (!facts.settingsLoaded) return null;
-  if (facts.libraryRebuilt) return 'libraryRebuilt';
   return null;
 }
 

@@ -45,7 +45,9 @@ export async function removePlainBackups(
 }
 
 function isOwnPlain(entry: BackupEntry, own: readonly string[], athleteId: string | null): boolean {
-  if (isLegacyDatabaseName(entry.id)) return athleteId !== null && entry.athleteId === athleteId;
+  if (isLegacyDatabaseName(entry.id)) {
+    return athleteId !== null && entry.athleteId === athleteId && own.includes(entry.id);
+  }
   return (
     entry.id.endsWith('.zip') && backupNameTimestamp(entry.id) !== null && own.includes(entry.id)
   );

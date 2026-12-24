@@ -10,7 +10,7 @@ import { SCRUB_LEAD } from '@/shared/charts/scrubPanDecision';
 const DRAG_THRESHOLD = 24;
 const FLING_VELOCITY = 500;
 
-export function inScreenSheetExpandedAfterDrag(
+function inScreenSheetExpandedAfterDrag(
   expanded: boolean,
   translationY: number,
   velocityY: number

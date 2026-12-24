@@ -8,8 +8,6 @@ import {
   type LineForm,
 } from '@/features/fitness/lib/weekPlanSheet';
 
-jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub').withOverrides());
-
 const MONDAY = '2026-12-21';
 
 function line(over: Record<string, unknown> = {}): FfiWeekPlanLine {

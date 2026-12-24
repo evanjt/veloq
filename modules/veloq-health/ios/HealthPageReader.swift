@@ -116,6 +116,19 @@ final class HealthPageReader {
     store.execute(query)
   }
 
+  /// The start of the oldest workout the store lets us read, in unix seconds; nil when it holds none.
+  func oldestWorkout(_ done: @escaping (Result<Double?, Error>) -> Void) {
+    let query = HKSampleQuery(
+      sampleType: HKObjectType.workoutType(),
+      predicate: nil,
+      limit: 1,
+      sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)]
+    ) { _, found, error in
+      if let error { done(.failure(error)) } else { done(.success(found?.first?.startDate.timeIntervalSince1970)) }
+    }
+    store.execute(query)
+  }
+
   /// The workouts with these UUIDs, each joined with its route and series as
   /// the store holds them now, as JSON session text. A UUID the store no longer
   /// holds is absent from the answer.
@@ -377,9 +390,12 @@ final class HealthPageReader {
     return kind(of: workout.workoutActivityType, indoor: indoor)
   }
 
+  /// The word the engine reads a workout type by. A type with no sport of its own
+  /// goes as the case's own name, so the engine can name the session from it.
   static func kind(of type: HKWorkoutActivityType, indoor: Bool) -> String {
     switch type {
-    case .cycling, .handCycling: return indoor ? "bikingStationary" : "cycling"
+    case .handCycling: return "handCycling"
+    case .cycling: return indoor ? "bikingStationary" : "cycling"
     case .running: return indoor ? "runningTreadmill" : "running"
     case .walking: return "walking"
     case .hiking: return "hiking"
@@ -400,6 +416,61 @@ final class HealthPageReader {
     case .tennis: return "tennis"
     case .golf: return "golf"
     case .climbing: return "climbing"
+    case .americanFootball: return "americanFootball"
+    case .archery: return "archery"
+    case .australianFootball: return "australianFootball"
+    case .badminton: return "badminton"
+    case .barre: return "barre"
+    case .baseball: return "baseball"
+    case .basketball: return "basketball"
+    case .bowling: return "bowling"
+    case .boxing: return "boxing"
+    case .cardioDance: return "cardioDance"
+    case .cooldown: return "cooldown"
+    case .coreTraining: return "coreTraining"
+    case .cricket: return "cricket"
+    case .crossTraining: return "crossTraining"
+    case .curling: return "curling"
+    case .discSports: return "discSports"
+    case .equestrianSports: return "equestrianSports"
+    case .fencing: return "fencing"
+    case .fishing: return "fishing"
+    case .fitnessGaming: return "fitnessGaming"
+    case .flexibility: return "flexibility"
+    case .gymnastics: return "gymnastics"
+    case .handball: return "handball"
+    case .hockey: return "hockey"
+    case .hunting: return "hunting"
+    case .jumpRope: return "jumpRope"
+    case .kickboxing: return "kickboxing"
+    case .lacrosse: return "lacrosse"
+    case .martialArts: return "martialArts"
+    case .mindAndBody: return "mindAndBody"
+    case .mixedCardio: return "mixedCardio"
+    case .pickleball: return "pickleball"
+    case .play: return "play"
+    case .preparationAndRecovery: return "preparationAndRecovery"
+    case .racquetball: return "racquetball"
+    case .rugby: return "rugby"
+    case .skatingSports: return "skatingSports"
+    case .snowSports: return "snowSports"
+    case .socialDance: return "socialDance"
+    case .softball: return "softball"
+    case .soccer: return "soccer"
+    case .squash: return "squash"
+    case .swimBikeRun: return "swimBikeRun"
+    case .tableTennis: return "tableTennis"
+    case .taiChi: return "taiChi"
+    case .trackAndField: return "trackAndField"
+    case .transition: return "transition"
+    case .underwaterDiving: return "underwaterDiving"
+    case .volleyball: return "volleyball"
+    case .waterFitness: return "waterFitness"
+    case .waterPolo: return "waterPolo"
+    case .waterSports: return "waterSports"
+    case .wheelchairRunPace: return "wheelchairRunPace"
+    case .wheelchairWalkPace: return "wheelchairWalkPace"
+    case .wrestling: return "wrestling"
     default: return "other"
     }
   }

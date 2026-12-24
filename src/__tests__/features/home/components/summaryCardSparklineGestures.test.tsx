@@ -1,6 +1,10 @@
-import { act, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { SummaryCardSparkline } from '@/features/home/components/SummaryCardSparkline';
+import {
+  FITNESS_SPARKLINE_HEIGHT,
+  fitnessSparklineHeight,
+  SummaryCardSparkline,
+} from '@/features/home/components/SummaryCardSparkline';
 import {
   SummaryCardHRVSparkline,
   HRV_ROW_HEIGHT,
@@ -239,5 +243,111 @@ describe('summaryCardHRVRows', () => {
 
       expect(lastDotY(view, summarySeriesColor('rhr', false))).toBeLessThan(HRV_ROW_HEIGHT / 2);
     });
+  });
+});
+
+describe('summaryCardFitnessLanes', () => {
+  beforeAll(() => {
+    useVariant('react-i18next', 1);
+  });
+
+  /**
+   * Scenario: the feed card drew fitness and fatigue on one padded scale, so
+   * fitness moving 30 to 36 beside fatigue at 17 to 61 spanned a seventh of the
+   * plot, and neither limit was printed.
+   *
+   * Expected behaviour: fitness draws alone on the engine's scale with both
+   * limits printed. Fatigue, when asked for, draws in a lane of its own on its
+   * own scale and leaves fitness's path as it was.
+   */
+
+  const FITNESS = [30, 31, 33, 32, 34, 35, 36];
+  const FATIGUE = [17, 40, 25, 61, 33, 50, 44];
+  const PLOT_HEIGHT = 40;
+
+  let drawn: string[];
+
+  beforeEach(() => {
+    drawn = [];
+    jest.spyOn(Skia.Path, 'MakeFromSVGString').mockImplementation((svg: string) => {
+      drawn.push(svg);
+      return {} as ReturnType<typeof Skia.Path.MakeFromSVGString>;
+    });
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  /** The vertical extent a drawn path covers, from the y of every coordinate pair in it. */
+  function spanOf(svg: string): number {
+    const numbers = svg.match(/-?\d+(\.\d+)?(e-?\d+)?/g)!.map(Number);
+    const ys = numbers.filter((_, i) => i % 2 === 1);
+    return Math.max(...ys) - Math.min(...ys);
+  }
+
+  /** Gives an axis overlay its box, which the labels wait for before they place. */
+  function layOut(view: ReturnType<typeof render>, testID: string) {
+    fireEvent(view.getByTestId(testID), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 44 } },
+    });
+  }
+
+  function renderCard(
+    fitness: number[],
+    props: Partial<React.ComponentProps<typeof SummaryCardSparkline>> = {}
+  ) {
+    return render(
+      <SummaryCardSparkline
+        fitnessData={fitness}
+        fatigueData={FATIGUE.slice(0, fitness.length)}
+        formData={fitness.map(() => 5)}
+        formZoneData={fitness.map(() => 'greyZone')}
+        formTextData={fitness.map(() => '5')}
+        width={300}
+        {...props}
+      />
+    );
+  }
+
+  it('draws fitness across the plot on the engine scale with both limits, and no fatigue', async () => {
+    const view = await renderCard(FITNESS, { fitnessScale: { low: 29, high: 37 } });
+
+    expect(drawn).toHaveLength(1);
+    expect(spanOf(drawn[0]!) / PLOT_HEIGHT).toBeGreaterThan(0.6);
+    await settle(() => layOut(view, 'summary-card-fitness-axis'));
+    expect(view.getByTestId('summary-card-fitness-axis-0')).toHaveTextContent('37');
+    expect(view.getByTestId('summary-card-fitness-axis-1')).toHaveTextContent('29');
+    expect(view.queryByTestId('summary-card-fatigue-axis')).toBeNull();
+  });
+
+  it('draws fatigue in a second lane and leaves the fitness path as it was', async () => {
+    await renderCard(FITNESS, { fitnessScale: { low: 29, high: 37 } });
+    const alone = drawn[0];
+    drawn = [];
+
+    const view = await renderCard(FITNESS, {
+      fitnessScale: { low: 29, high: 37 },
+      fatigueScale: { low: 15, high: 65 },
+      showFatigueLane: true,
+    });
+
+    expect(drawn).toHaveLength(2);
+    expect(drawn[0]).toBe(alone);
+    await settle(() => layOut(view, 'summary-card-fatigue-axis'));
+    expect(view.getByTestId('summary-card-fatigue-axis-0')).toHaveTextContent('65');
+    expect(view.getByTestId('summary-card-fatigue-axis-1')).toHaveTextContent('15');
+    expect(view.queryByText(/–/)).toBeNull();
+    expect(view.queryByText(/units\.daysShort/)).toBeNull();
+  });
+
+  it('keeps a steady month inside a fifth of the plot', async () => {
+    const steady = [61.4, 61.6, 61.9, 62.1, 62.4, 62.7, 62.9];
+    await renderCard(steady, { fitnessScale: { low: 57, high: 67 } });
+
+    expect(spanOf(drawn[0]!) / PLOT_HEIGHT).toBeLessThan(0.2);
+  });
+
+  it('holds the row at one height for each state', async () => {
+    expect(fitnessSparklineHeight(true)).toBeGreaterThan(fitnessSparklineHeight(false));
+    expect(fitnessSparklineHeight(false)).toBe(FITNESS_SPARKLINE_HEIGHT);
   });
 });

@@ -17,7 +17,6 @@ import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -26,6 +25,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { gitFreeEnv, runGit } from '../__shared__/gitFixture';
+import { fileText } from '../__shared__/scriptFixture';
 
 const ROOT = resolve(__dirname, '../../..');
 const CHECK = join(ROOT, 'scripts/check-retired-history.sh');
@@ -70,7 +70,7 @@ function rewrittenRepository(tag = 'pre-squash-fixture'): Fixture {
   write(root, 'scripts/check-commit-index.sh', '#!/bin/sh\nexit 0\n', true);
   copyFileSync(CHECK, join(root, 'scripts/check-retired-history.sh'));
   chmodSync(join(root, 'scripts/check-retired-history.sh'), 0o755);
-  write(root, '.hooks/pre-merge-commit', readFileSync(HOOK, 'utf8'), true);
+  write(root, '.hooks/pre-merge-commit', fileText(HOOK), true);
   write(root, '.gitignore', '.hooks/\n');
   write(box, 'provision.sh', '#!/bin/sh\nexit 0\n', true);
   runGit(['init', '-q', '-b', 'main'], root);
@@ -147,7 +147,7 @@ describe('landing a branch cut from retired history', () => {
     const { status, output } = land(fx, 'new-work');
 
     expect({ status, output: status === 0 ? '' : output }).toEqual({ status: 0, output: '' });
-    expect(readFileSync(join(fx.root, 'new.txt'), 'utf8')).toContain('after the rewrite');
+    expect(fileText(join(fx.root, 'new.txt'))).toContain('after the rewrite');
   });
 });
 

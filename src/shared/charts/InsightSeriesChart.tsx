@@ -11,6 +11,7 @@ import { Stack, Txt } from '@/shared/ui';
 import type { AccessibleAction } from '@/shared/ui/accessibleActions';
 import { formatEpochDayUtc } from '@/shared/format/format';
 import { chartStyles, spacing } from '@/theme';
+import { useMeasuredWidth } from './useMeasuredWidth';
 import {
   seriesChartHeight,
   seriesChartModel,
@@ -49,10 +50,14 @@ interface InsightSeriesChartProps {
    * ticks already say up is more.
    */
   invert?: boolean;
+  /** What the caption under an inverted plot says, when it is not about a time. */
+  invertNote?: string;
   /** Mark the value axis on samples' own values, for text the engine sent per sample. */
   marksOnSamples?: boolean;
   /** A dot on every sample, for a series of discrete efforts. */
   pointColor?: string;
+  /** Draw the line between samples. Off for separate efforts, which draw as dots alone. */
+  joined?: boolean;
   /** The record's gold ring or the reticle on the sample at this index in `samples`. */
   marker?: { index: number; kind: 'record' | 'this' } | null;
   /** Shown at the title's trailing edge, such as a glyph for the series' verdict. */
@@ -63,6 +68,8 @@ interface InsightSeriesChartProps {
   bars?: boolean;
   /** The window the claim was read over, shaded behind the series, in epoch seconds. */
   band?: { from: number; to: number } | undefined;
+  /** A level held over a span of dates, such as a block's mean, drawn as a segment. */
+  levels?: readonly { from: number; to: number; value: number }[];
   /** Fills under the line. Off for a bare line over a domain that excludes zero. */
   area?: boolean;
   /** What the chart offers a screen reader beside stepping its samples. */
@@ -85,6 +92,9 @@ interface InsightSeriesChartProps {
 /** Engine dates are wall-clock stamps stored as UTC, so the day is read in UTC. */
 const formatDate = formatEpochDayUtc;
 
+/** An estimate of one printed character of a value label. */
+const VALUE_LABEL_CHAR_WIDTH = spacing.sm;
+
 const NO_OTHERS: readonly InsightFurtherSeries[] = [];
 
 /**
@@ -100,13 +110,16 @@ export const InsightSeriesChart = React.memo(function InsightSeriesChart({
   label,
   formatValue,
   invert = false,
+  invertNote,
   marksOnSamples = false,
   pointColor,
+  joined = true,
   marker,
   accessory,
   titleAccessory,
   bars = false,
   band,
+  levels,
   area = true,
   actions,
   xRange,
@@ -118,18 +131,29 @@ export const InsightSeriesChart = React.memo(function InsightSeriesChart({
   const [selected, setSelected] = useState<SeriesDatum | null>(null);
 
   const otherSamples = useMemo(() => others.map((other) => other.samples), [others]);
-  const model = useMemo(
-    () =>
-      seriesChartModel(samples, {
-        formatDate,
-        invert,
-        fromZero: bars,
-        marksOnSamples,
-        others: otherSamples,
-        xRange,
-      }),
-    [samples, invert, bars, marksOnSamples, otherSamples, xRange]
-  );
+  const { width: plotWidth, onLayout } = useMeasuredWidth();
+  const model = useMemo(() => {
+    const options = {
+      formatDate,
+      invert,
+      fromZero: bars,
+      marksOnSamples,
+      others: otherSamples,
+      xRange,
+    };
+    const base = seriesChartModel(samples, options);
+    // Separate efforts start clear of the widest value label, which would sit over a dot at
+    // the plot's left edge.
+    if (!base || joined || plotWidth <= 0) return base;
+    const widest = Math.max(
+      0,
+      ...(base.yMarks ?? []).map((mark) => formatValue(mark, base.decimals).length)
+    );
+    return seriesChartModel(samples, {
+      ...options,
+      clearLeft: { plotWidth, labelWidth: widest * VALUE_LABEL_CHAR_WIDTH },
+    });
+  }, [samples, invert, bars, marksOnSamples, otherSamples, xRange, joined, plotWidth, formatValue]);
   const further = useMemo<FurtherSeries<SeriesDatum>[]>(
     () => others.map((other, i) => ({ y: (d: SeriesDatum) => d.others[i], color: other.color })),
     [others]
@@ -191,7 +215,7 @@ export const InsightSeriesChart = React.memo(function InsightSeriesChart({
   );
 
   return (
-    <View>
+    <View onLayout={onLayout}>
       {titled ? (
         <CardHeader title={title} accessory={readout} titleAccessory={titleAccessory} />
       ) : (
@@ -211,10 +235,12 @@ export const InsightSeriesChart = React.memo(function InsightSeriesChart({
           reading={reading}
           color={color}
           curve="linear"
-          area={area}
+          area={joined ? area : false}
+          joined={joined}
           bars={bars}
           marker={markerAt}
           band={shaded}
+          {...(levels && dated ? { levels } : {})}
           {...(pointColor !== undefined && { pointColor })}
           referenceLine={null}
           describePoint={(d) => {
@@ -244,7 +270,7 @@ export const InsightSeriesChart = React.memo(function InsightSeriesChart({
           testID="insight-series-caption"
           style={[chartStyles.chartLabel, isDark && chartStyles.chartLabelDark]}
         >
-          {t('charts.fasterIsUp')}
+          {invertNote ?? t('charts.fasterIsUp')}
         </Text>
       ) : null}
       {others.length > 0 ? (

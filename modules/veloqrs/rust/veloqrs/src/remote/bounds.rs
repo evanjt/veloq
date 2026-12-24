@@ -70,7 +70,3 @@ pub mod option {
         Option::<Wire>::deserialize(deserializer).map(|wire| wire.map(Bounds::from))
     }
 }
-
-#[cfg(test)]
-#[path = "tests/bounds.rs"]
-mod tests;

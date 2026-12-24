@@ -1,6 +1,6 @@
 //! The Java entry points the push worker calls.
 //!
-//! Fifteen symbols, and none installs a callback vtable: that is the whole
+//! Sixteen symbols, and none installs a callback vtable: that is the whole
 //! reason this is hand-written rather than a generated Kotlin binding. All
 //! block, which is what an expedited worker wants, since it is already off the
 //! main thread and has a budget measured in seconds.
@@ -248,6 +248,29 @@ pub extern "system" fn Java_com_veloq_PushBridge_nativeWidgetSnapshot<'local>(
             }
         }
     })
+}
+
+/// `com.veloq.PushBridge.nativeWidgetSnapshotAsOfLastSync`. The widget snapshot
+/// from the stored rows, marked as being from the last sync, or null when the
+/// engine is not open or no context has been stored.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_veloq_PushBridge_nativeWidgetSnapshotAsOfLastSync<'local>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+) -> jstring {
+    crate::ffi_refuse_on_panic(
+        "push widget snapshot as of last sync",
+        std::ptr::null_mut(),
+        || match crate::widget_snapshot::native_snapshot_json_as_of_last_sync() {
+            Some(json) => env
+                .new_string(json)
+                .map_or(std::ptr::null_mut(), |s| s.into_raw()),
+            None => {
+                log::warn!("[push] no widget snapshot: engine closed or no stored context");
+                std::ptr::null_mut()
+            }
+        },
+    )
 }
 
 /// `com.veloq.PushBridge.nativeWidgetRefresh`. Opens the engine at `db_path`,

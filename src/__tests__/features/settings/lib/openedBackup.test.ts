@@ -33,11 +33,18 @@ import { FfiImportPhase } from 'veloqrs';
 import { getStoredCredentials } from '@/shared/app/AuthStore';
 import { initialLockState, useAppLock } from '@/shared/app/appLock';
 import { appGroupPath } from '@/shared/native/appGroup';
-import { readImportProgress, scanCollection } from '@/shared/native/collectionImport';
+import {
+  readImportProgress,
+  scanCollection,
+  stagedImportName,
+} from '@/shared/native/collectionImport';
 import { router } from 'expo-router';
 
 const t = ((key: string) => key) as never;
 let mockHead = '';
+/** What the engine names an opened file: its own name, another, or null for a file it does not read. */
+let mockStaged: string | null = null;
+const mockOwnName = '';
 /** The entries the activity queue holds, as the documents directory would list them. */
 let mockQueued: string[] = [];
 /** The entries the preview folder holds. */
@@ -104,6 +111,9 @@ jest.mock('expo-router', () => ({
   router: { push: jest.fn() },
 }));
 jest.mock('@/shared/native/collectionImport', () => ({
+  stagedImportName: jest.fn((_uri: string, name: string) =>
+    mockStaged === mockOwnName ? name : mockStaged
+  ),
   scanCollection: jest.fn(),
   readImportProgress: jest.fn(() => ({ phase: 'Done', failed: 0, stored: 1 })),
 }));
@@ -114,7 +124,15 @@ jest.mock('@/shared/app/AuthStore', () => ({
 
 const imported = jest.mocked(importBackupFile);
 
-const noTotals = { new: 0, enhances: 0, held: 0, notActivity: 0, unsupported: 0, unreadable: 0 };
+const noTotals = {
+  new: 0,
+  enhances: 0,
+  held: 0,
+  notActivity: 0,
+  unsupported: 0,
+  unreadable: 0,
+  copies: 0,
+};
 /** A scan that stored its one new file straight away. */
 const storedByScan = () => ({ runId: 7, totals: { ...noTotals, new: 1 }, imported: true });
 /** A scan that left a run for the preview. */
@@ -134,6 +152,7 @@ function importedAs(): { uri: string; name: string } {
 beforeEach(() => {
   jest.clearAllMocks();
   mockHead = '';
+  mockStaged = null;
   mockQueued = [];
   mockPreviews = [];
   mockGroupCopies = [];
@@ -405,19 +424,6 @@ describe('restoring an opened file', () => {
 describe('an activity file opened into the app', () => {
   const base64 = (bytes: Uint8Array | string) =>
     Buffer.from(typeof bytes === 'string' ? bytes : bytes).toString('base64');
-  const fitHead = () => {
-    const bytes = new Uint8Array(14);
-    bytes[0] = 14;
-    bytes.set(Buffer.from('.FIT'), 8);
-    return base64(bytes);
-  };
-  const gpxHead = base64(
-    '<?xml version="1.0" encoding="UTF-8"?>\n<!-- made by a tool -->\n<gpx version="1.1">'
-  );
-  const tcxHead = base64(
-    '\ufeff<?xml version="1.0"?><TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">'
-  );
-  const gzipHead = base64(Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0, 0, 0, 0, 0x00, 0xff]));
   /** The head of a zip whose entries are these names, each a local file header and a few bytes. */
   const zipHead = (...names: string[]) =>
     base64(
@@ -443,11 +449,11 @@ describe('an activity file opened into the app', () => {
   const unstorable = { totals: noTotals, imported: false, halt: { tag: 'Unstorable' } };
 
   it.each([
-    ['a FIT', fitHead(), 'ride.fit'],
-    ['a GPX', gpxHead, 'ride.gpx'],
-    ['a TCX', tcxHead, 'ride.tcx'],
-  ])('imports %s file as an activity, never as a backup', async (_label, head, name) => {
-    mockHead = head;
+    ['a FIT', 'ride.fit'],
+    ['a GPX', 'ride.gpx'],
+    ['a TCX', 'ride.tcx'],
+  ])('imports %s file as an activity, never as a backup', async (_label, name) => {
+    mockStaged = mockOwnName;
     const inbox = `file:///docs/Inbox/${name}`;
     receiveOpenedFile(inbox);
 
@@ -466,8 +472,8 @@ describe('an activity file opened into the app', () => {
     expect(FileSystem.deleteAsync).toHaveBeenCalledWith(inbox, { idempotent: true });
   });
 
-  it('gives a file the provider left unnamed the extension its bytes say', async () => {
-    mockHead = fitHead();
+  it('stages a file the provider left unnamed under the name the engine gives it', async () => {
+    mockStaged = 'false.fit';
     receiveOpenedFile('content://mail.provider/attachments/0.1/BEST/false');
 
     await applyOpenedFile(t);
@@ -489,7 +495,7 @@ describe('an activity file opened into the app', () => {
   });
 
   it('imports a zip of activity files as an archive of rides, never as a backup', async () => {
-    mockHead = zipHead('a.fit', 'b.gpx');
+    mockStaged = mockOwnName;
     receiveOpenedFile('file:///docs/Inbox/rides.zip');
 
     await expect(applyOpenedFile(t)).resolves.toBe(true);
@@ -504,7 +510,7 @@ describe('an activity file opened into the app', () => {
   });
 
   it('leaves a zip of rides at the preview, kept on disk until its run is confirmed', async () => {
-    mockHead = zipHead('a.fit', 'b.fit', 'c.fit');
+    mockStaged = mockOwnName;
     jest.mocked(scanCollection).mockResolvedValue(previewedByScan(9));
     receiveOpenedFile('file:///docs/Inbox/rides.zip');
 
@@ -530,7 +536,11 @@ describe('an activity file opened into the app', () => {
     ['..', 'blob.fit'],
     ['', 'blob.fit'],
   ])('stages a file shared as %j inside its own folder as %j', async (sent, staged) => {
-    mockHead = fitHead();
+    jest
+      .mocked(stagedImportName)
+      .mockImplementationOnce((_uri, name) =>
+        name.toLowerCase().endsWith('.fit') ? name : `${name}.fit`
+      );
     jest.mocked(getResolvedSharedPayloadsAsync).mockResolvedValue([
       {
         value: 'content://a/b',
@@ -555,7 +565,7 @@ describe('an activity file opened into the app', () => {
   });
 
   it('tells a shared file from an opened one by the origin it scans under', async () => {
-    mockHead = fitHead();
+    mockStaged = mockOwnName;
     jest.mocked(getResolvedSharedPayloadsAsync).mockResolvedValue([
       {
         value: 'content://a/b',
@@ -575,7 +585,7 @@ describe('an activity file opened into the app', () => {
   });
 
   it('drops a file the scan could not read, and says so', async () => {
-    mockHead = fitHead();
+    mockStaged = mockOwnName;
     jest.mocked(scanCollection).mockResolvedValue({
       totals: noTotals,
       imported: false,
@@ -591,7 +601,7 @@ describe('an activity file opened into the app', () => {
   });
 
   it('imports a gzipped FIT as an activity file under its own name', async () => {
-    mockHead = gzipHead;
+    mockStaged = mockOwnName;
     receiveOpenedFile('content://com.android.externalstorage.documents/document/ride.fit.gz');
 
     await applyOpenedFile(t);
@@ -600,6 +610,23 @@ describe('an activity file opened into the app', () => {
     expect(FileSystem.copyAsync).toHaveBeenCalledWith({
       from: expect.stringMatching(/^file:\/\/\/cache\/restores\//),
       to: expect.stringMatching(/\/opened-activities\/[^/]+\/ride\.fit\.gz$/),
+    });
+  });
+
+  it('stages a shared .tgz under its own name, which the walk opens as a tar', async () => {
+    mockStaged = mockOwnName;
+    receiveOpenedFile('file:///docs/Inbox/week.tgz');
+
+    await applyOpenedFile(t);
+
+    expect(stagedImportName).toHaveBeenCalledWith(
+      expect.stringMatching(/^file:\/\/\/cache\/restores\//),
+      'week.tgz'
+    );
+    expect(imported).not.toHaveBeenCalled();
+    expect(FileSystem.copyAsync).toHaveBeenCalledWith({
+      from: expect.stringMatching(/^file:\/\/\/cache\/restores\//),
+      to: expect.stringMatching(/\/opened-activities\/[^/]+\/week\.tgz$/),
     });
   });
 
@@ -624,7 +651,7 @@ describe('an activity file opened into the app', () => {
   });
 
   it('takes a second file after the first import settles', async () => {
-    mockHead = fitHead();
+    mockStaged = mockOwnName;
     let reads = 0;
     jest
       .mocked(readImportProgress)
@@ -646,7 +673,7 @@ describe('an activity file opened into the app', () => {
   });
 
   it('keeps the file mockQueued when the engine will not start the import, and imports it later', async () => {
-    mockHead = fitHead();
+    mockStaged = mockOwnName;
     jest.mocked(scanCollection).mockResolvedValueOnce(unstorable as never);
     receiveOpenedFile('file:///docs/Inbox/busy.fit');
 
@@ -663,7 +690,7 @@ describe('an activity file opened into the app', () => {
   });
 
   it('keeps a file opened with no session until a library starts, then imports it', async () => {
-    mockHead = fitHead();
+    mockStaged = mockOwnName;
     jest.mocked(importWaitsForSignIn).mockReturnValue(true);
     jest.mocked(getStoredCredentials).mockReturnValue({ athleteId: null } as never);
     receiveOpenedFile('file:///docs/Inbox/cold.fit');
@@ -685,7 +712,7 @@ describe('an activity file opened into the app', () => {
   });
 
   it('queues a file opened while another import runs behind that job', async () => {
-    mockHead = fitHead();
+    mockStaged = mockOwnName;
     jest
       .mocked(scanCollection)
       .mockImplementation(async () =>
@@ -713,7 +740,7 @@ describe('an activity file opened into the app', () => {
   });
 
   it('deletes the folder of a run left for the preview when asked', async () => {
-    mockHead = zipHead('a.fit', 'b.fit', 'c.fit');
+    mockStaged = mockOwnName;
     jest.mocked(scanCollection).mockResolvedValue(previewedByScan(9));
     receiveOpenedFile('file:///docs/Inbox/rides.zip');
     await applyOpenedFile(t);
@@ -783,6 +810,7 @@ describe('a file opened while Veloq is locked', () => {
   });
 
   vaultIt('stores an activity file without waiting for the unlock', async () => {
+    mockStaged = mockOwnName;
     const bytes = new Uint8Array(14);
     bytes[0] = 14;
     bytes.set(Buffer.from('.FIT'), 8);

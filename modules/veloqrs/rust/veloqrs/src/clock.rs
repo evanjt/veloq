@@ -1,7 +1,16 @@
 //! The device clock and the calendar windows read against it, in the wall-clock seconds an
 //! activity's date is recorded in.
 
+use chrono::Datelike;
+
 pub(crate) const SECONDS_PER_DAY: i64 = 86_400;
+
+/// The day count since 1970-01-01 that `veloq_link::window` takes for a date.
+/// Chrono counts from the year 1, where 1970-01-01 is day 719,163.
+pub(crate) fn day_count(date: chrono::NaiveDate) -> i64 {
+    const UNIX_EPOCH_CE_DAY: i32 = 719_163;
+    i64::from(date.num_days_from_ce() - UNIX_EPOCH_CE_DAY)
+}
 
 /// Now, twice: the true instant the snapshot is stamped with, and the same
 /// moment as the zoneless wall clock an activity's date is recorded in.

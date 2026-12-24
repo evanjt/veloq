@@ -60,6 +60,7 @@ fn fixture_rides(dir: &Path) -> Vec<PackRide> {
                         &dir.join("entries").join(&ride.key),
                         &format!("{}.hex", kind.file_name()),
                     )),
+                    source: None,
                 })
                 .collect(),
             key: ride.key,
@@ -170,6 +171,7 @@ fn ride(key: &str, entries: &[(EntryKind, &[u8])]) -> PackRide {
             .map(|(kind, bytes)| RideEntry {
                 kind: *kind,
                 bytes: bytes.to_vec(),
+                source: None,
             })
             .collect(),
     }

@@ -57,20 +57,10 @@ pub mod settings_keys {
     /// Whether a strength session's upload carries a plain-text summary of its
     /// sets in the description. On unless `"0"`.
     pub const STRENGTH_SUMMARY: &str = "veloq-strength-summary";
-    /// Whether Veloq's own fitness, fatigue, form and ramp-rate figures are
-    /// shown: the share of rides intervals.icu does not serve, and the fold of
-    /// a library with no intervals.icu account. On unless `"0"`. Carried by a
-    /// backup with the other settings.
-    pub const USE_COMPUTED_FIGURES: &str = "veloq-use-computed-figures";
     /// Which best efforts the athlete has seen and which are new since, as
     /// JSON owned by `fitness::bests_seen`. Device-local: a backup does not
     /// carry it and `clear` removes it.
     pub const BEST_EFFORTS_SEEN: &str = "__best_efforts_seen";
-    /// The first and last day, `YYYY-MM-DD`, of the recent fitness that moved
-    /// from Veloq's own figures to intervals.icu's, written as `<first> <last>`
-    /// and carried by every fitness read until the athlete acknowledges it.
-    /// Device-local: a backup does not carry it and `clear` removes it.
-    pub const FITNESS_SOURCE_CHANGE: &str = "__fitness_source_change";
     /// Prefix of one key per sport family (`cycling`, `run`, `swim`), valued
     /// `<day the step began>|<activity that announced it>`. A fitness
     /// milestone is announced once; the step stays pending until an activity
@@ -193,6 +183,11 @@ pub mod settings_keys {
     /// into that row, so a device without the key reads "Key needed".
     pub const GARMIN_CONNECTOR_ENABLED: &str = "__garmin_connector_enabled";
 
+    /// The digest of the Garmin key the background check last told the
+    /// athlete Garmin refused, so a key is announced once. The key itself is
+    /// never stored.
+    pub const GARMIN_REFUSAL_NOTICED: &str = "__garmin_refusal_noticed";
+
     /// The athlete's fitness model events as intervals.icu answers them, the
     /// dated fitness and fatigue days among them. One small list read whole,
     /// so it is a key rather than a table. It belongs to the athlete, so a
@@ -213,7 +208,11 @@ pub mod settings_keys {
     /// phone's health store, so they are left out of a backup and not placed
     /// by a restore, and the next read starts from the store's own history.
     pub const APPLE_HEALTH_ANCHOR: &str = "apple_health.anchor";
-    pub const APPLE_HEALTH_WELLNESS_READ_FROM: &str = "apple_health.wellness_read_from";
+    pub const APPLE_HEALTH_WELLNESS_READ_FROM: &str = "apple_health.wellness_nights_from";
+    /// The zone each wellness day read from Apple Health was first cut by, as
+    /// JSON runs of days. It names this phone's reads, so it is left out of a
+    /// backup and not placed by a restore.
+    pub const APPLE_HEALTH_WELLNESS_ZONES: &str = "apple_health.wellness_zones";
     /// The changes token and the last stored session start of the Health
     /// Connect read, as JSON. It names this install's place in the phone's
     /// health store, so it is left out of a backup and not placed by a restore.
@@ -221,6 +220,9 @@ pub mod settings_keys {
     /// The first wellness day Health Connect has not yet given. Left out of a
     /// backup as the sync state is, so a restored install reads again.
     pub const HEALTH_CONNECT_WELLNESS_READ_FROM: &str = "health_connect.wellness_read_from";
+    /// The wellness kinds Health Connect had been granted when it was last
+    /// read. It names this install's grants, so it is left out of a backup.
+    pub const HEALTH_CONNECT_WELLNESS_READ_TYPES: &str = "health_connect.wellness_read_types";
 
     /// The notification templates for the locale JavaScript last resolved,
     /// with the locale tag beside them, as one JSON blob. A push handler
@@ -879,6 +881,13 @@ where
     })
 }
 
+/// Whether a stored picture address parses as https. The screens draw it on
+/// the platform stack, where cleartext is allowed to any host the pinned list
+/// does not name, so an address that is not https is not kept.
+fn is_https_address(url: &str) -> bool {
+    reqwest::Url::parse(url).is_ok_and(|parsed| parsed.scheme() == "https")
+}
+
 impl From<AthleteBody> for AthleteProfile {
     fn from(body: AthleteBody) -> Self {
         let positive = |kg: Option<f64>| kg.filter(|kg| kg.is_finite() && *kg > 0.0);
@@ -886,7 +895,7 @@ impl From<AthleteBody> for AthleteProfile {
             id: body.id,
             name: body.name,
             name_source: None,
-            profile_medium: body.profile_medium,
+            profile_medium: body.profile_medium.filter(|url| is_https_address(url)),
             sex: body.sex,
             birth_date: body
                 .icu_date_of_birth
@@ -1186,6 +1195,33 @@ mod tests {
                 ..AthleteProfile::default()
             }
         );
+    }
+
+    /// Scenario: the athlete's profile picture address is stored as intervals.icu
+    /// sent it, and the screens draw it on the platform stack, where cleartext
+    /// is allowed to any host the pinned list does not name.
+    ///
+    /// Expected behaviour: an address that is not https is not kept, so the
+    /// picture falls back to the initials; an https address is kept as it
+    /// arrived; a value that is not a string or has no host is not kept either.
+    #[test]
+    fn a_profile_picture_address_is_kept_only_when_https() {
+        let kept = |value: &str| {
+            let (_dir, engine) = engine_holding_profile(&format!(
+                r#"{{"name":"Test Rider","profile_medium":{value}}}"#
+            ));
+            athlete_profile(&engine.db)
+                .expect("a stored profile")
+                .profile_medium
+        };
+        assert_eq!(kept(r#""http://example.test/a.png""#), None);
+        assert_eq!(
+            kept(r#""https://example.test/a.png""#),
+            Some("https://example.test/a.png".into())
+        );
+        assert_eq!(kept(r#""https://""#), None);
+        assert_eq!(kept(r#""ftp://example.test/a.png""#), None);
+        assert_eq!(kept("42"), None);
     }
 
     /// Expected behaviour: the Garmin switches describe the intervals.icu

@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { fillCommand } from '@/features/fitness/lib/weekPlanSheet';
+import { fillCommand, lineName } from '@/features/fitness';
 import { goBack } from '@/shared/app/navigation';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { formatShortDate, formatShortDateWithWeekday } from '@/shared/format/format';
-import { SheetActions, SheetHeader, Stack, Txt } from '@/shared/ui';
+import { PressTarget, SheetActions, SheetHeader, Stack, Txt } from '@/shared/ui';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { layout, opacity, spacing } from '@/theme';
 
@@ -57,7 +57,7 @@ function PlanFillSheetContent() {
             fill.lines.map((draft, index) => {
               const kept = !dropped.has(index);
               return (
-                <Pressable
+                <PressTarget
                   key={`${draft.day ?? 'any'}-${index}`}
                   testID={`plan-fill-line-${index}`}
                   accessibilityRole="checkbox"
@@ -65,12 +65,12 @@ function PlanFillSheetContent() {
                   onPress={() => toggle(index)}
                 >
                   <Txt role="bodyBold" style={kept ? undefined : styles.dropped}>
-                    {draft.text !== '' ? draft.text : draft.sport}
+                    {lineName(draft, t)}
                   </Txt>
                   <Txt role="caption" tone="secondary">
                     {draft.day ? formatShortDateWithWeekday(draft.day) : t('weekPlan.anyDay')}
                   </Txt>
-                </Pressable>
+                </PressTarget>
               );
             })
           )}

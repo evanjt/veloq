@@ -37,7 +37,7 @@ const MILESTONE_FAMILIES: readonly {
   { key: 'swimPace', labelKey: 'notifications.settings.familySwimPace', hasRung: false },
 ];
 
-export interface MilestoneFamilyRow {
+interface MilestoneFamilyRow {
   key: FamilyKey;
   labelKey: ParseKeys;
   value: boolean;
@@ -65,9 +65,9 @@ export function withFamily(
 }
 
 /** The two lists of sport families the options hold, each the families whose kind is off. */
-export type SportListKey = 'prSports' | 'fasterSports';
+type SportListKey = 'prSports' | 'fasterSports';
 
-export interface SportFamilyRow {
+interface SportFamilyRow {
   family: FfiSportFamily;
   labelKey: ReturnType<typeof sportFamilyLabel>;
   value: boolean;

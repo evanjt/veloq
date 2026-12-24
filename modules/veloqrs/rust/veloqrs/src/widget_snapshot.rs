@@ -30,13 +30,12 @@ mod format;
 mod tests;
 
 /// Bumped when the shape changes, so a native can tell a snapshot it cannot read.
-pub const SCHEMA_VERSION: u32 = 16;
+pub const SCHEMA_VERSION: u32 = 18;
 
 /// Trailing wellness window the sparklines cover.
 pub const SPARKLINE_DAYS: u32 = 30;
 
-/// Trailing days of form the large widget draws, which is also how much
-/// wellness one read takes.
+/// Trailing days of form the large widget draws.
 pub const FORM_HISTORY_DAYS: u32 = 42;
 
 /// The most points a route outline carries, which keeps the file small.
@@ -248,7 +247,13 @@ pub struct SummaryPrefs {
     pub enabled: bool,
     pub hero_metric: String,
     pub show_sparkline: bool,
+    /// Whether the card draws the fatigue line. Off until the athlete turns it on.
+    pub show_fatigue_line: bool,
     pub supporting_metrics: Vec<String>,
+    /// The period the card's plot covers, as the app's period id: `7d`, `1m`,
+    /// `3m`, `6m` or `1y`. Empty in a context stored before it, which reads
+    /// as `1m`.
+    pub period: String,
 }
 
 /// One recent sport: the id, the name a surface shows, the deep link that starts
@@ -286,12 +291,25 @@ pub struct WidgetSnapshot {
     /// metrics then read zero, which is not a measurement, so a widget shows its
     /// prompt to open the app.
     pub empty_library: bool,
+    /// Whether the library wants the background Garmin check, as the engine
+    /// reads it when the file is written. A Garmin-only library has a run to
+    /// start on a refresh tap only while this holds, so the widget draws the
+    /// control from it without opening the engine.
+    pub garmin_check_wanted: bool,
     /// Composed from the sample library because no account is signed in. Absent
     /// otherwise, so a stored library's file is unchanged.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub demo: bool,
     pub metrics: Metrics,
     pub sparklines: Sparklines,
+    /// Each summary measure's plot under the measure's id, so a placement
+    /// that picks its own hero finds its plot: a year of its line once, and
+    /// each period's limits and change over that line's tail. A measure with
+    /// under two days has none.
+    pub plots: Plots,
+    /// The period the in-app summary card covers, as the app's period id,
+    /// whether or not the card is shown.
+    pub summary_period: &'static str,
     /// Six weeks of form for the large size, absent with no form series.
     pub form_history: Option<FormHistory>,
     pub weekly: Weekly,
@@ -362,6 +380,65 @@ pub struct Sparklines {
     pub fitness: Vec<i32>,
     pub fatigue: Vec<i32>,
     pub hrv: Vec<i32>,
+}
+
+/// The plot behind each measure a summary can lead with, and fatigue's.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Plots {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fitness: Option<Plot>,
+    /// A scale and a line, and no change: fatigue is never the headline.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fatigue: Option<Plot>,
+    /// A change only. Form draws on its zones, from `formHistory`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub form: Option<Plot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hrv: Option<Plot>,
+}
+
+/// One measure's plot: up to a year of its line, carried once, and each
+/// period's window over the tail of it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Plot {
+    /// Oldest first, the last entry today, to one decimal for the loads.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub line: Vec<f64>,
+    /// Form's line, which draws on its zones: form per day in the unit the
+    /// athlete reads it in, oldest first, absent on a day that cannot be read
+    /// in it. Empty for every other measure.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<Option<i32>>,
+    /// Every period the card steps through, under the app's period id.
+    pub periods: std::collections::BTreeMap<&'static str, PlotWindow>,
+}
+
+/// One period of a plot: how many of the line's last days it draws, the
+/// limits they draw between, and the change across them.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PlotWindow {
+    /// The period's days, or the days the library holds where it holds fewer.
+    pub days: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scale: Option<crate::FfiPlotScale>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub change: Option<Change>,
+}
+
+/// The last value of a window minus its first, in the headline's unit, taken
+/// from the printed values so the number beside the plot agrees with it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Change {
+    /// The signed number alone: "+6".
+    pub short: String,
+    /// With its period: "+6 in 1 month", or "+6 in 12 days" where the
+    /// library holds less than the period. Absent where the app handed over no
+    /// words for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub words: Option<String>,
+    /// As a screen reader says it, with the measure's name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spoken: Option<String>,
 }
 
 /// Form per day, oldest first, in the unit the athlete reads it in.
@@ -550,6 +627,8 @@ pub struct SummaryCard {
     /// The hero's own daily series, oldest first. Empty when the card hides its
     /// sparkline or the hero has no daily series.
     pub hero_sparkline: Vec<i32>,
+    /// Whether the card draws the fatigue line under its sparkline.
+    pub fatigue_line: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -580,6 +659,19 @@ pub struct Display {
     pub chart_labels: ChartLabels,
     /// The days each chart spans, drawn as its caption.
     pub chart_spans: ChartSpans,
+    /// Each period the card steps through, in its order, named short for a
+    /// button and long for a screen reader.
+    pub period_labels: Vec<PeriodLabel>,
+}
+
+/// One period's names in the athlete's language.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PeriodLabel {
+    pub id: &'static str,
+    /// "1M", the label the period's button draws.
+    pub short: String,
+    /// "1 month", the label a screen reader says.
+    pub long: String,
 }
 
 /// What each chart shows, as a screen reader says it: the series, the days
@@ -711,8 +803,9 @@ pub fn compose(
     let prev_tss = finite(summary.prev_week.total_tss);
     let weekly_distance = finite(summary.current_week.total_distance);
     let weekly_duration = finite(summary.current_week.total_duration);
-    let delta_pct =
-        (prev_tss > 0.0).then(|| js_round((cur_tss - prev_tss) / prev_tss * 100.0) as i64);
+    let delta_pct = (prev_tss > 0.0
+        && crate::persistence::screens::load_comparable(&summary.current_week, &summary.prev_week))
+    .then(|| js_round((cur_tss - prev_tss) / prev_tss * 100.0) as i64);
 
     let latest = compose_latest(data, ctx, clock);
     let empty_library = latest.is_none()
@@ -762,6 +855,7 @@ pub fn compose(
         data_as_of: None,
         locale: ctx.locale.clone(),
         empty_library,
+        garmin_check_wanted: false,
         demo: ctx.demo,
         metrics: Metrics {
             form: spoken_metric(ctx, "metrics.form", form_metric(as_percent, w)),
@@ -811,6 +905,12 @@ pub fn compose(
             fatigue: fatigue.to_vec(),
             hrv: hrv.to_vec(),
         },
+        plots: plots(ctx, sp, as_percent),
+        summary_period: crate::persistence::summary_card_choice::period_id(
+            ctx.summary_card
+                .as_ref()
+                .map_or("", |prefs| prefs.period.as_str()),
+        ),
         form_history,
         weekly: Weekly {
             tss: js_round(cur_tss) as i64,
@@ -975,20 +1075,28 @@ fn wellness_metric(value: Option<f64>, glyph: Option<&str>, previous: Option<f64
 // Form
 // ---------------------------------------------------------------------------
 
-/// Six weeks of form in the unit the athlete reads it in. The series runs
-/// beside fitness, so under the percentage setting each day is read against its
-/// own fitness and a day with none has no value.
+/// Six weeks of form in the unit the athlete reads it in.
 fn form_history(
     sp: Option<&crate::FfiWellnessSparklines>,
     as_percent: bool,
 ) -> Option<FormHistory> {
     let sp = sp.filter(|s| !s.form.is_empty())?;
-    let form = tail(&sp.form, FORM_HISTORY_DAYS);
-    let fitness = tail(&sp.fitness, FORM_HISTORY_DAYS);
+    Some(FormHistory {
+        values: form_values(sp, FORM_HISTORY_DAYS, as_percent),
+        as_percent,
+        zone_bounds: FORM_ZONE_BOUNDS,
+    })
+}
+
+/// The last `days` of form in the unit the athlete reads it in. The series
+/// runs beside fitness, so under the percentage setting each day is read
+/// against its own fitness and a day with none has no value.
+fn form_values(sp: &crate::FfiWellnessSparklines, days: u32, as_percent: bool) -> Vec<Option<i32>> {
+    let form = tail(&sp.form, days);
+    let fitness = tail(&sp.fitness, days);
     // Both series end today; a shorter fitness series starts later than form does.
     let lead = form.len().saturating_sub(fitness.len());
-    let values = form
-        .iter()
+    form.iter()
         .enumerate()
         .map(|(i, tsb)| {
             if !as_percent {
@@ -997,11 +1105,191 @@ fn form_history(
             let fitness = f64::from(*i.checked_sub(lead).and_then(|j| fitness.get(j))?);
             (fitness != 0.0).then(|| js_round(f64::from(*tsb) / fitness * 100.0) as i32)
         })
-        .collect();
-    Some(FormHistory {
-        values,
-        as_percent,
-        zone_bounds: FORM_ZONE_BOUNDS,
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// Plots
+// ---------------------------------------------------------------------------
+
+/// Every measure's plot: a year of its line, and each period's limits and
+/// change over the tail of it, so a native draws any period from one file.
+fn plots(
+    ctx: &FfiWidgetContext,
+    sp: Option<&crate::FfiWellnessSparklines>,
+    as_percent: bool,
+) -> Plots {
+    use crate::persistence::summary_card_choice::LONGEST_PERIOD_DAYS;
+    use crate::persistence::wellness::{HRV_PLOT_SPAN, LOAD_PLOT_SPAN};
+
+    let Some(sp) = sp else {
+        return Plots::default();
+    };
+    let fitness = tail(&sp.fitness, LONGEST_PERIOD_DAYS);
+    let fatigue = tail(&sp.fatigue, LONGEST_PERIOD_DAYS);
+    let form = tail(&sp.form, LONGEST_PERIOD_DAYS);
+    let hrv = tail(&sp.hrv, LONGEST_PERIOD_DAYS);
+    let fitness_line = fine_line(&sp.fitness_line, fitness);
+    let fatigue_line = fine_line(&sp.fatigue_line, fatigue);
+    let hrv_line: Vec<f64> = hrv.iter().map(|v| f64::from(*v)).collect();
+
+    let ends = |series: &[i32], days: usize| match tail(series, days as u32) {
+        [first, .., last] => Some(f64::from(last - first)),
+        _ => None,
+    };
+    Plots {
+        fitness: line_plot(fitness_line, LOAD_PLOT_SPAN, |id, period_days, days| {
+            let delta = ends(fitness, days)?;
+            change_words(ctx, "metrics.fitness", id, period_days, days, delta, false)
+        }),
+        fatigue: line_plot(fatigue_line, LOAD_PLOT_SPAN, |_, _, _| None),
+        form: (form.len() >= CHART_MIN_DAYS).then(|| Plot {
+            line: Vec::new(),
+            values: form_values(sp, LONGEST_PERIOD_DAYS, as_percent),
+            periods: plot_windows(form.len(), |id, period_days, days| PlotWindow {
+                days: days as u32,
+                scale: None,
+                change: form_window_change(
+                    tail(form, days as u32),
+                    tail(fitness, days as u32),
+                    as_percent,
+                )
+                .and_then(|delta| {
+                    change_words(
+                        ctx,
+                        "metrics.form",
+                        id,
+                        period_days,
+                        days,
+                        delta,
+                        as_percent,
+                    )
+                }),
+            }),
+        }),
+        hrv: line_plot(hrv_line, HRV_PLOT_SPAN, |id, period_days, days| {
+            let delta = ends(hrv, days)?;
+            change_words(ctx, "metrics.hrv", id, period_days, days, delta, false)
+        }),
+    }
+}
+
+/// Each period the card steps through, over the last of `count` days: `window`
+/// is given the period's id, its days, and the days it draws, which are fewer
+/// where the library is shorter.
+fn plot_windows(
+    count: usize,
+    window: impl Fn(&'static str, usize, usize) -> PlotWindow,
+) -> std::collections::BTreeMap<&'static str, PlotWindow> {
+    crate::persistence::summary_card_choice::PERIODS
+        .iter()
+        .map(|&(id, days)| (id, window(id, days as usize, count.min(days as usize))))
+        .collect()
+}
+
+/// A line's plot, each period scaled on its own days with at least `span`
+/// between its limits, or none under two days.
+fn line_plot(
+    line: Vec<f64>,
+    span: i32,
+    change: impl Fn(&'static str, usize, usize) -> Option<Change>,
+) -> Option<Plot> {
+    (line.len() >= CHART_MIN_DAYS).then(|| Plot {
+        periods: plot_windows(line.len(), |id, period_days, days| PlotWindow {
+            days: days as u32,
+            scale: crate::persistence::wellness::plot_scale(&line[line.len() - days..], span),
+            change: change(id, period_days, days),
+        }),
+        line,
+        values: Vec::new(),
+    })
+}
+
+/// The drawn window of a line with its decimal, or the whole numbers where
+/// the engine sent none, as data written before it did.
+fn fine_line(fine: &[f64], whole: &[i32]) -> Vec<f64> {
+    let fine = &fine[fine.len().saturating_sub(whole.len())..];
+    if fine.len() == whole.len() {
+        fine.to_vec()
+    } else {
+        whole.iter().map(|v| f64::from(*v)).collect()
+    }
+}
+
+/// Form's change over the window in the headline's unit. Under the percentage
+/// setting it is in percentage points, each end on its own day's fitness as
+/// the headline prints it, and absent when either end has none.
+fn form_window_change(form: &[i32], fitness: &[i32], as_percent: bool) -> Option<f64> {
+    let [first, .., last] = form else {
+        return None;
+    };
+    if !as_percent {
+        return Some(f64::from(last - first));
+    }
+    // Both series end today, so a shorter fitness series has no first day.
+    if fitness.len() != form.len() {
+        return None;
+    }
+    let percent =
+        |tsb: i32, fit: i32| (fit != 0).then(|| js_round(f64::from(tsb) / f64::from(fit) * 100.0));
+    let start = percent(*first, *fitness.first()?)?;
+    let end = percent(*last, *fitness.last()?)?;
+    Some(end - start)
+}
+
+/// A change in its three forms, over the last `days` of `period`. A period
+/// drawn whole is said in its own words, "+6 in 1 month", and one the library
+/// holds less of in the days it has. The words and the spoken sentence are
+/// absent where the app handed over none.
+fn change_words(
+    ctx: &FfiWidgetContext,
+    label_key: &str,
+    period: &str,
+    period_days: usize,
+    days: usize,
+    delta: f64,
+    as_percent: bool,
+) -> Option<Change> {
+    let n = js_round(finite(delta));
+    let sign = if n > 0.0 { "+" } else { "" };
+    let unit = if as_percent { "%" } else { "" };
+    let short = format!("{sign}{}{unit}", number_text(&int_text(n), ctx));
+    let metric = translate(ctx, label_key).to_string();
+    let (words, spoken) = if days == period_days {
+        let words = fill(
+            ctx,
+            &format!("summaryCardChange.period.{period}"),
+            &[("change", short.clone())],
+        );
+        let spoken = words.as_ref().and_then(|words| {
+            fill(
+                ctx,
+                "systemSurfaces.spoken.changeIn",
+                &[("metric", metric), ("words", words.clone())],
+            )
+        });
+        (words, spoken)
+    } else {
+        let count = number_text(&days.to_string(), ctx);
+        let words = counted(ctx, "summaryCardChange.window", days as f64, &count)
+            .map(|text| with_slots(text, &[("change", short.clone())]));
+        let spoken = counted(ctx, "time.daysCount", days as f64, &count).and_then(|span| {
+            fill(
+                ctx,
+                "systemSurfaces.spoken.change",
+                &[
+                    ("metric", metric),
+                    ("change", short.clone()),
+                    ("days", span),
+                ],
+            )
+        });
+        (words, spoken)
+    };
+    Some(Change {
+        short,
+        words,
+        spoken,
     })
 }
 
@@ -1110,6 +1398,7 @@ pub fn summary_card(
         entries,
         sparkline,
         hero_sparkline,
+        fatigue_line: prefs.show_fatigue_line,
     })
 }
 
@@ -1310,6 +1599,14 @@ fn display(
         impact_line: impact.map(|i| impact_line(&form_label, i)),
         chart_labels,
         chart_spans,
+        period_labels: crate::persistence::summary_card_choice::PERIODS
+            .iter()
+            .map(|(id, _)| PeriodLabel {
+                id,
+                short: translate(ctx, &format!("period.short.{id}")).to_string(),
+                long: translate(ctx, &format!("period.long.{id}")).to_string(),
+            })
+            .collect(),
         data_as_of_label: None,
         demo_label: ctx.demo.then(|| translate(ctx, "demo.banner").to_string()),
         metric_labels: MetricLabels {
@@ -2164,13 +2461,19 @@ pub fn data_from(conn: &rusqlite::Connection, clock: Clock) -> FfiWidgetSnapshot
         .unwrap_or_default(),
         athlete_sex: athlete_sex(conn),
         form_as_percent: crate::persistence::wellness::reads_form_as_percent(conn),
+        // The lines cover a year, but a ramp rate older than six weeks is not today's.
+        ramp_rate: crate::persistence::wellness::pooled::latest_ramp_rate_to(
+            conn,
+            FORM_HISTORY_DAYS,
+            &crate::persistence::wellness::today_iso(),
+        ),
         ..crate::persistence::screens::pooled::widget_snapshot_data(
             conn,
             current_start,
             current_end,
             prev_start,
             prev_end,
-            FORM_HISTORY_DAYS,
+            crate::persistence::summary_card_choice::LONGEST_PERIOD_DAYS,
             ROUTE_OUTLINE_MAX_POINTS as u32,
         )
     }
@@ -2225,7 +2528,9 @@ fn library_data_from(conn: &rusqlite::Connection, clock: Clock) -> FfiWidgetSnap
 /// The snapshot as the file holds it.
 pub fn snapshot_json(conn: &rusqlite::Connection, ctx: &FfiWidgetContext, clock: Clock) -> String {
     let ctx = with_stored_card_choice(conn, ctx);
-    serialise(&compose(&library_data_from(conn, clock), &ctx, clock))
+    let mut snapshot = compose(&library_data_from(conn, clock), &ctx, clock);
+    snapshot.garmin_check_wanted = crate::push::garmin_check::wanted_on(conn);
+    serialise(&snapshot)
 }
 
 /// `ctx` with the summary card the athlete stored in place of the copy the
@@ -2255,6 +2560,7 @@ pub fn snapshot_json_as_of_last_sync(
 ) -> String {
     let ctx = with_stored_card_choice(conn, ctx);
     let mut snapshot = compose(&library_data_from(conn, clock), &ctx, clock);
+    snapshot.garmin_check_wanted = crate::push::garmin_check::wanted_on(conn);
     snapshot.data_as_of = last_sync_seconds(conn);
     snapshot.display.data_as_of_label = Some(translate(&ctx, "time.asOfLastSync").to_string());
     serialise(&snapshot)

@@ -1028,7 +1028,7 @@ pub(crate) mod compute {
                 candidates.push((
                     vi,
                     score,
-                    tracematch::matching::calculate_route_distance(polyline),
+                    tracematch::matching::calculate_route_distance(&*polyline),
                 ));
             }
             let scored: Vec<NamedCandidate> = candidates
@@ -1092,7 +1092,7 @@ pub(crate) mod compute {
                     candidates.push((
                         hi,
                         score,
-                        tracematch::matching::calculate_route_distance(polyline),
+                        tracematch::matching::calculate_route_distance(&*polyline),
                     ));
                 }
                 let scored: Vec<NamedCandidate> = candidates

@@ -16,6 +16,8 @@ export type ChartData = {
   series: Readonly<Record<string, readonly number[]>>;
   /** The phone's answer that an outdoor activity recorded no elevation. */
   noElevation?: boolean;
+  /** The phone's answer that the elevation is held back until it is fetched. */
+  elevationOwed?: boolean;
 };
 
 export type Range = { low: number; high: number };

@@ -9,10 +9,10 @@
  */
 
 /** A second without a touch is the end of a gesture. */
-export const IDLE_AFTER_MS = 1000;
+const IDLE_AFTER_MS = 1000;
 
 /** Under half of Rust's five second expiry, so a live gesture never ages out. */
-export const RESTATE_EVERY_MS = 2000;
+const RESTATE_EVERY_MS = 2000;
 
 interface InteractionPacer {
   /** Call on every touch. Cheap: it only reaches the engine on an edge or a restate. */

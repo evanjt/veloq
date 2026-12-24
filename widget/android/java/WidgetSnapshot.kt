@@ -79,6 +79,10 @@ data class Impact(
   val afterText: String?,
   val beforeZone: String?,
   val afterZone: String?,
+  /** The zone the figure before sits in, in the athlete's language. */
+  val beforeZoneText: String?,
+  /** The zone the figure after sits in, in the athlete's language. */
+  val afterZoneText: String?,
   val tssAdded: Int?,
 )
 
@@ -128,6 +132,44 @@ data class ChartSpans(
   val form: String? = null,
 )
 
+/** The limits a plot draws between, and its midpoint where the engine found a whole one. */
+data class PlotScale(val low: Int, val high: Int, val mid: Int?)
+
+/**
+ * A measure's change over the days its plot spans, as the engine words it: "+6" alone, "+6 in 30
+ * days" with its period, and the sentence a screen reader says. Words and speech are absent where
+ * the app handed over none.
+ */
+data class PlotChange(val short: String, val words: String? = null, val spoken: String? = null)
+
+/** One measure's plot as the engine wrote it: its limits, its line, oldest first, and its change. */
+data class MeasurePlot(
+  val scale: PlotScale?,
+  val line: List<Float>,
+  val change: PlotChange? = null,
+  /** Form's line over its zones, where the plot carries it: oldest first, null for an unread day. */
+  val values: List<Float?> = emptyList(),
+  /** The same plot over each period the card steps through, by the engine's period id. */
+  val periods: Map<String, MeasurePlot> = emptyMap(),
+) {
+  /** The plot over [period], or the month this plot is where the period is absent or unknown. */
+  fun at(period: String?): MeasurePlot = period?.let { periods[it] } ?: this
+}
+
+/** One period's names: the short label a button draws and the long one a screen reader says. */
+data class PeriodLabel(val id: String, val short: String, val long: String)
+
+/**
+ * The plots the snapshot carries by measure; null where it carries none or predates them. Form
+ * carries its change alone, since it draws on its zones, and fatigue carries no change.
+ */
+data class MeasurePlots(
+  val fitness: MeasurePlot? = null,
+  val fatigue: MeasurePlot? = null,
+  val form: MeasurePlot? = null,
+  val hrv: MeasurePlot? = null,
+)
+
 /** Ready-to-render mirror of the in-app summary card, following the app settings. */
 data class SummaryCard(
   val hero: SummaryEntry,
@@ -136,6 +178,10 @@ data class SummaryCard(
   val sparkline: String,
   /** The hero's own daily series, oldest first; empty when it has none or the card hides it. */
   val heroSparkline: List<Float> = emptyList(),
+  /** Whether the card draws the fatigue line; a snapshot without it reads false. */
+  val fatigueLine: Boolean = false,
+  /** The period the plots and the change cover, by the engine's period id. Null draws the month. */
+  val period: String? = null,
 )
 
 /**
@@ -154,7 +200,7 @@ data class RecordShortcut(val type: String, val label: String, val url: String)
  * Version skew happens in both directions, so every field added after schema 2 is
  * nullable with a hide/neutral default.
  *
- * Shape mirrors `src/features/home/lib/widgetSnapshot.ts` (schema version 16).
+ * Shape mirrors `src/features/home/lib/widgetSnapshot.ts` (schema version 17).
  */
 data class WidgetSnapshot(
   val form: Metric,
@@ -237,6 +283,11 @@ data class WidgetSnapshot(
   val summaryHeroes: List<String> = emptyList(),
   val chartLabels: ChartLabels = ChartLabels(),
   val chartSpans: ChartSpans = ChartSpans(),
+  val plots: MeasurePlots = MeasurePlots(),
+  /** The period the app's summary card covers, by the engine's period id. Null before the field. */
+  val summaryPeriod: String? = null,
+  /** Every period's names in the card's order. Empty before the field. */
+  val periodLabels: List<PeriodLabel> = emptyList(),
 ) {
   /** The one a single-sport surface starts. */
   val lastRecordingType: String?
@@ -316,7 +367,86 @@ data class WidgetSnapshot(
         strength = parseStrength(root),
         chartLabels = parseChartLabels(display),
         chartSpans = parseChartSpans(display),
+        plots = parsePlots(root.optJSONObject("plots")),
+        summaryPeriod = optText(root, "summaryPeriod"),
+        periodLabels = parsePeriodLabels(display),
       )
+    }
+
+    private fun parsePlots(plots: JSONObject?): MeasurePlots =
+      MeasurePlots(
+        fitness = parsePlotOrNull(plots, "fitness"),
+        fatigue = parsePlotOrNull(plots, "fatigue"),
+        form = parsePlotOrNull(plots, "form"),
+        hrv = parsePlotOrNull(plots, "hrv"),
+      )
+
+    /** A plot that will not parse costs that plot, never the whole snapshot. */
+    private fun parsePlotOrNull(plots: JSONObject?, key: String): MeasurePlot? =
+      try {
+        parsePlot(plots?.optJSONObject(key))
+      } catch (_: org.json.JSONException) {
+        null
+      }
+
+    /**
+     * A plot as the widget draws it today: its month. A snapshot that carries every period holds a
+     * year of the line once and each period's days, limits and change, so the month is the tail of
+     * the line it names; an older one carries the month alone.
+     */
+    private fun parsePlot(plot: JSONObject?): MeasurePlot? {
+      if (plot == null) return null
+      val line = floatArray(plot.optJSONArray("line"))
+      val values = floatOrNulls(plot.optJSONArray("values"))
+      val windows = plot.optJSONObject("periods")
+      fun over(window: JSONObject?): MeasurePlot {
+        val days = if (window == null) line.size else window.optInt("days", line.size)
+        val source = window ?: plot
+        return MeasurePlot(
+          parseScale(source.optJSONObject("scale")),
+          line.takeLast(days),
+          parseChange(source.optJSONObject("change")),
+          values.takeLast(days),
+        )
+      }
+      val every =
+        windows
+          ?.keys()
+          ?.asSequence()
+          ?.mapNotNull { id -> windows.optJSONObject(id)?.let { id to over(it) } }
+          ?.toMap()
+          .orEmpty()
+      return (every[PLOT_PERIOD] ?: over(null)).copy(periods = every)
+    }
+
+    private fun floatOrNulls(arr: JSONArray?): List<Float?> =
+      if (arr == null) emptyList()
+      else List(arr.length()) { i ->
+        if (arr.isNull(i)) null else arr.optDouble(i, Double.NaN).takeIf { !it.isNaN() }?.toFloat()
+      }
+
+    private fun parsePeriodLabels(display: JSONObject): List<PeriodLabel> {
+      val arr = display.optJSONArray("periodLabels") ?: return emptyList()
+      return (0 until arr.length()).mapNotNull { i ->
+        val o = arr.optJSONObject(i) ?: return@mapNotNull null
+        val id = o.optString("id", "")
+        val short = o.optString("short", "")
+        val long = o.optString("long", "")
+        if (id.isEmpty() || short.isEmpty() || long.isEmpty()) null else PeriodLabel(id, short, long)
+      }
+    }
+
+    private fun parseScale(scale: JSONObject?): PlotScale? =
+      scale?.takeIf { it.has("low") && it.has("high") }?.let {
+        PlotScale(it.getInt("low"), it.getInt("high"), if (it.isNull("mid")) null else it.getInt("mid"))
+      }
+
+    /** The period the widget's plots draw, by the engine's period id. */
+    private const val PLOT_PERIOD = "1m"
+
+    private fun parseChange(change: JSONObject?): PlotChange? {
+      val short = change?.let { optText(it, "short") } ?: return null
+      return PlotChange(short, optText(change, "words"), optText(change, "spoken"))
     }
 
     private fun parseChartLabels(display: JSONObject): ChartLabels {
@@ -498,6 +628,8 @@ data class WidgetSnapshot(
         afterText = optText(i, "formAfterText"),
         beforeZone = optText(i, "formBeforeZone"),
         afterZone = optText(i, "formAfterZone"),
+        beforeZoneText = optText(i, "formBeforeZoneText"),
+        afterZoneText = optText(i, "formAfterZoneText"),
         tssAdded = if (i.isNull("tssAdded")) null else i.optInt("tssAdded"),
       )
     }
@@ -511,6 +643,7 @@ data class WidgetSnapshot(
         entries = parseSummaryEntries(s.optJSONArray("entries")),
         sparkline = s.optString("sparkline", "none"),
         heroSparkline = floatArray(s.optJSONArray("heroSparkline")),
+        fatigueLine = s.optBoolean("fatigueLine", false),
       )
     }
 

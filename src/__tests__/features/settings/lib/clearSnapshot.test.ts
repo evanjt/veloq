@@ -3,6 +3,8 @@ import { withDatabaseSnapshot, writeClearSnapshot } from '@/features/settings/li
 import { inBackupSlot } from '@/features/settings/lib/backup/backupSlot';
 import { performBackup, type BackupBackend } from '@/features/settings/lib/autobackup';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+import { SEALED_KEY_ID, sealedRecordSeal } from '@/__tests__/__shared__/sealedRecord';
+import { setBackupSealSource } from '@/features/settings/lib/backup/backupSeal';
 
 jest.mock('expo-file-system/legacy', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('expo-file-system/legacy', [
@@ -103,6 +105,7 @@ const mockSettings = new Map<string, string>();
 const mockEngine = {
   writeClearSnapshot: writeSnapshot,
   runRecordBackup: (_path: string) => runRecordArchive(_path),
+  sealedKeyId: async () => SEALED_KEY_ID,
   getSetting: (key: string) => mockSettings.get(key),
   engineInstall: () => 1,
   setSetting: (key: string, value: string) => mockSettings.set(key, value),
@@ -190,7 +193,7 @@ describe('clearSnapshot', () => {
         runRecordBackup: jest.fn(() => claim(true)),
         writeClearSnapshot: jest.fn(() => claim(false)),
         destroyEngine: jest.fn(),
-        initWithPath: jest.fn(() => true),
+        openWithPath: jest.fn(async () => true),
         release: () => release(),
       };
     }
@@ -242,7 +245,7 @@ describe('clearSnapshot', () => {
       return {
         writeClearSnapshot: jest.fn(async () => {}),
         destroyEngine: jest.fn(),
-        initWithPath: jest.fn(() => true),
+        openWithPath: jest.fn(async () => true),
       } as unknown as Parameters<typeof withDatabaseSnapshot>[0];
     }
 
@@ -292,6 +295,17 @@ describe('clearSnapshot', () => {
       expect(FileSystem.copyAsync).not.toHaveBeenCalled();
     });
 
+    it('reopens the restored database through the off-thread open', async () => {
+      const e = engine();
+      await expect(
+        withDatabaseSnapshot(e, DB, async () => {
+          throw new Error('clear failed');
+        })
+      ).rejects.toThrow('clear failed');
+
+      expect(e.openWithPath).toHaveBeenCalledWith(DB, expect.any(Function));
+    });
+
     it('keeps a committed clear when deleting its rollback copy fails', async () => {
       (FileSystem.deleteAsync as jest.Mock).mockRejectedValueOnce(new Error('I/O error'));
       const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -334,6 +348,10 @@ describe('backupOffJsThread', () => {
     useVariant('@/shared/query/QueryProvider', 1);
     useVariant('@/shared/app/AuthStore', 1);
     useVariant('@/features/settings/lib/autobackup/backends/carriers', 1);
+  });
+
+  beforeEach(() => {
+    setBackupSealSource(async () => sealedRecordSeal());
   });
 
   /** A slow Rust copy must finish before its caller uses the resulting file. */

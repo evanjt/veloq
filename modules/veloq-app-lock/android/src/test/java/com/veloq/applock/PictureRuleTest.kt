@@ -38,4 +38,25 @@ class PictureRuleTest {
     assertEquals(PictureRule.NONE, pictureRule(sdk = 33, lockOn = false, reasonHeld = false))
     assertEquals(PictureRule.NONE, pictureRule(sdk = 32, lockOn = false, reasonHeld = false))
   }
+
+  @Test
+  fun a_fresh_window_under_the_secure_rule_is_told_to_add_the_flag() {
+    assertEquals(SecureFlagChange.ADD, secureFlagChange(PictureRule.SECURE, windowHasFlag = false))
+  }
+
+  @Test
+  fun a_window_already_secure_is_left_alone() {
+    assertEquals(SecureFlagChange.KEEP, secureFlagChange(PictureRule.SECURE, windowHasFlag = true))
+  }
+
+  @Test
+  fun a_secure_window_is_cleared_once_the_rule_no_longer_asks() {
+    assertEquals(SecureFlagChange.CLEAR, secureFlagChange(PictureRule.NONE, windowHasFlag = true))
+    assertEquals(SecureFlagChange.CLEAR, secureFlagChange(PictureRule.RECENTS, windowHasFlag = true))
+  }
+
+  @Test
+  fun a_plain_window_without_the_secure_rule_is_left_alone() {
+    assertEquals(SecureFlagChange.KEEP, secureFlagChange(PictureRule.NONE, windowHasFlag = false))
+  }
 }

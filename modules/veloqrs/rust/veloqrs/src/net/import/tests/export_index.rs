@@ -23,6 +23,15 @@ fn gpx_of_ride() -> Vec<u8> {
     veloq_import::testkit::gpx_ride(outdoor_ride().start_unix, 5, None)
 }
 
+/// The outdoor ride with no positions, so a file of another place cannot disagree with it.
+fn untracked_ride() -> Vec<u8> {
+    let mut ride = outdoor_ride();
+    for sample in &mut ride.samples {
+        sample.position = None;
+    }
+    ride.to_fit()
+}
+
 fn archive_at(dir: &Path, entries: &[(&str, Vec<u8>)]) -> std::path::PathBuf {
     let path = dir.join("export.zip");
     std::fs::write(&path, zip_of(entries)).unwrap();
@@ -282,7 +291,7 @@ fn a_second_export_names_the_row_a_linked_ride_is_held_as() {
         first.path(),
         &[
             ("activities.csv", first_export.into_bytes()),
-            ("activities/1.fit.gz", gzip(&ride_at(0))),
+            ("activities/1.fit.gz", gzip(&untracked_ride())),
         ],
     );
     run(install, &archive);
@@ -446,7 +455,7 @@ mod whole_exports {
     ///
     /// Expected behaviour: each summary names one stored ride, which takes its
     /// name and sport from the summary that starts within a minute of it; the
-    /// repeat upload is the ride already stored, the FIT files that are not
+    /// repeat upload is counted as a copy, the FIT files that are not
     /// rides are counted as such, and nothing fails.
     #[test]
     fn a_summaries_export_gives_each_ride_its_name_sport_and_start() {
@@ -470,9 +479,10 @@ mod whole_exports {
                 progress.not_activity,
                 progress.failed
             ),
-            (4, 1, 4, 0),
+            (4, 0, 4, 0),
             "{progress:#?}"
         );
+        assert_eq!(progress.copies, 1, "{progress:#?}");
         assert_eq!(stored(install), expected());
     }
 

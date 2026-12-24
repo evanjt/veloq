@@ -4,7 +4,7 @@ description: Every way to get your activities into Veloq, and what each one give
 sidebar:
   order: 2
 claims:
-  - says: The sign-in screen offers intervals.icu, a Garmin key, setting up both, starting without an account, importing from a computer, the demo, and under "Other ways to sign in" a restore and an API key.
+  - says: The sign-in screen offers intervals.icu, a Garmin key, setting up both, starting without an account, importing from a computer, starting from the phone's health store, the demo, and under "Other ways in" a restore and an API key.
     proof: src/features/auth/screens/LoginScreen.tsx
   - says: Setting up both signs in with intervals.icu first and then opens a sheet for the Garmin key, which can be skipped, and the key is added beside the intervals.icu sign-in.
     proof: src/features/auth/components/GarminSetupHost.tsx
@@ -20,6 +20,8 @@ claims:
     proof: modules/veloqrs/rust/veloq-import/src/walk.rs
   - says: Inside a folder or an archive, import opens zip, 7z and tar archives and gzip, bzip2, xz and Zstandard files, nested in each other, and knows each by its first bytes when its name is wrong.
     proof: modules/veloqrs/rust/veloq-import/src/walk.rs#READABLE
+  - says: One pick takes files and archives together, and the picker, a file shared or opened into the app, and Connect all offer what the import reads from the same table.
+    proof: src/shared/native/readable.ts
 ---
 
 The first screen offers several doors. They all end up in the same place, a library on your phone, and they differ in what keeps it topped up. You can add more sources later, so the first choice is not a marriage.
@@ -32,7 +34,9 @@ The first screen offers several doors. They all end up in the same place, a libr
 
 **{{label login.startGarmin}}** opens a sheet that takes you to Garmin's key page, then takes the key you paste. It needs no intervals.icu account: Garmin sends your activities and wellness, and Veloq checks for new ones when the app opens.
 
-The screen lists what each start brings, **{{label login.compareIntervalsTitle}}**, **{{label login.compareGarminTitle}}** and **{{label login.compareLocalTitle}}**, and the health store your phone has, so you can choose with the trade-off in front of you. The lists come from the same table the Sources page reads.
+Under each button the screen lists what that start brings and when it alerts, so you can choose with the trade-off in front of you. Veloq has no account of its own: you can add or remove any source later, and your library stays.
+
+The start with the health store is shown on a phone that has one. It opens the library and then asks for that store's access.
 
 ## Garmin and intervals.icu together
 
@@ -51,7 +55,7 @@ Start without an account lands on **{{label importCollection.title}}**, which yo
 
 {{walk settings-import}}
 
-It takes FIT, GPX and TCX files, each also gzipped, singly, as an archive or as a whole folder. Inside a folder or an archive it opens zip, 7z and tar archives and gzip, bzip2, xz and Zstandard files, even nested in each other, and it goes by what a file holds when its name gets it wrong. Files already in the library are skipped. Veloq reads whole-account exports too.
+It takes FIT, GPX and TCX files, each also gzipped, and archives of them, all in one pick, or a whole folder. Inside a folder or an archive it opens zip, 7z and tar archives and gzip, bzip2, xz and Zstandard files, even nested in each other, and it goes by what a file holds when its name gets it wrong. Files already in the library are skipped. Veloq reads whole-account exports too. A file shared with Veloq or opened in it from another app goes the same way, whatever archive it comes in.
 
 ## From a computer
 

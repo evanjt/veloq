@@ -34,7 +34,7 @@ declare namespace maplibregl {
     pitch?: number;
     minZoom?: number;
     maxZoom?: number;
-    attributionControl?: false;
+    attributionControl: false;
     fadeDuration?: number;
     /** False draws a map nothing can pan, zoom or rotate. */
     interactive?: boolean;

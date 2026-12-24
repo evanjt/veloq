@@ -11,7 +11,6 @@ import { fitness, type FfiWeekPlanFill, type FfiWeekPlanLine, type FfiWeekPlanSt
 import PlanFillSheet from '@/app/sheets/plan-fill';
 import PlanLineSheet from '@/app/sheets/plan-line';
 
-jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub').withOverrides());
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysWithValues());
 
 const mockResolve = jest.fn();
@@ -161,5 +160,47 @@ describe('plan line sheet', () => {
     const { getByTestId } = render(<PlanLineSheet />);
     fireEvent.press(getByTestId('plan-line-save'));
     expect(mockResolve).not.toHaveBeenCalled();
+  });
+
+  it('limits the text field to the engine limit of 200 characters', () => {
+    mockInput = { week: MONDAY, line: null, workouts: [] };
+    const { getByTestId } = render(<PlanLineSheet />);
+    expect(getByTestId('plan-line-text').props.maxLength).toBe(200);
+  });
+
+  it('labels the sport buttons with the translated activity type', () => {
+    mockInput = { week: MONDAY, line: null, workouts: [] };
+    const { getByText } = render(<PlanLineSheet />);
+    expect(getByText(/activityTypes\.WeightTraining/)).toBeTruthy();
+  });
+
+  it('sets the sport to WeightTraining when a saved workout is picked', () => {
+    mockInput = { week: MONDAY, line: null, workouts: [{ id: 'w1', name: 'Upper B' }] };
+    const { getByText, getByTestId } = render(<PlanLineSheet />);
+    fireEvent.press(getByText('Upper B'));
+    fireEvent.press(getByTestId('plan-line-save'));
+    expect(mockResolve.mock.calls[0][0][0].inner.draft).toEqual(
+      expect.objectContaining({ sport: 'WeightTraining', savedWorkoutId: 'w1' })
+    );
+  });
+
+  it('shows the switch off once an edit changes the shape of the steps', () => {
+    const work = { rest: false, seconds: 480, text: 'hard' } as FfiWeekPlanStep;
+    const rest = { rest: true, seconds: 120, text: 'easy' } as FfiWeekPlanStep;
+    const four = Array.from({ length: 4 }, () => [work, rest]).flat();
+    const five = Array.from({ length: 5 }, () => [work, rest]).flat();
+    jest
+      .mocked(fitness.readWeekPlanSteps)
+      .mockReset()
+      .mockImplementation((_sport, text) => (text.startsWith('5x') ? five : four));
+    mockInput = {
+      week: MONDAY,
+      line: { ...line, text: '4x8min hard, 2min easy', steps: four, follow: true },
+      workouts: [],
+    };
+    const { getByTestId } = render(<PlanLineSheet />);
+    expect(getByTestId('plan-line-follow').props.accessibilityState.checked).toBe(true);
+    fireEvent.changeText(getByTestId('plan-line-text'), '5x8min hard, 2min easy');
+    expect(getByTestId('plan-line-follow').props.accessibilityState.checked).toBe(false);
   });
 });

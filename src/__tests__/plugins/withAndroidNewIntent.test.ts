@@ -68,6 +68,40 @@ describe('with-android-new-intent', () => {
     }
   });
 
+  it('gives a Health Connect privacy intent the health page link, cold and warm', () => {
+    const generated = withNewIntentKept(templateMainActivity());
+
+    expect(generated).toContain('"androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE"');
+    expect(generated).toContain('"android.intent.action.VIEW_PERMISSION_USAGE"');
+    expect(generated).toContain('"android.intent.category.HEALTH_PERMISSIONS"');
+    expect(generated).toContain('Uri.parse("veloq://health-data")');
+
+    const onCreate = generated.slice(
+      generated.indexOf('override fun onCreate'),
+      generated.indexOf('super.onCreate(null)')
+    );
+    expect(onCreate).toContain('linkHealthPrivacyIntent(intent)');
+    const body = onNewIntentBody(generated);
+    expect(body).toContain('linkHealthPrivacyIntent(intent)');
+    expect(body!.indexOf('linkHealthPrivacyIntent(intent)')).toBeLessThan(
+      body!.indexOf('setIntent(intent)')
+    );
+  });
+
+  it('turns a matched Health Connect intent into a VIEW intent so React Native reports its link', () => {
+    const generated = withNewIntentKept(templateMainActivity());
+    const fn = generated.slice(generated.indexOf('private fun linkHealthPrivacyIntent'));
+    const body = fn.slice(0, fn.indexOf('override fun onNewIntent'));
+
+    const guard = body.indexOf('if (rationale || usage)');
+    expect(body).toContain('intent.action = Intent.ACTION_VIEW');
+    expect(body.indexOf('intent.action = Intent.ACTION_VIEW')).toBeGreaterThan(guard);
+    // The action is read into the two flags before it is overwritten.
+    expect(body.indexOf('val usage')).toBeLessThan(
+      body.indexOf('intent.action = Intent.ACTION_VIEW')
+    );
+  });
+
   it('refuses a MainActivity it cannot find the class of', () => {
     expect(() => withNewIntentKept('package com.example.orchard\n')).toThrow();
   });

@@ -74,7 +74,7 @@ function backupRowText(t: TFunction, row: Exclude<BackupRowDate, { kind: 'unknow
       return t('backup.onPhoneOnly');
     case 'never':
       return t('backup.lastBackupNever');
-    case 'date':
+    default:
       return formatFullDate(new Date(row.at));
   }
 }
@@ -358,6 +358,7 @@ function SettingsScreenContent() {
               route="backup-settings"
               icon="cloud-sync-outline"
               subtitle={lastBackupText}
+              tone={backupPausedForKey ? 'danger' : undefined}
               testID="settings-nav-backup"
             />
             <SpokeRow

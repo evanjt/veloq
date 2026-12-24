@@ -44,6 +44,16 @@ export const healthConnectSyncSettings: HealthSyncStore = {
           fromUnix: typeof resume.fromUnix === 'number' ? resume.fromUnix : null,
         };
         if (typeof resume.pageToken === 'string') state.resume.pageToken = resume.pageToken;
+        if (Array.isArray(resume.granted)) {
+          state.resume.granted = resume.granted.filter((type) => typeof type === 'string');
+        }
+        if (resume.seen && typeof resume.seen === 'object') {
+          state.resume.seen = Object.fromEntries(
+            Object.entries(resume.seen).filter(([, start]) => typeof start === 'number')
+          );
+        }
+        if (typeof resume.startedUnix === 'number') state.resume.startedUnix = resume.startedUnix;
+        if (resume.settle === true) state.resume.settle = true;
       }
       if (Array.isArray(parsed.seriesGranted)) {
         state.seriesGranted = parsed.seriesGranted.filter((type) => typeof type === 'string');

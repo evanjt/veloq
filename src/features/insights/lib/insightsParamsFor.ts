@@ -12,7 +12,7 @@ import type { InsightsParams } from 'veloqrs';
 import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
 import { trailingDays, trailingWeekRanges } from '@/shared/time/trailingWeeks';
 
-import { INSIGHTS_CONFIG, maxAgeDaysFor, maxPerCategoryFor, minAgeDaysFor } from './config';
+import { INSIGHTS_CONFIG, maxAgeDaysFor, maxPerCategoryFor } from './config';
 import insightsAsk from './insightsAsk.json';
 import { wellnessWindow } from './wellnessWindow';
 
@@ -55,7 +55,7 @@ export function insightsParamsFor(includeSections: boolean): InsightsParams {
     wellnessNewest: wellness.newest,
     hrvWindowDays: INSIGHTS_CONFIG.windows.hrvDays,
     sectionChangeWindowDays: maxAgeDaysFor('section_changed'),
-    staleThresholdDays: minAgeDaysFor('stale_pr'),
+    staleThresholdDays: insightsAsk.limits.staleThresholdDays,
     staleMinGainPercent: INSIGHTS_CONFIG.thresholds.staleMinGainPercent,
     staleMaxOpportunities: INSIGHTS_CONFIG.thresholds.staleMaxOpportunities,
     staleMinTraversals: INSIGHTS_CONFIG.repetition.stale_pr_min_lifetime,

@@ -40,13 +40,14 @@ fn upgrading_the_released_library_clears_stored_climb_bests_and_keeps_the_rest()
     let conn = Connection::open(&path).expect("open after");
     assert_eq!(user_version(&conn), latest_version());
     assert_eq!(row_count(&conn, "activity_climb_bests"), Some(0));
-    // The open mints the library's own id, the one settings row it adds.
+    // The open mints the library's own id, one settings row added, and moves
+    // the signed-in athlete id into the library's sources, one row taken.
     assert_eq!(
         (
             row_count(&conn, "activities"),
             row_count(&conn, "sections"),
             row_count(&conn, "settings"),
         ),
-        (before.0, before.1, before.2.map(|n| n + 1))
+        (before.0, before.1, before.2)
     );
 }

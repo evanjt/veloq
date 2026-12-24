@@ -25,7 +25,9 @@ fn prefs(hero: &str, sparkline: bool, supporting: &[&str]) -> SummaryPrefs {
         enabled: true,
         hero_metric: hero.to_string(),
         show_sparkline: sparkline,
+        show_fatigue_line: false,
         supporting_metrics: supporting.iter().map(|s| s.to_string()).collect(),
+        period: "1m".to_string(),
     }
 }
 
@@ -118,6 +120,24 @@ fn a_hero_the_card_cannot_draw_becomes_fitness() {
 }
 
 #[test]
+fn a_blob_without_the_fatigue_line_reads_it_off_and_a_written_one_persists() {
+    let decoded = decode(BLOB_FROM_0_4_0).unwrap();
+    assert!(!decoded.show_fatigue_line);
+    assert_eq!(decoded.hero_metric, "hrv");
+    let conn = settings_table();
+    let stored = write(
+        &conn,
+        SummaryPrefs {
+            show_fatigue_line: true,
+            ..prefs("fitness", true, &["ftp"])
+        },
+    )
+    .unwrap();
+    assert!(stored.show_fatigue_line);
+    assert!(read(&conn).show_fatigue_line);
+}
+
+#[test]
 fn a_written_choice_keeps_four_known_metrics_once_each() {
     let conn = settings_table();
     let stored = write(
@@ -142,4 +162,71 @@ fn a_written_choice_keeps_four_known_metrics_once_each() {
         ["ftp", "rhr", "weekHours", "weight"]
     );
     assert_eq!(read(&conn), stored);
+}
+
+/// The card as 0.4.1 stored it under its key: every field but the period.
+const CHOICE_FROM_0_4_1: &str = r#"{"enabled":true,"heroMetric":"form","showSparkline":true,"showFatigueLine":true,"supportingMetrics":["rhr","ftp"]}"#;
+
+/// Scenario: an athlete set the card on 0.4.1, before it had a period, and
+/// upgrades.
+///
+/// Expected behaviour: the choice reads one month, and its hero, fatigue line
+/// and metrics are kept.
+#[test]
+fn a_choice_stored_by_0_4_1_reads_one_month_and_keeps_the_rest() {
+    let conn = settings_table();
+    store(&conn, SUMMARY_CARD, CHOICE_FROM_0_4_1);
+
+    let choice = read(&conn);
+    assert_eq!(choice.period, "1m");
+    assert_eq!(choice.hero_metric, "form");
+    assert!(choice.show_fatigue_line);
+    assert_eq!(choice.supporting_metrics, ["rhr", "ftp"]);
+    assert_eq!(period_days(&choice.period), 30);
+}
+
+/// Scenario: a period no build offers, or one of the wrong type, is stored.
+///
+/// Expected behaviour: it reads one month and the rest of the choice stands.
+#[test]
+fn an_unknown_period_reads_one_month_and_keeps_the_choice() {
+    for period in [r#""2w""#, "90", "null"] {
+        let json =
+            format!(r#"{{"heroMetric":"hrv","supportingMetrics":["css"],"period":{period}}}"#);
+        let decoded = decode(&json).expect("the choice stands");
+        assert_eq!(decoded.period, "1m", "{period}");
+        assert_eq!(decoded.hero_metric, "hrv");
+        assert_eq!(decoded.supporting_metrics, ["css"]);
+    }
+}
+
+/// Scenario: the athlete steps the card to each period in turn.
+///
+/// Expected behaviour: each is stored and read back with the days it covers,
+/// and an unknown one written is held to one month.
+#[test]
+fn each_period_is_stored_with_its_days() {
+    let conn = settings_table();
+    for (period, days) in [("7d", 7), ("1m", 30), ("3m", 90), ("6m", 180), ("1y", 365)] {
+        let stored = write(
+            &conn,
+            SummaryPrefs {
+                period: period.to_string(),
+                ..prefs("fitness", true, &["ftp"])
+            },
+        )
+        .unwrap();
+        assert_eq!(stored.period, period);
+        assert_eq!(read(&conn).period, period);
+        assert_eq!(period_days(period), days);
+    }
+    let held = write(
+        &conn,
+        SummaryPrefs {
+            period: "all".to_string(),
+            ..prefs("fitness", true, &["ftp"])
+        },
+    )
+    .unwrap();
+    assert_eq!(held.period, "1m");
 }

@@ -3,6 +3,7 @@ import { remote } from 'veloqrs';
 import { provideDeviceSecret } from '@/shared/native/deviceSecret';
 
 jest.mock('expo-secure-store', () => ({
+  ...jest.requireActual('expo-secure-store'),
   AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 'afterFirstUnlockThisDeviceOnly',
   getItemAsync: jest.fn(),
   setItemAsync: jest.fn(),

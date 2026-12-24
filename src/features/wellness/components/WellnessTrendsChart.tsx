@@ -10,11 +10,13 @@ import { GestureDetector } from 'react-native-gesture-handler';
 
 import { useTheme } from '@/shared/app';
 import { spacing, typography, stroke, chartStyles } from '@/theme';
+import { curveLineSvg } from '@/shared/charts/curvePath';
 import {
   chartLinePaint,
   chartStroke,
   ChartSurface,
   type ChartReadingSource,
+  DOT_RADIUS,
   drawChartDot,
   REFERENCE_DASH,
   lanesSummary,
@@ -52,18 +54,22 @@ import type { WellnessData } from '@/types';
 import type { TimeRange } from '../hooks';
 import {
   dayHrvLabel,
-  dayHrvSourceLine,
+  daySourceLines,
+  dayHrvMethod,
   wellnessRowDomain,
   WELLNESS_ROW_MIN_HEIGHT,
   wellnessRowMarker,
   wellnessRowReading,
   wellnessRowStats,
+  runMarks,
+  smoothWithinMethod,
   wellnessSourceKind,
   wellnessSourceLine,
 } from '../lib';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { formatDecimal } from '@/shared/format';
 import { logCommitMark } from '@/shared/debug/renderTimer';
+import { SOURCE_NAME_KEY } from '@/shared/format/syncErrorReason';
 
 const wellnessDay = (day: WellnessData) => day.id;
 
@@ -98,6 +104,8 @@ interface MetricChartData {
   value: number;
   date: string;
   rawValue: number;
+  /** HRV only: the measurement method, so two are never joined, smoothed or averaged. */
+  method?: string | undefined;
 }
 
 function splitSleepDuration(hours: number): { hours: number; minutes: number } {
@@ -188,13 +196,6 @@ const EXTRA_FIGURES: readonly ExtraFigure[] = [
 
 const GARMIN_FIGURE_KEYS = ['bodyBattery', 'garminStress', 'respiration', 'pulseOx'] as const;
 
-const SOURCE_NAMES: Record<number, string> = {
-  [FfiSourceKind.Garmin]: 'Garmin',
-  [FfiSourceKind.Intervals]: 'intervals.icu',
-  [FfiSourceKind.HealthConnect]: 'Health Connect',
-  [FfiSourceKind.AppleHealth]: 'Apple Health',
-};
-
 const WINDOW_COMMIT_MARK = 'wellness:window-commit';
 
 interface MetricConfig {
@@ -232,40 +233,30 @@ function rowScale(
   };
 }
 
+function buildSparklineMarks(data: MetricChartData[], scale: RowScale) {
+  const lines: NonNullable<ReturnType<typeof buildSparklinePath>>[] = [];
+  const dots: { x: number; y: number }[] = [];
+  for (const mark of runMarks(data)) {
+    if (mark.kind === 'dot') {
+      dots.push({ x: scale.sx(mark.point.x), y: scale.sy(mark.point.value) });
+      continue;
+    }
+    const path = buildSparklinePath(mark.points, scale);
+    if (path) lines.push(path);
+  }
+  return { paths: lines, dots };
+}
+
 /**
- * Build a smooth Skia path from data points using Catmull-Rom → cubic Bezier conversion.
- * The curve passes through every point, so a dot at a point's value sits on it.
+ * A row's run as a Skia path, through the shared curve. The curve passes through every
+ * point, so a dot at a point's value sits on it.
  */
 function buildSparklinePath(
   data: MetricChartData[],
   { sx, sy }: RowScale
 ): ReturnType<typeof Skia.Path.Make> | null {
-  if (data.length < 2) return null;
-
-  // Build the "d" string for Skia.Path.MakeFromSVGString - the imperative
-  // Skia.Path.Make().moveTo()/cubicTo() API is deprecated in react-native-skia 2.x.
-  let d = `M${sx(data[0].x)} ${sy(data[0].value)}`;
-
-  if (data.length === 2) {
-    d += `L${sx(data[1].x)} ${sy(data[1].value)}`;
-  } else {
-    // Catmull-Rom to cubic Bezier for smooth curves
-    for (let i = 0; i < data.length - 1; i++) {
-      const p0 = i > 0 ? data[i - 1] : data[i];
-      const p1 = data[i];
-      const p2 = data[i + 1];
-      const p3 = i < data.length - 2 ? data[i + 2] : data[i + 1];
-
-      const cp1x = sx(p1.x) + (sx(p2.x) - sx(p0.x)) / 6;
-      const cp1y = sy(p1.value) + (sy(p2.value) - sy(p0.value)) / 6;
-      const cp2x = sx(p2.x) - (sx(p3.x) - sx(p1.x)) / 6;
-      const cp2y = sy(p2.value) - (sy(p3.value) - sy(p1.value)) / 6;
-
-      d += `C${cp1x} ${cp1y} ${cp2x} ${cp2y} ${sx(p2.x)} ${sy(p2.value)}`;
-    }
-  }
-
-  return Skia.Path.MakeFromSVGString(d);
+  const d = curveLineSvg(data.map((p) => ({ x: sx(p.x), y: sy(p.value) })));
+  return d === null ? null : Skia.Path.MakeFromSVGString(d);
 }
 
 export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
@@ -344,7 +335,13 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
           }
         });
         if (d.hrv != null) {
-          hrvDataRaw.push({ x: idx, value: d.hrv, date: d.id, rawValue: d.hrv });
+          hrvDataRaw.push({
+            x: idx,
+            value: d.hrv,
+            date: d.id,
+            rawValue: d.hrv,
+            method: dayHrvMethod(d, sourceKind),
+          });
         }
         if (d.restingHR != null) {
           rhrDataRaw.push({
@@ -391,13 +388,13 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
         extraRaw: extraDataRaw,
         totalDays: sorted.length,
       };
-    }, [data, isMetric]);
+    }, [data, isMetric, sourceKind]);
 
   // The only work a window change does: five smoothing passes over the raw points.
   const { hrvData, rhrData, sleepData, sleepScoreData, weightData, extraData } = useMemo(
     () => ({
       extraData: extraRaw.map((raw) => smoothDataPoints(raw, effectiveWindow)),
-      hrvData: smoothDataPoints(hrvRaw, effectiveWindow),
+      hrvData: smoothWithinMethod(hrvRaw, effectiveWindow),
       rhrData: smoothDataPoints(rhrRaw, effectiveWindow),
       sleepData: smoothDataPoints(sleepRaw, effectiveWindow),
       sleepScoreData: smoothDataPoints(sleepScoreRaw, effectiveWindow),
@@ -604,13 +601,11 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
         domain.min,
         domain.max
       );
-      const stats = wellnessRowStats(metric.data);
       return {
         metric,
         yOffset,
         scale,
-        path: buildSparklinePath(metric.data, scale),
-        averageY: stats ? scale.sy(stats.average) : null,
+        ...buildSparklineMarks(metric.data, scale),
       };
     });
   }, [activeMetrics, sparklineWidth, sparklineHeight, totalDays]);
@@ -625,8 +620,13 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
     const recorder = Skia.PictureRecorder();
     const canvas = recorder.beginRecording(Skia.XYWHRect(0, 0, sparklineWidth, totalHeight));
     const linePaint = chartLinePaint(chartColors.series);
-    for (const { path } of metricGeometry) {
-      if (path) canvas.drawPath(path, linePaint);
+    const dotPaint = Skia.Paint();
+    dotPaint.setStyle(0);
+    dotPaint.setAntiAlias(true);
+    dotPaint.setColor(Skia.Color(chartColors.series));
+    for (const { paths, dots } of metricGeometry) {
+      for (const path of paths) canvas.drawPath(path, linePaint);
+      for (const dot of dots) canvas.drawCircle(dot.x, dot.y, DOT_RADIUS, dotPaint);
     }
     return recorder.finishRecordingAsPicture();
   }, [metricGeometry, sparklineWidth, sparklineHeight, chartColors.series]);
@@ -665,6 +665,18 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
     return recorder.finishRecordingAsPicture();
   }, [metricGeometry, sparklineWidth, sparklineHeight, selectedIdx, chartColors]);
 
+  // The range and average of an HRV row cover the readout day's method alone.
+  const rowStats = useCallback(
+    (metric: MetricConfig) => {
+      if (metric.key !== 'hrv') return wellnessRowStats(metric.data);
+      const point =
+        (selectedIdx === null ? undefined : metric.data.find((d) => d.x === selectedIdx)) ??
+        metric.data[metric.data.length - 1];
+      return wellnessRowStats(metric.data, point?.method);
+    },
+    [selectedIdx]
+  );
+
   const smoothingDescription = getSmoothingDescription(smoothingWindow, timeRange, t as never);
 
   // At rest the header names the newest reading across the rows, and a row whose
@@ -683,7 +695,7 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
   // it is the smoothed value the dot sits on, when a window applies.
   const metricDisplayValues = useMemo(() => {
     return activeMetrics.map((metric) => {
-      const stats = wellnessRowStats(metric.data);
+      const stats = rowStats(metric);
       const isSelected = selectedIdx !== null;
       const displayValue = wellnessRowReading(metric.data, selectedIdx);
       const marker = effectiveWindow > 0 ? wellnessRowMarker(metric.data, selectedIdx) : null;
@@ -715,7 +727,15 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
         caption,
       };
     });
-  }, [activeMetrics, selectedIdx, effectiveWindow, smoothingDescription, newestReadingDate, t]);
+  }, [
+    activeMetrics,
+    selectedIdx,
+    effectiveWindow,
+    smoothingDescription,
+    newestReadingDate,
+    t,
+    rowStats,
+  ]);
 
   const onSparklineLayout = useCallback((e: LayoutChangeEvent) => {
     const { x, width } = e.nativeEvent.layout;
@@ -740,9 +760,15 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
   const readoutDay = sortedData.find((d) => d.id === readoutDate);
   const labelOf = (metric: MetricConfig): string =>
     metric.key === 'hrv' && readoutDay ? dayHrvLabel(readoutDay, sourceKind, t) : metric.label;
-  const sourceLine =
-    (readoutDay?.hrv != null ? dayHrvSourceLine(readoutDay, sourceKind, t) : null) ??
-    wellnessSourceLine(sourceKind, t);
+  // One line for each source that gave a figure of the readout day, so a day credits each
+  // figure to its own source rather than all of it to the HRV's.
+  const dayLines = readoutDay ? daySourceLines(readoutDay, sourceKind, t) : [];
+  const sourceLines =
+    dayLines.length > 0
+      ? dayLines
+      : [{ key: 'library', text: wellnessSourceLine(sourceKind, t) }].filter(
+          (line): line is { key: string; text: string } => line.text !== null
+        );
 
   // Each figure the readout day holds from a named source says where it came from, and the
   // figures only Garmin serves share one line.
@@ -755,7 +781,7 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
       ['vo2max', readoutDay.vo2max, readoutDay.vo2maxSource],
     ] as const;
     for (const [key, value, kind] of sourced) {
-      const name = kind === undefined ? undefined : SOURCE_NAMES[kind];
+      const name = kind === undefined ? undefined : t(SOURCE_NAME_KEY[kind]);
       if (value != null && name) {
         figureSourceLines.push({
           testID: `wellness-figure-source-${key}`,
@@ -769,7 +795,10 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
     if (garminLabels.length > 0) {
       figureSourceLines.push({
         testID: 'wellness-figure-source-garmin',
-        text: t('wellness.figureFrom', { figure: garminLabels.join(', '), source: 'Garmin' }),
+        text: t('wellness.figureFrom', {
+          figure: garminLabels.join(', '),
+          source: t(SOURCE_NAME_KEY[FfiSourceKind.Garmin]),
+        }),
       });
     }
   }
@@ -894,8 +923,10 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
               >
                 <Canvas style={{ width: sparklineWidth, height: canvasHeight }}>
                   {/* Each row's period average, a dashed reference rule under its line */}
-                  {metricGeometry?.map(({ metric, averageY }) =>
-                    averageY === null ? null : (
+                  {metricGeometry?.map(({ metric, scale }) => {
+                    const stats = rowStats(metric);
+                    const averageY = stats ? scale.sy(stats.average) : null;
+                    return averageY === null ? null : (
                       <SkiaLine
                         key={metric.key}
                         p1={vec(SPARKLINE_PADDING.left, averageY)}
@@ -905,8 +936,8 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
                       >
                         <DashPathEffect intervals={REFERENCE_DASH} />
                       </SkiaLine>
-                    )
-                  )}
+                    );
+                  })}
                   <Picture picture={chartPicture} />
                   {selectionPicture ? <Picture picture={selectionPicture} /> : null}
                 </Canvas>
@@ -915,11 +946,16 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
           </View>
         </GestureDetector>
       </ChartSurface>
-      {sourceLine ? (
-        <Txt role="caption" tone="secondary" testID="wellness-source-line">
-          {sourceLine}
+      {sourceLines.map((line, index) => (
+        <Txt
+          key={line.key}
+          role="caption"
+          tone="secondary"
+          testID={index === 0 ? 'wellness-source-line' : `wellness-source-line-${index}`}
+        >
+          {line.text}
         </Txt>
-      ) : null}
+      ))}
       {figureSourceLines.map((line) => (
         <Txt key={line.testID} role="caption" tone="secondary" testID={line.testID}>
           {line.text}

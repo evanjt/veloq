@@ -34,7 +34,7 @@ export const SOURCE_NAMES: Record<FfiSourceKind, ParseKeys> = {
 };
 
 /** The sources that are an account, so they have a row whether or not they hold activities. */
-const ACCOUNT_SOURCES: ReadonlySet<FfiSourceKind> = new Set(['intervals', 'garmin']);
+export const ACCOUNT_SOURCES: ReadonlySet<FfiSourceKind> = new Set(['intervals', 'garmin']);
 
 /**
  * What a row says about its own source: that it was removed or its access is
@@ -53,7 +53,10 @@ export type SourceState =
   | { kind: 'connected' }
   | { kind: 'imported' };
 
-/** One row of the table. `state` is null for an account source the phone has nothing on yet. */
+/**
+ * One row of the table. `state` is null for an account the athlete has never connected, and
+ * `account` is set only while the source is enabled.
+ */
 export type SourceRow = {
   id: FfiSourceKind;
   state: SourceState | null;
@@ -72,18 +75,16 @@ function sourceState(
   garminStatus: string | undefined
 ): SourceState | null {
   const account = ACCOUNT_SOURCES.has(id);
-  if (!account) {
-    if (IMPORTED_SOURCES.has(id) || !entry) return { kind: 'imported' };
-    if (!entry.enabled) return { kind: 'removed' };
-    if (entry.needsAccess) return { kind: 'accessNeeded' };
-  }
+  if (!account && (IMPORTED_SOURCES.has(id) || !entry)) return { kind: 'imported' };
+  if (entry && !entry.enabled) return { kind: 'removed' };
+  if (!account && entry?.needsAccess) return { kind: 'accessNeeded' };
   const live = entry?.enabled ? entry : undefined;
   if (live?.run === 'running') return { kind: 'running' };
   if (live && typeof live.run === 'object') {
     return { kind: 'paused', resumesAtMs: live.run.paused.resumesAtMs };
   }
   if (live?.lastErrorReason) return { kind: 'reason', reason: live.lastErrorReason };
-  if (id === 'garmin') return garminStatus ? { kind: 'connector', status: garminStatus } : null;
+  if (id === 'garmin' && garminStatus) return { kind: 'connector', status: garminStatus };
   return live ? { kind: 'connected' } : null;
 }
 
@@ -99,6 +100,7 @@ export function sourceRows(reads: {
 }): SourceRow[] {
   const totals = new Map((reads.library?.bySource ?? []).map((row) => [row.source, row]));
   const entries = new Map((reads.library?.sources ?? []).map((entry) => [entry.kind, entry]));
+  const enabled = (id: FfiSourceKind) => entries.get(id)?.enabled === true;
   const listed = [...entries.values()]
     .filter((entry) => entry.enabled || !ACCOUNT_SOURCES.has(entry.kind))
     .map((entry) => entry.kind);
@@ -112,8 +114,9 @@ export function sourceRows(reads: {
     return {
       id,
       state: sourceState(id, entries.get(id), reads.garmin?.status),
-      account:
-        id === 'garmin'
+      account: !enabled(id)
+        ? null
+        : id === 'garmin'
           ? (reads.garmin?.account ?? null)
           : id === 'intervals'
             ? (reads.profile?.name ?? null)

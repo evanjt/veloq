@@ -304,6 +304,8 @@ const alreadyHeldJob: Methods['import.status']['result'] = {
   stored: 0,
   alreadyStored: 1,
   failed: 0,
+  notActivity: 0,
+  copies: 0,
   otherFormat: 0,
   skipped: 0,
   ambiguous: 0,
@@ -314,7 +316,7 @@ const alreadyHeldJob: Methods['import.status']['result'] = {
 
 /**
  * The phase an import ends in: the athlete's own stop is `cancelled`, a stop the phone made
- * (`unreadable`, `unstorable`) is `stopped`, and anything else is `finished`.
+ * (`unreadable`, `unstorable`, `storage`) is `stopped`, and anything else is `finished`.
  */
 function importEndPhase(job: Methods['import.status']['result']): Upload['phase'] {
   if (job.stopped === 'cancelled') return 'cancelled';
@@ -379,7 +381,19 @@ export async function importArchive(host: ImportHost, file: File): Promise<void>
   host.setUpload(null);
   show({ phase: 'hashing' });
   try {
-    const sha256 = await hashBlob(file, (done) => show({ done }));
+    let sha256: string;
+    try {
+      sha256 = await hashBlob(file, (done) => show({ done }));
+    } catch {
+      // The browser refuses a read when the file has moved or changed. Nothing reached the
+      // phone, so the transfer ends here rather than waiting on a hash that cannot finish.
+      show(
+        cancelled
+          ? { phase: 'cancelled' }
+          : { phase: 'failed', error: 'the file could not be read' }
+      );
+      return;
+    }
     if (cancelled) {
       show({ phase: 'cancelled' });
       return;
@@ -464,6 +478,13 @@ export async function importArchive(host: ImportHost, file: File): Promise<void>
         if (decision === null) {
           show({ phase: 'scanning' });
           const scanned = await settled(['receiving', 'scanning'], false);
+          // A library export is restored as one, with no preview to confirm.
+          if (scanned.state === 'running') {
+            show({ phase: 'importing' });
+            const job = await settled(['running'], true);
+            show({ phase: importEndPhase(job), job });
+            return;
+          }
           if (scanned.state !== 'scanned') {
             show({ phase: cancelled ? 'cancelled' : importEndPhase(scanned), job: scanned });
             return;

@@ -10,14 +10,16 @@ import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
  * The map follows the card on top of the sheet, the section's own at first.
  */
 function SectionMapScreen() {
-  const { activityId, previewVersion, origin } = useLocalSearchParams<{
+  const { activityId, previewVersion, origin, baselineFrom, recentFrom } = useLocalSearchParams<{
     activityId?: string;
     previewVersion?: string;
     origin?: string;
+    baselineFrom?: string;
+    recentFrom?: string;
   }>();
   const rootParams = useMemo(
-    () => ({ activityId, previewVersion, origin }),
-    [activityId, previewVersion, origin]
+    () => ({ activityId, previewVersion, origin, baselineFrom, recentFrom }),
+    [activityId, previewVersion, origin, baselineFrom, recentFrom]
   );
   return (
     <MapSheetHostMap panel={<DetailCardStack rootParams={rootParams} />}>

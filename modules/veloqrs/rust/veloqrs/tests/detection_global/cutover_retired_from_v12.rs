@@ -16,7 +16,10 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use tempfile::TempDir;
 use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init;
+use veloqrs::persistence::seal::{OsRandom, Sealing, open};
 use veloqrs::persistence::with_persistent_engine;
+
+const SECRET: &[u8] = b"recovery words";
 
 const FIXTURE: &str = include_str!("../fixtures/v12_demo.sql");
 
@@ -160,7 +163,7 @@ fn record_of_open_library(dir: &Path) -> String {
             veloqrs::persistence::RecordScope::Whole,
             veloqrs::persistence::engine_install(),
             Arc::new(AtomicBool::new(false)),
-            None,
+            Sealing::new(SECRET, &mut OsRandom).unwrap(),
         )
     })
     .unwrap();
@@ -168,7 +171,9 @@ fn record_of_open_library(dir: &Path) -> String {
         .recv_blocking()
         .expect("the backup worker answered")
         .expect("the backup was written");
-    let mut archive = zip::ZipArchive::new(std::fs::File::open(&zip_path).unwrap()).unwrap();
+    let sealed = std::fs::read(zip_path.with_extension("sealed")).unwrap();
+    let zip_bytes = open(&sealed, SECRET).unwrap().plaintext;
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zip_bytes)).unwrap();
     let mut json = String::new();
     archive
         .by_name("record.json")

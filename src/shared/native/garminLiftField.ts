@@ -5,7 +5,8 @@
 export const LIFT_FIELD_APP_ID = '54b9abf4-76e6-4fdd-a19b-07e58a49266d';
 
 /**
- * Garmin's id for the sets-ahead data field built from `watch/garmin/list`. The link sends it every
- * message it sends the lift field and never listens to it.
+ * Connect IQ store ids for the lift field, keyed as the Garmin watch page keys it. The store gives each listing its own id, which is not the id its manifest declares
+ * above, so the store opens with these and never with the field ids. A field with no entry here has
+ * no store button: the page says the screen is not in the store yet.
  */
-export const SETS_FIELD_APP_ID = '5b319509-b139-4a48-b6ce-6eceb72fe337';
+export const FIELD_STORE_IDS: Partial<Record<'lift', string>> = {};

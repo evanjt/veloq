@@ -8,11 +8,12 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { gitFreeEnv, runGit } from '../__shared__/gitFixture';
+import { fileText } from '../__shared__/scriptFixture';
 
 const REPO = resolve(__dirname, '../../..');
 const DRIVER = join(REPO, 'scripts/merge-locale-json.mjs');
@@ -38,7 +39,7 @@ function drive(base: unknown, ours: unknown, theirs: unknown) {
     encoding: 'utf8',
     env: gitFreeEnv(),
   });
-  const merged = readFileSync(join(dir, 'ours'), 'utf8');
+  const merged = fileText(join(dir, 'ours'));
   return { status: r.status, merged, ours: text(ours) };
 }
 

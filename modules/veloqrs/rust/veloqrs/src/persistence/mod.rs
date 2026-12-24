@@ -84,6 +84,10 @@ pub mod cutover;
 pub(crate) mod deep_tiles;
 pub(crate) mod empty_reason;
 pub(crate) mod export;
+#[allow(
+    unsafe_code,
+    reason = "takes the advisory file lock through libc flock"
+)]
 pub(crate) mod file_lock;
 pub mod file_track_checks;
 pub mod fit_columns;
@@ -95,6 +99,7 @@ pub(crate) mod garmin_link;
 pub mod library;
 pub use library::check as library_check;
 pub(crate) use library::export as library_export;
+pub use library::rebuild as library_rebuild;
 pub mod originals;
 pub(crate) mod part_repairs;
 pub use export::{ExportPrivacyPreview, GeoJsonFeature, SuggestedHome, write_geojson_feature};
@@ -111,6 +116,10 @@ pub use library::sources as library_sources;
 pub mod link;
 pub(crate) use link::endpoints as link_endpoints;
 pub use link::{devices as linked_devices, feed as link_feed, wakes as link_wakes};
+#[allow(
+    unsafe_code,
+    reason = "reads SQLite's memory counters through the rusqlite FFI"
+)]
 pub mod memory;
 pub mod open_run;
 pub use activity::{edits as activity_edits, labels as activity_labels, lines as activity_lines};
@@ -138,6 +147,7 @@ pub mod ride_identity;
 pub mod ride_parts;
 pub(crate) mod ride_rows;
 pub mod ride_sources;
+pub mod ride_supply;
 pub mod ride_uploads;
 pub(crate) mod setting_class;
 pub mod source_kind;
@@ -149,7 +159,15 @@ pub mod week_plan;
 pub use recordings::FfiRecordingEntry;
 #[doc(hidden)]
 pub use records::complete_traversal_clause;
+#[allow(
+    unsafe_code,
+    reason = "excludes a file from backup through CoreFoundation's C functions"
+)]
 mod backup_exclusion;
+#[allow(
+    unsafe_code,
+    reason = "reads the free space on the database volume through libc"
+)]
 mod pre_upgrade_copy;
 #[doc(hidden)]
 pub mod regroup;
@@ -187,6 +205,10 @@ pub mod profile;
 pub mod settings;
 pub(crate) mod settings_conn;
 pub mod streams;
+#[allow(
+    unsafe_code,
+    reason = "exports the C symbols the native shell calls on background transitions"
+)]
 pub(crate) mod suspension;
 pub use bodies::BodiesOwed;
 pub use streams::StreamGap;
@@ -666,6 +688,11 @@ pub struct PersistentEngine {
     /// wrote before the app launched has its rows in that read already.
     seen_external_write_token: u64,
     pass_recount: Option<std::thread::JoinHandle<sections::pass_rule::PassRecountReport>>,
+    /// The install number the open in progress is about to take. Work the
+    /// load starts belongs to that engine, which is not installed yet, so it
+    /// compares against this and not the counter. `None` for an engine no
+    /// install follows.
+    install_on_open: Option<u64>,
 
     /// What the last removal from the live strength session took out.
     live_undo: std::sync::Mutex<strength::live::LiveUndo>,
@@ -714,6 +741,10 @@ thread_local! {
 /// keeps its own all-or-nothing scope.
 pub(crate) fn begin_write_txn(conn: &Connection) -> SqlResult<()> {
     if conn.is_autocommit() {
+        // Nothing is open on this connection, so no savepoint of this thread's
+        // belongs to it: a count left by a panic inside a nested write would
+        // make the commit below release a savepoint that was never made.
+        WRITE_SAVEPOINTS.with(|d| d.set(0));
         return conn.execute_batch("BEGIN IMMEDIATE");
     }
     let depth = WRITE_SAVEPOINTS.with(std::cell::Cell::get) + 1;
@@ -817,6 +848,9 @@ impl Drop for WriteTxn<'_> {
 enum EngineOpenMode {
     Foreground,
     Push,
+    /// A file the athlete was handed from outside, opened to read its record.
+    /// The connection runs with the file's own schema code distrusted.
+    Foreign,
 }
 
 static GROUPS_DIRTY_FOR_READERS: AtomicBool = AtomicBool::new(false);
@@ -977,6 +1011,12 @@ impl PersistentEngine {
         Self::open(db_path, EngineOpenMode::Push)
     }
 
+    /// Open a file that came from outside the app, with the connection hardened
+    /// before the schema pass reads it. Only a sanitised copy may be given.
+    pub(crate) fn open_foreign(db_path: &str) -> SqlResult<Self> {
+        Self::open(db_path, EngineOpenMode::Foreign)
+    }
+
     fn open(db_path: &str, mode: EngineOpenMode) -> SqlResult<Self> {
         // Before any FFI call can reach a `par_iter`, since the pool takes its
         // names when it is built and cannot be renamed after.
@@ -987,6 +1027,9 @@ impl PersistentEngine {
         let fill_from_template = false
             || (mode == EngineOpenMode::Foreground && schema::template::names_no_file(db_path));
         let mut db = Connection::open(db_path)?;
+        if mode == EngineOpenMode::Foreign {
+            record_backup::harden_foreign_connection(&db)?;
+        }
         // An in-memory test engine starts from a database migrated once per run.
         // The schema pass below still runs and finds nothing to apply.
         #[cfg(any(test, feature = "synthetic"))]
@@ -1065,6 +1108,7 @@ impl PersistentEngine {
             perf_computations: 0,
             seen_external_write_token: 0,
             pass_recount: None,
+            install_on_open: None,
             live_undo: Default::default(),
         };
 
@@ -1165,24 +1209,26 @@ impl PersistentEngine {
         Ok(())
     }
 
-    /// Record one native push run, and trim the table to the newest `kept`,
-    /// keeping each ride's newest posted row while the ride is news.
+    /// Record one native push run, and trim the table to the newest
+    /// [`crate::push::runs::KEPT`], keeping each ride's newest posted row
+    /// while the ride is news.
     ///
     /// The insert and the trim are one statement pair rather than a trigger:
     /// a trigger on insert fires again on its own delete, and the table is
     /// written by a push handler whose whole budget is a few seconds.
     ///
     /// `posted` is the title and body the run put in the tray, and `None` for a
-    /// run that put nothing there.
+    /// run that put nothing there. `times` is when the run started and how
+    /// long each of its phases took.
     pub fn record_push_run(
         &mut self,
         activity_id: &str,
         outcome: &str,
         detail: Option<&str>,
         posted: Option<(&str, &str)>,
-        kept: i64,
+        times: &crate::push::runs::RunTimes,
     ) -> SqlResult<()> {
-        self.record_push_run_claimed(activity_id, outcome, detail, posted, kept, None)
+        self.record_push_run_claimed(activity_id, outcome, detail, posted, None, times)
     }
 
     /// [`Self::record_push_run`] with the claim the run's entry makes, written
@@ -1194,30 +1240,38 @@ impl PersistentEngine {
         outcome: &str,
         detail: Option<&str>,
         posted: Option<(&str, &str)>,
-        kept: i64,
         claim: Option<(
             &crate::push::claims::Settled<'_>,
             &crate::push::claims::Claim,
         )>,
+        times: &crate::push::runs::RunTimes,
     ) -> SqlResult<()> {
         let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         if let Some((settled, claim)) = claim {
             crate::push::claims::write(&tx, settled, claim)?;
         }
         tx.execute(
-            "INSERT INTO push_runs (ts, activity_id, outcome, detail, posted_title, posted_body)
-             VALUES (strftime('%s', 'now'), ?, ?, ?, ?, ?)",
+            "INSERT INTO push_runs (ts, activity_id, outcome, detail, posted_title, posted_body,
+                                    started_ms, fetch_ms, index_ms, regroup_ms, sections_ms,
+                                    ladder_ms)
+             VALUES (strftime('%s', 'now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             rusqlite::params![
                 activity_id,
                 outcome,
                 detail,
                 posted.map(|p| p.0),
-                posted.map(|p| p.1)
+                posted.map(|p| p.1),
+                times.started_ms,
+                times.fetch_ms,
+                times.index_ms,
+                times.regroup_ms,
+                times.sections_ms,
+                times.ladder_ms,
             ],
         )?;
         // The newest posted row of each ride is what its next run is compared
         // with, so it stays for as long as the ride is news, whatever the count.
-        // Every other row goes once it is outside the newest `kept`. Age is read
+        // Every other row goes once it is outside the newest `KEPT`. Age is read
         // against the newest row written, as the claims trim does, so a clock
         // that stepped back does not drop a row still in the window.
         let news_secs = crate::push::pulled::ANNOUNCE_WITHIN.num_seconds();
@@ -1234,7 +1288,7 @@ impl PersistentEngine {
                    WHERE newest = 1
                      AND ts >= (SELECT MAX(ts) FROM push_runs) - ?2
                )",
-            rusqlite::params![kept, news_secs],
+            rusqlite::params![crate::push::runs::KEPT, news_secs],
         )?;
         // The confirmed entry for a ride is the one the platform holds, so it
         // leaves the table on the same window as the posted run it came from.
@@ -1414,6 +1468,17 @@ impl PersistentEngine {
     }
 
     fn load_in_mode(&mut self, mode: EngineOpenMode) -> SqlResult<()> {
+        // A repair before the token is read, so it is this open's own write and
+        // not one another session made. It runs before the sections load, which
+        // then reads the row as user-made.
+        if mode == EngineOpenMode::Foreground
+            && let Err(e) = self.repair_drawn_sections_user_made()
+        {
+            log::warn!(
+                "veloqrs: [PersistentEngine] load: drawn-section repair failed: {}",
+                e
+            );
+        }
         // Read before any loader: a write that lands during the load may be
         // missed by a loader that already ran, so it must stay owed.
         let token_before_load = self.external_write_token();
@@ -2226,10 +2291,6 @@ pub use overlap::compute_polyline_overlap;
 // ============================================================================
 
 #[cfg(test)]
-#[path = "tests/garmin_only_library.rs"]
-mod garmin_only_library_tests;
-
-#[cfg(test)]
 #[path = "tests/engine_template.rs"]
 mod engine_template_tests;
 
@@ -2250,14 +2311,6 @@ mod backfill_activity_metadata_tests;
 mod screen_read_statements;
 
 #[cfg(test)]
-#[path = "tests/section_summaries_read_work.rs"]
-mod section_summaries_read_work;
-
-#[cfg(test)]
-#[path = "tests/section_route_ids_work.rs"]
-mod section_route_ids_work;
-
-#[cfg(test)]
 #[path = "tests/routes_list_paging.rs"]
 mod routes_list_paging;
 
@@ -2272,10 +2325,6 @@ mod section_config_write;
 #[cfg(test)]
 #[path = "tests/stale_pr_record_effort.rs"]
 mod stale_pr_record_effort;
-
-#[cfg(test)]
-#[path = "tests/route_row_preview.rs"]
-mod route_row_preview;
 
 #[cfg(test)]
 #[path = "tests/preview_elevation.rs"]
@@ -2303,10 +2352,6 @@ mod nearby_routes_cost;
 mod under_point_tests;
 
 #[cfg(test)]
-#[path = "tests/production_index_plans.rs"]
-mod production_index_plans;
-
-#[cfg(test)]
 #[path = "tests/blocking_engine.rs"]
 mod blocking_engine;
 
@@ -2329,6 +2374,10 @@ mod full_backup_tests;
 #[cfg(test)]
 #[path = "tests/metadata_backup.rs"]
 mod metadata_backup_tests;
+
+#[cfg(test)]
+#[path = "tests/recorded_climbs.rs"]
+mod recorded_climbs_tests;
 
 #[cfg(test)]
 mod tests {

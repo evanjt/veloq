@@ -12,6 +12,7 @@ import { fireEvent, render } from '@testing-library/react-native';
 import { router } from 'expo-router';
 
 import { useAuthStore } from '@/shared/app/AuthStore';
+import { formatDateTime } from '@/shared/format';
 import { SyncErrorBanner } from '@/shared/ui/SyncErrorBanner';
 import { PausedSyncPill } from '@/shared/ui/StatusPills';
 import { FfiSourceKind, FfiSyncErrorReason } from '@/__tests__/__shared__/veloqrsStub';
@@ -42,7 +43,7 @@ jest.mock('@/shared/app/NetworkContext', () => ({
 }));
 
 interface MockHealth {
-  failed: { kind: FfiSourceKind; reason: FfiSyncErrorReason }[];
+  failed: { kind: FfiSourceKind; reason: FfiSyncErrorReason; lastSuccessAt?: number }[];
   pausedUntilMs: number | null;
   pausedSource: FfiSourceKind | null;
   lastSuccessAt: string | null;
@@ -74,12 +75,24 @@ function REASON(key: string, source: string) {
   return `emptyState.syncError.reason.${key}:{"source":"sources.kind.${source}"}`;
 }
 
+/** The line the i18n mock gives a last sync, for a time in epoch milliseconds. */
+function LAST_SYNCED(ms: number) {
+  return `emptyState.syncError.lastSynced:${JSON.stringify({ when: formatDateTime(ms) })}`;
+}
+
+/** Garmin's last clean answer, in epoch seconds as the engine reports it: 9 Dec 2026. */
+const GARMIN_LAST_SUCCESS_S = Date.UTC(2026, 11, 9, 8, 0) / 1000;
+/** intervals.icu's newest answer, as the hook reports the library's sum. */
+const INTERVALS_LAST_SUCCESS_ISO = '2026-12-23T09:00:00.000Z';
+/** The next clean intervals.icu answer, an hour on from the one above. */
+const INTERVALS_NEXT_SUCCESS_ISO = '2026-12-23T10:00:00.000Z';
+
 describe('SyncErrorBanner', () => {
   beforeEach(() => {
     mockOfflineBannerShown = false;
     mockRequestSyncRefresh.mockClear();
     mockHealth = HEALTHY;
-    useAuthStore.setState({ isAuthenticated: true, isDemoMode: false });
+    useAuthStore.setState({ isAuthenticated: true, isDemoMode: false, authMethod: null });
   });
 
   it('hides missing-credentials errors in demo mode', async () => {
@@ -165,6 +178,19 @@ describe('SyncErrorBanner', () => {
       }
     );
 
+    it('opens the intervals.icu source screen for a rejected login in an open library', async () => {
+      useAuthStore.setState({ authMethod: 'files' });
+      mockHealth = failing(FfiSyncErrorReason.Unauthorized);
+      const { getByTestId } = await render(<SyncErrorBanner />);
+
+      await fireEvent.press(getByTestId('sync-error-sign-in'));
+
+      expect(router.push).toHaveBeenLastCalledWith({
+        pathname: '/source/[kind]',
+        params: { kind: 'intervals' },
+      });
+    });
+
     it('keeps Free up space as the one action for a full device', async () => {
       mockHealth = failing(FfiSyncErrorReason.StorageFull);
       const { getByTestId, queryByTestId } = await render(<SyncErrorBanner />);
@@ -226,6 +252,38 @@ describe('SyncErrorBanner', () => {
     expect(getByTestId('paused-sync-pill').props.accessibilityLiveRegion).toBe('polite');
   });
 
+  describe('each failed source names its own last sync', () => {
+    it("prints a failed source's own last success beside its line, not the library's newest", async () => {
+      mockHealth = {
+        ...HEALTHY,
+        failed: [
+          {
+            kind: FfiSourceKind.Garmin,
+            reason: FfiSyncErrorReason.Unauthorized,
+            lastSuccessAt: GARMIN_LAST_SUCCESS_S,
+          },
+        ],
+        lastSuccessAt: INTERVALS_LAST_SUCCESS_ISO,
+      };
+      const { getByText, queryByText } = await render(<SyncErrorBanner />);
+
+      expect(getByText(REASON('unauthorized', 'garmin'))).toBeTruthy();
+      expect(getByText(LAST_SYNCED(GARMIN_LAST_SUCCESS_S * 1000))).toBeTruthy();
+      expect(queryByText(LAST_SYNCED(Date.parse(INTERVALS_LAST_SUCCESS_ISO)))).toBeNull();
+    });
+
+    it('prints No sync has finished beside a failed source that never answered', async () => {
+      mockHealth = {
+        ...HEALTHY,
+        failed: [{ kind: FfiSourceKind.Garmin, reason: FfiSyncErrorReason.Unauthorized }],
+        lastSuccessAt: INTERVALS_LAST_SUCCESS_ISO,
+      };
+      const { getByText } = await render(<SyncErrorBanner />);
+
+      expect(getByText('emptyState.syncError.neverSynced')).toBeTruthy();
+    });
+  });
+
   describe('a library of several sources', () => {
     it('names Garmin and opens the Garmin connector when its key is refused and intervals.icu is clean', async () => {
       mockHealth = failing(FfiSyncErrorReason.Unauthorized, {}, FfiSourceKind.Garmin);
@@ -269,6 +327,60 @@ describe('SyncErrorBanner', () => {
       expect(router.push).toHaveBeenCalledWith('/sources');
     });
 
+    it('stays closed when only a source that did not fail syncs again', async () => {
+      mockHealth = {
+        ...HEALTHY,
+        failed: [
+          {
+            kind: FfiSourceKind.Garmin,
+            reason: FfiSyncErrorReason.Unauthorized,
+            lastSuccessAt: GARMIN_LAST_SUCCESS_S,
+          },
+        ],
+        lastSuccessAt: INTERVALS_LAST_SUCCESS_ISO,
+      };
+      const { getByTestId, queryByTestId, rerender } = await render(<SyncErrorBanner />);
+      await fireEvent.press(getByTestId('sync-error-banner-dismiss'));
+
+      mockHealth = {
+        ...mockHealth,
+        failed: mockHealth.failed.map((f) => ({ ...f })),
+        lastSuccessAt: INTERVALS_NEXT_SUCCESS_ISO,
+      };
+      await rerender(<SyncErrorBanner />);
+
+      expect(queryByTestId('sync-error-banner')).toBeNull();
+    });
+
+    it('shows again when the failed source itself syncs and fails again', async () => {
+      mockHealth = {
+        ...HEALTHY,
+        failed: [
+          {
+            kind: FfiSourceKind.Garmin,
+            reason: FfiSyncErrorReason.Unauthorized,
+            lastSuccessAt: GARMIN_LAST_SUCCESS_S,
+          },
+        ],
+      };
+      const { getByTestId, queryByTestId, rerender } = await render(<SyncErrorBanner />);
+      await fireEvent.press(getByTestId('sync-error-banner-dismiss'));
+
+      mockHealth = {
+        ...HEALTHY,
+        failed: [
+          {
+            kind: FfiSourceKind.Garmin,
+            reason: FfiSyncErrorReason.Unauthorized,
+            lastSuccessAt: GARMIN_LAST_SUCCESS_S + 86_400,
+          },
+        ],
+      };
+      await rerender(<SyncErrorBanner />);
+
+      expect(queryByTestId('sync-error-banner')).toBeTruthy();
+    });
+
     it('stays closed for one set of failures and shows again when another source fails', async () => {
       mockHealth = failing(FfiSyncErrorReason.Unauthorized, {}, FfiSourceKind.Garmin);
       const { getByTestId, queryByTestId, rerender } = await render(<SyncErrorBanner />);
@@ -302,6 +414,27 @@ describe('SyncErrorBanner', () => {
 
       expect(queryByTestId('sync-error-banner')).toBeNull();
       expect(getByText(/"source":"sources\.kind\.garmin"/)).toBeTruthy();
+    });
+
+    it('draws a refused Garmin key beside the paused intervals.icu pill', async () => {
+      mockHealth = failing(
+        FfiSyncErrorReason.Unauthorized,
+        {
+          pausedUntilMs: new Date(2026, 2, 4, 14, 30).getTime(),
+          pausedSource: FfiSourceKind.Intervals,
+        },
+        FfiSourceKind.Garmin
+      );
+      const { getByTestId, getByText } = await render(
+        <>
+          <SyncErrorBanner />
+          <PausedSyncPill />
+        </>
+      );
+
+      expect(getByTestId('sync-error-banner')).toBeTruthy();
+      expect(getByText(REASON('unauthorized', 'garmin'))).toBeTruthy();
+      expect(getByTestId('paused-sync-pill')).toBeTruthy();
     });
 
     it('draws nothing for a Garmin-only library with no failure', async () => {

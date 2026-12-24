@@ -8,7 +8,9 @@
 //!    the same value, or reads a different value with no error;
 //! 3. one flipped bit, and one overwritten page, inside the database file:
 //!    what the two pragmas and an engine open say;
-//! 4. a quarantine: how long the salvage takes and which tables come across.
+//! 4. a quarantine: how long the salvage takes and which tables come across;
+//! 5. a rebuild of a library at this build's version with one series page
+//!    lost: how long the open takes, and the catalogue copy after it.
 //!
 //! Usage:
 //!   cargo run --release -p veloqrs --example library_damage
@@ -313,13 +315,15 @@ fn blob_flips(points: usize, original_len: usize) {
     }
     bodies.print("body (JSON text)");
 
-    let conn = Connection::open_in_memory().unwrap();
-    conn.execute_batch(
-        "CREATE TABLE ride_originals (activity_id TEXT PRIMARY KEY, source TEXT NOT NULL,
-            format TEXT NOT NULL, raw_len INTEGER NOT NULL, sha256 BLOB NOT NULL,
-            body BLOB NOT NULL, kept_at INTEGER NOT NULL)",
-    )
-    .unwrap();
+    // A migrated file, so the writer finds every table it stamps.
+    let scratch = tempfile::TempDir::new().unwrap();
+    let path = scratch.path().join("flips.db");
+    let mut engine = veloqrs::PersistentEngine::new(path.to_str().unwrap()).unwrap();
+    engine
+        .add_activity("r".to_string(), track(&mut rng, 20), "Ride".to_string())
+        .unwrap();
+    drop(engine);
+    let conn = Connection::open(&path).unwrap();
     let file = original(&mut rng, original_len);
     keep_original(
         &conn,
@@ -579,6 +583,80 @@ fn quarantine(library: &Path, dir: &Path) {
     println!("  file sources held with no ride row behind them: {settled}");
 }
 
+/// The first leaf page of `table`, reached from its root by the first child
+/// of each interior page.
+fn first_leaf(db: &Path, table: &str) -> usize {
+    let conn = Connection::open(db).unwrap();
+    let mut page: usize = conn
+        .query_row(
+            "SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            [table],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap() as usize;
+    drop(conn);
+    let bytes = fs::read(db).unwrap();
+    loop {
+        let at = (page - 1) * 4096;
+        let header = &bytes[at..at + 4096];
+        if header[0] != 0x05 {
+            return page;
+        }
+        let cell = u16::from_be_bytes([header[12], header[13]]) as usize;
+        page = u32::from_be_bytes([
+            header[cell],
+            header[cell + 1],
+            header[cell + 2],
+            header[cell + 3],
+        ]) as usize;
+    }
+}
+
+/// A library at this build's version with one series leaf page lost, rebuilt
+/// on the launch after the scheduled check found it: how long the carry of
+/// every readable row takes and what the fresh file holds.
+fn rebuild_at_this_version(library: &Path, dir: &Path) {
+    let db = dir.join("rebuild.db");
+    copy_db(library, &db);
+    let before = table_counts(&db);
+    let leaf = first_leaf(&db, "activity_streams");
+    let mut bytes = fs::read(&db).unwrap();
+    bytes[(leaf - 1) * 4096..leaf * 4096].fill(0xFF);
+    fs::write(&db, bytes).unwrap();
+    let db_str = db.to_string_lossy().into_owned();
+    let conn = Connection::open(&db).unwrap();
+    let check = veloqrs::persistence::library_check::run_check(&conn, &db_str).unwrap();
+    drop(conn);
+    println!(
+        "  series leaf page {leaf} lost, check found damage: {}",
+        check.damaged
+    );
+    let started = Instant::now();
+    let opened = init(db_str);
+    let ms = started.elapsed().as_secs_f64() * 1000.0;
+    let started = Instant::now();
+    veloqrs::persistence::library::carry::run_owed();
+    let copy_ms = started.elapsed().as_secs_f64() * 1000.0;
+    let report = veloqrs::objects::quarantine::take_quarantine_report();
+    println!(
+        "  init {opened} in {ms:.0} ms, catalogue copy after it {copy_ms:.0} ms, report {report:?}"
+    );
+    let after = table_counts(&db);
+    for name in [
+        "activities",
+        "activity_bodies",
+        "gps_tracks",
+        "activity_streams",
+        "ride_originals",
+    ] {
+        println!(
+            "  {name:<24} {:>8} {:>8}",
+            before.get(name).copied().unwrap_or(0),
+            after.get(name).copied().unwrap_or(-1)
+        );
+    }
+}
+
 fn main() {
     let rides = env_usize("VELOQ_RIDES", 4000);
     let points = env_usize("VELOQ_POINTS", 3600);
@@ -678,4 +756,7 @@ fn main() {
 
     println!("\nquarantine of a library whose catalogue pages are ruined:");
     quarantine(&library, &dir);
+
+    println!("\nrebuild of a library at this build's version with one series page lost:");
+    rebuild_at_this_version(&library, &dir);
 }

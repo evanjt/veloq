@@ -60,7 +60,16 @@ export function RetiredKeyHolds() {
                   variant="ghost"
                   size="sm"
                   disabled={busy}
-                  onPress={() => void act(() => getRetiredRidesBack(hold.keyId, hold.destination))}
+                  onPress={() =>
+                    void act(async () => {
+                      if (!(await getRetiredRidesBack(hold.keyId, hold.destination))) {
+                        inform({
+                          title: t('backup.retiredHoldFailed'),
+                          message: t('backup.retiredGetBackFailed', { destination }),
+                        });
+                      }
+                    })
+                  }
                 />
                 <Button
                   testID={`backup-retired-delete-anyway-${id}`}

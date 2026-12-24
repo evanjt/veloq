@@ -28,7 +28,7 @@ function gradeStep(percent: number): GradeStep {
 }
 
 /** The base map's colour for one step of its diverging ramp. */
-export function gradeStepTokenColour(step: GradeStep, style: MapStyleType): string {
+function gradeStepTokenColour(step: GradeStep, style: MapStyleType): string {
   return mapPalette(style).div[step];
 }
 

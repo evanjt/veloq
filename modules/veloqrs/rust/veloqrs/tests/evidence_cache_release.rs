@@ -37,6 +37,10 @@ fn add_bytes(delta: isize) {
 
 struct Counting;
 
+#[allow(
+    unsafe_code,
+    reason = "the counting allocator is an unsafe impl of GlobalAlloc"
+)]
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         add_bytes(layout.size() as isize);

@@ -175,6 +175,23 @@ function screenSize(nodes: ScreenNode[]): { width: number; height: number } {
   return { width: root.right, height: root.bottom };
 }
 
+/**
+ * A debug build raises warning toasts over the foot of the screen, which would be in the picture.
+ * Each is closed by its own button, found by the toast's text.
+ */
+function dismissDevToasts(): void {
+  const toast = /Open debugger to view warnings|\[RN-IAP\]/;
+  for (let closed = 0; closed < 6; closed++) {
+    const nodes = readScreen();
+    const found = nodes.find((node) => toast.test(node.text) || toast.test(node.desc));
+    if (!found) return;
+    const { width } = screenSize(nodes);
+    const y = Math.round((found.bounds.top + found.bounds.bottom) / 2);
+    adb(['shell', 'input', 'tap', String(Math.round(width * 0.92)), String(y)]);
+    sleep(600);
+  }
+}
+
 /** Back to the tab bar, from whatever screen the last walk left open. */
 function backToTabs(): void {
   for (let press = 0; press < 6; press++) {
@@ -204,7 +221,7 @@ function waitFor(
  * was on, since a screen opened over it leaves the bar in the hierarchy.
  */
 function openLink(link: string, where: string): void {
-  const app = process.env['VELOQ_APP_ID'];
+  const app = process.env.VELOQ_APP_ID;
   if (!app) throw new Error(`${where}: VELOQ_APP_ID names no app to open ${link} in`);
   const before = signature(readScreen());
   adb(['shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', `veloq://${link}`, app]);
@@ -469,6 +486,7 @@ function perform(
       scrollUntilShown(crop, `walk ${id}`);
   }
 
+  dismissDevToasts();
   const screen =
     headerLabels.length === 0
       ? readScreen()
@@ -536,7 +554,7 @@ function capture(args: string[]): number {
         continue;
       }
     }
-    const titleKey = index.headers.get(walk.route)?.titleKey;
+    const titleKey = walk.title ?? index.headers.get(walk.route)?.titleKey;
     try {
       const performed = perform(id, walk, context, titleKey ? labels(titleKey) : []);
       const reached =

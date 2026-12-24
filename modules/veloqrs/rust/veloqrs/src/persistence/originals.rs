@@ -197,6 +197,76 @@ pub(crate) fn move_recording_original(conn: &Connection, from: &str, to: &str) -
     Ok(true)
 }
 
+/// Move every file kept for the ride `from` to the ride `to`, inside the
+/// caller's transaction, whatever source gave it. `from`'s original becomes
+/// `to`'s when `to` keeps none, and is held beside it otherwise; the files held
+/// beside `from` are held beside `to`. A file `to` already keeps is not kept
+/// twice, and `to`'s own original stays its original. The rows under `from`
+/// stay for its removal to take.
+pub(crate) fn move_files(conn: &Connection, from: &str, to: &str) -> SqlResult<()> {
+    if from == to {
+        return Ok(());
+    }
+    let became_original = conn.execute(
+        "INSERT INTO ride_originals
+            (activity_id, source, format, raw_len, sha256, body, kept_at, body_codec, lost_at)
+         SELECT ?2, source, format, raw_len, sha256, body, kept_at, body_codec, lost_at
+         FROM ride_originals WHERE activity_id = ?1
+           AND NOT EXISTS (SELECT 1 FROM ride_originals WHERE activity_id = ?2)",
+        params![from, to],
+    )?;
+    for table in ["ride_originals", "ride_original_extras"] {
+        conn.execute(
+            &format!(
+                "INSERT OR IGNORE INTO ride_original_extras
+                    (activity_id, sha256, source, format, raw_len, body, kept_at, body_codec)
+                 SELECT ?2, f.sha256, f.source, f.format, f.raw_len, f.body, f.kept_at,
+                        f.body_codec
+                 FROM {table} f WHERE f.activity_id = ?1
+                   AND NOT EXISTS (SELECT 1 FROM ride_originals o
+                                   WHERE o.activity_id = ?2 AND o.sha256 = f.sha256)"
+            ),
+            params![from, to],
+        )?;
+    }
+    if became_original > 0 {
+        super::ride_parts::owe_again(conn, to)?;
+    }
+    Ok(())
+}
+
+/// Whether `offered` would replace `held` as a ride's original: it holds every
+/// message and field of `held`, or more messages and fields than it. A file
+/// with the bytes of `held`, or either one not FIT, never does. The fields are
+/// counted from the raw tokens of each file, without decoding a value.
+pub fn replaces(held: &[u8], offered: &[u8]) -> bool {
+    if held == offered {
+        return false;
+    }
+    let (Some(offered), Some(held)) = (
+        veloq_import::fit_raw::field_census(offered),
+        veloq_import::fit_raw::field_census(held),
+    ) else {
+        return false;
+    };
+    held.is_subset(&offered) || offered.len() > held.len()
+}
+
+/// Whether [`keep_fuller`] would make `bytes` the original of `key`: the ride
+/// keeps an original, `bytes` is not already held beside it, and [`replaces`].
+pub fn would_replace(conn: &Connection, key: &str, bytes: &[u8]) -> SqlResult<bool> {
+    let digest = sha256(&[bytes]);
+    let held_as_extra = conn
+        .prepare_cached(
+            "SELECT 1 FROM ride_original_extras WHERE activity_id = ?1 AND sha256 = ?2",
+        )?
+        .exists(params![key, digest.as_slice()])?;
+    if held_as_extra {
+        return Ok(false);
+    }
+    Ok(original_of(conn, key)?.is_some_and(|kept| replaces(&kept, bytes)))
+}
+
 /// Offer `bytes` as a file of the ride `key`, losing nothing the athlete gave.
 ///
 /// A file with the bytes of one already held is not stored again. Every other
@@ -230,13 +300,7 @@ pub fn keep_fuller(
     if held_as_extra || kept == bytes {
         return Ok(());
     }
-    let (Ok(offered), Ok(held)) = (
-        crate::fit::message_fields(bytes),
-        crate::fit::message_fields(&kept),
-    ) else {
-        return set_aside(conn, key, source, format, bytes, kept_at);
-    };
-    if held.is_subset(&offered) || offered.len() > held.len() {
+    if replaces(&kept, bytes) {
         move_original_to_extras(conn, key)?;
         keep_original(conn, key, source, format, bytes, kept_at)
     } else {
@@ -700,6 +764,83 @@ pub(crate) fn restore_original<'a>(
     )?
     .execute(params![key, body, row.digest, codec])?;
     Ok(true)
+}
+
+/// A kept file: the source it was kept under, the format it was stored as, and
+/// its bytes.
+pub(crate) type KeptFile = (SourceKind, String, Vec<u8>);
+
+/// The kept files of `key` with the source and stored format of each, the
+/// original first and then those held beside it. A file whose source word does
+/// not parse is left out.
+pub(crate) fn kept_formatted_files_of(conn: &Connection, key: &str) -> SqlResult<Vec<KeptFile>> {
+    let mut files = Vec::new();
+    if let Some((format, bytes)) = original_with_format_of(conn, key)? {
+        let main: Option<String> = conn
+            .prepare_cached("SELECT source FROM ride_originals WHERE activity_id = ?1")?
+            .query_row(params![key], |row| row.get(0))
+            .optional()?;
+        if let Some(kind) = main.as_deref().and_then(SourceKind::parse_any) {
+            files.push((kind, format, bytes));
+        }
+    }
+    for (word, format, bytes) in extra_files_by_source_of(conn, key)? {
+        if let Some(kind) = SourceKind::parse_any(&word) {
+            files.push((kind, format, bytes));
+        }
+    }
+    Ok(files)
+}
+
+/// The kept files of `key` with the source each was kept under, the original
+/// first and then those held beside it. A file whose source word does not parse
+/// is left out.
+pub(crate) fn kept_files_of(conn: &Connection, key: &str) -> SqlResult<Vec<(SourceKind, Vec<u8>)>> {
+    Ok(kept_formatted_files_of(conn, key)?
+        .into_iter()
+        .map(|(kind, _, bytes)| (kind, bytes))
+        .collect())
+}
+
+/// The kept file of `key` from `source`, the original first, or `None` when no
+/// file from there is kept or its body is damaged.
+pub(crate) fn original_from(
+    conn: &Connection,
+    key: &str,
+    source: SourceKind,
+) -> SqlResult<Option<Vec<u8>>> {
+    Ok(kept_files_of(conn, key)?
+        .into_iter()
+        .find(|(kind, _)| *kind == source)
+        .map(|(_, bytes)| bytes))
+}
+
+/// Remove the kept files of `key` whose source `leaves`, and keep the rest
+/// again. A file that stays takes the original's place when the original goes,
+/// through [`keep_fuller`], so a file held beside a removed original is
+/// promoted rather than lost. Runs in the caller's write transaction.
+pub(crate) fn release_kept_files(
+    conn: &Connection,
+    key: &str,
+    leaves: impl Fn(SourceKind) -> bool,
+) -> SqlResult<()> {
+    let staying: Vec<KeptFile> = kept_formatted_files_of(conn, key)?
+        .into_iter()
+        .filter(|(kind, ..)| !leaves(*kind))
+        .collect();
+    let kept_at = original_kept_at(conn, key)?.unwrap_or_default();
+    conn.execute(
+        "DELETE FROM ride_originals WHERE activity_id = ?1",
+        params![key],
+    )?;
+    conn.execute(
+        "DELETE FROM ride_original_extras WHERE activity_id = ?1",
+        params![key],
+    )?;
+    for (kind, format, bytes) in staying {
+        keep_fuller(conn, key, kind, &format, &bytes, kept_at)?;
+    }
+    Ok(())
 }
 
 /// Drop the original of `key` and the files held beside it, if any are kept.

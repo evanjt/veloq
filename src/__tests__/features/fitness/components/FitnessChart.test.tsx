@@ -1,4 +1,4 @@
-import { StyleSheet, View } from 'react-native';
+import { I18nManager, StyleSheet, View } from 'react-native';
 import { act, fireEvent, render, within } from '@testing-library/react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { FitnessChart } from '@/features/fitness/components/FitnessChart';
@@ -196,11 +196,6 @@ const PINNED_PERCENT_DAYS: WellnessData[] = [
 ] as WellnessData[];
 
 const MISSING = '2026-03-03';
-
-const LEGEND_DAYS = [
-  { id: '2026-04-01', ctl: 40, atl: 48 },
-  { id: '2026-04-02', ctl: 41, atl: 49 },
-] as WellnessData[];
 
 let mockDark = false;
 
@@ -438,47 +433,45 @@ describe('FitnessChart', () => {
         });
       });
 
+      describe('the readout form under a right-to-left layout', () => {
+        it('keeps a negative form figure signed beside its digits', async () => {
+          const wasRtl = I18nManager.isRTL;
+          I18nManager.isRTL = true;
+          try {
+            const tree = await render(
+              <FitnessChart data={CORNER_DAYS} selectedDate="2026-04-01" />
+            );
+
+            expect(tree.getByTestId('fitness-form-value')).toHaveTextContent('\u2068-8\u2069', {
+              exact: true,
+            });
+          } finally {
+            I18nManager.isRTL = wasRtl;
+          }
+        });
+      });
+
       afterEach(() => {
         mockScheme.current = 'light';
       });
 
       describe('the fitness chart legend', () => {
-        it('names Veloq when a day holds Veloq figures and says nothing otherwise', async () => {
-          const marked = [
-            { id: '2026-04-01', ctl: 40, atl: 48, source: 'intervals' },
-            { id: '2026-04-02', ctl: 41, atl: 49, source: 'intervals+veloq' },
-          ] as WellnessData[];
-
-          const withShare = await render(<FitnessChart data={marked} />);
-          expect(withShare.getByTestId('fitness-legend-veloq')).toBeTruthy();
-
-          const served = await render(<FitnessChart data={LEGEND_DAYS} />);
-          expect(served.queryByTestId('fitness-legend-veloq')).toBeNull();
-        });
-
-        it('marks every day holding Veloq figures on the plot, and no served day', async () => {
+        it('names no Veloq figures and marks no day, whatever a day records as its source', async () => {
           const days = [
             { id: '2026-04-01', ctl: 40, atl: 48, source: 'intervals' },
             { id: '2026-04-02', ctl: 41, atl: 49, source: 'intervals+veloq' },
             { id: '2026-04-03', ctl: 42, atl: 50, source: 'veloq' },
-            { id: '2026-04-04', ctl: 43, atl: 51, source: 'intervals+veloq' },
           ] as WellnessData[];
-          const sized = async (data: WellnessData[]) => {
-            const tree = await render(<FitnessChart data={data} />);
-            const canvas = tree
-              .getByTestId('fitness-chart-surface')
-              .findAll((node) => node.type === View && Boolean(node.props.onLayout))[0];
-            await act(() =>
-              fireEvent(canvas, 'layout', { nativeEvent: { layout: { width: 360, height: 200 } } })
-            );
-            return tree;
-          };
+          const tree = await render(<FitnessChart data={days} />);
+          const canvas = tree
+            .getByTestId('fitness-chart-surface')
+            .findAll((node) => node.type === View && Boolean(node.props.onLayout))[0];
+          await act(() =>
+            fireEvent(canvas, 'layout', { nativeEvent: { layout: { width: 360, height: 200 } } })
+          );
 
-          const marked = await sized(days);
-          expect(marked.UNSAFE_queryAllByType(ChartDot)).toHaveLength(3);
-
-          const served = await sized(LEGEND_DAYS);
-          expect(served.UNSAFE_queryAllByType(ChartDot)).toHaveLength(0);
+          expect(tree.queryByTestId('fitness-legend-veloq')).toBeNull();
+          expect(tree.UNSAFE_queryAllByType(ChartDot)).toHaveLength(0);
         });
       });
     });
@@ -524,7 +517,35 @@ describe('FitnessChart', () => {
           await layoutViews(tree, 300, HEIGHT);
 
           const labels = gutterLabels(tree, 'fitness-chart-y-axis').map((n) => n.props.children);
-          expect(labels).toEqual(['0', '20', '40', '60']);
+          expect(labels).toEqual(['35', '40', '45', '50', '55']);
+        });
+
+        it('fits fitness alone and draws fatigue in a lane of its own axis', async () => {
+          const days = [
+            { id: '2026-04-01', ctl: 30, atl: 17 },
+            { id: '2026-04-02', ctl: 33, atl: 61 },
+            { id: '2026-04-03', ctl: 36, atl: 40 },
+          ] as WellnessData[];
+          const tree = await render(<FitnessChart data={days} />);
+          await layoutViews(tree, 300, HEIGHT);
+
+          const fitness = gutterLabels(tree, 'fitness-chart-y-axis').map((n) =>
+            Number(n.props.children)
+          );
+          expect(Math.min(...fitness)).toBeGreaterThan(20);
+          expect(Math.max(...fitness)).toBeLessThan(45);
+          const fatigue = gutterLabels(tree, 'fitness-chart-fatigue-y-axis').map((n) =>
+            Number(n.props.children)
+          );
+          expect(fatigue.length).toBeGreaterThan(1);
+          expect(Math.max(...fatigue)).toBeGreaterThanOrEqual(61);
+
+          fireEvent.press(tree.getByTestId('fitness-atl'));
+          await layoutViews(tree, 300, HEIGHT);
+          expect(tree.queryByTestId('fitness-chart-fatigue-row')).toBeNull();
+          expect(
+            gutterLabels(tree, 'fitness-chart-y-axis').map((n) => Number(n.props.children))
+          ).toEqual(fitness);
         });
       });
     });

@@ -313,6 +313,23 @@ describe('oauthProxyFlow', () => {
       expect(env.OAUTH_RECORDS.object.put).not.toHaveBeenCalled();
     });
 
+    it('answers 503 and reports a fault when the sign-in records refuse the write', async () => {
+      const errors = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      errors.mockClear();
+      const env = makeEnv();
+      env.OAUTH_RECORDS.object.put.mockRejectedValueOnce(new Error('storage limit reached'));
+
+      const response = await worker.fetch(post('/oauth/state', { state: STATE }), env);
+
+      expect(response.status).toBe(503);
+      expect(errors).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(String(errors.mock.calls[0][0]))).toEqual({
+        kind: 'upstream_failed',
+        upstream: 'kv',
+        name: 'Error',
+      });
+    });
+
     it('completes a sign-in with a 64-character hex state and a 43-character challenge', async () => {
       const env = makeEnv();
       const hexState = 'a1b2c3d4e5f60718'.repeat(4);

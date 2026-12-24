@@ -23,7 +23,8 @@ export const NEVER_BACKUP = {
   monthsTotal: 0,
   resealing: false,
   wellnessWrittenAt: null,
-  ridesNotOnIntervals: 0,
+  ridesNoSourceReturns: 0,
+  wellnessHeld: false,
   wellnessUnprotected: [],
   catchUp: null,
 };

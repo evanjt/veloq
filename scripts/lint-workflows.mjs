@@ -129,8 +129,9 @@
 //              identity token or the write access. A read-only job builds and
 //              uploads, and the publishing job downloads
 //   attests    a job that attaches files to a release attests the same paths
-//              before it creates the release, holding attestations: write and
-//              id-token: write, so gh attestation verify checks every download
+//              before it creates the release, in that job or in a job the
+//              release needs, holding attestations: write and id-token: write,
+//              so gh attestation verify checks every download
 //
 // Usage: node scripts/lint-workflows.mjs [--root <dir>]
 
@@ -151,6 +152,12 @@ const OFF_PRODUCTION = "inputs.variant != 'production'";
 
 /** Scheduled workflows allowed to re-run an unchanged sha, and why. */
 const SCHEDULE_ALLOWED = {
+  '.github/workflows/check-live-connect.yml':
+    'the live site moves without a push, so an unchanged sha is read again',
+  '.github/workflows/live-fence.yml':
+    'the live site and its host rule move without a push, so an unchanged sha is read again',
+  '.github/workflows/edge-usage.yml':
+    'the edge account counts move without a push, so an unchanged sha is read again each day',
   '.github/workflows/rust-advisories.yml':
     'the advisory database moves without a push, so an unchanged lockfile is scanned again against it',
   '.github/workflows/codeql.yml':
@@ -1812,19 +1819,23 @@ function checkPublisher(file, id, job, workflowPermissions) {
   }
 }
 
-/** A job that attaches files to a release attests the same files before the release is created. */
-function checkAttestation(file, id, job, workflowPermissions) {
+const isAttestation = (step) =>
+  typeof step.uses === 'string' && step.uses.startsWith('actions/attest-build-provenance@');
+
+/**
+ * A job that attaches files to a release attests the same files before the release is created:
+ * in the same job before the release step, or in a job the release needs, which hands the files
+ * over. The attesting job holds attestations: write and id-token: write.
+ */
+function checkAttestation(file, id, job, workflowPermissions, jobs) {
   const steps = job.steps ?? [];
   const release = steps.findIndex(
     (step) => typeof step.uses === 'string' && step.uses.startsWith('softprops/action-gh-release@')
   );
   if (release === -1) return;
   const attached = listedPaths(steps[release].with?.files);
-  const attest = steps.findIndex(
-    (step) =>
-      typeof step.uses === 'string' && step.uses.startsWith('actions/attest-build-provenance@')
-  );
-  if (attest === -1 || attest > release) {
+  const own = steps.findIndex(isAttestation);
+  if (own > release) {
     fail(
       file,
       `job ${id}`,
@@ -1832,7 +1843,16 @@ function checkAttestation(file, id, job, workflowPermissions) {
     );
     return;
   }
-  const attested = listedPaths(steps[attest].with?.['subject-path']);
+  const attester = own !== -1 ? { name: id, job, step: steps[own] } : neededAttester(job, jobs);
+  if (!attester) {
+    fail(
+      file,
+      `job ${id}`,
+      `attaches ${attached.join(', ')} to a release without attesting it first. Add actions/attest-build-provenance over the same paths in this job before the release step, or in a job this one needs, so gh attestation verify can check each download.`
+    );
+    return;
+  }
+  const attested = listedPaths(attester.step.with?.['subject-path']);
   const unattested = attached.filter((path) => !attested.includes(path));
   if (unattested.length > 0) {
     fail(
@@ -1842,14 +1862,25 @@ function checkAttestation(file, id, job, workflowPermissions) {
     );
   }
   for (const name of ['attestations', 'id-token']) {
-    if (!holdsWrite(job, workflowPermissions, name)) {
+    if (!holdsWrite(attester.job, workflowPermissions, name)) {
       fail(
         file,
-        `job ${id}`,
+        `job ${attester.name}`,
         `attests the release files without ${name}: write, so the attestation cannot be signed.`
       );
     }
   }
+}
+
+/** The job a release needs that attests files, with the attestation step, or null. */
+function neededAttester(job, jobs) {
+  const needs = Array.isArray(job.needs) ? job.needs : [job.needs].filter(Boolean);
+  for (const name of needs.map(String)) {
+    const other = jobs[name];
+    const step = (other?.steps ?? []).find(isAttestation);
+    if (step) return { name, job: other, step };
+  }
+  return null;
 }
 
 /** The lines of a multi-line or single path input, trimmed. */
@@ -1949,7 +1980,7 @@ for (const [file, { doc, isAction }] of parsed) {
     checkSubmodules(file, id, job.steps ?? []);
     checkSecretScope(file, id, job);
     checkPublisher(file, id, job, doc.permissions);
-    checkAttestation(file, id, job, doc.permissions);
+    checkAttestation(file, id, job, doc.permissions, doc.jobs ?? {});
     checkPinned(file, `job ${id}`, job.uses);
     if (startsOnTagOnly(triggers) && file !== RELEASE_CALLER) checkTagDeploys(file, id, job);
   }

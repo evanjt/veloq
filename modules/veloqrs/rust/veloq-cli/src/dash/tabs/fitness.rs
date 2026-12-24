@@ -7,7 +7,7 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use serde_json::Value;
-use veloq_link::window::{civil_from_days, wellness_params};
+use veloq_link::window::{civil_from_days, day_of, wellness_params};
 
 use super::{Act, Choice, FITNESS, Scroll, View, fitness_screen, period};
 use crate::dash::app::{Ask, Desk, Hit};
@@ -234,13 +234,14 @@ fn draw_weeks(desk: &Desk, scroll: &Scroll, frame: &mut Frame, area: Rect) {
             .sum()
     };
     let most = weeks.iter().map(total).fold(0.0, f64::max);
+    let today = day_of(desk.now);
     let lines: Vec<Line> = weeks
         .iter()
         .rev()
         .map(|week| {
             let mut spans = vec![Span::from(format!(
                 "{}  ",
-                short_day(week.word("weekStart"))
+                short_day(week.word("weekStart"), &today)
             ))];
             let mut drawn = 0;
             let mut words = Vec::new();

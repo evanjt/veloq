@@ -33,9 +33,10 @@ interface RowBaseProps {
   icon?: IconName | undefined;
   /**
    * `warning` inks the leading glyph in the warning tone, for a row that reports
-   * a fixable failure.
+   * a fixable failure. `danger` inks it in the error tone, for a row whose state
+   * blocks something the athlete relies on.
    */
-  iconTone?: 'warning' | undefined;
+  iconTone?: 'warning' | 'danger' | undefined;
   /**
    * A control at the trailing edge, such as an info button. On a pressable row it
    * sits beside the row's target rather than inside it, so a screen reader reaches
@@ -143,9 +144,11 @@ export function Row({
   const leadingInk =
     iconTone === 'warning'
       ? palette.warningText
-      : behaviour === 'external'
-        ? palette.actionLink
-        : glyphColour;
+      : iconTone === 'danger'
+        ? palette.errorText
+        : behaviour === 'external'
+          ? palette.actionLink
+          : glyphColour;
   const leadingGlyph =
     icon === undefined ? null : (
       <Icon testID="row-leading" name={icon} size={glyphSize} color={leadingInk} />

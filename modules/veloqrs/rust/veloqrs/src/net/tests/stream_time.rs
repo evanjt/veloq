@@ -3,7 +3,7 @@
 //!
 //! Expected behaviour: the clock it already received is stored as the time
 //! stream when it covers the stored points, so the section maths owe no
-//! `time,latlng` request for that activity. A clock of another length is not.
+//! `time,latlng` request for that activity.
 
 use super::*;
 use crate::net::governor::{AuthMethod, Governor, NoopPolicy};

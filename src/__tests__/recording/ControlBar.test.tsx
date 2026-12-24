@@ -289,9 +289,9 @@ describe('stoppedRide', () => {
 
     it('does nothing to a stopped ride the library already holds', () => {
       stoppedRide();
-      const { startTime } = useRecordingStore.getState();
+      const { sessionId } = useRecordingStore.getState();
       useRecordingStore.setState({ athleteId: 'i1' });
-      useRecordingStore.getState().markSavedToLibrary('i1', startTime as number);
+      useRecordingStore.getState().markSavedToLibrary('i1', sessionId as number);
       useRecordingStore.getState().reopenStoppedRecording();
       expect(useRecordingStore.getState().status).toBe('stopped');
     });

@@ -7,7 +7,7 @@ import { colors, darkColors, iconSize } from '@/theme';
 import { signOutSources, useAuthStore } from '@/shared/app/AuthStore';
 import { sourceFor, type AuthMethod } from '@/shared/app/source';
 import { wipeConfirmMessage } from '@/shared/storage';
-import { hasOffPhoneBackup } from '@/features/settings/lib/autobackup/backupLedger';
+import { offPhonePlacesHoldingBackups } from '@/features/settings/lib/autobackup/backupLedger';
 import { backupKey } from '@/features/settings/lib/backup/backupKey';
 import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 import { useTranslation } from 'react-i18next';
@@ -87,7 +87,14 @@ export function LibraryActionsSection({ asMethod }: { asMethod?: AuthMethod } = 
   // The counts are read as the confirm opens, so they match the library the
   // wipe is about to delete. A closed engine holds no library, so it counts none.
   const ridesAtWipe = () =>
-    settings.getLibraryState()?.rides ?? { returning: 0, forGood: 0, imported: 0 };
+    settings.getLibraryState()?.rides ?? {
+      returning: 0,
+      fromGarmin: 0,
+      fromHealthStore: 0,
+      recorded: 0,
+      forGood: 0,
+      imported: 0,
+    };
 
   // A sealed copy the athlete never proved they hold is the one case where the
   // wipe can leave them with nothing to open it: the phone forgets the key, and
@@ -96,7 +103,9 @@ export function LibraryActionsSection({ asMethod }: { asMethod?: AuthMethod } = 
   // unreadable entry counts as not typed back, so the key is offered.
   const handleLogoutAndClearData = async (afterExport = false) => {
     const typedBack = await backupKey.recoveryTypedBack().catch(() => false);
-    const keyFirst = !typedBack && (afterExport || hasOffPhoneBackup());
+    // Read before the wipe forgets the stamps that name each place.
+    const saved = offPhonePlacesHoldingBackups();
+    const keyFirst = !typedBack && (afterExport || saved.length > 0);
     const deleteAction = {
       label: t('alerts.disconnectAndClearConfirm'),
       destructive: true,
@@ -107,7 +116,7 @@ export function LibraryActionsSection({ asMethod }: { asMethod?: AuthMethod } = 
     chooseAction({
       title: t('alerts.disconnectAndClearTitle'),
       message: offlineConfirmMessage(
-        wipeConfirmMessage(t, libraryOrigin, ridesAtWipe(), connectedSourceNames(t)),
+        wipeConfirmMessage(t, libraryOrigin, ridesAtWipe(), connectedSourceNames(t), saved),
         t('alerts.disconnectOffline'),
         isOnline
       ),

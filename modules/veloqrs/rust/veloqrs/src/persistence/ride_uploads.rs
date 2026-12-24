@@ -71,6 +71,10 @@ pub struct RideUpload {
     pub linked: bool,
     /// The target has the effort the athlete set.
     pub effort_sent: bool,
+    /// A join or a held check closed the upload under a reference the target
+    /// already held, so nothing was sent and `upstream_ref` is another
+    /// file's id, not this ride's own.
+    pub held: bool,
     /// When the target read the upload back. Unit: epoch_millisecond.
     pub confirmed_at: Option<i64>,
 }
@@ -90,6 +94,7 @@ impl RideUpload {
             in_doubt: false,
             linked: false,
             effort_sent: false,
+            held: false,
             confirmed_at: None,
         }
     }
@@ -100,7 +105,7 @@ impl RideUpload {
 }
 
 const SELECT: &str = "SELECT activity_id, target, account_ref, state, upstream_ref, attempts, \
-     last_attempt_at, last_error, in_doubt, linked, effort_sent, confirmed_at FROM ride_uploads";
+     last_attempt_at, last_error, in_doubt, linked, effort_sent, confirmed_at, held FROM ride_uploads";
 
 const KEY: &str = "activity_id = ?1 AND target = ?2 AND account_ref = ?3";
 
@@ -118,6 +123,7 @@ fn row_to_upload(row: &Row) -> SqlResult<RideUpload> {
         linked: row.get(9)?,
         effort_sent: row.get(10)?,
         confirmed_at: row.get(11)?,
+        held: row.get(12)?,
     })
 }
 
@@ -146,8 +152,8 @@ pub fn open(conn: &Connection, upload: &RideUpload) -> SqlResult<bool> {
     let written = conn.execute(
         "INSERT OR IGNORE INTO ride_uploads (activity_id, target, account_ref, state,
              upstream_ref, attempts, last_attempt_at, last_error, in_doubt, linked, effort_sent,
-             confirmed_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+             confirmed_at, held)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
         params![
             upload.activity_id,
             upload.target,
@@ -161,6 +167,7 @@ pub fn open(conn: &Connection, upload: &RideUpload) -> SqlResult<bool> {
             upload.linked,
             upload.effort_sent,
             upload.confirmed_at,
+            upload.held,
         ],
     )?;
     Ok(written > 0)
@@ -203,6 +210,15 @@ pub fn pending(conn: &Connection, target: &str, now: i64) -> SqlResult<Vec<RideU
         .collect())
 }
 
+/// Whether an upload of the ride to intervals.icu may have landed without its
+/// answer: the target holds a file the library has no reference for.
+pub fn in_doubt_for(conn: &Connection, activity_id: &str) -> SqlResult<bool> {
+    conn.prepare_cached(
+        "SELECT 1 FROM ride_uploads WHERE activity_id = ?1 AND target = ?2 AND in_doubt = 1",
+    )?
+    .exists(params![activity_id, INTERVALS])
+}
+
 /// Whether any upload of the ride is not yet confirmed by its target, so the
 /// bytes it would send must stay.
 pub fn unsettled(conn: &Connection, activity_id: &str) -> SqlResult<bool> {
@@ -210,6 +226,24 @@ pub fn unsettled(conn: &Connection, activity_id: &str) -> SqlResult<bool> {
         "SELECT 1 FROM ride_uploads WHERE activity_id = ?1 AND confirmed_at IS NULL",
     )?
     .exists(params![activity_id])
+}
+
+/// Whether the ride's own upload to intervals.icu landed as `intervals_id`.
+/// An id held by any other route, a copy another source brought or a row the
+/// ride was settled against, is not the id of a file this ride sent, and an
+/// upload closed as held landed nothing.
+pub fn landed_as(conn: &Connection, activity_id: &str, intervals_id: &str) -> SqlResult<bool> {
+    conn.prepare_cached(
+        "SELECT 1 FROM ride_uploads
+         WHERE activity_id = ?1 AND target = ?2 AND state = ?3 AND upstream_ref = ?4
+           AND held = 0",
+    )?
+    .exists(params![
+        activity_id,
+        INTERVALS,
+        UploadStatus::Uploaded.as_str(),
+        intervals_id
+    ])
 }
 
 /// The target read the landed upload back: stamp it confirmed at `now`. A row
@@ -249,6 +283,95 @@ pub fn rekey(conn: &Connection, from: &str, to: &str) -> SqlResult<()> {
         params![from],
     )?;
     Ok(())
+}
+
+/// Move the upload row of a ride from the account it was written with to
+/// `to`. Where `to` already holds a row for the same target, that row is the
+/// ride's and the moved one is dropped.
+pub fn adopt_account(conn: &Connection, key: &UploadKey, to: &str) -> SqlResult<()> {
+    if key.account_ref == to {
+        return Ok(());
+    }
+    conn.execute(
+        "UPDATE OR IGNORE ride_uploads SET account_ref = ?4
+         WHERE activity_id = ?1 AND target = ?2 AND account_ref = ?3",
+        params![key.activity_id, key.target, key.account_ref, to],
+    )?;
+    conn.execute(
+        "DELETE FROM ride_uploads WHERE activity_id = ?1 AND target = ?2 AND account_ref = ?3",
+        params![key.activity_id, key.target, key.account_ref],
+    )?;
+    Ok(())
+}
+
+/// The uploads of the ride `from` follow it into the ride `to`, which it
+/// joined. Where intervals.icu already holds `to`, its copy of the ride is
+/// the one the upload would make, so each intervals.icu upload that has not
+/// landed is closed as landed under that reference, and nothing is sent.
+/// Otherwise the uploads are owed under `to`. Run inside the caller's
+/// transaction, before the rows under `from` go.
+pub(crate) fn settle_on_join(conn: &Connection, from: &str, to: &str, now: i64) -> SqlResult<()> {
+    if from == to {
+        return Ok(());
+    }
+    if let Some(held) = ride_sources::live_intervals_ref(conn, to) {
+        let closed = conn.execute(
+            "UPDATE ride_uploads
+             SET state = 'uploaded', upstream_ref = ?3, linked = 1, in_doubt = 0, held = 1,
+                 last_error = NULL, confirmed_at = COALESCE(confirmed_at, ?4)
+             WHERE activity_id = ?1 AND target = ?2 AND state <> 'uploaded'",
+            params![from, INTERVALS, held, now],
+        )?;
+        if closed > 0 {
+            closed_by_join()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .insert(from.to_string());
+        }
+    }
+    rekey(conn, from, to)
+}
+
+/// The keys whose upload a join closed because intervals.icu held the
+/// activity, in this process. A sent upload leaves the same row behind, so the
+/// row alone cannot say which it was; the answer to a save that follows the
+/// join is read from here, and a restart forgets it.
+fn closed_by_join() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
+    static CLOSED: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+        std::sync::OnceLock::new();
+    CLOSED.get_or_init(Default::default)
+}
+
+/// Whether a join closed the intervals.icu upload of the ride under `key`
+/// because intervals.icu held the activity already. The answer is read once
+/// and then forgotten, so the set does not outlive the save that asked.
+pub(crate) fn take_closed_by_join(key: &str) -> bool {
+    closed_by_join()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .remove(key)
+}
+
+/// Close the pending upload of an intervals.icu ride that intervals.icu holds
+/// already, as landed under the reference it holds. Answers whether it was
+/// closed, in which case nothing is to be sent.
+fn close_if_held(conn: &Connection, key: &UploadKey, now: i64) -> SqlResult<bool> {
+    if key.target != INTERVALS {
+        return Ok(false);
+    }
+    let Some(held) = ride_sources::live_intervals_ref(conn, &key.activity_id) else {
+        return Ok(false);
+    };
+    let closed = conn.execute(
+        &format!(
+            "UPDATE ride_uploads
+             SET state = 'uploaded', upstream_ref = ?4, linked = 1, in_doubt = 0, held = 1,
+                 last_error = NULL, confirmed_at = COALESCE(confirmed_at, ?5)
+             WHERE {KEY} AND state = 'pending'"
+        ),
+        params![key.activity_id, key.target, key.account_ref, held, now],
+    )?;
+    Ok(closed > 0)
 }
 
 /// Mark the upload as one whose last attempt may have created the ride on the
@@ -711,6 +834,14 @@ pub fn apply(
     let (id, target, account) = (&key.activity_id, &key.target, &key.account_ref);
     let guarded = format!("{KEY} AND state = ?4");
     match transition {
+        UploadTransition::Begin if close_if_held(conn, key, now)? => {
+            let now_row = get(conn, key)?.unwrap_or_else(|| found.clone());
+            return Ok(answer(
+                false,
+                Some(UploadRefusal::AnotherActivity),
+                &now_row,
+            ));
+        }
         UploadTransition::Begin => conn.execute(
             &format!("UPDATE ride_uploads SET state = 'uploading' WHERE {guarded}"),
             params![id, target, account, was],

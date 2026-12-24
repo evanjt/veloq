@@ -8,9 +8,11 @@ import {
   activityExportsOn,
   EXPORT_REASON_KEYS,
   exportActivityFile,
+  fitSourceLine,
   type ActivityFormat,
 } from './activityFiles';
 import type { QueryClient } from './query';
+import type { FfiSourceKind, FitSource } from './schema';
 import type { MenuItem } from './ui';
 import type { useSingleExport } from './useSingleExport';
 
@@ -26,7 +28,14 @@ export function activityExportItems(props: {
   queries: QueryClient | undefined;
   id: string;
   /** What the engine holds for the activity; unknown while it is read, when only the phone's methods decide. */
-  facts: { hasGpsTrack: boolean; hasSamples: boolean } | undefined;
+  facts:
+    | {
+        hasGpsTrack: boolean;
+        hasSamples: boolean;
+        fitSource?: FitSource | null;
+        fitKeptFrom?: FfiSourceKind | null;
+      }
+    | undefined;
   run: ReturnType<typeof useSingleExport>['run'];
 }): MenuItem[] {
   const { t, queries } = props;
@@ -36,11 +45,13 @@ export function activityExportItems(props: {
   const exports = activityExportsOn(queries, facts);
   return FORMATS.map((format) => {
     const offer = exports[format];
+    const source = format === 'fit' && offer.available ? facts.fitSource : null;
     return {
       id: `export-${format}`,
       label: t(LABELS[format]),
       onSelect: () =>
         void props.run(format, () => exportActivityFile(queries, format, props.id), true),
+      ...(source ? { note: fitSourceLine(source, facts.fitKeptFrom, t) } : {}),
       ...(offer.available ? {} : { disabled: true, hint: t(EXPORT_REASON_KEYS[offer.reason]) }),
     };
   });

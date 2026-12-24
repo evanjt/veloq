@@ -16,7 +16,9 @@ import { objectFailureId } from '@/features/settings/lib/autobackup';
 import { CarrierFailure } from './CarrierFailure';
 import { DestinationActionsControl } from './DestinationActionsControl';
 import { DestinationLastBackup } from './DestinationLastBackup';
+import { PlainCopiesLine } from './PlainCopiesLine';
 import { RetiredKeyHolds } from './RetiredKeyHolds';
+import { usePlainCopyCounts } from './usePlainCopyCounts';
 import { backupStyles as styles } from './backupStyles';
 import { useBackupDestinations, type BackupDestinationsState } from './useBackupSectionState';
 
@@ -29,29 +31,32 @@ function metadataCaption(
   t: TFunction,
   origin: LibraryOrigin,
   activityOn: boolean,
-  ridesNotOnIntervals: number
+  ridesNoSourceReturns: number
 ): string {
   const source = origin.intervals
     ? t('sources.kind.intervals')
     : origin.garmin
       ? t('sources.kind.garmin')
       : null;
-  const lost = !activityOn && ridesNotOnIntervals > 0;
+  const lost = !activityOn && ridesNoSourceReturns > 0;
   if (source === null) {
     return lost
-      ? t('backup.scopeMetadataCaptionLostNone', { count: ridesNotOnIntervals })
+      ? t('backup.scopeMetadataCaptionLostNone', { count: ridesNoSourceReturns })
       : t('backup.scopeMetadataCaption');
   }
   return lost
-    ? t('backup.scopeMetadataCaptionLost', { count: ridesNotOnIntervals, source })
+    ? t('backup.scopeMetadataCaptionLost', { count: ridesNoSourceReturns, source })
     : t('backup.scopeMetadataCaptionFrom', { source });
 }
 
 /** The folder, Google Drive and WebDAV rows, each with its last backup and failure. */
 export function BackupDestinationsView({
   destinations,
+  plainCopies = {},
 }: {
   destinations: BackupDestinationsState;
+  /** Plain copies each destination lists beside a sealed one, by carrier id. */
+  plainCopies?: Record<string, number>;
 }) {
   const { isDark } = useTheme();
   const { t } = useTranslation();
@@ -59,6 +64,7 @@ export function BackupDestinationsView({
   const labelStyle = [textStyle('body', 'primary', isDark), settingsStyles.actionRowFill];
   const {
     folderName,
+    sharedFolder,
     driveSupported,
     driveAccount,
     signingInToDrive,
@@ -83,7 +89,7 @@ export function BackupDestinationsView({
     googleDrive: carrierFailures.googleDrive ?? carrierFailures[objectFailureId('googleDrive')],
     webdav: carrierFailures.webdav ?? carrierFailures[objectFailureId('webdav')],
   };
-  const ridesNotOnIntervals = backupStatus?.ridesNotOnIntervals ?? 0;
+  const ridesNoSourceReturns = backupStatus?.ridesNoSourceReturns ?? 0;
 
   return (
     <>
@@ -96,7 +102,7 @@ export function BackupDestinationsView({
             <View style={styles.fill} testID="backup-scope-metadata">
               <Text style={labelStyle}>{t('backup.scopeMetadata')}</Text>
               <Txt testID="backup-scope-metadata-caption" role="caption" tone="secondary">
-                {metadataCaption(t, origin, scopes.activity, ridesNotOnIntervals)}
+                {metadataCaption(t, origin, scopes.activity, ridesNoSourceReturns)}
               </Txt>
             </View>
           </Row>
@@ -131,6 +137,9 @@ export function BackupDestinationsView({
               disabled={!metadataOnly}
               onValueChange={onIcloudChange}
             />
+            <View style={styles.failure}>
+              <PlainCopiesLine carrier="icloud" count={plainCopies.icloud ?? 0} />
+            </View>
             <RowDivider />
           </>
         ) : null}
@@ -142,6 +151,11 @@ export function BackupDestinationsView({
               <Txt role="caption" tone="secondary">
                 {folderName ?? t('backup.carrierFolderNone')}
               </Txt>
+              {sharedFolder ? (
+                <Txt testID="backup-shared-folder-loss" role="caption" tone="secondary">
+                  {t('backup.sharedFolderLossHint')}
+                </Txt>
+              ) : null}
               {folderName ? (
                 <DestinationLastBackup
                   at={destinationStamps.folder}
@@ -159,12 +173,14 @@ export function BackupDestinationsView({
               handlers={handlers}
             />
           </Row>
+          {folderName ? (
+            <View style={styles.failure}>
+              <PlainCopiesLine carrier="folder" count={plainCopies.folder ?? 0} />
+            </View>
+          ) : null}
           {shown.folder ? (
             <View style={styles.failure}>
-              <CarrierFailure
-                failure={shown.folder}
-                testID="backup-carrier-failure-folder"
-              />
+              <CarrierFailure failure={shown.folder} testID="backup-carrier-failure-folder" />
             </View>
           ) : null}
         </View>
@@ -197,6 +213,11 @@ export function BackupDestinationsView({
                   busy={signingInToDrive}
                 />
               </Row>
+              {driveAccount ? (
+                <View style={styles.failure}>
+                  <PlainCopiesLine carrier="googleDrive" count={plainCopies.googleDrive ?? 0} />
+                </View>
+              ) : null}
               {driveAccount && shown.googleDrive ? (
                 <View style={styles.failure}>
                   <CarrierFailure
@@ -237,12 +258,14 @@ export function BackupDestinationsView({
               handlers={handlers}
             />
           </Row>
+          {webdavSet ? (
+            <View style={styles.failure}>
+              <PlainCopiesLine carrier="webdav" count={plainCopies.webdav ?? 0} />
+            </View>
+          ) : null}
           {shown.webdav ? (
             <View style={styles.failure}>
-              <CarrierFailure
-                failure={shown.webdav}
-                testID="backup-carrier-failure-webdav"
-              />
+              <CarrierFailure failure={shown.webdav} testID="backup-carrier-failure-webdav" />
             </View>
           ) : null}
         </View>
@@ -255,5 +278,10 @@ export function BackupDestinationsView({
 export function BackupDestinations() {
   // No run is on this page, so the engine reads are keyed on a run that is never in progress.
   const destinations = useBackupDestinations(false);
-  return <BackupDestinationsView destinations={destinations} />;
+  const plainCopies = usePlainCopyCounts(
+    destinations.webdavSet,
+    destinations.folderName,
+    destinations.driveAccount
+  );
+  return <BackupDestinationsView destinations={destinations} plainCopies={plainCopies} />;
 }

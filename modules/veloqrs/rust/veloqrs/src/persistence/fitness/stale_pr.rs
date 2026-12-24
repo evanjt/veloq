@@ -28,6 +28,8 @@ struct CurrentFitness {
     metric: &'static str,
     unit: &'static str,
     current: f64,
+    /// When the latest reading was taken, epoch seconds.
+    read_at: Option<f64>,
 }
 
 fn cycling_now(ftp: &crate::FfiFtpTrend) -> Option<CurrentFitness> {
@@ -36,6 +38,7 @@ fn cycling_now(ftp: &crate::FfiFtpTrend) -> Option<CurrentFitness> {
         metric: "power",
         unit: "W",
         current,
+        read_at: ftp.latest_date,
     })
 }
 
@@ -45,6 +48,7 @@ fn pace_now(pace: &crate::FfiPaceTrend, unit: &'static str) -> Option<CurrentFit
         metric: "pace",
         unit,
         current,
+        read_at: pace.latest_date,
     })
 }
 
@@ -83,6 +87,16 @@ fn gain_for_sport<'a>(
     }
 }
 
+/// The oldest record, in days, that is offered. Q1363 sets it so a record from
+/// a place visited once a year still counts.
+pub(crate) const MAX_RECORD_AGE_DAYS: f64 = 760.0;
+
+/// How far back the latest fitness reading may be, and how long ago fitness
+/// must still have been below the gain: a gain older than this is not new.
+pub(crate) const CROSSING_WINDOW_DAYS: f64 = 28.0;
+
+const DAY_SECS: f64 = 86_400.0;
+
 /// What the caller asks for, as scalars rather than as four arguments that
 /// have twice been passed in the wrong order.
 pub(crate) struct StalePrRequest<'a> {
@@ -92,6 +106,8 @@ pub(crate) struct StalePrRequest<'a> {
     /// Fewest traversals a section needs to be offered, so a card never
     /// rests on a section the repetition gate would reject by itself.
     pub(crate) min_traversals: u32,
+    /// The moment the offers are read at, epoch seconds.
+    pub(crate) now: f64,
     /// Sections already carrying a recent record, as (section, exact sport
     /// type). A record in one sport says nothing about the same ground in
     /// another, so only the sport that set it is excluded.
@@ -134,6 +150,25 @@ pub(crate) fn opportunities(
         else {
             continue;
         };
+        // A reading older than the window says nothing about fitness now.
+        if !now
+            .read_at
+            .is_some_and(|at| request.now - at <= CROSSING_WINDOW_DAYS * DAY_SECS)
+        {
+            continue;
+        }
+        // Fitness a window ago, to tell a gain made now from one made long ago.
+        // With no reading that old there is no crossing to show.
+        let Some(window_ago) = fitness_at(sport, request.now - CROSSING_WINDOW_DAYS * DAY_SECS)
+        else {
+            continue;
+        };
+        let window_ago = CurrentFitness {
+            metric: now.metric,
+            unit: now.unit,
+            current: window_ago,
+            read_at: None,
+        };
 
         // Relevance order is discarded below, so a cut by rank would only
         // hide eligible sections: ranking favours recent traversals, the
@@ -164,12 +199,18 @@ pub(crate) fn opportunities(
             // No date, or no fitness recorded by then, and the card has nothing
             // to compare: it said "PR set at 250W" about a day the athlete may
             // never have ridden the section.
+            if best_date.is_some_and(|date| request.now - date > MAX_RECORD_AGE_DAYS * DAY_SECS) {
+                continue;
+            }
             let Some(then) = best_date.and_then(|date| fitness_at(sport, date)) else {
                 continue;
             };
             let Some(gain) = gain_since(now, then, request.min_gain_percent) else {
                 continue;
             };
+            if gain_since(&window_ago, then, request.min_gain_percent).is_some() {
+                continue;
+            }
 
             let pace_text = |speed: f64, is_metric: bool| {
                 (gain.metric == "pace").then(|| {
@@ -342,6 +383,7 @@ mod tests {
                 improvement_score: 0.0,
                 improvement_change: None,
                 improvement_basis: None,
+                improvement_since: None,
                 anomaly_score: 0.0,
                 engagement_score: 0.0,
                 traversal_count: traversals,
@@ -354,12 +396,21 @@ mod tests {
         )
     }
 
+    /// The day the offers are read on in every test below.
+    fn today() -> f64 {
+        day("2026-06-15")
+    }
+
+    fn days_before_today(days: i64) -> f64 {
+        today() - (days * 86_400) as f64
+    }
+
     fn ftp(latest: Option<u16>, previous: Option<u16>) -> crate::FfiFtpTrend {
         crate::FfiFtpTrend {
             changes: Vec::new(),
             history: Vec::new(),
             latest_ftp: latest,
-            latest_date: None,
+            latest_date: latest.map(|_| days_before_today(1)),
             previous_ftp: previous,
             previous_date: None,
             delta_watts: None,
@@ -367,6 +418,10 @@ mod tests {
             lookback_days: 30,
             sample_count: 0,
             history_days: Vec::new(),
+            latest_source: None,
+            latest_computed: false,
+            previous_source: None,
+            previous_computed: false,
         }
     }
 
@@ -374,7 +429,7 @@ mod tests {
         crate::FfiPaceTrend {
             history: Vec::new(),
             latest_pace: None,
-            latest_date: None,
+            latest_date: Some(days_before_today(1)),
             previous_pace: None,
             previous_date: None,
             gain_percent: None,
@@ -400,6 +455,7 @@ mod tests {
             min_gain_percent: 3.0,
             max_opportunities: 10,
             min_traversals: 2,
+            now: today(),
             exclude_section_sports: exclude,
             exclude_sections: &NO_SECTIONS,
         }
@@ -432,6 +488,9 @@ mod tests {
             |_| vec![section.clone()],
             |sport, at| {
                 assert_eq!(sport, "Ride");
+                if at == days_before_today(28) {
+                    return Some(230.0);
+                }
                 assert_eq!(at, day("2026-03-01"), "read at the record's date");
                 Some(230.0)
             },
@@ -488,7 +547,7 @@ mod tests {
             &request(&exclude),
             |_| sections.clone(),
             |_, at| {
-                if at == day("2026-03-01") {
+                if at == day("2026-03-01") || at == days_before_today(28) {
                     Some(230.0)
                 } else {
                     Some(245.0)
@@ -599,5 +658,118 @@ mod tests {
         assert_eq!(out[0].pr_speed_imperial_text.as_deref(), Some("7:27"));
         assert_eq!(out[0].pr_power, None, "a run states its speed");
         assert_eq!(out[0].pr_share_percent, Some(100.0));
+    }
+
+    fn offered_at(
+        record_age_days: i64,
+        latest_reading_age_days: i64,
+        fitness_on_day: impl Fn(f64) -> Option<f64>,
+    ) -> usize {
+        let mut ftp = ftp(Some(250), Some(240));
+        ftp.latest_date = Some(days_before_today(latest_reading_age_days));
+        let pace = flat_pace();
+        let trends = StalePrTrends {
+            ftp: &ftp,
+            run_pace: &pace,
+            swim_pace: &pace,
+        };
+        let sports = vec!["Ride".to_string()];
+        let exclude = std::collections::HashSet::<(String, String)>::new();
+        let mut section = ranked("col", 90, 6);
+        section.1 = Some(days_before_today(record_age_days));
+        opportunities(
+            &trends,
+            &sports,
+            &request(&exclude),
+            |_| vec![section.clone()],
+            |_, at| fitness_on_day(at),
+        )
+        .len()
+    }
+
+    /// Scenario: a record five years old at 200 W, with eFTP steady at 250 W
+    /// for two years, is above the record's level and has been for ever.
+    ///
+    /// Expected behaviour: no offer. Fitness that settled above an old low is
+    /// not news.
+    #[test]
+    fn fitness_that_settled_above_an_old_record_offers_nothing() {
+        let held = |at: f64| {
+            Some(if at < days_before_today(730) {
+                200.0
+            } else {
+                250.0
+            })
+        };
+        assert_eq!(offered_at(5 * 365, 1, held), 0);
+    }
+
+    /// Scenario: a record 300 days old at 240 W, with eFTP 238 W until 28 days
+    /// ago, now at 250 W.
+    ///
+    /// Expected behaviour: offered. A record 370 days old is offered too, since
+    /// a place visited once a year still counts.
+    #[test]
+    fn a_fresh_crossing_of_the_gain_is_offered() {
+        let at_record = |record_age: i64| {
+            move |at: f64| {
+                if at == days_before_today(record_age) {
+                    Some(240.0)
+                } else if at <= days_before_today(28) {
+                    Some(238.0)
+                } else {
+                    Some(250.0)
+                }
+            }
+        };
+        assert_eq!(offered_at(300, 1, at_record(300)), 1);
+        assert_eq!(offered_at(370, 1, at_record(370)), 1);
+    }
+
+    /// Scenario: the same record, with 250 W already held 40 days ago.
+    ///
+    /// Expected behaviour: not offered, the crossing is older than the window.
+    /// No reading old enough to show the crossing offers nothing either.
+    #[test]
+    fn a_crossing_older_than_the_window_or_unread_is_not_offered() {
+        let earlier = |at: f64| {
+            if at == days_before_today(300) {
+                Some(240.0)
+            } else {
+                Some(250.0)
+            }
+        };
+        assert_eq!(offered_at(300, 1, earlier), 0);
+
+        let no_old_reading = |at: f64| {
+            if at == days_before_today(300) {
+                Some(240.0)
+            } else if at <= days_before_today(28) {
+                None
+            } else {
+                Some(250.0)
+            }
+        };
+        assert_eq!(offered_at(300, 1, no_old_reading), 0);
+    }
+
+    /// A latest reading older than the window, and a record past the age limit,
+    /// each offer nothing even when the gain is fresh.
+    #[test]
+    fn a_stale_reading_or_a_record_past_the_age_limit_offers_nothing() {
+        let crossing = |record_age: i64| {
+            move |at: f64| {
+                if at == days_before_today(record_age) {
+                    Some(240.0)
+                } else if at <= days_before_today(28) {
+                    Some(238.0)
+                } else {
+                    Some(250.0)
+                }
+            }
+        };
+        assert_eq!(offered_at(300, 60, crossing(300)), 0);
+        assert_eq!(offered_at(761, 1, crossing(761)), 0);
+        assert_eq!(offered_at(760, 1, crossing(760)), 1);
     }
 }

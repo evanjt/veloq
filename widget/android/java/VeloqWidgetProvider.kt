@@ -2,6 +2,7 @@ package __PKG__.widget
 
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -15,7 +16,7 @@ import com.veloq.WidgetDataRefreshWorker
  * the VeloqWidget native module broadcasts an update when a fresh snapshot lands. One provider
  * serves all sizes; the renderer picks a layout by cell size.
  *
- * A placed instance's hero, sparkline and supporting row are chosen on the configure screen and
+ * A placed instance's hero, sparkline, fatigue setting and supporting row are chosen on the configure screen and
  * kept per widget id by [SummaryWidgetChoice]. The card opens Fitness; its refresh control queues native work.
  *
  * While one is placed, [WidgetAgeRefreshWorker] redraws it every 15 minutes so the age line stays
@@ -31,9 +32,25 @@ class VeloqWidgetProvider : AppWidgetProvider() {
   override fun onReceive(context: Context, intent: Intent) {
     if (intent.action == ACTION_REFRESH) {
       NativeWidgetRefreshWorker.enqueue(context)
+    } else if (intent.action == ACTION_PERIOD) {
+      stepPeriod(context)
     } else {
       super.onReceive(context, intent)
     }
+  }
+
+  /**
+   * Moves every Summary widget to the next period and redraws them from the snapshot on disk. It
+   * starts no engine and no network.
+   */
+  private fun stepPeriod(context: Context) {
+    val snap = WidgetSnapshot.read(context) ?: return
+    val cardAt = snap.summaryPeriod ?: return
+    val shown = SummaryPeriod.effective(snap, SummaryWidgetChoice.periodFor(context)) ?: return
+    SummaryWidgetChoice.putPeriod(context, SummaryPeriod.next(shown), cardAt)
+    val manager = AppWidgetManager.getInstance(context)
+    val ids = manager.getAppWidgetIds(ComponentName(context, VeloqWidgetProvider::class.java))
+    for (id in ids) update(context, manager, snap, id)
   }
 
   override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -79,15 +96,25 @@ class VeloqWidgetProvider : AppWidgetProvider() {
   ) {
     val options = manager.getAppWidgetOptions(id)
     val placement = SummaryWidgetChoice.placementFor(context, id)
-    val fontScale = context.resources.configuration.fontScale
+    val card = snap?.let { SummaryWidget.card(it, placement) }
+    // Boxes the size rule draws alike are drawn once; each image is paid for once per entry.
+    val bucket: (WidgetSize) -> Any =
+      if (snap == null || card == null) {
+        { SummaryWidget.sizeFor(it.widthDp, it.heightDp) }
+      } else {
+        { WidgetRenderer.summaryGeometry(context, snap, card, it.widthDp, it.heightDp) }
+      }
     manager.updateAppWidget(
       id,
-      WidgetLayouts.build(options, { SummaryWidget.layoutFor(it.widthDp, it.heightDp, fontScale) }) {
+      WidgetLayouts.build(options, bucket) {
         WidgetRenderer.render(context, snap, it.widthDp, it.heightDp, placement, id)
       })
   }
 
   companion object {
     const val ACTION_REFRESH = "__PKG__.widget.ACTION_REFRESH"
+
+    /** Moves the Summary widgets to the next period. */
+    const val ACTION_PERIOD = "__PKG__.widget.ACTION_PERIOD"
   }
 }

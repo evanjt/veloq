@@ -3,8 +3,7 @@
  *
  * The page asks for a URL the platform answers from the Rust-owned store,
  * fetching and keeping the tile there on a miss. On Android that is the
- * engine's loopback listener, on several ports so the WebView's six
- * connections per host and port do not queue a pan, because the request
+ * engine's loopback listener, over TLS on one port, because the request
  * interceptor would hold a WebView thread while a miss is fetched. On iOS it is
  * a scheme handler on the page's own origin. The page keeps no tile cache of its
  * own, so Rust is the one place a tile is sized, evicted and pre-seeded.
@@ -68,20 +67,19 @@ export function tileExtension(template: string): string {
  * Where the page asks for one source's tiles on each platform, as a template
  * prefix ending in `<source>/`, or null when there is nowhere to ask.
  *
- * Android names one origin per port of the engine's listener, each with the
- * per-launch token as the first path segment, and MapLibre spreads a source's
- * tiles over them by `(x + y) % n`.
+ * Android names the engine's listener, which serves TLS with HTTP/2 on one
+ * port, with the per-launch token as the first path segment.
  */
 function tilePrefixes(): string[] | null {
   if (Platform.OS !== 'android') return [`${nativeTilePrefix()}/`];
   const listener = basemapStore().tileListener();
-  if (!listener || listener.ports.length === 0) return null;
-  return listener.ports.map((port) => `http://127.0.0.1:${port}/${listener.token}/`);
+  if (!listener) return null;
+  return [`https://127.0.0.1:${listener.port}/${listener.token}/`];
 }
 
 /**
  * Hand one source's upstream template to Rust and give back the URLs the page
- * should ask for instead, one per shard. Returns null when Rust cannot be
+ * should ask for instead. Returns null when Rust cannot be
  * reached, which is the test bench, or when the Android listener could not be
  * bound, so the caller leaves the source on its upstream URL.
  *
@@ -184,8 +182,8 @@ export function nativeCompositeTileUrls(
 
 /**
  * Ask the engine for its listener each time the app comes back to the
- * foreground on Android, which is what makes it probe its own ports and bind
- * again, on the same ports, any that the background took. A page already open
+ * foreground on Android, which is what makes it probe its own port and bind
+ * again, on the same port, if the background took it. A page already open
  * holds those URLs, so binding has to happen before it asks for its next tile.
  */
 export function registerTileListenerResume(): () => void {

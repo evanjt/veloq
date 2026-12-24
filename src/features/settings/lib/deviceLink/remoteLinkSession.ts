@@ -1,17 +1,17 @@
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { AppState, Platform } from 'react-native';
 import { DisconnectReason, LinkWakePlatform, remote } from 'veloqrs';
-import { i18n } from '@/i18n';
-import { confirmAction } from '@/shared/ui/dialog';
 import { useRemoteLinkStatus } from '@/shared/app/remoteLinkStatus';
 import { serviceAnnouncer } from '@/shared/native/serviceAnnouncer';
 import { linkDirectOn } from './linkDirect';
+import { askGarminAllow } from '../garmin/garminAllowPrompt';
 import { answerNextGarminRequest } from '../garmin/garminLinkRequests';
 import {
   endPushRegistrationUnlessNeeded,
   getExpoPushToken,
 } from '../notifications/pushTokenRegistration';
 import { getNotificationPreferences } from '../../stores/NotificationPreferencesStore';
+import { createNameAnnouncement } from './linkAnnouncement';
 import { createRemoteLink, type RelaySocket, type RemoteLink } from './remoteLink';
 
 /** Its own tag, so releasing it never releases recording's keep-awake. */
@@ -34,6 +34,7 @@ const link = createRemoteLink({
     disconnectAll: (reason) => remote.disconnectAll(reason),
     setInFront: (inFront) => remote.setInFront(inFront),
     connectedClients: () => remote.connectedClients(),
+    roomsConnectedDirectly: () => remote.roomsConnectedDirectly(),
     transferUnderWay: () => remote.transferUnderWay(),
     directListen: (open) => remote.directListen(open).then((opened) => opened !== undefined),
     pairingAdmitted: () => remote.pairingAsk() !== null,
@@ -46,6 +47,7 @@ const link = createRemoteLink({
   // Needs no sign-in and no notification preference: a link works for any source.
   wakeToken: getExpoPushToken,
   multicast: { hold: serviceAnnouncer.holdMulticast },
+  names: createNameAnnouncement({ engine: remote, announcer: serviceAnnouncer }),
   releaseWakeToken: () =>
     endPushRegistrationUnlessNeeded({ pushOn: getNotificationPreferences().enabled }),
   open: relaySocket,
@@ -96,21 +98,6 @@ remote.setDeviceName(
 /** How often a connected browser's waiting Garmin request is looked for. */
 const PHONE_REQUEST_POLL_MS = 500;
 
-/** Ask the athlete to allow a key from a linked browser. A dismissal is a refusal. */
-function allowGarminKey(browser: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    confirmAction({
-      title: i18n.t('remoteLink.garminAllowTitle', { name: browser }),
-      message: i18n.t('remoteLink.garminAllowMessage'),
-      confirmLabel: i18n.t('remoteLink.garminAllow'),
-      cancelLabel: i18n.t('remoteLink.garminRefuse'),
-      required: true,
-      onConfirm: () => resolve(true),
-      onCancel: () => resolve(false),
-    });
-  });
-}
-
 let phonePoll: ReturnType<typeof setInterval> | null = null;
 let answering = false;
 
@@ -124,7 +111,7 @@ function pollPhoneRequests(connected: number): void {
   phonePoll = setInterval(() => {
     if (answering) return;
     answering = true;
-    answerNextGarminRequest({ engine: remote, allow: allowGarminKey })
+    answerNextGarminRequest({ engine: remote, allow: askGarminAllow })
       .catch(() => {})
       .finally(() => {
         answering = false;

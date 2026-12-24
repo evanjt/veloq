@@ -16,7 +16,9 @@ import * as Notice from '@/shared/ui/Notice';
 import {
   applyHeldImport,
   discardHeldImport,
+  enterKeyForHeldImport,
   heldImportAwaitsKey,
+  onHeldImportChanged,
   heldImportWaiting,
   holdImportWhileSignedOut,
   isHeldWhileSignedOut,
@@ -31,14 +33,21 @@ const mockRestoreBackup = jest.fn(async (_json: string) => ({
   unplacedCount: 2,
   drops: { notRestored: 0, namesNotRestored: 0 },
 }));
-const mockRestoreRecordBackup = jest.fn(async (_uri: string, _options?: { silent?: boolean }) => ({
-  placed: 3,
-  unplaced: 1,
-  missingActivityIds: [],
-  notRestored: 0,
-  namesNotRestored: 0,
-}));
+const mockRestoreRecordBackup = jest.fn(
+  async (_uri: string, _options?: { silent?: boolean; newest?: boolean }) => ({
+    placed: 3,
+    unplaced: 1,
+    missingActivityIds: [],
+    notRestored: 0,
+    namesNotRestored: 0,
+  })
+);
 const mockMarkAnswered = jest.fn();
+const mockPostNotice = jest.fn();
+
+jest.mock('@/features/settings/lib/notifications/panelNotice', () => ({
+  postPanelNotice: (...args: unknown[]) => mockPostNotice(...args),
+}));
 
 jest.mock('@/shared/native/engine', () => ({
   getEngine: () => ({}),
@@ -54,7 +63,7 @@ jest.mock('@/features/settings/lib/backup/backup', () => ({
   importWaitsForSignIn: jest.requireActual('@/features/settings/lib/backup/backup')
     .importWaitsForSignIn,
   restoreBackup: (json: string) => mockRestoreBackup(json),
-  restoreRecordBackup: (uri: string, options?: { silent?: boolean }) =>
+  restoreRecordBackup: (uri: string, options?: { silent?: boolean; newest?: boolean }) =>
     options === undefined ? mockRestoreRecordBackup(uri) : mockRestoreRecordBackup(uri, options),
 }));
 
@@ -174,6 +183,27 @@ describe('a sealed record downloaded from a destination while signed out', () =>
     const { useWhatsNewStore } = jest.requireActual('@/features/settings/stores/WhatsNewStore');
     expect(useWhatsNewStore.getState().packOffer?.offer).toMatchObject({ entryId: NAME });
     expect(heldFiles()).toEqual([]);
+  });
+
+  it.each([true, false])(
+    'restores it as newest=%s, the age read when it was downloaded',
+    async (newest) => {
+      await holdImportWhileSignedOut(PICKED_SEALED, NAME, { ...ORIGIN, newest });
+      mockEngineState.ready = true;
+      await applyHeldImport(t);
+
+      expect(mockRestoreRecordBackup).toHaveBeenCalledWith(
+        'file:///docs/held-import/veloq-held-import.sealed',
+        { silent: false, newest }
+      );
+    }
+  );
+
+  it('restores a picked file with no age, since it names no destination', async () => {
+    await holdAndSignIn();
+
+    const options = mockRestoreRecordBackup.mock.calls[0][1];
+    expect(options?.newest).toBeUndefined();
   });
 
   it('asks no destination for a picked file, and drops an earlier origin', async () => {
@@ -422,6 +452,50 @@ describe('a sealed record picked or downloaded while signed out', () => {
     expect(heldFiles()).toContain('file:///docs/held-import/veloq-held-import.sealed');
   });
 
+  it('asks once when the athlete taps Enter key and cancels the sheet, and leaves the file waiting', async () => {
+    const { RestoreRefusedError } = jest.requireActual(
+      '@/features/settings/lib/backup/restoreRefusal'
+    );
+    await holdImportWhileSignedOut(PICKED_SEALED, NAME);
+    mockEngineState.ready = true;
+    mockRestoreRecordBackup
+      .mockRejectedValueOnce(new RestoreRefusedError('recoveryKeyNeeded'))
+      .mockRejectedValueOnce(new RestoreRefusedError('recoveryKeyNeeded'));
+    jest.spyOn(Alert, 'alert').mockImplementation(jest.fn());
+    await applyHeldImport(t);
+    mockRestoreRecordBackup.mockClear();
+    mockRestoreRecordBackup.mockRejectedValueOnce(new RestoreRefusedError('recoveryKeyNeeded'));
+
+    await enterKeyForHeldImport(t);
+
+    expect(mockRestoreRecordBackup).toHaveBeenCalledTimes(1);
+    expect(await heldImportAwaitsKey()).toBe(true);
+  });
+
+  it('tells a listener when the file is marked waiting and when it is discarded', async () => {
+    const { RestoreRefusedError } = jest.requireActual(
+      '@/features/settings/lib/backup/restoreRefusal'
+    );
+    await holdImportWhileSignedOut(PICKED_SEALED, NAME);
+    const heard = jest.fn();
+    const stop = onHeldImportChanged(heard);
+    mockEngineState.ready = true;
+    mockRestoreRecordBackup
+      .mockRejectedValueOnce(new RestoreRefusedError('recoveryKeyNeeded'))
+      .mockRejectedValueOnce(new RestoreRefusedError('recoveryKeyNeeded'));
+    jest.spyOn(Alert, 'alert').mockImplementation(jest.fn());
+
+    await applyHeldImport(t);
+    expect(heard).toHaveBeenCalledTimes(1);
+
+    await discardHeldImport();
+    expect(heard).toHaveBeenCalledTimes(2);
+
+    stop();
+    await discardHeldImport();
+    expect(heard).toHaveBeenCalledTimes(2);
+  });
+
   it('removes the waiting file, and the record of having asked, when it is discarded', async () => {
     const { RestoreRefusedError } = jest.requireActual(
       '@/features/settings/lib/backup/restoreRefusal'
@@ -521,7 +595,9 @@ describe('the first signed-in launch', () => {
     expect(mockRestoreRecordBackup).toHaveBeenCalledWith(held, { silent: false });
     expect(alert).not.toHaveBeenCalled();
     expect(notice).toHaveBeenCalledWith(
-      expect.objectContaining({ message: 'backup.recordRestored' })
+      expect.objectContaining({
+        message: 'backup.recordRestored\nbackup.databaseCopyActivities',
+      })
     );
     expect(heldFiles()).toEqual([]);
   });
@@ -534,11 +610,9 @@ describe('the first signed-in launch', () => {
 
     expect(await applyHeldImport(t)).toBe(true);
 
-    expect(alert).toHaveBeenCalledWith(
-      'backup.notRestoredTitle',
-      'backup.backupDifferentAccount',
-      undefined,
-      expect.objectContaining({ cancelable: true })
+    expect(alert).not.toHaveBeenCalled();
+    expect(mockPostNotice).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'backup.notRestoredTitle', body: 'backup.backupDifferentAccount' })
     );
     expect(mockMarkAnswered).toHaveBeenCalledTimes(1);
     expect(heldFiles()).toEqual([]);
@@ -553,11 +627,9 @@ describe('the first signed-in launch', () => {
 
     expect(await applyHeldImport(t)).toBe(true);
 
-    expect(alert).toHaveBeenCalledWith(
-      'backup.notRestoredTitle',
-      'backup.importError',
-      undefined,
-      expect.objectContaining({ cancelable: true })
+    expect(alert).not.toHaveBeenCalled();
+    expect(mockPostNotice).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'backup.notRestoredTitle', body: 'backup.importError' })
     );
     expect(notice).not.toHaveBeenCalled();
   });

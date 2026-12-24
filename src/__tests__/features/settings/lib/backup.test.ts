@@ -173,6 +173,7 @@ jest.mock('@/shared/app/AuthStore', () => ({
 jest.mock('@/shared/native/shareFile', () => ({
   shareFile: jest.fn().mockResolvedValue(undefined),
   shareExistingFile: jest.fn().mockResolvedValue(undefined),
+  sweepStaleExports: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('@/shared/app/ThemeProvider', () => ({
@@ -459,7 +460,12 @@ describe('record backup import', () => {
       expect(new TextDecoder().decode(secret as ArrayBuffer)).toBe('abcd efgh');
 
       mockPlatformKeys.set('0102030405060708', '07'.repeat(32));
-      mockEngine.importArchiveWithPlatformKey.mockRejectedValueOnce(new Error('wrong secret'));
+      mockEngine.importArchiveWithPlatformKey.mockRejectedValueOnce(
+        Object.assign(new Error('VeloqError.Database'), {
+          tag: 'Database',
+          inner: { msg: 'The secret does not open this backup' },
+        })
+      );
       await restoreRecordBackup('content://picked/backup.sealed');
       expect(mockEngine.importArchive).toHaveBeenCalledTimes(2);
     });

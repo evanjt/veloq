@@ -33,6 +33,15 @@ fn init_global_engine(name: &str) -> TempDir {
         persistent_engine_init(db_path.to_string_lossy().into_owned()),
         "the fixture database must open"
     );
+    // A name is refused for a route the catalogue does not hold.
+    rusqlite::Connection::open(&db_path)
+        .expect("open the fixture")
+        .execute(
+            "INSERT INTO route_groups (id, representative_id, activity_ids, sport_type)
+             VALUES (?1, 'a1', 'a1', 'Ride')",
+            [ROUTE_ID],
+        )
+        .expect("seed the route");
     tmp
 }
 

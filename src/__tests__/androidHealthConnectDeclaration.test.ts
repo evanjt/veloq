@@ -65,6 +65,17 @@ function permissionNames(manifest: { manifest: Record<string, unknown> }): strin
   return entries.map((entry) => entry.$['android:name']);
 }
 
+describe('the device linking sheet on Android', () => {
+  it('names steps only when the Health Connect request asks for them', () => {
+    const bundle = JSON.parse(
+      fs.readFileSync(path.join(__dirname, '../i18n/locales/en-GB.json'), 'utf8')
+    ) as { remoteLink: { scopeHealthAndroid: string } };
+    const namesSteps = /\bsteps\b/i.test(bundle.remoteLink.scopeHealthAndroid);
+    const asked = READ_REQUEST.some((permission) => permission.recordType === 'Steps');
+    expect(namesSteps).toBe(asked);
+  });
+});
+
 describe('Health Connect permission declaration', () => {
   const text = fs.readFileSync(DECLARATION_FILE, 'utf8');
   const sections = declaredInFile(text);

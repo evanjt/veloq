@@ -83,6 +83,7 @@ jest.mock('@/shared/native/shareFile', () =>
     () => ({
       shareExistingFile: jest.fn().mockResolvedValue(undefined),
       sweepSecretExports: jest.fn().mockResolvedValue(undefined),
+      sweepStaleExports: jest.fn().mockResolvedValue(undefined),
     }),
     () => jest.requireActual('@/shared/native/shareFile'),
   ])
@@ -610,19 +611,38 @@ describe('launch', () => {
         );
       });
 
-      it('never marks the record zip, which is the payload the device backup carries', async () => {
+      it('keeps a plain record zip an earlier release left in Documents out of the device backup, with the recovery key saved', async () => {
+        keychain({ intervals_api_key: 'key', intervals_athlete_id: 'i12345' });
+        mockFiles.add('file:///data/documents/veloq-decisions.zip');
+        const { excludeExistingFromBackup } = jest.requireMock('@/shared/native/backupExclusion');
+
+        await initialiseApp();
+
+        const marked = excludeExistingFromBackup.mock.calls.map(([path]: [string]) => path);
+        expect(marked).toContain('file:///data/documents/veloq-decisions.zip');
+        expect(marked).not.toContain('file:///data/documents/veloq-decisions.sealed');
+      });
+
+      it('makes no directory in place of a plain record zip that is not there', async () => {
         keychain({ intervals_api_key: 'key', intervals_athlete_id: 'i12345' });
         const { excludeFromBackup, excludeExistingFromBackup } = jest.requireMock(
           '@/shared/native/backupExclusion'
         );
+        excludeExistingFromBackup.mockImplementation((path: string) =>
+          mockFiles.has(path) ? true : null
+        );
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
 
-        await initialiseApp();
+        try {
+          await expect(initialiseApp()).resolves.toBeNull();
 
-        const marked = [
-          ...excludeFromBackup.mock.calls,
-          ...excludeExistingFromBackup.mock.calls,
-        ].map(([path]: [string]) => path);
-        expect(marked.filter((path: string) => path.includes('veloq-decisions'))).toEqual([]);
+          const made = excludeFromBackup.mock.calls.map(([path]: [string]) => path);
+          expect(made.filter((path: string) => path.includes('veloq-decisions'))).toEqual([]);
+          expect(warn.mock.calls.some(([m]) => String(m).includes('veloq-decisions'))).toBe(false);
+        } finally {
+          warn.mockRestore();
+          excludeExistingFromBackup.mockImplementation(() => true);
+        }
       });
 
       it('warns and carries on when the database mark does not take', async () => {

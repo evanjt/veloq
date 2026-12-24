@@ -58,6 +58,11 @@ interface SeriesChartOptions {
    * over one time axis line up. Ignored for an undated series.
    */
   xRange?: { from: number; to: number } | undefined;
+  /**
+   * The plot's pixel width and the widest value label's, so the first sample starts to the
+   * right of the label rather than under it. Without it the axis takes the usual padding.
+   */
+  clearLeft?: { plotWidth: number; labelWidth: number } | undefined;
 }
 
 /** A series of this many drawn points or fewer is read at a glance, at the glance height. */
@@ -101,6 +106,7 @@ export function seriesChartModel(
     marksOnSamples = false,
     others = [],
     xRange,
+    clearLeft,
   }: SeriesChartOptions
 ): SeriesChartModel | null {
   const usable = samples
@@ -156,7 +162,15 @@ export function seriesChartModel(
   const first = Math.min(...xs, ...spanned);
   const last = Math.max(...xs, ...spanned);
   const xSpan = last - first;
-  const xDomain: Domain = [first - xSpan * X_PAD, last + xSpan * X_PAD];
+  const leftShare =
+    clearLeft && clearLeft.plotWidth > 0
+      ? Math.max(X_PAD, clearLeft.labelWidth / clearLeft.plotWidth)
+      : X_PAD;
+  const domainSpan = xSpan / (1 - leftShare - X_PAD);
+  const xDomain: Domain =
+    leftShare === X_PAD
+      ? [first - xSpan * X_PAD, last + xSpan * X_PAD]
+      : [first - domainSpan * leftShare, last + domainSpan * X_PAD];
 
   const xLabels: PlacedLabel[] = [];
   if (dated) {

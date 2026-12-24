@@ -315,6 +315,25 @@ describe('the import pane with a folder', () => {
     ]);
   });
 
+  it("sends an export folder's index files beside its rides, so the phone names them", async () => {
+    const { root, importArchive } = await mount();
+    await drop(root, [
+      directoryEntry('export', [
+        fileEntry('activities.csv'),
+        fileEntry('summary.json'),
+        directoryEntry('activities', [fileEntry('1.fit'), fileEntry('2.fit.gz')]),
+      ]),
+    ]);
+    expect(importArchive).toHaveBeenCalledTimes(1);
+    const archive = importArchive.mock.calls[0][0];
+    expect((await listing(archive)).map((entry) => entry.name).sort()).toEqual([
+      'export/activities.csv',
+      'export/activities/1.fit',
+      'export/activities/2.fit.gz',
+      'export/summary.json',
+    ]);
+  });
+
   it('sends one dropped file as it is', async () => {
     const { root, importArchive } = await mount();
     await drop(root, [fileEntry('solo.gpx')]);

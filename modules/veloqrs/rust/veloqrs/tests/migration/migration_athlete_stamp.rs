@@ -8,7 +8,6 @@
 //! so nothing is connected by an upgrade.
 
 use super::migration_support;
-use super::released_upgrades::{open_read_only, upgraded_040};
 
 use migration_support::*;
 use rusqlite::Connection;
@@ -91,9 +90,11 @@ fn a_released_library_moves_its_athlete_to_the_source() {
 
 #[test]
 fn a_released_demo_library_ends_with_the_demo_marker_and_no_intervals_source() {
-    let conn = open_read_only(&upgraded_040().after);
-
-    let sources = library_sources::list(&conn).expect("sources");
+    let _serial = super::serial_state();
+    let dir = TempDir::new().unwrap();
+    let path = released_library(&dir, "demo");
+    let sources = upgrade(&path);
+    let conn = Connection::open(&path).unwrap();
 
     assert!(intervals(&sources).is_none(), "{sources:?}");
     assert_eq!(setting(&conn, "__athlete_id"), None);

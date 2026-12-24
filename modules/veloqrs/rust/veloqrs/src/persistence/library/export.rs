@@ -52,8 +52,7 @@ use crate::persistence::originals::{
     stored_original_of,
 };
 use crate::persistence::record_backup::{
-    RECORD_TEMP_PREFIX, RecordScope, collect_record_payload, collect_record_payload_for,
-    sealed_record_bytes,
+    RecordScope, collect_record_payload, collect_record_payload_for, sealed_record_bytes,
 };
 use crate::persistence::ride_sources::{Holder, holders_by_ride, label_of};
 use crate::persistence::schema::SUPPORTED_SCHEMA_VERSION;
@@ -882,16 +881,6 @@ fn write_encrypted(
     sealing: &Sealing,
     progress: &BulkExportProgress,
 ) -> Result<LibraryExportResult, String> {
-    // The sealed record is staged beside the destination under the name the
-    // wipe deletes, and the directory goes with this function.
-    let scratch = tempfile::Builder::new()
-        .prefix(RECORD_TEMP_PREFIX)
-        .tempdir_in(
-            std::path::Path::new(dest)
-                .parent()
-                .ok_or("The export path has no parent")?,
-        )
-        .map_err(io)?;
     let file = std::fs::File::create(dest).map_err(io)?;
     let mut zip = zip::ZipWriter::new(file);
     let stored = stored();
@@ -901,7 +890,7 @@ fn write_encrypted(
     // The metadata alone, as a carrier holds it: the recorded sessions are
     // in the activity object beside the packs.
     let record = held_read(|| collect_record_payload_for(conn, RecordScope::Whole))?;
-    let sealed = sealed_record_bytes(&record, sealing, &mut rng, scratch.path())?;
+    let sealed = sealed_record_bytes(&record, sealing, &mut rng)?;
     zip.start_file(SEALED_RECORD_ENTRY, stored).map_err(io)?;
     std::io::Write::write_all(&mut zip, &sealed).map_err(io)?;
     drop(sealed);

@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <iq:manifest xmlns:iq="http://www.garmin.com/xml/connectiq" version="3">
-    <iq:application id="54b9abf476e64fdda19b07e58a49266d" type="datafield" name="@Strings.AppName" entry="LiftApp" launcherIcon="@Drawables.LauncherIcon" minApiLevel="5.0.0" version="1.0.0">
+    <iq:application id="54b9abf476e64fdda19b07e58a49266d" type="datafield" name="@Strings.AppName" entry="LiftApp" launcherIcon="@Drawables.LauncherIcon" minApiLevel="5.0.0" version="1.1.0">
         <iq:products>
             <iq:product id="fenix7"/>
             <iq:product id="fenix7s"/>

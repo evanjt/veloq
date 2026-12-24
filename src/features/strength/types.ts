@@ -100,6 +100,7 @@ export interface StrengthBalancePair {
 export interface ExerciseSummary {
   exerciseName: string;
   exerciseCategory: number;
+  exerciseNameId?: number;
   totalSets: number;
   totalReps: number;
   volumeKg: number;

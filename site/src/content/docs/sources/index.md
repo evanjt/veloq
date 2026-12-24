@@ -14,6 +14,6 @@ Veloq holds your library on the phone. What fills it is a **source**: an interva
 
 For when you want to know which figure wins, and how each source brings its data in.
 
-- [Which figure wins](advanced/which-figure-wins/)
+- [Which figure wins](advanced/which-figure-wins/), with the order the wellness sources come in
 - [How sync works](advanced/how-sync-works/)
 - [What works without intervals.icu](advanced/without-intervals-icu/)

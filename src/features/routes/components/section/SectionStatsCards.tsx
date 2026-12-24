@@ -60,7 +60,7 @@ export interface CalendarSummary {
   sectionDistance: number;
 }
 
-export interface SectionStatsCardsProps {
+interface SectionStatsCardsProps {
   calendarSummary: CalendarSummary;
   isDark: boolean;
   /** Whose calendar it is: a route's rows count its activities, a section's its traversals. */

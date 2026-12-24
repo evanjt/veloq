@@ -20,17 +20,15 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * Builds the RemoteViews for a Summary widget instance from the snapshot. Picks a layout by the
- * host-reported cell size and binds pre-formatted strings; no computation, no i18n. What each
- * size draws is decided in [SummaryWidget], so this only places it: the hero, its line and chart,
- * from Medium up the other readings of training load on the hero's line and the supporting row,
- * and form over its five zones on Large. Dynamic colours
- * come from the generated `widget_*` resources and go on through [WidgetPalette], which carries
- * the light and the dark value of each. Form values are coloured by the snapshot's zone enum; the
- * widget never derives TSB boundaries.
+ * Builds the RemoteViews for a Summary widget instance from the snapshot. The layout, each plot's
+ * height and the rows a box holds come from [SummaryWidget.geometry], so this only places them
+ * and binds pre-formatted strings; no computation, no i18n. Each plot is drawn into an image at
+ * exactly the height the size rule gives it and the layout wraps it, so nothing is stretched.
+ * Dynamic colours come from the generated `widget_*` resources and go on through
+ * [WidgetPalette], which carries the light and the dark value of each. Form values are coloured by
+ * the snapshot's zone enum; the widget never derives TSB boundaries.
  *
- * The card opens Fitness; the age row's refresh control queues native work, and from Medium up
- * its record button starts the last sport recorded.
+ * The card opens Fitness; refresh queues native work, and record starts the last sport recorded.
  */
 object WidgetRenderer {
   /** Where a tap on the Summary widget goes. */
@@ -47,207 +45,420 @@ object WidgetRenderer {
     val p = WidgetPalette(context)
     if (snap == null || isEmpty(snap)) return renderEmptyPrompt(context, p)
     val card = SummaryWidget.card(snap, placement)
-    return when (SummaryWidget.sizeFor(minWidthDp, minHeightDp)) {
-      SummarySize.LARGE -> renderLarge(context, p, snap, card, minWidthDp, minHeightDp, widgetId)
-      SummarySize.MEDIUM -> renderMedium(context, p, snap, card, minWidthDp, minHeightDp, widgetId)
-      SummarySize.SMALL -> renderSmall(context, p, snap, card, minWidthDp, widgetId)
-      SummarySize.SHORT -> renderShort(context, p, snap, card, minWidthDp, widgetId)
-    }
+    val g = summaryGeometry(context, snap, card, minWidthDp, minHeightDp)
+    val s = Summary(context, p, snap, card, g)
+    val v =
+      when (g.size) {
+        SummarySize.SHORT -> s.short()
+        SummarySize.SMALL -> if (g.actionsTop) s.squareLow() else s.square()
+        SummarySize.MEDIUM -> if (g.actionsTop) s.wideFlat() else s.wide()
+        SummarySize.LARGE -> if (g.across > 0) s.largeColumn() else s.large()
+      }
+    bindFitnessTap(context, v, widgetId)
+    return v
   }
 
-  /**
-   * One row tall: the hero's name, value and trend and its line, with no room left for the chart
-   * or the age. The refresh control keeps its place at the end of the hero's line where
-   * [SummaryWidget.showsRefresh] leaves it room.
-   */
-  private fun renderShort(
+  /** The size rule's answer for one box, from the words this placement prints. */
+  fun summaryGeometry(
     context: Context,
-    p: WidgetPalette,
     snap: WidgetSnapshot,
     card: SummaryCard,
-    minWidthDp: Int,
-    widgetId: Int,
-  ): RemoteViews {
-    val v = RemoteViews(context.packageName, R.layout.widget_short)
-    bindHero(p, v, snap, card)
-    bindFitnessTap(context, v, widgetId)
-    if (SummaryWidget.showsRefresh(minWidthDp)) {
+    widthDp: Int,
+    heightDp: Int,
+  ): SummaryGeometry {
+    val age = ageLine(snap)
+    val words =
+      SummaryWidget.words(snap, card, age = age?.text.orEmpty(), stale = age?.text?.takeIf { age.stale })
+    val ask = SummaryWidget.ask(snap, card, context.resources.configuration.fontScale)
+    return SummaryWidget.geometry(widthDp, heightDp, ask, words)
+  }
+
+  /** One drawing of the Summary widget: the layout the size rule picks, bound from the snapshot. */
+  private class Summary(
+    val context: Context,
+    val p: WidgetPalette,
+    val snap: WidgetSnapshot,
+    val card: SummaryCard,
+    val g: SummaryGeometry,
+  ) {
+    val hero = SummaryWidget.hero(snap, card)
+    val density = context.resources.displayMetrics.density
+    val scale = context.resources.configuration.fontScale
+    val limits = context.getString(R.string.widget_summary_plot_limits)
+
+    fun short(): RemoteViews {
+      val v = RemoteViews(context.packageName, R.layout.widget_short)
+      headline(v)
+      if (g.numberLineDp < SummaryWidget.LINE) {
+        v.setTextViewTextSize(R.id.sum_value, TypedValue.COMPLEX_UNIT_DIP, 22f)
+      }
+      plot(v, SPARKLINE, SummaryWidget.chart(snap, card), g.plotWidthDp, g.plotDp)
+      if (g.actions) bindRefresh(context, v, snap) else v.setViewVisibility(R.id.widget_refresh, View.GONE)
+      return v
+    }
+
+    fun square(): RemoteViews {
+      val v = RemoteViews(context.packageName, R.layout.widget_small)
+      headline(v)
+      plot(v, SPARKLINE, SummaryWidget.chart(snap, card), g.plotWidthDp, g.plotDp)
+      span(v)
+      formBlock(v, R.id.sum_form_side, R.id.sum_form_side_key, R.id.sum_form_side_name,
+        R.id.sum_form_side_value, R.id.sum_form_side_zone, g.formBeside)
+      formBlock(v, R.id.sum_form_under, R.id.sum_form_under_key, R.id.sum_form_under_name,
+        R.id.sum_form_under_value, R.id.sum_form_under_zone, g.formUnder)
+      fatigue(v, FAT_ROW, FATIGUE_PLOT, g.fatiguePlotWidthDp)
+      val foot = g.fatigue == FatigueShown.FOOT
+      v.setViewVisibility(R.id.sum_fat_foot, if (foot) View.VISIBLE else View.GONE)
+      if (foot) {
+        val fatigue = SummaryWidget.row(snap, card, "fatigue")
+        v.setTextViewText(R.id.sum_fat_foot_label, fatigue?.label)
+        v.setTextViewText(R.id.sum_fat_foot_value, fatigue?.value)
+        bindKeyDot(p, v, R.id.sum_fat_foot_key, "fatigue")
+      }
+      if (g.ageUp) {
+        bindUpdatedAt(p, v, R.id.sum_age_up, snap)
+        v.setViewVisibility(R.id.small_updated, View.GONE)
+      } else {
+        bindUpdatedAt(p, v, R.id.small_updated, snap)
+        v.setInt(R.id.small_updated, "setMaxLines", g.ageLines)
+      }
+      v.setViewVisibility(R.id.sum_actions, if (g.actions) View.VISIBLE else View.GONE)
+      if (g.actions) {
+        // The 48dp targets take the bottom padding, as the size rule's 40dp action row counts them.
+        val side = context.resources.getDimensionPixelSize(R.dimen.widget_padding)
+        val top = context.resources.getDimensionPixelSize(R.dimen.widget_gap)
+        v.setViewPadding(android.R.id.background, side, top, side, 0)
+        bindRefresh(context, v, snap)
+        bindRecord(context, v, snap)
+      }
+      return v
+    }
+
+    /** Two cells wide and under 148 tall: refresh and the age beside the head, then the plot. */
+    fun squareLow(): RemoteViews {
+      val v = RemoteViews(context.packageName, R.layout.widget_small_low)
+      headline(v)
+      plot(v, SPARKLINE, SummaryWidget.chart(snap, card), g.plotWidthDp, g.plotDp)
+      span(v)
+      bindUpdatedAt(p, v, R.id.small_updated, snap)
       bindRefresh(context, v, snap)
-    } else {
-      v.setViewVisibility(R.id.widget_refresh, View.GONE)
+      return v
     }
-    return v
-  }
 
-  private fun renderSmall(
-    context: Context,
-    p: WidgetPalette,
-    snap: WidgetSnapshot,
-    card: SummaryCard,
-    minWidthDp: Int,
-    widgetId: Int,
-  ): RemoteViews {
-    val v = RemoteViews(context.packageName, R.layout.widget_small)
-    bindHero(p, v, snap, card)
-    bindChart(context, p, v, snap, card, chartWidthDp(minWidthDp, 140), 40)
-    bindFitnessTap(context, v, widgetId)
-    bindUpdatedAt(p, v, R.id.small_updated, snap)
-    return v
-  }
-
-  private fun renderMedium(
-    context: Context,
-    p: WidgetPalette,
-    snap: WidgetSnapshot,
-    card: SummaryCard,
-    minWidthDp: Int,
-    minHeightDp: Int,
-    widgetId: Int,
-  ): RemoteViews {
-    val v = RemoteViews(context.packageName, R.layout.widget_medium)
-    bindHero(p, v, snap, card)
-    val beside = SummaryWidget.trainingLoad(snap, card, SummarySize.MEDIUM)
-    bindTrainingLoad(p, v, snap, beside)
-    bindSupporting(p, v, snap, SummaryWidget.supporting(card, SummarySize.MEDIUM, beside))
-    val captioned = SummaryWidget.captionsChart(SummarySize.MEDIUM, minHeightDp)
-    bindChart(context, p, v, snap, card, chartWidthDp(minWidthDp, 300), 48, captioned = captioned)
-    bindRecord(context, v, snap, SummarySize.MEDIUM)
-    bindFitnessTap(context, v, widgetId)
-    bindUpdatedAt(p, v, R.id.med_updated, snap)
-    bindRefresh(context, v, snap)
-    return v
-  }
-
-  private fun renderLarge(
-    context: Context,
-    p: WidgetPalette,
-    snap: WidgetSnapshot,
-    card: SummaryCard,
-    minWidthDp: Int,
-    minHeightDp: Int,
-    widgetId: Int,
-  ): RemoteViews {
-    val v = RemoteViews(context.packageName, R.layout.widget_large)
-    bindHero(p, v, snap, card)
-    val beside = SummaryWidget.trainingLoad(snap, card, SummarySize.LARGE)
-    bindTrainingLoad(p, v, snap, beside)
-    bindSupporting(p, v, snap, SummaryWidget.supporting(card, SummarySize.LARGE, beside))
-    bindChart(context, p, v, snap, card, chartWidthDp(minWidthDp, 300), 52, captioned = true)
-    val stripDp = SummaryWidget.formStripDp(minHeightDp, context.resources.configuration.fontScale)
-    bindFormZones(context, p, v, snap, chartWidthDp(minWidthDp, 300), stripDp)
-    bindRecord(context, v, snap, SummarySize.LARGE)
-    bindFitnessTap(context, v, widgetId)
-    bindUpdatedAt(p, v, R.id.large_updated, snap)
-    bindRefresh(context, v, snap)
-    return v
-  }
-
-  /** The record button at the end of the age row, on the sizes [SummaryWidget] gives it. */
-  private fun bindRecord(context: Context, v: RemoteViews, snap: WidgetSnapshot, size: SummarySize) {
-    if (!SummaryWidget.carriesRecord(size)) {
-      v.setViewVisibility(R.id.sum_record, View.GONE)
-      return
+    fun wide(): RemoteViews {
+      val v = RemoteViews(context.packageName, R.layout.widget_medium)
+      headline(v)
+      capLabel(v)
+      v.setViewPadding(R.id.sum_left, 0, 0, px(g.gapDp.toFloat()), 0)
+      plot(v, SPARKLINE, SummaryWidget.chart(snap, card), g.plotWidthDp, g.plotDp)
+      span(v)
+      fatigue(v, FAT_ROW, FATIGUE_PLOT, g.fatiguePlotWidthDp)
+      rows(v, LIST_ROWS, g.rows)
+      actions(v)
+      return v
     }
+
+    /** Wide with the plot hidden: the headline beside the actions, the list in two columns under them. */
+    fun wideFlat(): RemoteViews {
+      val v = RemoteViews(context.packageName, R.layout.widget_medium_flat)
+      headline(v)
+      rows(v, LIST_ROWS.take(3), g.rows)
+      rows(v, RIGHT_ROWS, g.rowsRight)
+      actions(v)
+      return v
+    }
+
+    fun large(): RemoteViews {
+      val v = RemoteViews(context.packageName, R.layout.widget_large)
+      headline(v)
+      capLabel(v)
+      v.setViewPadding(R.id.sum_left, 0, 0, px(g.gapDp.toFloat()), 0)
+      plot(v, SPARKLINE, SummaryWidget.chart(snap, card), g.plotWidthDp, g.plotDp)
+      span(v)
+      row(v, FAT_ROW, "fatigue", padded = false, big = false)
+      fatigue(v, null, FATIGUE_PLOT, g.fatiguePlotWidthDp)
+      bindLine(v, R.id.sum_fat_span, snap.chartSpans.fitness.takeIf { g.fatigue == FatigueShown.PLOT })
+      rows(v, LIST_ROWS.take(SummaryWidget.SUPPORTING_MAX), (0 until g.figures).map { "fig$it" })
+      v.setViewVisibility(R.id.sum_rule, if (g.figures > 0) View.VISIBLE else View.GONE)
+      row(v, FORM_ROW, "form", padded = false, big = false)
+      formChart(v)
+      bindLine(v, R.id.sum_form_span, snap.chartSpans.form.takeIf { g.formChartDp > 0 })
+      actions(v)
+      return v
+    }
+
+    /** Under 300 wide: one column, refresh and record beside the headline, the figures in a grid. */
+    fun largeColumn(): RemoteViews {
+      val v = RemoteViews(context.packageName, R.layout.widget_large_column)
+      headline(v)
+      plot(v, SPARKLINE, SummaryWidget.chart(snap, card), g.plotWidthDp, g.plotDp)
+      span(v)
+      val cells = listOfNotNull(SummaryWidget.row(snap, card, "fatigue")) +
+        (0 until g.figures).mapNotNull { SummaryWidget.row(snap, card, "fig$it") }
+      v.removeAllViews(R.id.sum_cells)
+      for (line in cells.chunked(g.across.coerceAtLeast(1))) {
+        val row = RemoteViews(context.packageName, R.layout.widget_summary_cell_row)
+        for (entry in line) row.addView(R.id.sum_cell_row, cell(entry))
+        repeat(g.across - line.size) {
+          row.addView(R.id.sum_cell_row, RemoteViews(context.packageName, R.layout.widget_summary_cell).apply {
+            setViewVisibility(R.id.sum_cell, View.INVISIBLE)
+          })
+        }
+        v.addView(R.id.sum_cells, row)
+      }
+      val form = SummaryWidget.row(snap, card, "form")
+      v.setTextViewText(R.id.sum_form_name, form?.label)
+      v.setTextViewText(R.id.sum_form_value, form?.value)
+      bindKeyDot(p, v, R.id.sum_form_key, SummaryWidget.keyTone("formZone", snap.form.zone))
+      bindLine(v, R.id.sum_form_zone, snap.formZoneLabel)
+      bindLine(v, R.id.sum_form_span, snap.chartSpans.form)
+      v.setContentDescription(R.id.sum_form_head, form?.spokenOrPlain())
+      formChart(v)
+      bindUpdatedAt(p, v, R.id.sum_updated, snap)
+      bindRefresh(context, v, snap)
+      bindRecord(context, v, snap)
+      return v
+    }
+
+    private fun cell(entry: SummaryEntry): RemoteViews {
+      val c = RemoteViews(context.packageName, R.layout.widget_summary_cell)
+      c.setTextViewText(R.id.sum_cell_label, entry.label)
+      bindKeyDot(p, c, R.id.sum_cell_key, SummaryWidget.keyTone(entry.colorKey, snap.form.zone))
+      c.setTextViewText(R.id.sum_cell_value, entry.value)
+      p.textColor(c, R.id.sum_cell_value, R.color.widget_text_primary)
+      if (entry.id in TRAINING_LOAD) {
+        c.setViewVisibility(R.id.sum_cell_arrow, View.GONE)
+      } else {
+        c.setViewVisibility(R.id.sum_cell_arrow, View.VISIBLE)
+        c.setTextViewText(R.id.sum_cell_arrow, SummaryWidget.trendArrow(entry.trendDir))
+        p.textColor(c, R.id.sum_cell_arrow, trendColor(entry.verdict))
+      }
+      c.setContentDescription(R.id.sum_cell, entry.spokenOrPlain())
+      return c
+    }
+
+    /**
+     * The name on its own line, the number, and the change: short beside the number with its
+     * period under it, or in full words, as the size rule placed it. No change on a snapshot that
+     * carries none, and no arrow.
+     */
+    private fun headline(v: RemoteViews) {
+      v.setTextViewText(R.id.sum_label, hero.name)
+      bindKeyDot(p, v, R.id.sum_key, SummaryWidget.keyTone(hero.colorKey, snap.form.zone))
+      v.setTextViewText(R.id.sum_value, hero.value)
+      p.textColor(v, R.id.sum_value, R.color.widget_text_primary)
+      v.setContentDescription(R.id.sum_hero, SummaryWidget.heroSpoken(snap, card, limits))
+      val pair = hero.change != null && g.changeBeside
+      v.setViewVisibility(R.id.sum_pair, if (pair) View.VISIBLE else View.GONE)
+      if (pair) {
+        v.setTextViewText(R.id.sum_change, hero.change)
+        p.textColor(v, R.id.sum_change, R.color.widget_text_primary)
+        bindLine(v, R.id.sum_period, hero.period.takeIf { g.period })
+      }
+      if (g.size != SummarySize.SHORT) {
+        bindLine(v, R.id.sum_change_words, hero.words.takeIf { !pair })
+      }
+    }
+
+    /**
+     * Keeps the name within the plot's width over it, less the key and the span beside it, so a
+     * long name ellipsises rather than widening the left half.
+     */
+    private fun capLabel(v: RemoteViews) {
+      val span = hero.spanNearPlot?.takeIf { g.plotDp > 0 }
+      val spanDp = span?.let { SummaryWidget.textWidth(it, 10f * scale) + 8f } ?: 0f
+      v.setInt(R.id.sum_label, "setMaxWidth", px((g.plotWidthDp - 10f - spanDp).coerceAtLeast(0f)))
+    }
+
+    /** The plot's span near it, where the snapshot carries no change to say its period. */
+    private fun span(v: RemoteViews) {
+      bindLine(v, R.id.sum_span, hero.spanNearPlot.takeIf { g.plotDp > 0 })
+    }
+
+    private fun actions(v: RemoteViews) {
+      bindUpdatedAt(p, v, R.id.sum_updated, snap)
+      bindRefresh(context, v, snap)
+      bindRecord(context, v, snap)
+    }
+
+    /** Fatigue's label row and its own plot, as the size rule draws it. */
+    private fun fatigue(v: RemoteViews, label: RowIds?, target: PlotView, widthDp: Int) {
+      val shown = g.fatigue == FatigueShown.PLOT || g.fatigue == FatigueShown.ROW
+      if (label != null) {
+        if (shown) row(v, label, "fatigue", padded = false, big = false)
+        else v.setViewVisibility(label.root, View.GONE)
+      }
+      val chart = if (g.fatigue == FatigueShown.PLOT) SummaryWidget.fatigueChart(snap, card.period) else SummaryChart.None
+      plot(v, target, chart, widthDp, g.fatiguePlotDp)
+    }
+
+    private fun formChart(v: RemoteViews) {
+      val chart = SummaryWidget.formZones(snap)?.let { SummaryChart.Zones(it) } ?: SummaryChart.None
+      plot(v, FORM_ZONES, chart, g.formChartWidthDp, g.formChartDp)
+    }
+
+    private fun formBlock(v: RemoteViews, root: Int, key: Int, name: Int, value: Int, zone: Int, shown: Boolean) {
+      v.setViewVisibility(root, if (shown) View.VISIBLE else View.GONE)
+      if (!shown) return
+      val form = SummaryWidget.row(snap, card, "form")
+      bindKeyDot(p, v, key, SummaryWidget.keyTone("formZone", snap.form.zone))
+      v.setTextViewText(name, form?.label)
+      v.setTextViewText(value, form?.value)
+      p.textColor(v, value, R.color.widget_text_primary)
+      bindLine(v, zone, snap.formZoneLabel)
+      v.setContentDescription(root, form?.spokenOrPlain())
+    }
+
+    private fun rows(v: RemoteViews, slots: List<RowIds>, ids: List<String>) {
+      for ((i, slot) in slots.withIndex()) {
+        val id = ids.getOrNull(i)
+        if (id == null) v.setViewVisibility(slot.root, View.GONE) else row(v, slot, id)
+      }
+    }
+
+    /**
+     * One row of a list: the key dot, the name with form's zone under it, the value, and beside a
+     * chosen figure its arrow. List rows are padded to the height the size rule gives them, and a
+     * head row over a plot keeps one plain line.
+     */
+    private fun row(v: RemoteViews, ids: RowIds, id: String, padded: Boolean = true, big: Boolean = g.bigRows) {
+      val entry = SummaryWidget.row(snap, card, id)
+      if (entry == null) {
+        v.setViewVisibility(ids.root, View.GONE)
+        return
+      }
+      v.setViewVisibility(ids.root, View.VISIBLE)
+      v.setTextViewText(ids.label, entry.label)
+      bindKeyDot(p, v, ids.key, SummaryWidget.keyTone(entry.colorKey, snap.form.zone))
+      v.setTextViewText(ids.value, entry.value)
+      p.textColor(v, ids.value, R.color.widget_text_primary)
+      v.setTextViewTextSize(ids.value, TypedValue.COMPLEX_UNIT_SP, if (big) 18f else 11f)
+      val zoned = id == "form"
+      bindLine(v, ids.zone, snap.formZoneLabel.takeIf { zoned })
+      val figure = id !in TRAINING_LOAD
+      v.setViewVisibility(ids.arrow, if (figure) View.VISIBLE else View.GONE)
+      if (figure) {
+        v.setTextViewText(ids.arrow, SummaryWidget.trendArrow(entry.trendDir))
+        v.setTextViewTextSize(ids.arrow, TypedValue.COMPLEX_UNIT_SP, if (big) 12f else 10f)
+        p.textColor(v, ids.arrow, trendColor(entry.verdict))
+      }
+      val line = if (big) 24.6f else 15f * scale
+      val pad = if (padded && !zoned && g.rowDp > line) px((g.rowDp - line) / 2f) else 0
+      v.setViewPadding(ids.root, 0, pad, 0, pad)
+      v.setContentDescription(ids.root, entry.spokenOrPlain())
+    }
+
+    /**
+     * A plot drawn into an image at exactly [heightDp], which the layout wraps, so nothing is
+     * stretched. A plot with no room or no data is hidden.
+     */
+    private fun plot(v: RemoteViews, target: PlotView, chart: SummaryChart, widthDp: Int, heightDp: Int) {
+      val viewId = target.view
+      if (chart == SummaryChart.None || widthDp <= 0 || heightDp <= 0) {
+        v.setViewVisibility(target.box, View.GONE)
+        return
+      }
+      val w = px(widthDp.toFloat())
+      val h = px(heightDp.toFloat())
+      val label = axisLabelPx(context)
+      val primary = p.color(R.color.widget_primary)
+      p.bitmap(v, viewId) { dark ->
+        val colors = chartColors(context, p, dark)
+        when (chart) {
+          is SummaryChart.Line -> {
+            val line =
+              when (chart.measure) {
+                "hrv" -> primary.pick(dark)
+                "fatigue" -> colors.fatigue
+                else -> colors.fitness
+              }
+            FitnessChart.lineBitmap(
+              chart.values, chart.scale, line, w, h, density, label, colors,
+              dashed = chart.measure == "fatigue")
+          }
+          is SummaryChart.Zones -> FitnessChart.formZonesBitmap(chart.chart, w, h, density, label, zoneColors(context, p, dark))
+          SummaryChart.None -> FitnessChart.lineBitmap(emptyList(), PlotScale(0, 1, null), 0, w, h, density, label, colors)
+        }
+      }
+      v.setContentDescription(
+        target.view,
+        when (chart) {
+          is SummaryChart.Line ->
+            SummaryWidget.plotSpoken(snap.metricLabels[chart.measure] ?: chart.measure, chart.scale, limits)
+          else -> snap.chartLabels.form
+        })
+      v.setViewVisibility(target.box, View.VISIBLE)
+      if (target === SPARKLINE) periodButton(v)
+    }
+
+    /** The period button over the headline's plot, where the plot has room for its 48dp target. */
+    private fun periodButton(v: RemoteViews) {
+      val button = SummaryWidget.periodButton(snap, card, g)
+      if (button == null) {
+        v.setViewVisibility(R.id.sum_period, View.GONE)
+        return
+      }
+      v.setTextViewText(R.id.sum_period, button.label)
+      v.setContentDescription(
+        R.id.sum_period, context.getString(R.string.widget_summary_period).replace("{{period}}", button.spoken))
+      v.setOnClickPendingIntent(
+        R.id.sum_period,
+        PendingIntent.getBroadcast(
+          context, 41,
+          Intent(context, VeloqWidgetProvider::class.java).setAction(VeloqWidgetProvider.ACTION_PERIOD),
+          PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+      v.setViewVisibility(R.id.sum_period, View.VISIBLE)
+    }
+
+    private fun px(dp: Float): Int = (dp * density).roundToInt()
+  }
+
+  /** The record button beside refresh, on the sizes the size rule gives actions. */
+  private fun bindRecord(context: Context, v: RemoteViews, snap: WidgetSnapshot) {
     v.setViewVisibility(R.id.sum_record, View.VISIBLE)
     v.setOnClickPendingIntent(R.id.sum_record, recordIntent(context, snap))
     v.setContentDescription(R.id.sum_record, snap.recordLabel)
   }
 
-  private fun bindHero(p: WidgetPalette, v: RemoteViews, snap: WidgetSnapshot, card: SummaryCard) {
-    v.setTextViewText(R.id.sum_label, card.hero.label)
-    bindKeyDot(p, v, R.id.sum_key, SummaryWidget.keyTone(card.hero.colorKey, snap.form.zone))
-    v.setTextViewText(R.id.sum_value, card.hero.value)
-    p.textColor(v, R.id.sum_value, R.color.widget_text_primary)
-    v.setTextViewText(R.id.sum_trend, SummaryWidget.trendArrow(card.hero.trendDir))
-    p.textColor(v, R.id.sum_trend, trendColor(card.hero.verdict))
-    // The arrow carries the verdict in colour, so the row is read as the engine's words for it.
-    v.setContentDescription(R.id.sum_hero, card.hero.spokenOrPlain())
-    val line = SummaryWidget.heroLine(snap, card)
-    if (line.isNullOrEmpty()) {
-      v.setViewVisibility(R.id.sum_line, View.GONE)
-    } else {
-      v.setViewVisibility(R.id.sum_line, View.VISIBLE)
-      v.setTextViewText(R.id.sum_line, line)
-      p.textColor(v, R.id.sum_line, R.color.widget_text_primary)
-    }
-  }
+  /** A plot's image in a layout. */
+  private class PlotView(val view: Int, val box: Int)
 
-  private class CellIds(
-    val cell: Int,
-    val divider: Int?,
-    val label: Int,
-    val key: Int,
-    val value: Int,
-    val trend: Int,
-  )
+  private val SPARKLINE = PlotView(R.id.sum_sparkline, R.id.sum_plot_box)
+  private val FATIGUE_PLOT = PlotView(R.id.sum_fatigue_plot, R.id.sum_fatigue_plot)
+  private val FORM_ZONES = PlotView(R.id.sum_form_zones, R.id.sum_form_zones)
 
-  private val CELL_IDS =
-    arrayOf(
-      CellIds(R.id.sum_cell0, null, R.id.sum_cell0_label, R.id.sum_cell0_key,
-        R.id.sum_cell0_value, R.id.sum_cell0_trend),
-      CellIds(R.id.sum_cell1, R.id.sum_div1, R.id.sum_cell1_label, R.id.sum_cell1_key,
-        R.id.sum_cell1_value, R.id.sum_cell1_trend),
-      CellIds(R.id.sum_cell2, R.id.sum_div2, R.id.sum_cell2_label, R.id.sum_cell2_key,
-        R.id.sum_cell2_value, R.id.sum_cell2_trend),
-      CellIds(R.id.sum_cell3, R.id.sum_div3, R.id.sum_cell3_label, R.id.sum_cell3_key,
-        R.id.sum_cell3_value, R.id.sum_cell3_trend),
+  /** The ids of one list row in a layout. */
+  private class RowIds(val root: Int, val key: Int, val label: Int, val zone: Int, val value: Int, val arrow: Int)
+
+  private val TRAINING_LOAD = setOf("fitness", "fatigue", "form")
+
+  private val FAT_ROW =
+    RowIds(R.id.sum_fat, R.id.sum_fat_key, R.id.sum_fat_label, R.id.sum_fat_zone, R.id.sum_fat_value,
+      R.id.sum_fat_arrow)
+
+  private val FORM_ROW =
+    RowIds(R.id.sum_form_row, R.id.sum_form_row_key, R.id.sum_form_row_label, R.id.sum_form_row_zone,
+      R.id.sum_form_row_value, R.id.sum_form_row_arrow)
+
+  private val LIST_ROWS =
+    listOf(
+      RowIds(R.id.sum_row0, R.id.sum_row0_key, R.id.sum_row0_label, R.id.sum_row0_zone, R.id.sum_row0_value, R.id.sum_row0_arrow),
+      RowIds(R.id.sum_row1, R.id.sum_row1_key, R.id.sum_row1_label, R.id.sum_row1_zone, R.id.sum_row1_value, R.id.sum_row1_arrow),
+      RowIds(R.id.sum_row2, R.id.sum_row2_key, R.id.sum_row2_label, R.id.sum_row2_zone, R.id.sum_row2_value, R.id.sum_row2_arrow),
+      RowIds(R.id.sum_row3, R.id.sum_row3_key, R.id.sum_row3_label, R.id.sum_row3_zone, R.id.sum_row3_value, R.id.sum_row3_arrow),
+      RowIds(R.id.sum_row4, R.id.sum_row4_key, R.id.sum_row4_label, R.id.sum_row4_zone, R.id.sum_row4_value, R.id.sum_row4_arrow),
+      RowIds(R.id.sum_row5, R.id.sum_row5_key, R.id.sum_row5_label, R.id.sum_row5_zone, R.id.sum_row5_value, R.id.sum_row5_arrow),
     )
 
-  private class LoadIds(val cell: Int, val label: Int, val key: Int, val value: Int)
-
-  private val LOAD_IDS =
-    arrayOf(
-      LoadIds(R.id.sum_load0, R.id.sum_load0_label, R.id.sum_load0_key, R.id.sum_load0_value),
-      LoadIds(R.id.sum_load1, R.id.sum_load1_label, R.id.sum_load1_key, R.id.sum_load1_value),
+  private val RIGHT_ROWS =
+    listOf(
+      RowIds(R.id.sum_rowr0, R.id.sum_rowr0_key, R.id.sum_rowr0_label, R.id.sum_rowr0_zone, R.id.sum_rowr0_value, R.id.sum_rowr0_arrow),
+      RowIds(R.id.sum_rowr1, R.id.sum_rowr1_key, R.id.sum_rowr1_label, R.id.sum_rowr1_zone, R.id.sum_rowr1_value, R.id.sum_rowr1_arrow),
+      RowIds(R.id.sum_rowr2, R.id.sum_rowr2_key, R.id.sum_rowr2_label, R.id.sum_rowr2_zone, R.id.sum_rowr2_value, R.id.sum_rowr2_arrow),
     )
 
-  /**
-   * The training-load readings on the hero's line, each its label over its key dot and value, the
-   * dot in its measure's colour and Form's in its zone's; the rest are hidden.
-   */
-  private fun bindTrainingLoad(
-    p: WidgetPalette,
-    v: RemoteViews,
-    snap: WidgetSnapshot,
-    entries: List<SummaryEntry>,
-  ) {
-    for ((i, ids) in LOAD_IDS.withIndex()) {
-      val entry = entries.getOrNull(i)
-      if (entry == null) {
-        v.setViewVisibility(ids.cell, View.GONE)
-        continue
-      }
-      v.setViewVisibility(ids.cell, View.VISIBLE)
-      v.setTextViewText(ids.label, entry.label)
-      bindKeyDot(p, v, ids.key, SummaryWidget.keyTone(entry.colorKey, snap.form.zone))
-      v.setTextViewText(ids.value, entry.value)
-      p.textColor(v, ids.value, R.color.widget_text_primary)
-      v.setContentDescription(ids.cell, entry.spokenOrPlain())
-    }
-  }
-
-  /** One cell per entry, a divider before every cell but the first, nothing for the rest. */
-  private fun bindSupporting(
-    p: WidgetPalette,
-    v: RemoteViews,
-    snap: WidgetSnapshot,
-    entries: List<SummaryEntry>,
-  ) {
-    for ((i, ids) in CELL_IDS.withIndex()) {
-      val entry = entries.getOrNull(i)
-      val visibility = if (entry == null) View.GONE else View.VISIBLE
-      v.setViewVisibility(ids.cell, visibility)
-      ids.divider?.let { v.setViewVisibility(it, visibility) }
-      if (entry == null) continue
-      v.setTextViewText(ids.label, entry.label)
-      bindKeyDot(p, v, ids.key, SummaryWidget.keyTone(entry.colorKey, snap.form.zone))
-      v.setTextViewText(ids.value, entry.value)
-      p.textColor(v, ids.value, R.color.widget_text_primary)
-      v.setTextViewText(ids.trend, SummaryWidget.trendArrow(entry.trendDir))
-      p.textColor(v, ids.trend, trendColor(entry.verdict))
-      v.setContentDescription(ids.cell, entry.spokenOrPlain())
-    }
-  }
+  /** The age line's words and whether they are stale, or null where the line is hidden. */
+  internal class AgeLine(val text: String, val stale: Boolean)
 
   /**
    * How old the numbers are, as the system phrases it.
@@ -268,26 +479,23 @@ object WidgetRenderer {
    * app is not running.
    */
   internal fun bindUpdatedAt(p: WidgetPalette, v: RemoteViews, id: Int, snap: WidgetSnapshot?) {
+    val line = ageLine(snap)
+    if (line == null) {
+      v.setViewVisibility(id, View.GONE)
+      return
+    }
+    v.setViewVisibility(id, View.VISIBLE)
+    v.setTextViewText(id, line.text)
+    p.textColor(v, id, if (line.stale) R.color.widget_warning else R.color.widget_text_secondary)
+  }
+
+  /** The words [bindUpdatedAt] draws, which the Summary size rule also measures. */
+  internal fun ageLine(snap: WidgetSnapshot?): AgeLine? {
     // A sample library has no age to report: it is composed afresh for every
     // write, so the slot carries the words that say it is not the athlete's own.
-    snap?.demoLabel?.let {
-      v.setViewVisibility(id, View.VISIBLE)
-      v.setTextViewText(id, it)
-      p.textColor(v, id, R.color.widget_text_secondary)
-      return
-    }
+    snap?.demoLabel?.let { return AgeLine(it, stale = false) }
     val asOf = snap?.dataAsOfLabel
-    val seconds = SnapshotAge.reference(snap)
-    if (seconds == null) {
-      if (asOf == null) {
-        v.setViewVisibility(id, View.GONE)
-      } else {
-        v.setViewVisibility(id, View.VISIBLE)
-        v.setTextViewText(id, asOf)
-        p.textColor(v, id, R.color.widget_text_secondary)
-      }
-      return
-    }
+    val seconds = SnapshotAge.reference(snap) ?: return asOf?.let { AgeLine(it, stale = false) }
     val now = System.currentTimeMillis()
     val stale = SnapshotAge.isStale(seconds, now)
     val locale = SnapshotAge.locale(snap?.locale, Locale.getDefault())
@@ -297,9 +505,7 @@ object WidgetRenderer {
       } else {
         relativeAge(SnapshotAge.span(seconds, now), locale)
       }
-    v.setViewVisibility(id, View.VISIBLE)
-    v.setTextViewText(id, if (asOf == null) age else "$asOf · $age")
-    p.textColor(v, id, if (stale) R.color.widget_warning else R.color.widget_text_secondary)
+    return AgeLine(if (asOf == null) age else "$asOf · $age", stale)
   }
 
   /** "now" or "5 min. ago" in the snapshot's language, which the platform's relative span cannot take. */
@@ -328,7 +534,8 @@ object WidgetRenderer {
    * refresh runs, a progress indicator stands in for the symbol.
    */
   internal fun bindRefresh(context: Context, v: RemoteViews, snap: WidgetSnapshot?) {
-    if (snap == null || snap.emptyLibrary || snap.demoLabel != null) {
+    val hasLibrary = snap != null && !snap.emptyLibrary && snap.demoLabel == null
+    if (!hasLibrary || !com.veloq.NativeWidgetSnapshot.offersRefresh(context, hasLibrary)) {
       v.setViewVisibility(R.id.widget_refresh, View.GONE)
       return
     }
@@ -466,19 +673,25 @@ object WidgetRenderer {
     }
   }
 
-  /** Form before and after, each side primary text beside a dot in the fill of its zone. */
+  /**
+   * Form before and after, each side primary text beside a dot in the fill of its zone, with the
+   * zones in words under the figures. The row's description says the zones too, since the dots
+   * say them by colour alone.
+   */
   private fun bindFormChange(p: WidgetPalette, v: RemoteViews, form: FormChange?) {
     if (form == null) {
       v.setViewVisibility(R.id.act_form, View.GONE)
       return
     }
     v.setViewVisibility(R.id.act_form, View.VISIBLE)
+    v.setContentDescription(R.id.act_form, form.spoken)
     v.setTextViewText(R.id.act_form_label, form.label)
     v.setTextViewText(R.id.act_form_arrow, "→")
     bindKeyDot(p, v, R.id.act_form_before_key, SummaryWidget.keyTone("formZone", form.beforeZone))
     v.setTextViewText(R.id.act_form_before, form.before)
     bindKeyDot(p, v, R.id.act_form_after_key, SummaryWidget.keyTone("formZone", form.afterZone))
     v.setTextViewText(R.id.act_form_after, form.after)
+    bindLine(v, R.id.act_form_zone, form.zoneLine)
   }
 
   // ---- intents ------------------------------------------------------------------
@@ -516,10 +729,6 @@ object WidgetRenderer {
 
   // ---- shared binding helpers -------------------------------------------------
 
-  // Launchers can report 0 before the first options callback; fall back per size.
-  private fun chartWidthDp(minWidthDp: Int, fallbackDp: Int): Int =
-    (if (minWidthDp > 0) minWidthDp else fallbackDp) - 32
-
   private fun chartColors(context: Context, p: WidgetPalette, dark: Boolean) =
     FitnessChart.ChartColors(
       fitness = p.color(R.color.widget_chart_fitness).pick(dark),
@@ -530,111 +739,21 @@ object WidgetRenderer {
       labelFace = chartLabelFace(context),
     )
 
-  /**
-   * The hero's chart, or nothing when the card hides it or the series is too short. A
-   * [captioned] layout names the chart's series and span under it, where
-   * [SummaryWidget.captionsChart] finds room for them; Small has none.
-   */
-  private fun bindChart(
-    context: Context,
-    p: WidgetPalette,
-    v: RemoteViews,
-    snap: WidgetSnapshot,
-    card: SummaryCard,
-    widthDp: Int,
-    heightDp: Int,
-    captioned: Boolean = false,
-  ) {
-    val d = context.resources.displayMetrics.density
-    val label = axisLabelPx(context)
-    val w = (widthDp * d).roundToInt()
-    val h = (heightDp * d).roundToInt()
-    val chart = SummaryWidget.chart(snap, card)
-    val primary = p.color(R.color.widget_primary)
-    fun draw(dark: Boolean) =
-      when (chart) {
-        is SummaryChart.Dual ->
-          FitnessChart.fitnessBitmap(
-            chart.fitness, chart.fatigue, w, h, d, label, chartColors(context, p, dark))
-        is SummaryChart.Single ->
-          FitnessChart.singleBitmap(
-            chart.values, primary.pick(dark), w, h, d, label, chartColors(context, p, dark))
-        SummaryChart.None -> null
-      }
-    // Whether a series draws at all does not depend on the theme, so the light one decides.
-    val light = draw(false)
-    if (light == null) {
-      v.setViewVisibility(R.id.sum_sparkline, View.GONE)
-    } else {
-      p.bitmap(v, R.id.sum_sparkline) { dark -> if (dark) draw(true) ?: light else light }
-      v.setContentDescription(
-        R.id.sum_sparkline,
-        if (chart is SummaryChart.Single) snap.chartLabels.hrv else snap.chartLabels.fitness)
-      v.setViewVisibility(R.id.sum_sparkline, View.VISIBLE)
-    }
-    if (captioned) {
-      bindChartCaption(v, SummaryWidget.chartCaption(snap, chart).takeIf { light != null })
-    }
-  }
-
-  /** The series under the chart, each beside a stroke drawn as its line is, and the days it spans. */
-  private fun bindChartCaption(v: RemoteViews, caption: ChartCaption?) {
-    if (caption == null) {
-      v.setViewVisibility(R.id.sum_chart_caption, View.GONE)
-      return
-    }
-    v.setViewVisibility(R.id.sum_chart_caption, View.VISIBLE)
-    v.setViewVisibility(R.id.sum_series, if (caption.series.isEmpty()) View.GONE else View.VISIBLE)
-    bindLine(v, R.id.sum_series_fitness, caption.series.getOrNull(0))
-    bindLine(v, R.id.sum_series_fatigue, caption.series.getOrNull(1))
-    bindLine(v, R.id.sum_chart_span, caption.span)
-  }
-
-  /** Form over its five zones under the card, hidden with its title when the snapshot has none. */
-  private fun bindFormZones(
-    context: Context,
-    p: WidgetPalette,
-    v: RemoteViews,
-    snap: WidgetSnapshot,
-    widthDp: Int,
-    heightDp: Int,
-  ) {
-    val chart = SummaryWidget.formZones(snap)
-    if (chart == null) {
-      v.setViewVisibility(R.id.sum_form_header, View.GONE)
-      v.setViewVisibility(R.id.sum_form_zones, View.GONE)
-      return
-    }
-    val d = context.resources.displayMetrics.density
-    fun colors(dark: Boolean) =
-      FitnessChart.ZoneColors(
-        zones =
-          mapOf(
-            "highRisk" to p.color(R.color.widget_form_high_risk).pick(dark),
-            "optimal" to p.color(R.color.widget_form_optimal).pick(dark),
-            "greyZone" to p.color(R.color.widget_form_grey_zone).pick(dark),
-            "fresh" to p.color(R.color.widget_form_fresh).pick(dark),
-            "transition" to p.color(R.color.widget_form_transition).pick(dark),
-          ),
-        bandOpacity = floatDimen(context, R.dimen.widget_chart_band_opacity),
-        line = p.color(R.color.widget_text_primary).pick(dark),
-        axisText = p.color(R.color.widget_text_secondary).pick(dark),
-        labelFace = chartLabelFace(context),
-      )
-    val caption = SummaryWidget.formCaption(snap)
-    v.setViewVisibility(R.id.sum_form_header, View.VISIBLE)
-    v.setViewVisibility(R.id.sum_form_title, View.VISIBLE)
-    v.setTextViewText(R.id.sum_form_title, caption.title)
-    bindLine(v, R.id.sum_form_zone, caption.zone)
-    bindLine(v, R.id.sum_form_span, caption.span)
-    v.setViewVisibility(R.id.sum_form_zones, View.VISIBLE)
-    v.setContentDescription(R.id.sum_form_zones, snap.chartLabels.form)
-    p.bitmap(v, R.id.sum_form_zones) { dark ->
-      FitnessChart.formZonesBitmap(
-        chart, (widthDp * d).roundToInt(), (heightDp * d).roundToInt(), d, axisLabelPx(context),
-        colors(dark))
-    }
-  }
+  private fun zoneColors(context: Context, p: WidgetPalette, dark: Boolean) =
+    FitnessChart.ZoneColors(
+      zones =
+        mapOf(
+          "highRisk" to p.color(R.color.widget_form_high_risk).pick(dark),
+          "optimal" to p.color(R.color.widget_form_optimal).pick(dark),
+          "greyZone" to p.color(R.color.widget_form_grey_zone).pick(dark),
+          "fresh" to p.color(R.color.widget_form_fresh).pick(dark),
+          "transition" to p.color(R.color.widget_form_transition).pick(dark),
+        ),
+      bandOpacity = floatDimen(context, R.dimen.widget_chart_band_opacity),
+      line = p.color(R.color.widget_text_primary).pick(dark),
+      axisText = p.color(R.color.widget_text_secondary).pick(dark),
+      labelFace = chartLabelFace(context),
+    )
 
   /**
    * A chart's axis labels in the face the layouts name for every label. A bitmap draws in the

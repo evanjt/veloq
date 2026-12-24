@@ -91,7 +91,17 @@ export async function handleRegisterState(request: Request, env: Env): Promise<R
     }
     const stored = offered ? JSON.stringify({ challenge }) : 'valid';
 
-    await oauthRecords(env).put(stateKey(state), stored, STATE_TTL_SECONDS);
+    // A store the write is refused by is the worker's fault, not the request's,
+    // so it is reported and answered 503 rather than blaming the body.
+    try {
+      await oauthRecords(env).put(stateKey(state), stored, STATE_TTL_SECONDS);
+    } catch (error) {
+      reportFault({ kind: 'upstream_failed', upstream: 'kv', name: errorName(error) });
+      return new Response(JSON.stringify({ error: 'Sign-in is temporarily unavailable' }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
 
     return new Response(JSON.stringify({ success: true }), {
       status: 200,
@@ -111,17 +121,11 @@ export async function handleRegisterState(request: Request, env: Env): Promise<R
  * Handle OAuth callback from intervals.icu
  * Parks intervals.icu's code for the app to redeem, then redirects to it
  */
-export async function handleOAuthCallback(
-  request: Request,
-  url: URL,
-  env: Env
-): Promise<Response> {
+export async function handleOAuthCallback(request: Request, url: URL, env: Env): Promise<Response> {
   if (!(await limited(env.CALLBACK_LIMIT, request))) {
-    return appRedirect(
-      new URLSearchParams({ success: 'false', error: 'too_many_requests' }),
-      429,
-      { 'Retry-After': String(RATE_LIMIT_WINDOW_SECONDS) }
-    );
+    return appRedirect(new URLSearchParams({ success: 'false', error: 'too_many_requests' }), 429, {
+      'Retry-After': String(RATE_LIMIT_WINDOW_SECONDS),
+    });
   }
   const code = url.searchParams.get('code');
   const state = url.searchParams.get('state');

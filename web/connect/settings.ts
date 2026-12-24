@@ -7,6 +7,7 @@
 // itself opens a pane that says why and carries no control. `#/settings`
 // names no section and opens the first.
 
+import { weight } from './format';
 import type { ParseKeys } from 'i18next';
 
 import type { AthleteProfile, FfiThresholdSource } from './schema';
@@ -429,7 +430,7 @@ export function profileRows(
   if (profile?.weightKg != null) {
     rows.push({
       key: 'weight',
-      value: `${profile.weightKg} kg`,
+      value: weight(profile.weightKg) ?? '',
       source: originKey(profile.weightSource),
       link: THRESHOLDS_SCREEN,
     });

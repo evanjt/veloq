@@ -2,9 +2,7 @@
 //! changed. Heart rate is regressed on the day and on speed together, so an
 //! effort set that only changed pace is not a change.
 //!
-//! Expected behaviour: a falling heart rate at one pace is a fall of that many
-//! beats over the window, a pace change at one heart rate is no change, and the
-//! count the card prints is the efforts the regression actually used.
+//! Expected behaviour: a falling heart rate at the same pace is an improvement.
 //!
 //! Coordinates here are synthetic.
 //!

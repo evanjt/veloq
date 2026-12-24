@@ -6,9 +6,13 @@
  * reaches the tap handler, so the athlete check a tapped entry passes is made
  * here instead. A link to a route the app does not publish as an entry, a
  * sheet above all, opens nothing, and the developer screens open only once the
- * athlete has unlocked them or in the development build. A recording link is marked a quick start here, so a link from
- * another app cannot start a ride without a tap on Start. A backup file opened or shared into
- * the app goes to its restore and opens no screen. A null keeps the app where it is.
+ * athlete has unlocked them or in the development build. The development
+ * build's links that seed a library of several sources and reject its session
+ * run where the app is and open no screen; every other build routes them as
+ * any other link, which opens nothing. A recording link is marked a quick
+ * start here, so a link from another app cannot start a ride without a tap on
+ * Start. A backup file opened or shared into the app goes to its restore and
+ * opens no screen. A null keeps the app where it is.
  *
  * On Android the router stops waiting for the launch link after 150 ms and
  * starts at the root instead, and a cold start whose activity resumes later than
@@ -20,8 +24,21 @@ import * as ExpoLinking from 'expo-linking';
 import { Linking, Platform } from 'react-native';
 
 import { armSystemRecordingPath } from '@/features/recording';
-import { applyOpenedFile, developerLinksOpen, receiveOpenedFile } from '@/features/settings';
-import { ensureCredentialsHydrated, getStoredCredentials } from '@/shared/app/AuthStore';
+import {
+  applyOpenedFile,
+  devSourcesAction,
+  developerLinksOpen,
+  developmentBuild,
+  receiveOpenedFile,
+  runDevSourcesAction,
+  startsFilesLibrary,
+} from '@/features/settings';
+import {
+  ensureCredentialsHydrated,
+  getStoredCredentials,
+  useAuthStore,
+} from '@/shared/app/AuthStore';
+import { setPostEntryRoute } from '@/shared/app/postEntryRoute';
 import { openableSystemPath } from '@/shared/app/entryRoutes';
 import { i18n } from '@/i18n';
 
@@ -54,7 +71,21 @@ export async function redirectSystemPath({
   // A backup opened or shared into the app restores where the athlete already is.
   if (receiveOpenedFile(path)) {
     await ensureCredentialsHydrated();
+    // A ride file or archive shared before any sign-in starts the files source, and its preview
+    // opens over the tabs once the library is open.
+    const auth = useAuthStore.getState();
+    if (!auth.isAuthenticated && startsFilesLibrary(path)) {
+      setPostEntryRoute('/import-collection');
+      auth.enterFilesMode();
+    }
     void applyOpenedFile(i18n.t);
+    return null;
+  }
+  // The development build's seed and rejection run where the app already is.
+  const devAction = devSourcesAction(path, developmentBuild());
+  if (devAction) {
+    await ensureCredentialsHydrated();
+    void runDevSourcesAction(devAction);
     return null;
   }
   const developer = developerLinksOpen();

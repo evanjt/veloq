@@ -1,10 +1,11 @@
 /**
  * The record zip every backup run writes on the device.
  *
- * Auto-backup writes it into the documents directory on every run and sends
- * that file to each destination. On iPhone the device backup carries it, so a
- * new phone set up from that backup finds it there before anything else has
- * run. Android's own backup is off for the app and carries nothing.
+ * Auto-backup writes it into the documents directory and sends that file to
+ * each destination. A sealed run replaces the plain file with the sealed one.
+ * A plain file an earlier release left stays on the phone until then, and the
+ * launch keeps it out of the device backup, so no iCloud or computer backup
+ * carries it. Android's own backup is off for the app and carries nothing.
  */
 
 import * as FileSystem from 'expo-file-system/legacy';

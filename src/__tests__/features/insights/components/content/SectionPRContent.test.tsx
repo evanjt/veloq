@@ -1,6 +1,7 @@
 import React from 'react';
 import { router } from 'expo-router';
 import { fireEvent, render } from '@testing-library/react-native';
+import { CurveChart } from '@/shared/charts';
 import { SectionPRContent } from '@/features/insights/components/content/SectionPRContent';
 import { StalePRContent } from '@/features/insights/components/content/StalePRContent';
 import { SectionTrendContent } from '@/features/insights/components/content/SectionTrendContent';
@@ -526,6 +527,17 @@ describe('SectionPRContent', () => {
       );
       expect(queryByText(/fromPrevious/)).toBeNull();
       expect(queryByText(/sectionPrSheet\.previous/)).toBeNull();
+    });
+
+    /// Scenario: a section with efforts days apart opens on the new best sheet.
+    ///
+    /// Expected behaviour: the efforts chart draws one dot per effort and no line joining them.
+    it('draws the efforts as separate dots, with no line between them', async () => {
+      useVariant('@/features/routes/hooks/useSectionSheetReads', 3);
+      const { UNSAFE_getByType } = await render(
+        <SectionPRContent insight={insight('section_pr')} />
+      );
+      expect(UNSAFE_getByType(CurveChart).props.joined).toBe(false);
     });
   });
 });

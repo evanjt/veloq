@@ -42,10 +42,24 @@ export interface LinkWakeDeps {
   notify(room: string): Promise<void>;
   /** Take the link's fallback notification down. */
   dismiss(room: string): Promise<void>;
+  /** Take the link notices of devices the link record no longer lists out of the schedule. */
+  keepNotices(): Promise<void>;
 }
 
-/** Carry out one wake. A wake never throws: an engine that cannot answer is an ignored wake. */
+/**
+ * Carry out one wake. A wake never throws: an engine that cannot answer is an ignored wake.
+ * Every wake also reconciles the link notices, the one point where a closed app with a device
+ * unlinked or lapsed is woken, whatever the wake itself does.
+ */
 export async function handleLinkWake(wake: LinkWake, deps: LinkWakeDeps): Promise<void> {
+  try {
+    await carryOutWake(wake, deps);
+  } finally {
+    await deps.keepNotices().catch(() => undefined);
+  }
+}
+
+async function carryOutWake(wake: LinkWake, deps: LinkWakeDeps): Promise<void> {
   let room: string | null;
   try {
     room = deps.wakeRoom(wake.id);

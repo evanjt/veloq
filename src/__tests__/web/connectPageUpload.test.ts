@@ -298,6 +298,26 @@ function relink() {
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+describe('a transfer whose file cannot be read', () => {
+  it('ends at failed rather than leaving the upload at hashing', async () => {
+    const link = relink();
+    const unreadable = {
+      name: 'rides.zip',
+      size: 10,
+      slice: () => ({
+        arrayBuffer: async () => {
+          throw new Error('the file was moved');
+        },
+      }),
+    };
+
+    await importArchive(link.host as never, unreadable as never);
+
+    expect(link.upload()?.phase).toBe('failed');
+    expect(link.asked).toEqual([]);
+  });
+});
+
 describe('a transfer when the browser is unlinked', () => {
   it('sends nothing of an import to a phone linked after it', async () => {
     const link = relink();

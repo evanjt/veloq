@@ -99,3 +99,41 @@ fn every_sparkline_form_is_its_own_rounded_fitness_minus_fatigue() {
         assert_eq!(sp.form[i], sp.fitness[i] - sp.fatigue[i], "day {i}");
     }
 }
+
+/// Scenario: fitness drawn from whole numbers steps between them, which on a
+/// plot ten points tall reads as a staircase.
+///
+/// Expected behaviour: the lines keep one decimal and the plot's limits are
+/// taken from them, while the printed values and the change still come from
+/// the rounded ones, so the number beside the plot agrees with it.
+#[test]
+fn the_drawn_line_keeps_a_decimal_while_the_numbers_stay_whole() {
+    let dir = TempDir::new().unwrap();
+    let mut engine =
+        PersistentEngine::new(dir.path().join("wellness.db").to_str().unwrap()).expect("engine");
+    engine
+        .upsert_wellness(&[
+            row("2026-09-08", 61.44, 40.0),
+            row("2026-09-09", 62.06, 41.25),
+            row(TODAY, 62.9, 39.5),
+        ])
+        .expect("seed");
+    let lines = engine
+        .get_wellness_sparklines_to(7, TODAY)
+        .expect("read")
+        .expect("rows");
+
+    assert_eq!(lines.fitness_line, vec![61.4, 62.1, 62.9]);
+    assert_eq!(lines.fatigue_line, vec![40.0, 41.3, 39.5]);
+    assert_eq!(lines.fitness, vec![61, 62, 63]);
+    assert_eq!(
+        lines.fitness_delta,
+        Some(2),
+        "the change is of the printed values"
+    );
+    let fitness = lines.fitness_scale.expect("a fitness scale");
+    assert_eq!((fitness.low, fitness.high, fitness.mid), (57, 67, Some(62)));
+    let fatigue = lines.fatigue_scale.expect("a fatigue scale");
+    assert_eq!((fatigue.low, fatigue.high), (36, 46));
+    assert!(lines.hrv_scale.is_none(), "no HRV reading has no HRV scale");
+}

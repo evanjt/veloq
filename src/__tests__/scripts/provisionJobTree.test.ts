@@ -40,6 +40,9 @@ function fixture(): string {
     'judge-against-main.mjs',
     'lib/judge-against-main.js',
     'lib/generated-files.txt',
+    'lib/generator-inputs.mjs',
+    'lib/indexedSources.mjs',
+    'lib/contract-paths.regex',
   ]) {
     cpSync(join(ROOT, 'scripts', script), join(root, 'scripts', script));
   }
@@ -190,7 +193,7 @@ describe('landGateLanes', () => {
     it.each([
       'modules/veloqrs/rust/veloqrs/src/lib.rs',
       'modules/veloqrs/rust/veloqrs/Cargo.toml',
-      'Cargo.lock',
+      'modules/veloqrs/rust/Cargo.lock',
       'web/connect/methods.json',
       'scripts/regenerate-link-files.mjs',
       'scripts/generate-link-schema.mjs',

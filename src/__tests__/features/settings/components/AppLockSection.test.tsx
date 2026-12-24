@@ -1,7 +1,7 @@
 import { act, fireEvent, render } from '@testing-library/react-native';
 
 import { AppLockSection } from '@/features/settings/components/AppLockSection';
-import type { DeviceUnlockResult } from '@/features/settings/lib/deviceAuthentication';
+import type { DeviceUnlockResult } from '@/shared/app/deviceAuthentication';
 import { initialLockState, useAppLock } from '@/shared/app/appLock';
 
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysOnly());

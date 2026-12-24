@@ -215,6 +215,29 @@ describe('the selected-attempt card actions', () => {
     expect(onExcludeActivity).toHaveBeenCalledTimes(2);
   });
 
+  it('offers Reset reference on the reference the athlete chose', async () => {
+    const onSetAsReference = jest.fn();
+    await card({
+      referenceActivityId: 'a1',
+      referenceChosen: true,
+      onSetAsReference,
+    });
+
+    await openMenu();
+    expect(menuLabels()).toEqual(['sections.resetReference']);
+    await fireEvent.press(screen.getByLabelText('sections.resetReference'));
+    expect(onSetAsReference).toHaveBeenCalledWith('a1');
+  });
+
+  it('keeps the engine pick on the disabled Reference label', async () => {
+    const onSetAsReference = jest.fn();
+    await card({ referenceActivityId: 'a1', onSetAsReference });
+
+    await openMenu();
+    expect(menuLabels()).toEqual(['sections.legendReference']);
+    expect(onSetAsReference).not.toHaveBeenCalled();
+  });
+
   it('offers Include and no reference or Exclude on an excluded attempt', async () => {
     const onIncludeActivity = jest.fn();
     await card({

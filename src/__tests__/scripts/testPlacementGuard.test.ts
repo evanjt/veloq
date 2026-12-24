@@ -3,7 +3,7 @@
  * a source file's text, and the suite grows back.
  *
  * Expected behaviour: the guard refuses each, naming where the cases go, accepts a contract that
- * reads source, and holds the file count at its ceiling.
+ * reads source, and accepts a correctly placed file whatever the total.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -17,7 +17,6 @@ const SCRIPT = join(__dirname, '../../../scripts/lint-test-placement.mjs');
 const roots: string[] = [];
 
 const ZERO = {
-  appJestFiles: 99,
   bugsFiles: 0,
   secondHomeFiles: 0,
   sourceReadingFiles: 0,
@@ -159,16 +158,14 @@ it('counts a tooling suite that reads a script or workflow text under its own ce
   expect(run(tree, { ...ZERO, toolingSourceReadingFiles: 1 }).status).toBe(0);
 });
 
-it('refuses a tree one file over the ceiling and accepts one at it', () => {
-  const two = {
+it('accepts a correctly placed file whatever the total, and prints the count', () => {
+  const tree = {
     'src/__tests__/lib/alpha.test.ts': `it('a', () => {});`,
     'src/__tests__/lib/beta.test.ts': `it('a', () => {});`,
   };
-  const over = run(two, { ...ZERO, appJestFiles: 1 });
-  expect(over.status).toBe(1);
-  expect(over.output).toContain('appJestFiles is 2, over its ceiling of 1');
-  expect(run(two, { ...ZERO, appJestFiles: 2 }).status).toBe(0);
-  expect(run(two, { ...ZERO, appJestFiles: 3 }).status).toBe(1);
+  const result = run(tree, ZERO);
+  expect(result.status).toBe(0);
+  expect(result.output).toContain('appJestFiles: 2');
 });
 
 describe('mirrored directory rule', () => {

@@ -751,7 +751,17 @@ pub(crate) fn activity_record(
     conn: &Connection,
     activity_id: &str,
 ) -> SqlResult<Option<crate::FfiActivityRecord>> {
-    Ok(activity_body(conn, activity_id)?.and_then(|raw| super::activity_record(activity_id, &raw)))
+    let read = |key: &str| -> SqlResult<Option<crate::FfiActivityRecord>> {
+        Ok(activity_body(conn, key)?.and_then(|raw| super::activity_record(key, &raw)))
+    };
+    if let Some(record) = read(activity_id)? {
+        return Ok(Some(record));
+    }
+    let key = crate::persistence::ride_sources::stored_key(conn, activity_id)?;
+    if key == activity_id {
+        return Ok(None);
+    }
+    read(&key)
 }
 
 /// The activities either side of one in the feed's own order, which is
@@ -761,13 +771,24 @@ pub(crate) fn activity_neighbours(
     conn: &Connection,
     activity_id: &str,
 ) -> SqlResult<ActivityNeighbours> {
-    let held: Option<i64> = conn
-        .query_row(
+    let date_of = |key: &str| -> SqlResult<Option<i64>> {
+        conn.query_row(
             "SELECT date FROM activity_bodies WHERE activity_id = ?1",
-            params![activity_id],
+            params![key],
             |row| row.get(0),
         )
-        .optional()?;
+        .optional()
+    };
+    let mut activity_id = activity_id.to_string();
+    let mut held = date_of(&activity_id)?;
+    if held.is_none() {
+        let key = crate::persistence::ride_sources::stored_key(conn, &activity_id)?;
+        if key != activity_id {
+            held = date_of(&key)?;
+            activity_id = key;
+        }
+    }
+    let activity_id = activity_id.as_str();
     let Some(date) = held else {
         return Ok(ActivityNeighbours::default());
     };
@@ -1146,7 +1167,10 @@ fn order_clause(sort: Option<crate::FfiFeedSort>) -> String {
         Key::Intensity => body("icu_intensity"),
         Key::AverageSpeed => body("average_speed"),
         Key::MaxSpeed => body("max_speed"),
-        Key::Cadence => body("average_cadence"),
+        Key::Cadence => crate::sport::cadence_per_minute_sql(
+            &body("average_cadence"),
+            "COALESCE(m.sport_type, CASE WHEN json_valid(b.raw) THEN json_extract(b.raw, '$.type') END)",
+        ),
         Key::Calories => body("calories"),
         Key::Temperature => format!(
             "COALESCE({}, {})",

@@ -437,3 +437,108 @@ fn test_an_older_field_set_plans_one_refetch_of_every_stored_activity() {
             .is_none()
     );
 }
+
+fn census_entry(id: &str, day: &str) -> crate::net::types::ActivityCensusEntry {
+    crate::net::types::ActivityCensusEntry {
+        id: id.into(),
+        start_date_local: Some(format!("{day}T08:00:00")),
+        created: None,
+        icu_sync_date: Some(format!("{day}T09:00:00Z")),
+        has_latlng: false,
+        has_series: false,
+    }
+}
+
+fn listed(id: &str, day: &str) -> serde_json::Value {
+    serde_json::json!({
+        "id": id, "type": "Ride", "name": id,
+        "start_date_local": format!("{day}T08:00:00")
+    })
+}
+
+/// Scenario: a year-long window whose single request cannot finish on a slow
+/// link, while a request for half of it can.
+///
+/// Expected behaviour: the window is asked as its two halves, newer first,
+/// every row of both halves is stored and no day of either stays owed.
+#[test]
+fn test_a_window_that_times_out_is_asked_as_halves() {
+    let _guard = crate::test_globals::serial_global_state();
+    let _tmp = crate::test_globals::init_global_engine("window-split.db");
+    crate::persistence::with_persistent_engine(|engine| {
+        engine
+            .record_activity_census(
+                "i1",
+                &[
+                    census_entry("new", "2023-09-10"),
+                    census_entry("old", "2023-03-05"),
+                ],
+            )
+            .expect("census");
+    })
+    .unwrap();
+    let server = MockServer::start();
+    server.mock(|when, then| {
+        when.method(GET)
+            .path("/athlete/i1/activities")
+            .query_param("oldest", "2023-01-01")
+            .query_param("newest", "2023-12-31");
+        then.status(200)
+            .delay(std::time::Duration::from_millis(900))
+            .json_body(serde_json::json!([]));
+    });
+    let newer = server.mock(|when, then| {
+        when.method(GET)
+            .path("/athlete/i1/activities")
+            .query_param("oldest", "2023-07-02")
+            .query_param("newest", "2023-12-31");
+        then.status(200)
+            .json_body(serde_json::json!([listed("new", "2023-09-10")]));
+    });
+    let older = server.mock(|when, then| {
+        when.method(GET)
+            .path("/athlete/i1/activities")
+            .query_param("oldest", "2023-01-01")
+            .query_param("newest", "2023-07-02");
+        then.status(200)
+            .json_body(serde_json::json!([listed("old", "2023-03-05")]));
+    });
+    let governor = std::sync::Arc::new(
+        crate::net::governor::Governor::new(1000, Box::new(crate::net::governor::NoopPolicy))
+            .without_backoff_waits(),
+    );
+    let brisk = crate::net::transport::LaneTimeouts {
+        connect: std::time::Duration::from_millis(200),
+        interactive: std::time::Duration::from_millis(300),
+        backfill: std::time::Duration::from_millis(300),
+        interactive_budget: std::time::Duration::from_millis(400),
+    };
+    let transport =
+        Transport::with_timeouts(server.base_url(), AuthMethod::ApiKey("k"), governor, brisk)
+            .unwrap();
+    let windows = [ActivityWindow {
+        range: ("2023-01-01".into(), "2023-12-31".into()),
+        eligible_ids: None,
+    }];
+
+    let result = crate::runtime::block_on(sync_activity_windows(
+        crate::persistence::engine_install(),
+        &crate::net::intervals::IntervalsSession::new(transport, "i1"),
+        &windows,
+        LIBRARY_HISTORY,
+        &|| false,
+    ));
+
+    assert!(result.is_ok(), "{result:?}");
+    newer.assert_hits(1);
+    older.assert_hits(1);
+    crate::persistence::with_persistent_engine(|engine| {
+        assert!(engine.get_activity_body("new").is_some());
+        assert!(engine.get_activity_body("old").is_some());
+        assert_eq!(
+            engine.owed_dates_in_window("i1", "2023-01-01", "2023-12-31"),
+            Some(Vec::new())
+        );
+    })
+    .unwrap();
+}

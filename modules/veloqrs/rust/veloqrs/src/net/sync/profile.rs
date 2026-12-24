@@ -118,7 +118,7 @@ pub(crate) fn start_date_to_timestamp(start_date_local: Option<&str>) -> Option<
 }
 
 /// One requested range and the fetched activity ids it may store.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct ActivityWindow {
     pub(super) range: (String, String),
     pub(super) eligible_ids: Option<HashSet<String>>,
@@ -345,17 +345,42 @@ pub(super) async fn sync_activity_windows(
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<(), NetError> {
     let mut stored = false;
-    for window in windows {
+    // A window whose request did not come back is asked as halves, and the
+    // span that worked holds for the rest of the pass, since the link is the
+    // same link. Newest first, so the stack is loaded in reverse.
+    let mut pending: Vec<ActivityWindow> = windows.iter().rev().cloned().collect();
+    let mut held: Option<i64> = None;
+    while let Some(window) = pending.pop() {
         if cancelled() {
             break;
+        }
+        if let Some((newer, rest)) = held.and_then(|days| cut_window(&window, days)) {
+            pending.push(rest);
+            pending.push(newer);
+            continue;
         }
         // The outcome is dropped because the loop's own gate owns the terminal
         // state: an abandoned window is followed by a step check that finishes
         // the job unsuccessfully, so reporting it twice would say nothing new.
-        let outcome =
-            sync_planned_activity_window(install, source, window, None, dispatch, cancelled)
-                .await?;
-        stored |= outcome == WindowOutcome::Stored;
+        match sync_planned_activity_window(install, source, &window, None, dispatch, cancelled)
+            .await
+        {
+            Ok(outcome) => stored |= outcome == WindowOutcome::Stored,
+            Err(NetError::Transport(reason)) => {
+                let Some((newer, older)) = split_window(&window) else {
+                    return Err(NetError::Transport(reason));
+                };
+                log::info!(
+                    "[Sync] an activity request for {} to {} did not come back ({reason}); asking it in halves",
+                    window.range.0,
+                    window.range.1
+                );
+                held = window_days(&newer);
+                pending.push(older);
+                pending.push(newer);
+            }
+            Err(e) => return Err(e),
+        }
     }
     // After the windows, so a page whose metrics write failed a moment ago is
     // repaired by the same sync rather than by the next one. Nothing was

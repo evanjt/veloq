@@ -42,13 +42,22 @@ pub(crate) fn chart_streams_read(
 ) -> rusqlite::Result<(Option<crate::FfiActivityStreams>, bool)> {
     let (body, stale) = crate::persistence::bodies::pooled::stream_body(conn, activity_id, types)?;
     let sport = crate::persistence::activities::pooled::activity_sport(conn, activity_id);
-    let streams = body.and_then(|body| {
+    let mut streams = body.and_then(|body| {
         crate::net::chart_streams::chart_streams_in_shape(
             &body,
             sport.as_deref().unwrap_or_default(),
             packed,
         )
     });
+    // A track still carrying the corrected series shows no elevation until
+    // the recorded one is fetched, which is a different answer from having none.
+    if let Some(streams) = streams.as_mut()
+        && streams.no_elevation
+        && crate::persistence::activities::elevation_can_still_be_asked(conn, activity_id)?
+    {
+        streams.no_elevation = false;
+        streams.elevation_owed = true;
+    }
     Ok((streams, stale))
 }
 
@@ -167,24 +176,50 @@ impl ActivityManager {
         // switch can reopen the engine before the worker is scheduled.
         let install = crate::persistence::engine_install();
         run_provisional_worker(move || {
-            let (coords, body, laps) = match fit_path {
+            let (coords, body, laps, series) = match fit_path {
                 Some(path) => {
                     let data = fit_bytes(&path)?;
-                    if let Some(row) = join_stored_ride(install, &activity_id, &data)? {
+                    let typed = typed_edit(&body);
+                    if let Some(row) = join_stored_ride(install, &activity_id, &data, &typed)? {
                         return Ok(row);
                     }
                     let recording = fit_recording(&data)?;
                     let body = with_session_totals(body, &recording)?;
-                    let coords = recording
-                        .track
-                        .iter()
-                        .flat_map(|p| [p.latitude, p.longitude])
-                        .collect();
-                    (coords, body, file_laps(&data))
+                    // The series and the clock the file holds, in the index
+                    // of the track they were built with, so the row keeps its
+                    // own readings when no copy ever comes from elsewhere. A
+                    // file whose series cannot be built keeps its track alone.
+                    match phone_series(&activity_id, &data) {
+                        Some(prepared) => {
+                            let coords: Vec<f64> = prepared
+                                .coords
+                                .iter()
+                                .flat_map(|p| [p.latitude, p.longitude])
+                                .collect();
+                            (coords, body, file_laps(&data), Some(prepared))
+                        }
+                        None => {
+                            let coords: Vec<f64> = recording
+                                .track
+                                .iter()
+                                .flat_map(|p| [p.latitude, p.longitude])
+                                .collect();
+                            (coords, body, file_laps(&data), None)
+                        }
+                    }
                 }
-                None => (Vec::new(), body, None),
+                None => (Vec::new(), body, None, None),
             };
-            save_provisional_for(install, &activity_id, coords, &body, laps)?;
+            save_provisional_for(
+                install,
+                &activity_id,
+                coords,
+                &body,
+                laps,
+                series
+                    .as_ref()
+                    .map(|p| (p.streams.as_slice(), p.clock.as_slice())),
+            )?;
             Ok(activity_id)
         })
         .await
@@ -561,29 +596,39 @@ impl ActivityManager {
 
     /// Set the athlete's name, sport, description and effort on one activity,
     /// each `None` for the source's value; all `None` clears the edit. A later
-    /// sync keeps it, and nothing is sent to the source.
+    /// sync keeps it, and nothing is sent to the source. With `changed` given,
+    /// only those fields of `edit` are written, over the edit the activity holds
+    /// when the write runs, so a field set elsewhere meanwhile stays.
     fn set_activity_edit(
         &self,
         activity_id: String,
         edit: crate::persistence::activity_edits::ActivityEdit,
+        changed: Option<Vec<crate::persistence::activity_edits::ActivityEditField>>,
     ) -> Result<(), VeloqError> {
-        with_engine_try(|e| e.set_activity_edit(&activity_id, &edit))
+        with_engine_try(|e| e.set_activity_edit_fields(&activity_id, changed.as_deref(), &edit))
     }
 
     /// Pair the lift `phone_id` this phone recorded with `partner_id`, a
     /// recording of the same workout from elsewhere on its day: the phone's
     /// session, sets, sources and file move to `partner_id` and the phone's
     /// own row goes. Answers the key the pair is held under.
-    fn pair_lift(&self, phone_id: String, partner_id: String) -> Result<String, VeloqError> {
-        with_engine(|e| e.pair_lift(&phone_id, &partner_id))?
-            .map_err(|e| VeloqError::database(e.to_string()))
+    async fn pair_lift(&self, phone_id: String, partner_id: String) -> Result<String, VeloqError> {
+        run_provisional_worker(move || {
+            with_engine(|e| e.pair_lift(&phone_id, &partner_id))?
+                .map_err(|e| VeloqError::database(e.to_string()))
+        })
+        .await
     }
 
     /// Part the pair `activity_id`: the recording that joined it is stored
     /// again on its own from its own file, and the phone's recording is not
     /// paired by itself again. Answers the key of the activity that left.
-    fn part_lift(&self, activity_id: String) -> Result<String, VeloqError> {
-        with_engine(|e| e.part_lift(&activity_id))?.map_err(|e| VeloqError::database(e.to_string()))
+    async fn part_lift(&self, activity_id: String) -> Result<String, VeloqError> {
+        run_provisional_worker(move || {
+            with_engine(|e| e.part_lift(&activity_id))?
+                .map_err(|e| VeloqError::database(e.to_string()))
+        })
+        .await
     }
 
     /// Add `add` to every activity in `activity_ids` and take `remove` off
@@ -651,6 +696,27 @@ impl ActivityManager {
         })
     }
 
+    /// Store a page of exercise sessions a health platform handed over, each
+    /// as `store_health_session` stores one, on a worker thread. The page's
+    /// scores, curves and fitness series are worked out once, and its rides
+    /// are announced once. The answers keep the page's order. A session the
+    /// library refuses fails the page, after the others are stored.
+    async fn store_health_sessions(
+        &self,
+        source: crate::persistence::SourceKind,
+        sessions_json: Vec<String>,
+    ) -> Result<Vec<crate::FfiHealthSessionOutcome>, VeloqError> {
+        let sessions = sessions_json
+            .iter()
+            .map(|json| {
+                serde_json::from_str(json).map_err(|e| VeloqError::ParseError {
+                    msg: format!("the session did not parse: {e}"),
+                })
+            })
+            .collect::<Result<Vec<crate::persistence::health_session::HealthSession>, _>>()?;
+        run_provisional_worker(move || store_read_page(source, &sessions)).await
+    }
+
     /// The record ids of the health store's sessions stored within the last two
     /// days that a read hands over again, newest first, at most one page. A
     /// series record written after a session was read is no change to the
@@ -678,6 +744,32 @@ impl ActivityManager {
         let removed = with_engine(|e| remove_session(e, source, &record_id))?
             .map_err(|e| VeloqError::database(e.to_string()))?;
         Ok(removed == Removed::Row)
+    }
+
+    /// Settle the source's held sessions that a full read of `from_unix` to
+    /// `to_unix` (session starts, Unix seconds) did not deliver, as a reported
+    /// deletion would. A session outside the range is left alone. Returns how
+    /// many rides were removed.
+    async fn settle_unseen_health_sessions(
+        &self,
+        source: crate::persistence::SourceKind,
+        seen_ids: Vec<String>,
+        from_unix: f64,
+        to_unix: f64,
+    ) -> Result<u32, VeloqError> {
+        run_provisional_worker(move || {
+            with_engine(|e| {
+                crate::persistence::health_session::settle_unseen_sessions(
+                    e,
+                    source,
+                    &seen_ids,
+                    from_unix as i64,
+                    to_unix as i64,
+                )
+            })?
+            .map_err(|e| VeloqError::database(e.to_string()))
+        })
+        .await
     }
 
     fn debug_clone(&self, source_id: String, count: u32) -> Result<u32, VeloqError> {
@@ -720,6 +812,8 @@ impl ActivityManager {
     }
 }
 
+use crate::persistence::activity::edits::ActivityEdit;
+
 /// Busy refusals the provisional save has slept past since process start. A
 /// count is how a test sees the save inside its retry loop, where it must not
 /// be holding the engine, rather than guessing at it with a sleep.
@@ -748,6 +842,7 @@ fn join_stored_ride(
     install: u64,
     activity_id: &str,
     fit: &[u8],
+    typed: &ActivityEdit,
 ) -> Result<Option<String>, VeloqError> {
     use crate::net::garmin::ingest::prepare_file;
 
@@ -756,7 +851,7 @@ fn join_stored_ride(
     };
     let prepared = prepare_file(activity_id, fit);
     let joined = crate::persistence::with_persistent_engine_for(install, |engine| {
-        join_on_engine(engine, activity_id, recording_id, fit, &prepared)
+        join_on_engine(engine, activity_id, recording_id, fit, &prepared, typed)
     });
     match joined {
         Some(joined) => joined,
@@ -767,11 +862,27 @@ fn join_stored_ride(
     }
 }
 
+/// The name, notes and effort the athlete typed at save, read from the
+/// recording's body. A field the body does not carry is `None`.
+fn typed_edit(body: &crate::FfiActivityBody) -> ActivityEdit {
+    let raw: serde_json::Value = serde_json::from_str(&body.raw).unwrap_or_default();
+    ActivityEdit {
+        name: raw["name"].as_str().map(str::to_owned),
+        sport: None,
+        description: raw["description"].as_str().map(str::to_owned),
+        rpe: raw["icu_rpe"]
+            .as_f64()
+            .and_then(|v| crate::persistence::activity::edits::rpe_of(Some(v))),
+    }
+}
+
 /// [`join_stored_ride`] on the open engine. A finished strength session that
 /// holds the key moves with the recording: its sets replace those of the row
 /// joined, since they are the athlete's own entries, and the session is kept
-/// under that row.
-fn join_on_engine(
+/// under that row. What the athlete typed at save, `typed`, becomes their edit
+/// of the row joined in the same transaction, filling only the fields they had
+/// not already edited there.
+pub(crate) fn join_on_engine(
     engine: &mut crate::persistence::PersistentEngine,
     activity_id: &str,
     recording_id: &str,
@@ -780,6 +891,7 @@ fn join_on_engine(
         crate::net::garmin::ingest::Prepared,
         crate::net::garmin::ingest::IngestError,
     >,
+    typed: &ActivityEdit,
 ) -> Result<Option<String>, VeloqError> {
     use crate::net::garmin::ingest::{link_to_row, place_file};
     use crate::persistence::SourceKind;
@@ -788,7 +900,9 @@ fn join_on_engine(
     if engine.has_stored_activity(activity_id) {
         return Ok(None);
     }
-    if let Some(row) = join_stored_watch_file(engine, activity_id, recording_id, fit, prepared)? {
+    if let Some(row) =
+        join_stored_watch_file(engine, activity_id, recording_id, fit, prepared, typed)?
+    {
         return Ok(Some(row));
     }
     let row = match place_file(engine, prepared, SourceKind::Phone, recording_id, &[]) {
@@ -797,15 +911,39 @@ fn join_on_engine(
     };
     let known_as = (SourceKind::Phone, recording_id);
     let database = |e: &dyn std::fmt::Display| VeloqError::database(e.to_string());
+    move_to_row(engine, activity_id, recording_id, &row, typed).map_err(|e| database(&e))?;
+    link_to_row(engine, &row, SourceKind::Phone, fit, prepared, known_as)
+        .map_err(|e| database(&e))?;
+    Ok(Some(row))
+}
+
+/// Move a recording from its own key to the row it joined, in one transaction:
+/// a finished lift's partner sets are set aside, the session is rehomed, the
+/// upload is settled, the phone's source moves and the recording names the row.
+/// Both joins end here, so neither leaves the recording on a key with no row.
+fn move_to_row(
+    engine: &mut crate::persistence::PersistentEngine,
+    activity_id: &str,
+    recording_id: &str,
+    row: &str,
+    typed: &ActivityEdit,
+) -> rusqlite::Result<()> {
     crate::persistence::climb_bests::in_connection_write_txn(&engine.db, |_| {
         if crate::persistence::strength_sessions::claims(&engine.db, activity_id)? {
             crate::persistence::lift_pairing::set_aside_partner_sets(
                 &engine.db,
                 recording_id,
-                &row,
+                row,
             )?;
         }
-        engine.rehome_sessions_held_by(activity_id, &row, None)?;
+        engine.rehome_sessions_held_by(activity_id, row, None)?;
+        crate::persistence::activity::edits::lay_typed(&engine.db, row, typed)?;
+        crate::persistence::ride_uploads::settle_on_join(
+            &engine.db,
+            activity_id,
+            row,
+            chrono::Utc::now().timestamp_millis(),
+        )?;
         // The recording's own key holds no row from here on: the phone is a
         // source of the row it joined, and the recording names that row.
         engine.db.execute(
@@ -818,11 +956,9 @@ fn join_on_engine(
             rusqlite::params![recording_id, row],
         )?;
         Ok(())
-    })
-    .map_err(|e| database(&e))?;
-    link_to_row(engine, &row, SourceKind::Phone, fit, prepared, known_as)
-        .map_err(|e| database(&e))?;
-    Ok(Some(row))
+    })?;
+    engine.reload_cached_metrics(row);
+    Ok(())
 }
 
 /// The join of a finished lift to the row a watch's file named it by, stored
@@ -838,6 +974,7 @@ fn join_stored_watch_file(
         crate::net::garmin::ingest::Prepared,
         crate::net::garmin::ingest::IngestError,
     >,
+    typed: &ActivityEdit,
 ) -> Result<Option<String>, VeloqError> {
     use crate::net::garmin::ingest::link_to_row;
     use crate::persistence::SourceKind;
@@ -855,17 +992,17 @@ fn join_stored_watch_file(
     else {
         return Ok(None);
     };
+    let parted = |key: &str| crate::persistence::lift_pairing::holds_parted(&engine.db, key);
+    if parted(activity_id).map_err(|e| database(&e))? || parted(&row).map_err(|e| database(&e))? {
+        return Ok(None);
+    }
     let active_sets: Vec<crate::fit::FitExerciseSet> = engine
         .get_exercise_sets(&row)
         .map_err(|e| database(&e))?
         .into_iter()
         .filter(|set| set.set_type == crate::fit::STORED_ACTIVE)
         .collect();
-    crate::persistence::climb_bests::in_connection_write_txn(&engine.db, |_| {
-        engine.rehome_sessions_held_by(activity_id, &row, None)?;
-        Ok(())
-    })
-    .map_err(|e| database(&e))?;
+    move_to_row(engine, activity_id, recording_id, &row, typed).map_err(|e| database(&e))?;
     let known_as = (SourceKind::Phone, recording_id);
     link_to_row(engine, &row, SourceKind::Phone, fit, prepared, known_as)
         .map_err(|e| database(&e))?;
@@ -943,6 +1080,14 @@ fn with_session_totals(
     Ok(body)
 }
 
+/// The track, series and clock a phone recording's FIT holds, or `None` when
+/// the file has no usable track or its series cannot be built.
+fn phone_series(activity_id: &str, data: &[u8]) -> Option<crate::net::garmin::ingest::Prepared> {
+    crate::net::garmin::ingest::prepare_file(activity_id, data)
+        .ok()
+        .filter(|prepared| !prepared.coords.is_empty() && !prepared.streams.is_empty())
+}
+
 /// The provisional save, written into the library that was open at `install`.
 /// With `laps`, the file's interval body is stored in the same engine call as
 /// the row, so a busy retry repeats both.
@@ -952,6 +1097,7 @@ fn save_provisional_for(
     coords: Vec<f64>,
     body: &crate::FfiActivityBody,
     laps: Option<(String, u32)>,
+    series: Option<(&[crate::net::types::StreamDto], &[u32])>,
 ) -> Result<(), VeloqError> {
     if !coords.len().is_multiple_of(2) {
         return Err(VeloqError::database(
@@ -969,17 +1115,28 @@ fn save_provisional_for(
     let stored = loop {
         let result = crate::persistence::with_persistent_engine_for(install, |engine| {
             let existed = engine.get_activity_body(activity_id).is_some();
-            let saved = engine
-                .try_save_provisional_activity(activity_id, &points, body)
-                .and_then(|()| match &laps {
-                    Some((laps, file_records)) => engine.store_file_laps(
-                        activity_id,
-                        laps,
-                        *file_records,
-                        crate::persistence::Origin::PHONE,
-                    ),
-                    None => Ok(()),
-                });
+            let saved = match series {
+                Some((streams, clock)) => engine.try_save_file_activity(
+                    activity_id,
+                    &points,
+                    body,
+                    &crate::persistence::activities::FileSeries {
+                        streams,
+                        clock,
+                        origin: crate::persistence::Origin::PHONE,
+                    },
+                ),
+                None => engine.try_save_provisional_activity(activity_id, &points, body),
+            }
+            .and_then(|()| match &laps {
+                Some((laps, file_records)) => engine.store_file_laps(
+                    activity_id,
+                    laps,
+                    *file_records,
+                    crate::persistence::Origin::PHONE,
+                ),
+                None => Ok(()),
+            });
             saved.map(|()| !existed)
         });
         match result {
@@ -1008,6 +1165,8 @@ fn save_provisional_for(
         conditioning::note_stored_for(install, 1);
         conditioning::condition_pending();
     }
+    // A recording waits for its row before the schedule may send it.
+    crate::net::connectivity::nudge();
     Ok(())
 }
 
@@ -1097,9 +1256,247 @@ pub(crate) fn store_read_session(
     Ok((stored, announcing))
 }
 
+/// Store a page of sessions a health store's read handed over and announce
+/// the rides that are news, once for the page.
+fn store_read_page(
+    source: crate::persistence::SourceKind,
+    sessions: &[crate::persistence::health_session::HealthSession],
+) -> Result<Vec<crate::FfiHealthSessionOutcome>, VeloqError> {
+    use crate::persistence::health_session::{Stored, key_of, store_page};
+    let (held, stored) = with_engine(|e| {
+        let held: Vec<bool> = sessions
+            .iter()
+            .map(|s| e.has_stored_activity(&key_of(source, &s.record_id)))
+            .collect();
+        (held, store_page(e, source, sessions))
+    })?;
+    let install = crate::persistence::engine_install();
+    let mut tracked_rows = 0;
+    let mut outcomes = Vec::with_capacity(stored.len());
+    let mut failure = None;
+    for ((stored, held), session) in stored.into_iter().zip(held).zip(sessions) {
+        match stored {
+            Ok(Stored::Row {
+                key,
+                tracked,
+                ambiguous,
+            }) => {
+                if tracked {
+                    tracked_rows += 1;
+                }
+                if !held {
+                    // The announcement runs on its own thread, which nothing waits for.
+                    let _announcing =
+                        crate::push::announce_read_ride(install, source, &key, session.start_unix);
+                }
+                outcomes.push(crate::FfiHealthSessionOutcome::Stored { key, ambiguous });
+            }
+            Ok(Stored::AlreadyHeld) => outcomes.push(crate::FfiHealthSessionOutcome::AlreadyHeld),
+            Ok(Stored::Linked { to }) => {
+                outcomes.push(crate::FfiHealthSessionOutcome::Linked { to });
+            }
+            Err(e) => failure = failure.or(Some(VeloqError::database(e.to_string()))),
+        }
+    }
+    if tracked_rows > 0 {
+        conditioning::note_stored_for(install, tracked_rows);
+        conditioning::condition_pending();
+    }
+    failure.map_or(Ok(outcomes), Err)
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// Scenario: an activity updated from an earlier build holds a track whose
+    /// elevation is the corrected series, so the engine shows none of it until
+    /// the recorded one is fetched.
+    ///
+    /// Expected behaviour: the chart answer says the elevation is owed and
+    /// not that the activity has none; an activity that never had any still
+    /// says it has none.
+    mod owed_elevation {
+        use super::*;
+        use crate::GpsPoint;
+        use crate::persistence::PersistentEngine;
+
+        fn flat(elevated: bool) -> Vec<GpsPoint> {
+            (0..30)
+                .map(|n| {
+                    let lng = 7.0 + f64::from(n) * 0.0001;
+                    if elevated {
+                        GpsPoint::with_elevation(46.0, lng, 400.0 + f64::from(n))
+                    } else {
+                        GpsPoint::new(46.0, lng)
+                    }
+                })
+                .collect()
+        }
+
+        fn streams_of(engine: &PersistentEngine, id: &str) -> crate::FfiActivityStreams {
+            chart_streams_read(&engine.db, id, "latlng", false)
+                .unwrap()
+                .0
+                .expect("a body rebuilt from the track")
+        }
+
+        #[test]
+        fn a_track_owed_its_elevation_is_not_one_with_none() {
+            let _serial = crate::test_globals::serial_global_state();
+            let mut engine = PersistentEngine::in_memory().unwrap();
+            engine
+                .add_activities_batch(vec![
+                    ("owed".into(), flat(true), "Run".into()),
+                    ("flat".into(), flat(false), "Run".into()),
+                ])
+                .unwrap();
+            engine
+                .db
+                .execute(
+                    "UPDATE gps_tracks SET elevation_source = ?1 WHERE activity_id = 'owed'",
+                    [i64::from(crate::persistence::ELEVATION_SOURCE_CORRECTED)],
+                )
+                .unwrap();
+
+            crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
+
+            let owed = streams_of(&engine, "owed");
+            assert!(owed.elevation_owed);
+            assert!(!owed.no_elevation);
+
+            let none = streams_of(&engine, "flat");
+            assert!(!none.elevation_owed);
+            assert!(none.no_elevation);
+        }
+
+        fn owed_engine() -> PersistentEngine {
+            let mut engine = PersistentEngine::in_memory().unwrap();
+            engine
+                .add_activities_batch(vec![("owed".into(), flat(true), "Run".into())])
+                .unwrap();
+            engine
+                .db
+                .execute(
+                    "UPDATE gps_tracks SET elevation_source = ?1 WHERE activity_id = 'owed'",
+                    [i64::from(crate::persistence::ELEVATION_SOURCE_CORRECTED)],
+                )
+                .unwrap();
+            engine
+        }
+
+        #[test]
+        fn a_track_the_walk_gave_up_on_is_not_owed() {
+            let _serial = crate::test_globals::serial_global_state();
+            let engine = owed_engine();
+            crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
+            engine
+                .db
+                .execute(
+                    "UPDATE gps_tracks SET elevation_attempts = ?1 WHERE activity_id = 'owed'",
+                    [i64::from(
+                        crate::net::elevation_backfill::ELEVATION_ATTEMPT_LIMIT,
+                    )],
+                )
+                .unwrap();
+
+            let streams = streams_of(&engine, "owed");
+            assert!(!streams.elevation_owed);
+            assert!(streams.no_elevation);
+        }
+
+        #[test]
+        fn a_track_no_live_intervals_holder_names_is_not_owed() {
+            let _serial = crate::test_globals::serial_global_state();
+            let engine = owed_engine();
+
+            let streams = streams_of(&engine, "owed");
+            assert!(!streams.elevation_owed);
+            assert!(streams.no_elevation);
+        }
+
+        #[test]
+        fn a_held_back_track_is_not_owed() {
+            let _serial = crate::test_globals::serial_global_state();
+            let engine = owed_engine();
+            crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
+            engine
+                .db
+                .execute(
+                    "INSERT INTO activity_held_back (activity_id) VALUES ('owed')",
+                    [],
+                )
+                .unwrap();
+
+            assert!(!streams_of(&engine, "owed").elevation_owed);
+        }
+    }
+
+    /// Scenario: a sync holds the engine while the athlete pairs or parts a
+    /// lift, or a health read settles the workouts it did not see.
+    ///
+    /// Expected behaviour: each call hands its work to the blocking pool, so
+    /// the first poll returns pending at once instead of waiting for the lock
+    /// on the thread that polled it.
+    mod heavy_writes_off_the_caller {
+        use super::*;
+        use crate::test_globals::{init_global_engine, serial_global_state};
+        use std::future::Future;
+        use std::pin::Pin;
+        use std::sync::mpsc;
+        use std::task::{Context, Poll, Waker};
+        use std::time::Duration;
+
+        fn pending_at_once<F: Future>(future: &mut Pin<Box<F>>) -> bool {
+            matches!(
+                future
+                    .as_mut()
+                    .poll(&mut Context::from_waker(Waker::noop())),
+                Poll::Pending
+            )
+        }
+
+        #[test]
+        fn pairing_parting_and_settling_return_pending_while_the_engine_is_held() {
+            let _serial = serial_global_state();
+            let _dir = init_global_engine("heavy_writes.db");
+            let (held_tx, held_rx) = mpsc::channel();
+            let (release_tx, release_rx) = mpsc::channel::<()>();
+            let holder = std::thread::spawn(move || {
+                with_engine(|_| {
+                    held_tx.send(()).unwrap();
+                    release_rx.recv().unwrap();
+                })
+                .unwrap();
+            });
+            held_rx
+                .recv_timeout(Duration::from_secs(10))
+                .expect("the holder must take the engine");
+
+            let manager = ActivityManager::new();
+            let mut pair = Box::pin(manager.pair_lift("phone-1".into(), "watch-1".into()));
+            let mut part = Box::pin(manager.part_lift("watch-1".into()));
+            let mut settle = Box::pin(manager.settle_unseen_health_sessions(
+                crate::persistence::SourceKind::HealthConnect,
+                vec![],
+                0.0,
+                1.0,
+            ));
+            assert!(pending_at_once(&mut pair), "pair_lift waited on the caller");
+            assert!(pending_at_once(&mut part), "part_lift waited on the caller");
+            assert!(
+                pending_at_once(&mut settle),
+                "settle_unseen_health_sessions waited on the caller"
+            );
+
+            release_tx.send(()).unwrap();
+            holder.join().unwrap();
+            // Each worker finishes before the library the test holds is let go.
+            let _ = crate::runtime::block_on(pair);
+            let _ = crate::runtime::block_on(part);
+            let _ = crate::runtime::block_on(settle);
+        }
+    }
 
     /// Scenario: an athlete saves a ride while a `.veloqdb` restore or an
     /// account switch closes and reopens the engine, and the save's worker is
@@ -1172,7 +1569,7 @@ pub(crate) mod tests {
             let _second = init_global_engine("provisional_second.db");
             assert_ne!(crate::persistence::engine_install(), started_against);
 
-            let saved = save_provisional_for(started_against, ID, track(), &body(), None);
+            let saved = save_provisional_for(started_against, ID, track(), &body(), None, None);
 
             assert!(saved.is_err(), "a save for the old library is refused");
             assert_eq!(rows(), (0, 0, 0), "the new library holds nothing for it");
@@ -1234,6 +1631,7 @@ pub(crate) mod tests {
                 track(),
                 &body(),
                 None,
+                None,
             )
             .expect("the save");
 
@@ -1261,6 +1659,49 @@ pub(crate) mod tests {
                 .expect("a stored track");
             assert_eq!(points.len(), 30);
             assert!((points[0].latitude - 46.948).abs() < 1e-6);
+        }
+
+        /// Scenario: the athlete records a ride on the phone with a chest
+        /// strap and has no intervals.icu copy to give it a series later.
+        ///
+        /// Expected behaviour: the row holds the recording's own heart rate
+        /// and power, one value per stored point, and a clock for the track.
+        #[test]
+        fn a_save_from_a_fit_keeps_the_series_and_the_clock_the_file_holds() {
+            let _serial = serial_global_state();
+            let _dir = init_global_engine("provisional_fit_series.db");
+            let file = tempfile::NamedTempFile::new().unwrap();
+            std::fs::write(file.path(), crate::fit::synthetic::outdoor_ride().to_fit()).unwrap();
+
+            crate::runtime::block_on(ActivityManager::new().save_provisional(
+                ID.into(),
+                Some(file.path().to_string_lossy().into_owned()),
+                body(),
+            ))
+            .expect("the save");
+
+            let (streams, clock_points) = with_engine(|engine| {
+                (
+                    engine.load_activity_streams(ID).unwrap(),
+                    engine
+                        .db
+                        .query_row(
+                            "SELECT point_count FROM time_streams WHERE activity_id = ?1",
+                            [ID],
+                            |r| r.get::<_, i64>(0),
+                        )
+                        .ok(),
+                )
+            })
+            .unwrap();
+            let heart_rate = streams
+                .iter()
+                .find(|s| s.kind == "heartrate")
+                .expect("a heart rate stream");
+            assert_eq!(heart_rate.data.len(), 30);
+            assert_eq!(heart_rate.data[3], Some(123.0));
+            assert!(streams.iter().any(|s| s.kind == "watts"));
+            assert_eq!(clock_points, Some(30), "a clock for the track");
         }
 
         /// A manual entry has no file, so the body it was handed is the row.
@@ -1355,6 +1796,18 @@ pub(crate) mod tests {
             start: i64,
             spacing: u32,
         ) -> String {
+            store_watch_as(engine, id, start, spacing, "strength_training")
+        }
+
+        /// [`store_watch_at`] for a watch that filed the session under the
+        /// activity type `type_key`.
+        fn store_watch_as(
+            engine: &mut PersistentEngine,
+            id: i64,
+            start: i64,
+            spacing: u32,
+            type_key: &str,
+        ) -> String {
             let gmt = chrono::DateTime::from_timestamp(start, 0)
                 .unwrap()
                 .format("%Y-%m-%d %H:%M:%S")
@@ -1365,7 +1818,7 @@ pub(crate) mod tests {
                     "activityName": "Strength",
                     "startTimeLocal": gmt,
                     "startTimeGMT": gmt,
-                    "activityType": {"typeKey": "strength_training"},
+                    "activityType": {"typeKey": type_key},
                 }))
                 .unwrap();
             crate::net::garmin::ingest::ingest_into(
@@ -1387,7 +1840,11 @@ pub(crate) mod tests {
         ) -> Vec<u8> {
             engine
                 .start_live_strength_session(
-                    &StartFrom::Plan(vec!["Goblet squat 16kg 4x10".to_string()]),
+                    &StartFrom::Plan {
+                        lines: vec!["Goblet squat 16kg 4x10".to_string()],
+                        paired_event_id: None,
+                        line_id: None,
+                    },
                     start,
                 )
                 .unwrap();
@@ -1428,10 +1885,170 @@ pub(crate) mod tests {
                 .unwrap()
         }
 
-        fn join(engine: &mut PersistentEngine, fit: &[u8]) -> Option<String> {
+        pub(crate) fn join(engine: &mut PersistentEngine, fit: &[u8]) -> Option<String> {
             let key = "local-recording-r1";
             let prepared = crate::net::garmin::ingest::prepare_file(key, fit);
-            join_on_engine(engine, key, "r1", fit, &prepared).unwrap()
+            join_on_engine(
+                engine,
+                key,
+                "r1",
+                fit,
+                &prepared,
+                &crate::persistence::activity::edits::ActivityEdit::default(),
+            )
+            .unwrap()
+        }
+
+        pub(crate) fn join_typed(
+            engine: &mut PersistentEngine,
+            fit: &[u8],
+            typed: &crate::persistence::activity::edits::ActivityEdit,
+        ) -> Option<String> {
+            let key = "local-recording-r1";
+            let prepared = crate::net::garmin::ingest::prepare_file(key, fit);
+            join_on_engine(engine, key, "r1", fit, &prepared, typed).unwrap()
+        }
+
+        fn owe_upload(engine: &PersistentEngine, key: &str, state: &str) {
+            use crate::persistence::ride_uploads::{self, INTERVALS, RideUpload, UploadKey};
+            let upload = RideUpload::new(&UploadKey::new(key, INTERVALS, ""), state);
+            ride_uploads::open(&engine.db, &upload).unwrap();
+        }
+
+        fn uploads_of(engine: &PersistentEngine, key: &str) -> Vec<(String, Option<String>)> {
+            crate::persistence::ride_uploads::of_ride(&engine.db, key)
+                .unwrap()
+                .into_iter()
+                .map(|u| (u.state, u.upstream_ref))
+                .collect()
+        }
+
+        /// Scenario: the phone's lift owes an upload and joins a watch row
+        /// that intervals.icu does not hold.
+        ///
+        /// Expected behaviour: the upload is owed under the joined row's key
+        /// and none stays under the recording's own key.
+        #[test]
+        fn a_joined_lift_owes_its_upload_under_the_joined_row() {
+            let dir = tempfile::tempdir().unwrap();
+            let mut engine =
+                PersistentEngine::new(dir.path().join("library.db").to_str().unwrap()).unwrap();
+            let watch_row = store_watch_copy(&mut engine);
+            let fit = finish_on_phone(&engine, dir.path(), START + 20);
+            owe_upload(&engine, "local-recording-r1", "pending");
+
+            join(&mut engine, &fit);
+
+            assert!(uploads_of(&engine, "local-recording-r1").is_empty());
+            assert_eq!(
+                uploads_of(&engine, &watch_row),
+                vec![("pending".to_string(), None)]
+            );
+        }
+
+        /// Scenario: the same join, the joined row already held by
+        /// intervals.icu as i200.
+        ///
+        /// Expected behaviour: the upload is closed as uploaded under that
+        /// reference, so nothing is sent and no second activity is made.
+        #[test]
+        fn a_lift_joining_a_row_intervals_holds_is_not_uploaded() {
+            let dir = tempfile::tempdir().unwrap();
+            let mut engine =
+                PersistentEngine::new(dir.path().join("library.db").to_str().unwrap()).unwrap();
+            let watch_row = store_watch_copy(&mut engine);
+            crate::persistence::ride_sources::record(
+                &engine.db,
+                &watch_row,
+                crate::persistence::SourceKind::Intervals,
+                "i77",
+                "i200",
+                1,
+            )
+            .unwrap();
+            let fit = finish_on_phone(&engine, dir.path(), START + 20);
+            owe_upload(&engine, "local-recording-r1", "pending");
+
+            join(&mut engine, &fit);
+
+            assert!(uploads_of(&engine, "local-recording-r1").is_empty());
+            assert_eq!(
+                uploads_of(&engine, &watch_row),
+                vec![("uploaded".to_string(), Some("i200".to_string()))]
+            );
+            assert_eq!(sets_under(&engine, &watch_row), 4);
+        }
+
+        /// Scenario: the athlete typed a name, notes and an effort at save,
+        /// and the recording joins a watch row stored before the save.
+        ///
+        /// Expected behaviour: the joined row reads all three as the
+        /// athlete's edit, in its body, its metrics and its edit row.
+        #[test]
+        fn what_was_typed_at_save_is_the_edit_of_the_row_joined() {
+            use crate::persistence::activity::edits::{self, ActivityEdit};
+            let dir = tempfile::tempdir().unwrap();
+            let mut engine =
+                PersistentEngine::new(dir.path().join("library.db").to_str().unwrap()).unwrap();
+            let watch_row = store_watch_copy(&mut engine);
+            let fit = finish_on_phone(&engine, dir.path(), START + 20);
+            let typed = ActivityEdit {
+                name: Some("Hill repeats with Sam".into()),
+                description: Some("Legs felt heavy".into()),
+                rpe: Some(8),
+                ..ActivityEdit::default()
+            };
+
+            join_typed(&mut engine, &fit, &typed);
+
+            let held = edits::of(&engine.db, &watch_row).unwrap().edited;
+            assert_eq!(held.name.as_deref(), Some("Hill repeats with Sam"));
+            assert_eq!(held.description.as_deref(), Some("Legs felt heavy"));
+            assert_eq!(held.rpe, Some(8));
+            assert_eq!(
+                crate::persistence::activities::pooled::metrics_of(&engine.db, &watch_row)
+                    .unwrap()
+                    .name,
+                "Hill repeats with Sam"
+            );
+        }
+
+        /// Scenario: the athlete had already named the watch row and rated
+        /// it, then saved the recording with another name and effort and notes.
+        ///
+        /// Expected behaviour: the name and effort the athlete set on the row
+        /// stay, and the notes they had not are filled.
+        #[test]
+        fn what_was_typed_at_save_fills_only_fields_not_already_edited() {
+            use crate::persistence::activity::edits::{self, ActivityEdit};
+            let dir = tempfile::tempdir().unwrap();
+            let mut engine =
+                PersistentEngine::new(dir.path().join("library.db").to_str().unwrap()).unwrap();
+            let watch_row = store_watch_copy(&mut engine);
+            engine
+                .set_activity_edit(
+                    &watch_row,
+                    &ActivityEdit {
+                        name: Some("Kept".into()),
+                        rpe: Some(3),
+                        ..ActivityEdit::default()
+                    },
+                )
+                .unwrap();
+            let fit = finish_on_phone(&engine, dir.path(), START + 20);
+            let typed = ActivityEdit {
+                name: Some("Typed".into()),
+                description: Some("Notes".into()),
+                rpe: Some(9),
+                ..ActivityEdit::default()
+            };
+
+            join_typed(&mut engine, &fit, &typed);
+
+            let held = edits::of(&engine.db, &watch_row).unwrap().edited;
+            assert_eq!(held.name.as_deref(), Some("Kept"));
+            assert_eq!(held.rpe, Some(3));
+            assert_eq!(held.description.as_deref(), Some("Notes"));
         }
 
         #[test]
@@ -1454,21 +2071,20 @@ pub(crate) mod tests {
             assert_eq!(sets_under(&engine, "local-recording-r1"), 0);
         }
 
-        /// Scenario: the watch's file names the live session and is stored as
-        /// its own ride before the phone finishes and saves the lift. The
-        /// watch's activity began ten minutes after the phone's lift.
-        ///
-        /// Expected behaviour: the save joins the stored file by the session it
-        /// names, one row holds the session, and the sets the phone missed are
-        /// filled from the file.
-        #[test]
-        fn a_watch_file_stored_before_the_save_joins_by_its_session() {
-            let dir = tempfile::tempdir().unwrap();
-            let mut engine =
-                PersistentEngine::new(dir.path().join("library.db").to_str().unwrap()).unwrap();
+        /// The watch's file names the live session and is stored as its own
+        /// ride before the phone finishes the lift. Returns the session's id,
+        /// the watch's row and the phone's FIT.
+        fn lift_with_stored_watch_file(
+            engine: &mut PersistentEngine,
+            dir: &std::path::Path,
+        ) -> (String, String, Vec<u8>) {
             engine
                 .start_live_strength_session(
-                    &StartFrom::Plan(vec!["Goblet squat 16kg 3x10".to_string()]),
+                    &StartFrom::Plan {
+                        lines: vec!["Goblet squat 16kg 3x10".to_string()],
+                        paired_event_id: None,
+                        line_id: None,
+                    },
                     START,
                 )
                 .unwrap();
@@ -1519,7 +2135,7 @@ pub(crate) mod tests {
                     "activityType": {"typeKey": "strength_training"},
                 }))
                 .unwrap();
-            crate::net::garmin::ingest::ingest_into(&mut engine, false, &listed, &fit).unwrap();
+            crate::net::garmin::ingest::ingest_into(engine, false, &listed, &fit).unwrap();
             let watch_row = crate::persistence::origin::garmin_source_key(9002);
             assert!(engine.has_stored_activity(&watch_row));
 
@@ -1531,12 +2147,30 @@ pub(crate) mod tests {
                     now: START + 700,
                     rpe: None,
                     keep_on_device: false,
-                    files_root: dir.path(),
+                    files_root: dir,
                     save_as_workout: false,
                 })
                 .unwrap();
             assert!(matches!(finished, StrengthFinish::Finished(_)));
-            let phone_fit = std::fs::read(dir.path().join("recordings/r1.fit")).unwrap();
+            let phone_fit = std::fs::read(dir.join("recordings/r1.fit")).unwrap();
+            (session_id, watch_row, phone_fit)
+        }
+
+        /// Scenario: the watch's file names the live session and is stored as
+        /// its own ride before the phone finishes and saves the lift. The
+        /// watch's activity began ten minutes after the phone's lift.
+        ///
+        /// Expected behaviour: the save joins the stored file by the session it
+        /// names, one row holds the session, the sets the phone missed are
+        /// filled from the file, the recording names the joined row and the
+        /// phone is a source of it, paired, with the watch's sets set aside.
+        #[test]
+        fn a_watch_file_stored_before_the_save_joins_by_its_session() {
+            let dir = tempfile::tempdir().unwrap();
+            let mut engine =
+                PersistentEngine::new(dir.path().join("library.db").to_str().unwrap()).unwrap();
+            let (session_id, watch_row, phone_fit) =
+                lift_with_stored_watch_file(&mut engine, dir.path());
 
             let joined = join(&mut engine, &phone_fit);
 
@@ -1550,6 +2184,70 @@ pub(crate) mod tests {
                 .collect();
             assert_eq!(done, vec![(true, false), (true, true), (true, true)]);
             assert_eq!(sets_under(&engine, "local-recording-r1"), 0);
+
+            let recording = engine.get_recording("r1").unwrap().unwrap();
+            assert_eq!(
+                recording.engine_activity_id.as_deref(),
+                Some(watch_row.as_str())
+            );
+            let phone_sources: i64 = engine
+                .db
+                .query_row(
+                    "SELECT COUNT(*) FROM ride_sources
+                     WHERE activity_id = ?1 AND kind = 'phone' AND upstream_ref = 'r1'",
+                    [&watch_row],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(phone_sources, 1);
+            assert!(
+                crate::persistence::lift_pairing::lift_pairing_of(&engine.db, &watch_row)
+                    .unwrap()
+                    .expect("the joined lift has a page")
+                    .paired
+            );
+            let aside: Option<Vec<u8>> = engine
+                .db
+                .query_row(
+                    "SELECT partner_sets FROM lift_pairs WHERE recording_id = 'r1'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert!(aside.is_some(), "the watch's sets are set aside");
+        }
+
+        /// Scenario: the same join, the watch's row already held by
+        /// intervals.icu as i200, the phone's lift owing an upload.
+        ///
+        /// Expected behaviour: the recording reads uploaded and nothing stays
+        /// owed under its own key, so nothing is sent again.
+        #[test]
+        fn a_lift_joining_a_watch_file_intervals_holds_is_not_uploaded() {
+            let dir = tempfile::tempdir().unwrap();
+            let mut engine =
+                PersistentEngine::new(dir.path().join("library.db").to_str().unwrap()).unwrap();
+            let (_, watch_row, phone_fit) = lift_with_stored_watch_file(&mut engine, dir.path());
+            crate::persistence::ride_sources::record(
+                &engine.db,
+                &watch_row,
+                crate::persistence::SourceKind::Intervals,
+                "i77",
+                "i200",
+                1,
+            )
+            .unwrap();
+            owe_upload(&engine, "local-recording-r1", "pending");
+
+            join(&mut engine, &phone_fit);
+
+            assert!(uploads_of(&engine, "local-recording-r1").is_empty());
+            assert_eq!(
+                uploads_of(&engine, &watch_row),
+                vec![("uploaded".to_string(), Some("i200".to_string()))]
+            );
+            let recording = engine.get_recording("r1").unwrap().unwrap();
+            assert_eq!(recording.upload_status, "uploaded");
         }
 
         #[test]
@@ -1595,15 +2293,3 @@ pub(crate) mod tests {
 #[cfg(test)]
 #[path = "tests/activity_reads.rs"]
 mod activity_reads_tests;
-
-#[cfg(test)]
-#[path = "tests/activity_provisional.rs"]
-mod activity_provisional_tests;
-
-#[cfg(test)]
-#[path = "tests/activity_names_pooled.rs"]
-mod activity_names_pooled_tests;
-
-#[cfg(test)]
-#[path = "tests/activity_set_pooled.rs"]
-mod activity_set_pooled_tests;

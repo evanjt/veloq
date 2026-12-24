@@ -63,6 +63,12 @@ pub struct FfiActivityDetailData {
     /// Whether the FIT export has something to write for this activity: timed samples,
     /// with or without a track, or strength sets.
     pub has_samples: bool,
+    /// Where the FIT file comes from: the kept original or a rebuilt file. `None` when the
+    /// export hands out no file.
+    pub fit_source: Option<crate::persistence::export::FitSource>,
+    /// The source the kept original came from, set exactly when `fit_source` is `Kept`, so the
+    /// export sheet names where the file the athlete will get was recorded.
+    pub fit_kept_from: Option<crate::persistence::SourceKind>,
     /// Total sections held by the engine
     /// Unit: count.
     pub section_count: u32,
@@ -143,11 +149,6 @@ pub struct FfiActivityDetailData {
     /// Empty when the original holds none, is not a FIT file or is not kept.
     /// Unit: second.
     pub hrv_beat_intervals: Vec<Option<f64>>,
-    /// The FTP Veloq estimated, when that estimate is what judged this ride's
-    /// load. None when a figure the athlete or a source gave judged it, and
-    /// when the ride has none.
-    /// Unit: watt.
-    pub estimated_ftp: Option<f64>,
     /// The fault the last sync met readying this activity, which the screen
     /// marks with a retry. None when its last readying was clean.
     pub sync_failure: Option<crate::persistence::activity_sync_failures::ActivitySyncFailure>,
@@ -169,9 +170,16 @@ pub struct FfiActivityDetailData {
     pub lost_series: Vec<String>,
     /// The source the ride's holders name it by, so the screen can say so.
     pub provenance: crate::persistence::SourceKind,
+    /// The app that wrote the health session the ride was made from, as the
+    /// store named it: a package on Android, a bundle id on iOS. None for any
+    /// other source, and when the store named no app.
+    pub provenance_writer: Option<String>,
     /// Whether the athlete hid this activity from the heatmap. It stays in
     /// every list, statistic and section and on its own map.
     pub heatmap_hidden: bool,
+    /// Set when the climb shown is the one the device recorded in place of the
+    /// map-corrected figure intervals.icu sent. None for any other activity.
+    pub replaced_climb: Option<crate::persistence::recorded_climbs::ReplacedClimb>,
     /// The name, sport, description and effort the athlete set, and what the
     /// source says for each, which the edit sheet shows for a cleared field.
     pub edits: crate::persistence::activity_edits::ActivityEdits,
@@ -191,15 +199,12 @@ pub struct FfiActivityDetailData {
     /// athlete chose that lane; with none shown the screen draws the sport's
     /// own default lane.
     pub blocks: Vec<FfiLayoutBlock>,
-    /// The source that gave the load and other scored figures. None when Veloq
-    /// worked them out and when the ride holds none.
+    /// The source that gave the load and other scored figures. None when the
+    /// ride holds none.
     pub figures_origin: Option<crate::persistence::library_sources::FfiSourceKind>,
-    /// Whether Veloq worked out the scored figures.
-    pub figures_computed_here: bool,
-    /// The source that gave the time in each zone, as `figures_origin` reads.
+    /// The source that gave the time in each zone. None when Veloq binned them
+    /// from the streams and when the ride holds none.
     pub zones_origin: Option<crate::persistence::library_sources::FfiSourceKind>,
-    /// Whether Veloq worked out the time in each zone.
-    pub zones_computed_here: bool,
     /// The source that gave the sample series, as `figures_origin` reads.
     pub series_origin: Option<crate::persistence::library_sources::FfiSourceKind>,
     /// Whether Veloq worked out the sample series.
@@ -207,6 +212,19 @@ pub struct FfiActivityDetailData {
     /// Whether intervals.icu has served a body for this ride, which alone
     /// carries strain, heart rate recovery and weather.
     pub server_figures: bool,
+    /// Each part of the ride a source gave, with that source, so the page can
+    /// name where each came from when more than one gave something. A part
+    /// Veloq worked out is not listed.
+    pub supplied_parts: Vec<FfiSuppliedPart>,
+}
+
+/// One part of a ride and the source that gave it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiSuppliedPart {
+    /// `track`, `series`, `laps`, `figures`, `zones`, `strength` or `body`.
+    pub part: String,
+    pub source: crate::persistence::library_sources::FfiSourceKind,
 }
 
 /// An activity the athlete hid from the heatmap, as the list that shows it
@@ -376,8 +394,6 @@ pub enum FfiCadenceUnit {
 pub enum FfiMaxHrSource {
     /// The top bound of the activity's own heart rate zones.
     ActivityZones,
-    /// The max HR the athlete set by hand for the activity's sport, on its date.
-    AthleteSet,
     /// The `max_hr` of the athlete's sport settings for the activity's type.
     SportSettings,
     /// The max HR the athlete's own activity files carry for the sport, on its date.
@@ -387,9 +403,6 @@ pub enum FfiMaxHrSource {
     /// The max HR another connected source, such as a Garmin account, gave
     /// for the sport, on its date.
     Connector,
-    /// Veloq's estimate: the highest peak heart rate stored for the sport up to
-    /// the activity's day.
-    Estimate,
 }
 
 /// An activity's contribution against a rest day, before display rounding.

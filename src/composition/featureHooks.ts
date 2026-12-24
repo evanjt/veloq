@@ -5,7 +5,10 @@
 import { pullHealthConnect, readAppleHealthIfEnabled } from '@/features/health';
 import { scheduleWidgetSnapshot } from '@/features/home/lib/widgetBridge';
 import { createPulledRidePoster } from '@/features/insights/lib/pulledRideNotification';
-import { restoreGarminKey } from '@/features/settings/lib/garmin/garminConnector';
+import {
+  garminSourceEnabled,
+  restoreGarminKey,
+} from '@/features/settings/lib/garmin/garminConnector';
 import { presentActivityNotification } from '@/features/settings/light';
 import type { EngineSyncHooks } from '@/shared/native/useEngineSync';
 import type { PulledRideNotifier } from '@/shared/native/usePulledRideNotification';
@@ -13,6 +16,7 @@ import { registerHealthPullers } from '@/shared/native/pullSources';
 
 export const engineSyncHooks: EngineSyncHooks = {
   restoreGarminKey: () => restoreGarminKey(),
+  garminSourceEnabled,
   scheduleWidgetSnapshot,
 };
 

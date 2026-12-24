@@ -1,12 +1,15 @@
 //! Divergence checksums over the shipped migration SQL.
 //!
-//! `rusqlite_migration` records how many migrations have run, never what they
-//! contained, so an edit to an already-applied file is silent. A checked-in
-//! hash per file makes it loud.
+//! A library records the name of each migration it has run, never what the
+//! file contained, so an edit to an already-applied file is silent. A
+//! checked-in hash per file makes it loud.
 //!
 //! Distinct from `schema_golden.rs`, which compares the resulting schema. An
-//! edit that lands on the same final schema, such as reordering two migrations,
-//! is invisible there and caught here.
+//! edit that lands on the same final schema is invisible there and caught here.
+//!
+//! The order of the unshipped migrations is free: the pass applies each name a
+//! library has not recorded. The shipped prefix is not, and the tests below
+//! hold both.
 //!
 //! Hashing raw bytes, not comment-stripped SQL: stripping needs a real SQL
 //! lexer to know a `--` inside a string literal is not a comment, and a
@@ -15,7 +18,9 @@
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use tempfile::TempDir;
+use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init;
 
 /// Migrations 1..=released_through() are on user devices today: the newest
 /// release in `RELEASES` applied them all, so a live upgrade starts from
@@ -216,7 +221,7 @@ fn released_migrations_are_immutable() {
         failures.is_empty(),
         "\nAn already-released migration changed.\n\n{}\n\n\
          What this means: users who ran the old bytes have a different schema from users \
-         who run the new bytes. rusqlite_migration records only a count, so nobody re-runs \
+         who run the new bytes. A library records only the name it ran, so nobody re-runs \
          the edited file and the two populations never converge. The divergence surfaces \
          later as a missing column or a wrong DEFAULT on some devices only.\n\n\
          Fix it forward with a new migration. UPDATE_GOLDEN=1 is for appending a new file, \
@@ -255,9 +260,10 @@ fn golden_covers_every_compiled_migration() {
     }
 }
 
-/// Pins each release's `user_version` to the file it last applied. If the
-/// ordering ever moves, the released prefix the failure text leans on points at
-/// the wrong file, and this says so.
+/// The shipped prefix never moves. Each release's `user_version` names the
+/// file it last applied, and a file with no record is taken to have run the
+/// first `user_version` names of the list, so a name that sorts into a released
+/// prefix would be taken as run on every device that never ran it.
 #[test]
 fn every_release_ends_on_the_migration_it_shipped() {
     let _serial_state = super::serial_state();
@@ -277,5 +283,391 @@ fn every_release_ends_on_the_migration_it_shipped() {
             release.name,
             release.last_migration
         );
+    }
+}
+
+/// Each name with its SQL, as a build that listed `names` compiled them in.
+fn as_built(names: &[&str]) -> Vec<(&'static str, &'static str)> {
+    let listed = veloqrs::PersistentEngine::migration_names();
+    let scripts = veloqrs::PersistentEngine::migration_scripts();
+    names
+        .iter()
+        .map(|name| {
+            let at = listed
+                .iter()
+                .position(|n| n == name)
+                .unwrap_or_else(|| panic!("{name} is not listed"));
+            (listed[at], scripts[at])
+        })
+        .collect()
+}
+
+fn recorded_names(conn: &rusqlite::Connection) -> Vec<String> {
+    let mut stmt = conn
+        .prepare("SELECT name FROM schema_migrations ORDER BY name")
+        .expect("the record");
+    stmt.query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+/// Each case: how a library was migrated, the list it is then opened with,
+/// and the names recorded after. A file run twice fails on its `CREATE TABLE`.
+#[test]
+fn a_library_applies_only_the_migrations_it_has_not_run() {
+    const A: (&str, &str) = ("1_a.sql", "CREATE TABLE a (x);");
+    const B: (&str, &str) = ("2_b.sql", "CREATE TABLE b (x);");
+    const C: (&str, &str) = ("3_c.sql", "CREATE TABLE c (x);");
+    const B_RENAMED: (&str, &str) = ("4_b.sql", B.1);
+    const D: (&str, &str) = ("5_d.sql", "CREATE TABLE d (x);");
+    type Setup = fn(&mut rusqlite::Connection);
+    type Case = (
+        &'static str,
+        Setup,
+        &'static [(&'static str, &'static str)],
+        &'static [&'static str],
+    );
+    let cases: &[Case] = &[
+        (
+            "the same list again",
+            |conn| veloqrs::PersistentEngine::migrate_with(conn, &[A, B]).unwrap(),
+            &[A, B],
+            &["1_a.sql", "2_b.sql"],
+        ),
+        (
+            "a migration merged before one already run",
+            |conn| veloqrs::PersistentEngine::migrate_with(conn, &[A, C]).unwrap(),
+            &[A, B, C],
+            &["1_a.sql", "2_b.sql", "3_c.sql"],
+        ),
+        (
+            "two migrations swapped",
+            |conn| veloqrs::PersistentEngine::migrate_with(conn, &[A, C, B]).unwrap(),
+            &[A, B, C],
+            &["1_a.sql", "2_b.sql", "3_c.sql"],
+        ),
+        (
+            "a migration renamed to sort last",
+            |conn| veloqrs::PersistentEngine::migrate_with(conn, &[A, B]).unwrap(),
+            &[A, B_RENAMED, D],
+            &["1_a.sql", "4_b.sql", "5_d.sql"],
+        ),
+        (
+            "a file with only a count, from a build before the record",
+            |conn| {
+                conn.execute_batch(A.1).unwrap();
+                conn.pragma_update(None, "user_version", 1).unwrap();
+            },
+            &[A, B],
+            &["1_a.sql", "2_b.sql"],
+        ),
+    ];
+    for (case, setup, list, expected) in cases {
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        setup(&mut conn);
+        veloqrs::PersistentEngine::migrate_with(&mut conn, list)
+            .unwrap_or_else(|e| panic!("{case}: {e}"));
+        assert_eq!(recorded_names(&conn), *expected, "{case}: recorded");
+        assert_eq!(
+            super::migration_support::user_version(&conn) as usize,
+            list.len(),
+            "{case}: user_version counts the listed migrations applied"
+        );
+    }
+}
+
+/// A migration that fails leaves neither its effects nor its record, so the
+/// next open runs it again rather than taking it as run.
+#[test]
+fn a_failed_migration_records_nothing() {
+    let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+    let list = [
+        ("1_a.sql", "CREATE TABLE a (x);"),
+        ("2_bad.sql", "CREATE TABLE a (x);"),
+    ];
+
+    assert!(veloqrs::PersistentEngine::migrate_with(&mut conn, &list).is_err());
+
+    assert!(super::migration_support::tables_at(&conn).is_empty());
+    assert_eq!(super::migration_support::user_version(&conn), 0);
+}
+
+/// The schema `names` leaves on an empty file through the pass alone.
+fn schema_through(names: &[&str]) -> Result<String, rusqlite::Error> {
+    let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+    veloqrs::PersistentEngine::migrate_with(&mut conn, &as_built(names))?;
+    Ok(super::schema_golden::canonical_schema(&conn))
+}
+
+/// Scenario: builds that each held another part of the unshipped migrations
+/// met one library: a build that had not yet merged a landing that sorts a few
+/// places before its last migration, as a landing carried onto a newer head
+/// does, and one whose last two ran in the other order.
+///
+/// Expected behaviour: whatever part of the tail the library ran, in whatever
+/// order, opening it under this list ends on the schema a fresh file gets. A
+/// build whose own list could not migrate an empty file never existed, and is
+/// passed over.
+///
+/// The landing left out sorts at most `CARRIED` places early. A landing that
+/// sorts further back was written before the migrations after it, which can
+/// depend on it having run, so no build ever ran them without it.
+#[test]
+fn any_order_the_unshipped_tail_ran_in_ends_on_the_fresh_schema() {
+    every_order_of_the_tail(0, 50);
+}
+
+/// The same check over every order, which is half an hour of migrating, so the
+/// nightly run holds it. The orders are dealt round-robin into `SHARDS` tests
+/// of their own, which the vault profile times one by one: shard `n` takes the
+/// orders at `n`, `n + SHARDS`, and so on, so together they hold every order.
+const SHARDS: usize = 16;
+
+macro_rules! every_order_shards {
+    ($($name:ident = $shard:expr),* $(,)?) => {$(
+        #[test]
+        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+        fn $name() {
+            every_order_of_the_tail($shard, SHARDS);
+        }
+    )*};
+}
+
+every_order_shards! {
+    every_order_the_unshipped_tail_ran_in_ends_on_the_fresh_schema_shard_00 = 0,
+    every_order_the_unshipped_tail_ran_in_ends_on_the_fresh_schema_shard_01 = 1,
+    every_order_the_unshipped_tail_ran_in_ends_on_the_fresh_schema_shard_02 = 2,
+    every_order_the_unshipped_tail_ran_in_ends_on_the_fresh_schema_shard_03 = 3,
+    every_order_the_unshipped_tail_ran_in_ends_on_the_fresh_schema_shard_04 = 4,
+    every_order_the_unshipped_tail_ran_in_ends_on_the_fresh_schema_shard_05 = 5,
+    every_order_the_unshipped_tail_ran_in_ends_on_the_fresh_schema_shard_06 = 6,
+    every_order_the_unshipped_tail_ran_in_ends_on_the_fresh_schema_shard_07 = 7,
+    every_order_the_unshipped_tail_ran_in_ends_on_the_fresh_schema_shard_08 = 8,
+    every_order_the_unshipped_tail_ran_in_ends_on_the_fresh_schema_shard_09 = 9,
+    every_order_the_unshipped_tail_ran_in_ends_on_the_fresh_schema_shard_10 = 10,
+    every_order_the_unshipped_tail_ran_in_ends_on_the_fresh_schema_shard_11 = 11,
+    every_order_the_unshipped_tail_ran_in_ends_on_the_fresh_schema_shard_12 = 12,
+    every_order_the_unshipped_tail_ran_in_ends_on_the_fresh_schema_shard_13 = 13,
+    every_order_the_unshipped_tail_ran_in_ends_on_the_fresh_schema_shard_14 = 14,
+    every_order_the_unshipped_tail_ran_in_ends_on_the_fresh_schema_shard_15 = 15,
+}
+
+/// Check every `stride`th order of the tail from the `first`th, in the order
+/// they are listed.
+fn every_order_of_the_tail(first: usize, stride: usize) {
+    const CARRIED: usize = 3;
+    // A migration and the one it cannot run without. The first drops columns
+    // the second creates, so no build ran the first alone.
+    const DEPENDS_ON: [(&str, &str); 1] = [(
+        "m20261214_103730_wellness_marks_dropped",
+        "m20261214_100000_wellness_sources",
+    )];
+    let _serial_state = super::serial_state();
+    let names = veloqrs::PersistentEngine::migration_names();
+    let shipped = released_through();
+    let tail = &names[shipped..];
+    if tail.is_empty() {
+        return;
+    }
+    let fresh = schema_through(&names).expect("the list migrates an empty file");
+
+    // The shipped prefix is migrated once and copied, since every build starts
+    // from it.
+    let dir = tempfile::tempdir().unwrap();
+    let prefix_path = dir.path().join("prefix.db");
+    {
+        let mut conn = rusqlite::Connection::open(&prefix_path).unwrap();
+        veloqrs::PersistentEngine::migrate_with(&mut conn, &as_built(&names[..shipped])).unwrap();
+    }
+
+    let mut builds: Vec<(usize, usize, Vec<&str>)> = Vec::new();
+    for cut in 1..=tail.len() {
+        for skipped in 0..cut.min(CARRIED) {
+            let late = cut - 1 - skipped;
+            for swapped in [false, true] {
+                let mut built: Vec<&str> = names[..shipped].to_vec();
+                built.extend(
+                    tail[..cut]
+                        .iter()
+                        .enumerate()
+                        .filter(|(at, _)| *at != late)
+                        .map(|(_, n)| *n),
+                );
+                if swapped {
+                    if built.len() < shipped + 2 {
+                        continue;
+                    }
+                    let end = built.len();
+                    built.swap(end - 1, end - 2);
+                }
+                let held = |name: &str| built.iter().any(|n| n.starts_with(name));
+                if DEPENDS_ON
+                    .iter()
+                    .any(|(later, earlier)| held(later) && !held(earlier))
+                {
+                    continue;
+                }
+                builds.push((cut, late, built));
+            }
+        }
+    }
+
+    let builds: Vec<_> = builds.into_iter().skip(first).step_by(stride).collect();
+
+    // Each build runs on its own copy, so they spread over the cores.
+    let workers = std::thread::available_parallelism()
+        .map_or(4, usize::from)
+        .min(8);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let ran = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for worker in 0..workers {
+            let (builds, names, fresh) = (&builds, &names, &fresh);
+            let (next, ran) = (&next, &ran);
+            let (prefix_path, attempt_path) =
+                (&prefix_path, dir.path().join(format!("{worker}.db")));
+            scope.spawn(move || {
+                loop {
+                    let at = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let Some((cut, late, built)) = builds.get(at) else {
+                        return;
+                    };
+                    std::fs::copy(prefix_path, &attempt_path).unwrap();
+                    let mut conn = rusqlite::Connection::open(&attempt_path).unwrap();
+                    conn.execute_batch("PRAGMA synchronous = OFF; PRAGMA journal_mode = MEMORY;")
+                        .unwrap();
+                    if veloqrs::PersistentEngine::migrate_with(&mut conn, &as_built(built))
+                        .is_err()
+                    {
+                        continue;
+                    }
+                    ran.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    veloqrs::PersistentEngine::migrate_with(&mut conn, &as_built(names))
+                        .unwrap_or_else(|e| {
+                            panic!("a library that ran {built:?} past the shipped prefix fails: {e}")
+                        });
+                    let schema = super::schema_golden::canonical_schema(&conn);
+                    assert!(
+                        schema == *fresh,
+                        "a library whose build left out {} and ran through {} ends on another schema\n{}",
+                        tail[*late],
+                        tail[cut - 1],
+                        super::schema_golden::diff(fresh, &schema)
+                    );
+                }
+            });
+        }
+    });
+    let (tried, ran) = (builds.len(), ran.into_inner());
+    assert!(
+        ran * 2 >= tried,
+        "only {ran} of {tried} builds could migrate at all"
+    );
+}
+
+/// A library a build with another order of the unshipped migrations left, as
+/// the latest release's library that build then migrated through `names`.
+fn library_from_a_build_with(dir: &Path, names: &[&str]) -> PathBuf {
+    let path = dir.join("routes.db");
+    let mut conn = rusqlite::Connection::open(&path).expect("open the library");
+    super::migration_support::replay_library(
+        &conn,
+        super::migration_support::latest_release()
+            .library
+            .expect("the latest release carries a library"),
+    );
+    veloqrs::PersistentEngine::migrate_with(&mut conn, &as_built(names))
+        .expect("the other build migrates its own list");
+    path
+}
+
+fn fresh_schema(dir: &Path) -> String {
+    let path = dir.join("fresh.db");
+    drop(veloqrs::PersistentEngine::new(path.to_str().unwrap()).expect("a fresh library"));
+    super::schema_golden::canonical_schema(&rusqlite::Connection::open(&path).expect("reopen"))
+}
+
+/// The list with `late` left out and everything from `from` on, so a build
+/// that had not yet merged `late` and had merged the rest.
+fn without(list: &[&'static str], late: &[&str], through: &str) -> Vec<&'static str> {
+    let end = list.iter().position(|n| *n == through).expect("listed") + 1;
+    list[..end]
+        .iter()
+        .copied()
+        .filter(|n| !late.contains(n))
+        .collect()
+}
+
+/// A table the engine fills again from what it holds, whose rows an open may
+/// drop: a derived table with no athlete decision in it.
+fn recomputable(table: &str) -> bool {
+    veloqrs::persistence::tables::declaration_of(table).is_some_and(|declared| {
+        declared.class == veloqrs::persistence::tables::TableClass::Derived
+            && declared.record_part.is_none()
+    })
+}
+
+/// Scenario: a landing carried onto a newer head puts its migration before
+/// ones another build already applied to a phone, so the phone's library ran
+/// the unshipped migrations in another order than this build lists them.
+///
+/// Expected behaviour: the open applies what the library has not run, skips
+/// what it has, and ends on the schema of a fresh file with every row kept and
+/// nothing quarantined.
+#[test]
+fn a_library_that_ran_the_unshipped_migrations_in_another_order_opens() {
+    let _serial_state = super::serial_state();
+    let list = veloqrs::PersistentEngine::migration_names();
+    let swapped_a = "m20261223_100422_import_entry_copies.sql";
+    let middle = "m20261223_100600_health_session_elapsed_time.sql";
+    let swapped_b = "m20261223_110500_ride_upload_held.sql";
+    let mut swapped = without(&list, &[swapped_a, middle, swapped_b], swapped_a);
+    swapped.extend([swapped_b, middle]);
+    let cases = [
+        ("two unshipped migrations swapped", swapped),
+        (
+            "an unshipped migration applied one slot early",
+            without(&list, &[middle], swapped_b),
+        ),
+    ];
+
+    let fresh_dir = TempDir::new().unwrap();
+    let fresh = fresh_schema(fresh_dir.path());
+    for (case, names) in cases {
+        let dir = TempDir::new().unwrap();
+        let path = library_from_a_build_with(dir.path(), &names);
+        let before =
+            super::change_ledger::kept_row_counts(&rusqlite::Connection::open(&path).unwrap());
+
+        assert!(
+            persistent_engine_init(path.to_string_lossy().into_owned()),
+            "{case}: the library does not open"
+        );
+        let quarantined: Vec<String> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains(".corrupt-"))
+            .collect();
+        assert!(
+            quarantined.is_empty(),
+            "{case}: quarantined {quarantined:?}"
+        );
+
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let schema = super::schema_golden::canonical_schema(&conn);
+        assert!(
+            schema == fresh,
+            "{case}: the schema is not a fresh file's\n{}",
+            super::schema_golden::diff(&fresh, &schema)
+        );
+        let after = super::change_ledger::kept_row_counts(&conn);
+        let lost: Vec<String> = before
+            .iter()
+            .filter(|(table, _)| !recomputable(table))
+            .filter(|(table, rows)| after.get(*table).is_none_or(|kept| kept < rows))
+            .map(|(table, rows)| format!("{table}: {rows} rows became {:?}", after.get(table)))
+            .collect();
+        assert!(lost.is_empty(), "{case}: rows lost\n{}", lost.join("\n"));
     }
 }

@@ -83,6 +83,36 @@ enum SummarySparklineChoice: String, AppEnum {
   }
 }
 
+/// Whether fatigue gets a plot of its own where the box has room for one. The default follows the
+/// card, so a widget placed before the choice existed keeps its other choices.
+@available(iOS 17.0, *)
+enum SummaryFatigueChoice: String, AppEnum {
+  case summary
+  case on
+  case off
+
+  static var typeDisplayRepresentation: TypeDisplayRepresentation {
+    TypeDisplayRepresentation(name: "Show Fatigue Line")
+  }
+
+  static var caseDisplayRepresentations: [SummaryFatigueChoice: DisplayRepresentation] {
+    [
+      .summary: DisplayRepresentation(title: "Summary Card"),
+      .on: DisplayRepresentation(title: "On"),
+      .off: DisplayRepresentation(title: "Off"),
+    ]
+  }
+
+  /// The placement's setting: nil follows the card.
+  var setting: Bool? {
+    switch self {
+    case .summary: return nil
+    case .on: return true
+    case .off: return false
+    }
+  }
+}
+
 @available(iOS 17.0, *)
 struct SelectMetricIntent: WidgetConfigurationIntent {
   static var title: LocalizedStringResource = "Metric"
@@ -98,6 +128,9 @@ struct SelectMetricIntent: WidgetConfigurationIntent {
   @Parameter(title: "Supporting Metrics", default: [])
   var supporting: [SummaryMetric]
 
+  @Parameter(title: "Show Fatigue Line", default: .summary)
+  var fatigueLine: SummaryFatigueChoice
+
   var placement: SummaryPlacement {
     SummaryPlacement(
       hero: metric == .summary ? nil : metric.rawValue,
@@ -108,7 +141,8 @@ struct SelectMetricIntent: WidgetConfigurationIntent {
         case .off: return false
         }
       }(),
-      supporting: supporting.map(\.rawValue))
+      supporting: supporting.map(\.rawValue),
+      fatigueLine: fatigueLine.setting)
   }
 }
 

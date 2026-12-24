@@ -90,8 +90,6 @@ interface InsightsEnv {
   wellnessOn?: boolean | undefined;
   /** Which source serves the library's wellness; the HRV card names it. */
   wellnessKind?: WellnessSourceKind | undefined;
-  /** Whether the library holds intervals.icu rows; the eFTP lines credit intervals.icu only when it does. */
-  intervalsServed?: boolean | undefined;
   /** A ledger row's `at` as an instant. */
   ledgerDate: (at: string) => Date;
   /** One line for the development log, or nothing. */
@@ -114,7 +112,7 @@ function isSectionStoryInsight(insight: Insight): boolean {
  * The milestone keeps the current reading and the change. Only the rows in
  * `insights` count, so a milestone the athlete hid leaves its PR row's line as it is.
  */
-export function withoutRepeatedReading(insights: Insight[], t: TFunc): Insight[] {
+function withoutRepeatedReading(insights: Insight[], t: TFunc): Insight[] {
   const stated = new Set<FitnessMetric>();
   for (const insight of insights) {
     const metric = insight.meta?.fitnessMetric;
@@ -319,6 +317,9 @@ export function computeInsightsWithEnv(
                   ? {
                       improvementChange: rs.improvementChange,
                       improvementBasis: rs.improvementBasis,
+                      ...(rs.improvementSince !== undefined
+                        ? { improvementSince: rs.improvementSince }
+                        : {}),
                     }
                   : {}),
               },
@@ -412,7 +413,6 @@ export function computeInsightsWithEnv(
         sectionChanges,
         hrvTrend: env.wellnessOn !== false ? (ffiData.hrvTrend ?? null) : null,
         hrvSource: env.wellnessKind ?? null,
-        intervalsServed: env.intervalsServed ?? true,
         stalePrOpportunities: ffiData.stalePrOpportunities ?? [],
         routeInsights: routeMatchingOn ? (ffiData.routeInsights ?? []) : [],
         routeInsightCounts: {

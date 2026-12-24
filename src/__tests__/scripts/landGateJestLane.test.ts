@@ -347,3 +347,73 @@ describe('local-time suite selection', () => {
     expect(suites).toEqual(['src/__tests__/floating.test.ts']);
   });
 });
+
+describe('the canary reruns a failed Jest file once, alone', () => {
+  /** A suite that fails on its first run and passes on every run after, counted in a file outside the tree. */
+  function failsOnce(root: string, name: string): string {
+    const counter = join(root, '..', `${name}.count`);
+    rmSync(counter, { force: true });
+    write(
+      root,
+      `src/__tests__/${name}.test.js`,
+      `const fs = require('fs');\nit('settles', () => {\n  const seen = fs.existsSync(${JSON.stringify(counter)});\n  fs.writeFileSync(${JSON.stringify(counter)}, 'x');\n  expect(seen).toBe(true);\n});\n`
+    );
+    return counter;
+  }
+
+  function runCanary(root: string, base: string, rerun: boolean, record: string) {
+    return spawnSync('sh', ['scripts/land-jest.sh', '--all'], {
+      cwd: root,
+      env: {
+        ...laneEnv(gitFreeEnv(), base),
+        ...(rerun ? { VELOQ_RERUN_FLAKY: '1' } : {}),
+        VELOQ_FLAKE_RECORD: record,
+      },
+      encoding: 'utf8',
+      timeout: 120_000,
+    });
+  }
+
+  function withRerun(): { root: string; base: string; record: string } {
+    const { root, base } = fixture();
+    // The shared fixture's unrelated suite fails by design, which would hide what is under test.
+    rmSync(join(root, 'src/__tests__/unrelated.test.js'));
+    for (const script of ['rerun-flaky-jest.mjs', 'lib/flakyRerun.mjs']) {
+      cpSync(join(ROOT, 'scripts', script), join(root, 'scripts', script));
+    }
+    return { root, base, record: join(root, '..', `${root.split('/').pop()}.flakes`) };
+  }
+
+  it('passes a file that fails once and passes alone, and records it', () => {
+    const { root, base, record } = withRerun();
+    failsOnce(root, 'timing');
+    const run = runCanary(root, base, true, record);
+    expect(run.stdout + run.stderr).toMatch(/flaky:/);
+    expect(run.status).toBe(0);
+    expect(readFileSync(record, 'utf8')).toContain('src/__tests__/timing.test.js');
+  });
+
+  it('keeps a failure in the gate, which sets no rerun', () => {
+    const { root, base, record } = withRerun();
+    failsOnce(root, 'timing');
+    expect(runCanary(root, base, false, record).status).not.toBe(0);
+    expect(existsSync(record)).toBe(false);
+  });
+
+  it.each(['restoreBackup', 'syncGovernor', 'signOutRemoval', 'recordingKept', 'migrationUpgrade'])(
+    'never reruns the %s suite',
+    (name) => {
+      const { root, base, record } = withRerun();
+      failsOnce(root, name);
+      const run = runCanary(root, base, true, record);
+      expect(run.status).not.toBe(0);
+      expect(existsSync(record)).toBe(false);
+    }
+  );
+
+  it('fails when the file fails again alone', () => {
+    const { root, base, record } = withRerun();
+    write(root, 'src/__tests__/broken.test.js', "it('fails', () => expect(1).toBe(2));\n");
+    expect(runCanary(root, base, true, record).status).not.toBe(0);
+  });
+});

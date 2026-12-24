@@ -58,32 +58,60 @@ fn failed(link: &mut impl Connector, error: &Error) -> String {
     error.to_string()
 }
 
-impl<C: Connector, F: FnMut() -> Result<C, String>> Phone for Agent<C, F> {
-    fn read(&mut self, reads: &[(&str, Value)]) -> Result<Vec<Value>, String> {
-        let (mut link, mut connection) = match self.open.take() {
-            Some(open) => open,
-            None => {
-                let mut link = (self.link)()?;
-                let connection = link.connect().map_err(|error| failed(&mut link, &error))?;
-                (link, connection)
-            }
+/// The answers to `reads` over the connection kept in `open`, or over one `dial`
+/// makes. A kept connection the phone has ended meanwhile (it drops a link whose checks
+/// stop between two tool calls) is dialled again once and the reads asked afresh: every
+/// read is safe to repeat. A connection that was just dialled is not retried, and neither
+/// is one a farewell ended for good.
+fn read_kept<L: Connector, K>(
+    open: &mut Option<(L, K)>,
+    mut dial: impl FnMut() -> Result<(L, K), String>,
+    mut ask: impl FnMut(&mut K) -> Result<Vec<Result<Value, String>>, Error>,
+    mut ended: impl FnMut(&mut L, &Error) -> String,
+) -> Result<Vec<Value>, String> {
+    let mut kept = open.take();
+    loop {
+        let was_kept = kept.is_some();
+        let (mut link, mut connection) = match kept.take() {
+            Some(pair) => pair,
+            None => dial()?,
         };
-        match connection.ask_all(reads, WAIT) {
+        match ask(&mut connection) {
             Ok(answers) => {
-                self.open = Some((link, connection));
-                answers
+                *open = Some((link, connection));
+                return answers
                     .into_iter()
                     .collect::<Result<_, _>>()
-                    .map_err(|e| format!("The phone refused the read: {e}"))
+                    .map_err(|e| format!("The phone refused the read: {e}"));
             }
             Err(error) => {
-                let words = failed(&mut link, &error);
-                if !matches!(error, Error::Lost(_) | Error::TimedOut) {
-                    self.open = Some((link, connection));
+                let lost = matches!(error, Error::Lost(_) | Error::TimedOut);
+                if lost && was_kept && Away::of(&error).is_some() {
+                    continue;
                 }
-                Err(words)
+                let words = ended(&mut link, &error);
+                if !lost {
+                    *open = Some((link, connection));
+                }
+                return Err(words);
             }
         }
+    }
+}
+
+impl<C: Connector, F: FnMut() -> Result<C, String>> Phone for Agent<C, F> {
+    fn read(&mut self, reads: &[(&str, Value)]) -> Result<Vec<Value>, String> {
+        let link = &mut self.link;
+        read_kept(
+            &mut self.open,
+            || {
+                let mut link = link()?;
+                let connection = link.connect().map_err(|error| failed(&mut link, &error))?;
+                Ok((link, connection))
+            },
+            |connection| connection.ask_all(reads, WAIT),
+            failed,
+        )
     }
 }
 
@@ -122,6 +150,70 @@ mod tests {
         let answer: Value = serde_json::from_slice(&out).unwrap();
         assert_eq!(answer["result"]["isError"], true, "{answer}");
         answer["result"]["content"][0]["text"].clone()
+    }
+
+    /// A link that has heard nothing of any ending.
+    struct Quiet;
+
+    impl Connector for Quiet {
+        fn connect(&mut self) -> Result<Connection, Error> {
+            Err(Error::NoPath)
+        }
+    }
+
+    /// Scenario: the phone ended a kept connection while the agent was idle, and the
+    /// next dial works. Expected behaviour: the next read dials again and is answered,
+    /// with no error.
+    #[test]
+    fn a_kept_connection_the_phone_ended_is_dialled_again_for_the_next_read() {
+        let mut open = Some((Quiet, 0_u32));
+        let mut dials = 0;
+        let answers = read_kept(
+            &mut open,
+            || {
+                dials += 1;
+                Ok((Quiet, 1))
+            },
+            |connection| match *connection {
+                0 => Err(Error::Lost(None)),
+                _ => Ok(vec![Ok(json!("answer"))]),
+            },
+            |_, error| error.to_string(),
+        );
+        assert_eq!(answers, Ok(vec![json!("answer")]));
+        assert_eq!(dials, 1);
+        assert!(open.is_some());
+    }
+
+    #[test]
+    fn a_connection_just_dialled_that_is_lost_is_not_dialled_again() {
+        let mut open: Option<(Quiet, u32)> = None;
+        let mut dials = 0;
+        let answers = read_kept(
+            &mut open,
+            || {
+                dials += 1;
+                Ok((Quiet, 1))
+            },
+            |_| Err(Error::TimedOut),
+            |_, error| error.to_string(),
+        );
+        assert_eq!(answers, Err(Error::TimedOut.to_string()));
+        assert_eq!(dials, 1);
+        assert!(open.is_none());
+    }
+
+    #[test]
+    fn a_kept_connection_removed_by_the_phone_is_not_dialled_again() {
+        let mut open = Some((Quiet, 0_u32));
+        let answers = read_kept(
+            &mut open,
+            || panic!("a removed pairing is not dialled"),
+            |_| Err(Error::Lost(Some(Farewell::Removed))),
+            |_, error| error.to_string(),
+        );
+        assert!(answers.is_err());
+        assert!(open.is_none());
     }
 
     #[test]

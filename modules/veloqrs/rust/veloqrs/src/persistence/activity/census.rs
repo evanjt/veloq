@@ -477,6 +477,37 @@ impl PersistentEngine {
         }
     }
 
+    /// Stamp gone each intervals.icu holder the census does not name on a ride
+    /// it still names through another holder, so a copy the athlete deleted
+    /// there stops counting as held and stops being a candidate. Only holders
+    /// `candidates` lists are touched: the live, connected ones.
+    fn depart_unnamed_holders_of_named_rides(
+        &self,
+        candidates: &[(String, String)],
+        named: &std::collections::HashSet<&str>,
+        still_named: &std::collections::HashSet<&str>,
+    ) {
+        let now = chrono::Utc::now().timestamp();
+        for (key, intervals_id) in candidates {
+            if named.contains(intervals_id.as_str()) || !still_named.contains(key.as_str()) {
+                continue;
+            }
+            if let Err(e) = self.db.execute(
+                "UPDATE ride_sources SET gone_at = ?3
+                 WHERE activity_id = ?1 AND kind = 'intervals' AND upstream_ref = ?2
+                   AND gone_at IS NULL",
+                params![key, intervals_id, now],
+            ) {
+                log::warn!(
+                    "veloqrs: [census] departure of {} from {} failed: {}",
+                    intervals_id,
+                    key,
+                    e
+                );
+            }
+        }
+    }
+
     /// Remove every stored activity the census does not carry, re-anchoring
     /// any section that pointed at one first. Returns the local keys removed.
     ///
@@ -506,6 +537,9 @@ impl PersistentEngine {
             .cloned()
             .collect();
         self.forget_returned_departures(&vanished);
+        self.depart_unnamed_holders_of_named_rides(&candidates, &named, &still_named);
+        let mut vanished = vanished;
+        vanished.extend(self.departed_rides_kept_whole());
         if vanished.is_empty() {
             return Vec::new();
         }
@@ -563,6 +597,29 @@ impl PersistentEngine {
             );
         }
         removed
+    }
+
+    /// Rides whose only holder is a departed intervals.icu one and whose only
+    /// original is the one intervals.icu gave: the census deleted their holder
+    /// while an earlier rule kept the ride. A ride a section still anchors to
+    /// is left, since removing it would move the section.
+    fn departed_rides_kept_whole(&self) -> Vec<String> {
+        let keys: Vec<String> = match self
+            .db
+            .prepare(super::super::ride_sources::DEPARTED_INTERVALS_ONLY_SQL)
+            .and_then(|mut stmt| {
+                stmt.query_map([], |row| row.get::<_, String>(0))?
+                    .collect::<SqlResult<_>>()
+            }) {
+            Ok(keys) => keys,
+            Err(e) => {
+                log::warn!("veloqrs: [census] departed ride read failed: {}", e);
+                return Vec::new();
+            }
+        };
+        keys.into_iter()
+            .filter(|key| self.sections_anchored_to(key).is_empty())
+            .collect()
     }
 
     /// Drop intervals.icu's claim on `key` when another source holds the ride.

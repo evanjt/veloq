@@ -954,6 +954,36 @@ pub struct FfiWellnessSparklines {
     /// more than one CTL point.
     /// Unit: index.
     pub fitness_rise_days: Vec<u32>,
+    /// Beside `fitness`, to one decimal, for drawing. Whole numbers step on a
+    /// plot ten points tall, while the printed value and the change come from
+    /// `fitness`. Empty with `fitness`.
+    /// Unit: tss.
+    pub fitness_line: Vec<f64>,
+    /// The same for `fatigue`.
+    /// Unit: tss.
+    pub fatigue_line: Vec<f64>,
+    /// The limits fitness's own plot draws between, from `fitness_line`.
+    /// Absent with no fitness.
+    pub fitness_scale: Option<FfiPlotScale>,
+    /// The limits fatigue's own plot draws between, from `fatigue_line`.
+    pub fatigue_scale: Option<FfiPlotScale>,
+    /// The limits HRV's plot draws between, from `hrv`.
+    pub hrv_scale: Option<FfiPlotScale>,
+}
+
+/// The limits one measure's plot draws between, in that measure's unit. A
+/// plot that does not start at zero prints both, so it says how tall it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiPlotScale {
+    /// Unit: varies.
+    pub low: i32,
+    /// Unit: varies.
+    pub high: i32,
+    /// Halfway between, present only where it is a whole number.
+    /// Unit: varies.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mid: Option<i32>,
 }
 
 /// HRV trend summary over a trailing window. `label` is the i18n key suffix
@@ -983,6 +1013,12 @@ pub struct FfiHrvTrend {
     /// standard deviations. Absent where the window has no spread.
     /// Unit: standard_deviation.
     pub signal_delta: Option<f64>,
+    /// The sources that gave the readings the trend used, by name. More than
+    /// one means the window is mixed.
+    pub sources: Vec<crate::persistence::library_sources::FfiSourceKind>,
+    /// The HRV method of those readings, `rmssd` or `sdnn`. Absent when the
+    /// days carry none.
+    pub method: Option<String>,
 }
 
 /// Ranked sections for one sport, paired with the sport label. One element

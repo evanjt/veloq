@@ -120,7 +120,10 @@ pub fn feed_filter_bounds(
             continue;
         }
         for (at, held) in extremes.iter_mut().enumerate() {
-            if let Some(next) = row.get::<_, Option<f64>>(at + 2)? {
+            if let Some(mut next) = row.get::<_, Option<f64>>(at + 2)? {
+                if crate::FfiFeedFigure::ALL[at] == crate::FfiFeedFigure::Cadence {
+                    next = crate::sport::cadence_per_minute(sport.as_deref().unwrap_or(""), next);
+                }
                 *held = Some(match *held {
                     Some((min, max)) => (min.min(next), max.max(next)),
                     None => (next, next),

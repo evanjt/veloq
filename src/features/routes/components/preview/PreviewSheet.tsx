@@ -16,6 +16,7 @@ import { useTheme } from '@/shared/app';
 import { elevatedGround } from '@/shared/ui/elevatedGround';
 import { MapSheetToggleHandle } from '@/shared/ui';
 import { useInScreenSheet } from '@/shared/ui/InScreenSheet';
+import { SheetDragProvider } from '@/shared/ui/SheetDragRegion';
 import { colors, darkColors, layout, spacing, stroke } from '@/theme';
 
 /** The share of the window the expanded sheet takes. */
@@ -72,9 +73,7 @@ export function PreviewSheet({
     expanded,
     onExpandedChange: setExpanded,
   });
-  const handleDrag = sheet.drag(
-    `${handleTestID ?? (testID ? `${testID}-handle` : 'preview-sheet')}-drag`
-  );
+  const headDrag = sheet.drag(`${testID ?? 'preview-sheet'}-head-drag`);
 
   const surface = isDark ? darkColors.surface : colors.surface;
   const border = isDark ? darkColors.border : colors.border;
@@ -93,7 +92,7 @@ export function PreviewSheet({
         testID={testID ? `${testID}-head` : undefined}
         onLayout={(event: LayoutChangeEvent) => setHeadHeight(event.nativeEvent.layout.height)}
       >
-        <GestureDetector gesture={handleDrag}>
+        <GestureDetector gesture={headDrag}>
           <View>
             <MapSheetToggleHandle
               expanded={expanded}
@@ -101,9 +100,9 @@ export function PreviewSheet({
               label={handleLabel ?? t('settings.previewSections')}
               testID={handleTestID ?? (testID ? `${testID}-handle` : undefined)}
             />
+            <View style={styles.summary}>{summary}</View>
           </View>
         </GestureDetector>
-        <View style={styles.summary}>{summary}</View>
       </View>
       {/* Until the head is measured the body stays out of the layout. Mounted but clipped by the
           sheet's height, so a slider keeps its value while collapsed. */}
@@ -113,7 +112,7 @@ export function PreviewSheet({
         importantForAccessibility={expanded ? 'auto' : 'no-hide-descendants'}
         testID={testID ? `${testID}-body` : undefined}
       >
-        {children}
+        <SheetDragProvider value={sheet.drag}>{children}</SheetDragProvider>
       </View>
     </Animated.View>
   );

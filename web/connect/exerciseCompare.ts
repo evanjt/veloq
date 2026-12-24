@@ -4,20 +4,20 @@
 // so a test drives it without a browser.
 
 import { readIds, writeIds } from './compare';
-import { exerciseOf } from './strengthView';
+import { exerciseId, exerciseOf } from './strengthView';
 
 export const MAX_EXERCISES = 4;
 
-/** The exercise categories an `ids` query value names: no repeats, no non-category, at most four. */
+/** The exercises an `ids` query value names: no repeats, no non-exercise, at most four. */
 export function readExerciseIds(value: string | null): string[] {
   const categories = readIds(value).flatMap((id) => {
-    const category = exerciseOf(id);
-    return category === null ? [] : [String(category)];
+    const exercise = exerciseOf(id);
+    return exercise === null ? [] : [exerciseId(exercise)];
   });
   return [...new Set(categories)].slice(0, MAX_EXERCISES);
 }
 
-/** The address of the exercises compare view, or null with fewer than two categories. */
+/** The address of the exercises compare view, or null with fewer than two exercises. */
 export function exerciseCompareHref(ids: readonly string[]): string | null {
   const written = writeIds(ids.slice(0, MAX_EXERCISES));
   return written === null ? null : `#/compare?kind=exercises&ids=${written}`;

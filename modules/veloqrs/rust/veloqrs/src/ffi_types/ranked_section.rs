@@ -33,6 +33,12 @@ pub struct FfiRankedSection {
     pub improvement_change: Option<f64>,
     /// What `improvement_change` compares, absent when it is.
     pub improvement_basis: Option<FfiImprovementBasis>,
+    /// The date of the oldest effort `improvement_change` compares, no more
+    /// than the reach before the newest, so the sheet can name the month the
+    /// comparison goes back to. Absent when the change is. The trend compares
+    /// the same six efforts whenever it is not stable.
+    /// Unit: epoch_second.
+    pub improvement_since: Option<f64>,
     /// Unit: point.
     pub anomaly_score: f64,
     /// Unit: point.
@@ -45,7 +51,9 @@ pub struct FfiRankedSection {
     pub median_recent_secs: f64,
     /// Unit: day.
     pub days_since_last: u32,
-    /// -1 = declining, 0 = stable, 1 = improving
+    /// -1 = declining, 0 = stable, 1 = improving: the median of the last
+    /// three efforts against the three before, among those within the reach
+    /// of the newest.
     /// Unit: code.
     pub trend: i8,
     /// The last efforts on the section, oldest first, capped by the ranker's

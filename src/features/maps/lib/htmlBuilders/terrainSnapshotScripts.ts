@@ -30,17 +30,7 @@ import {
  * below what the card's 3:1 downscale would show even if the eye could find it
  * at full size.
  */
-export const SNAPSHOT_JPEG_QUALITY = 0.8;
-
-/**
- * The `TERRAIN_CACHE_VERSION` that `SNAPSHOT_JPEG_QUALITY` was last changed at.
- *
- * A device serves the previews it already holds, drawn at whatever the quality
- * was when they were made, so changing the quality without moving the cache
- * version leaves an install on the old setting for its whole life. Keeping the
- * pair here is what lets a test say the two moved together.
- */
-export const QUALITY_CACHE_VERSION = 7;
+const SNAPSHOT_JPEG_QUALITY = 0.8;
 
 /**
  * How long a render may wait for its tiles, counted from its start. A render

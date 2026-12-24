@@ -1,8 +1,9 @@
 /**
  * A file opened into the app from outside it: tapped in mail, Files or a file
- * manager, or shared from another app. A backup is restored; an activity file
- * (FIT, GPX or TCX), a gzipped one, or a zip of rides, told by its first bytes,
- * is scanned before anything is stored: one new file is stored at once, and any
+ * manager, or shared from another app. A backup is restored; anything the
+ * engine's import reads, an activity file or an archive or compressed file of
+ * them, told by the engine from its first bytes, is scanned before anything is
+ * stored: one new file is stored at once, and any
  * other result waits at the import screen's preview for the athlete to confirm.
  *
  * The system hands it over as a link. A file opened on iOS arrives as a
@@ -35,14 +36,17 @@ import { whenUnlocked } from '@/shared/app/appLock';
 import { appGroupPath } from '@/shared/native/appGroup';
 import { debug } from '@/shared/debug/debug';
 import { FfiImportHalt_Tags, FfiImportPhase } from 'veloqrs';
-import { readImportProgress, scanCollection } from '@/shared/native/collectionImport';
+import {
+  readImportProgress,
+  scanCollection,
+  stagedImportName,
+} from '@/shared/native/collectionImport';
 import { restoreCopyUri, SHARED_INTO_DIR } from '@/shared/storage/cacheFiles';
 import { inform } from '@/shared/ui/dialog';
 import { markPlatformRecordAnswered } from '../autobackup/autoBackup';
 import { importWaitsForSignIn } from './backup';
 import { importBackupFile } from './importBackupFile';
-import { ACTIVITY_HEAD_BYTES, activityExtensionOfBytes } from '../activityFileKind';
-import { backupExtension, extensionOfBytes } from './backupFileKind';
+import { backupExtension, extensionOfBytes, HEAD_BYTES } from './backupFileKind';
 import {
   clearWaitingShares,
   safeFileName,
@@ -60,6 +64,20 @@ export function openedFrom(url: string): Opened | null {
   if (/^(file|content):\/\//i.test(url)) return { kind: 'file', uri: url };
   if (/^[a-z][\w+.-]*:\/\/expo-sharing\/?$/i.test(url)) return { kind: 'share' };
   return null;
+}
+
+/**
+ * Whether a link the system handed the app is a file that fills a library from files: a share,
+ * whose names are read later, or a file that is no backup. A backup waits for the sign-in that
+ * restores it.
+ */
+export function startsFilesLibrary(url: string): boolean {
+  const opened = openedFrom(url);
+  if (!opened) return false;
+  if (opened.kind === 'share') return true;
+  // A zip is as likely an export as a record, and the scan tells them apart.
+  const kind = backupExtension(fileNameOf(opened.uri));
+  return kind === null || kind === '.zip';
 }
 
 /** The file name a URI ends in, or an empty string when it names none. */
@@ -200,18 +218,11 @@ let queueCounter = 0;
 type Origin = 'opened' | 'share';
 const originOf = (entry: string): Origin => (entry.startsWith('share-') ? 'share' : 'opened');
 
-/** Keep an opened activity file, alone in its own folder, until the engine can scan it. */
-async function queueActivityFile(
-  copyUri: string,
-  name: string,
-  extension: string,
-  origin: Origin
-): Promise<void> {
+/** Keep an opened activity file, alone in its own folder, under the name the engine gave it. */
+async function queueActivityFile(copyUri: string, staged: string, origin: Origin): Promise<void> {
   await ensureExcludedFolder('opened-activities/');
   const dir = `${activityQueueRoot()}${origin}-${Date.now().toString(36)}-${queueCounter++}`;
   await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
-  const own = safeFileName(name);
-  const staged = own.toLowerCase().endsWith(extension) ? own : `${own || 'activity'}${extension}`;
   await FileSystem.copyAsync({ from: copyUri, to: `${dir}/${staged}` });
 }
 
@@ -321,20 +332,20 @@ async function importOpened(opened: Opened, t: TFunction): Promise<void> {
 }
 
 async function importSource(source: Source, origin: Origin, t: TFunction): Promise<void> {
-  const name = source.name || fileNameOf(source.uri);
+  const name = safeFileName(source.name) || fileNameOf(source.uri);
   const copyUri = await restoreCopyUri(`opened-${Date.now()}`);
   try {
     await FileSystem.copyAsync({ from: source.uri, to: copyUri });
+    const staged = stagedImportName(copyUri, name);
+    if (staged) {
+      await queueActivityFile(copyUri, staged, origin);
+      return;
+    }
     const head = await FileSystem.readAsStringAsync(copyUri, {
       encoding: FileSystem.EncodingType.Base64,
       position: 0,
-      length: ACTIVITY_HEAD_BYTES,
+      length: HEAD_BYTES,
     });
-    const activity = activityExtensionOfBytes(head);
-    if (activity) {
-      await queueActivityFile(copyUri, name, activity, origin);
-      return;
-    }
     await whenUnlocked();
     const result = await importBackupFile(copyUri, nameToImport(head, name), t);
     // The athlete chose this backup, which answers the one restore a first

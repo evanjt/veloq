@@ -11,14 +11,17 @@ import * as LocalAuthentication from 'expo-local-authentication';
 
 import { i18n } from '@/i18n';
 
-import { createDeviceAuthenticator, type LocalAuthenticator } from './deviceAuthentication';
+import {
+  createDeviceAuthenticator,
+  type LocalAuthenticator,
+} from '@/shared/app/deviceAuthentication';
 
 declare const approved: unique symbol;
 
 /** Proof that the device lock agreed. This guards TypeScript callers only; the engine does not check it. */
 export type DeviceApproval = { readonly [approved]: true };
 
-export type ApprovalPurpose = 'pairing' | 'widenScope' | 'decryptedExport';
+type ApprovalPurpose = 'pairing' | 'widenScope' | 'decryptedExport';
 
 const PROMPTS: Record<ApprovalPurpose, () => string> = {
   pairing: () => i18n.t('backup.pairingAuthPrompt'),

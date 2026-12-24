@@ -88,7 +88,11 @@ fn repost_ride(
     name: &str,
     gate: &crate::notifications::preferences::NotificationGate,
 ) -> bool {
-    let Ok(Ok(entry)) = activity_notification_entry(key, name, gate) else {
+    let mut times = runs::RunTimes::starting_now();
+    let answer = runs::timed(&mut times.ladder_ms, || {
+        activity_notification_entry(key, name, gate)
+    });
+    let Ok(Ok(entry)) = answer else {
         return false;
     };
     if entry.claim.rung != Some("new_section") {
@@ -106,6 +110,7 @@ fn repost_ride(
             body: &entry.body,
             path: ClaimPath::of_webhook(),
             claim: &entry.claim,
+            times,
         },
     ) != runs::Placement::Withhold;
     if posts {
@@ -206,6 +211,7 @@ mod tests {
             body: "Morning Ride",
             path: ClaimPath::of_webhook(),
             claim: &claim,
+            times: runs::RunTimes::default(),
         };
         let placement = runs::settle_for(
             install,

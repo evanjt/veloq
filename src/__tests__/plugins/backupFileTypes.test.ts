@@ -9,6 +9,8 @@
 
 import path from 'path';
 
+import { READABLE } from '@/shared/native/readable';
+
 const projectRoot = path.join(__dirname, '../../..');
 
 type Entry = { $: Record<string, string> };
@@ -121,6 +123,30 @@ describe('the iOS backup document types', () => {
     expect(rankOf('public.zip-archive')).toBe('Alternate');
   });
 
+  // Types the system declares itself; any other a row names is declared here as imported.
+  const SYSTEM_TYPES = [
+    'public.zip-archive',
+    'public.tar-archive',
+    'public.bzip2-archive',
+    'org.gnu.gnu-zip-archive',
+    'org.gnu.gnu-zip-tar-archive',
+  ];
+
+  it.each(READABLE.map((row) => [row.suffix, row] as const))(
+    'declares and opens every type a %s file carries',
+    (suffix, row) => {
+      for (const uti of row.uttypes) {
+        if (!SYSTEM_TYPES.includes(uti)) {
+          const type = plist.UTImportedTypeDeclarations?.find((t) => t.UTTypeIdentifier === uti);
+          expect(type?.UTTypeTagSpecification['public.filename-extension']).toContain(
+            suffix.slice(1)
+          );
+        }
+        expect(rankOf(uti)).toBe('Alternate');
+      }
+    }
+  );
+
   it('takes a copy of an opened file rather than editing it in place', () => {
     expect(plist.LSSupportsOpeningDocumentsInPlace).toBe(false);
   });
@@ -220,20 +246,25 @@ describe('the Android backup intent filters', () => {
     }
   );
 
-  it('takes several shared files of the activity and archive types', () => {
-    const types = [
-      'application/vnd.ant.fit',
-      'application/fit',
-      'application/gpx+xml',
-      'application/vnd.garmin.tcx+xml',
-      'application/gzip',
-      'application/x-gzip',
-      'application/zip',
-      'application/octet-stream',
-    ];
-    for (const action of ['android.intent.action.SEND', 'android.intent.action.SEND_MULTIPLE']) {
-      const mimeTypes = withAction(action).flatMap((filter) => attribute(filter, 'mimeType'));
-      expect(mimeTypes).toEqual(expect.arrayContaining(types));
+  it.each(READABLE.map((row) => [row.suffix, row] as const))(
+    'opens and takes a shared %s file by its name and its types',
+    (suffix, row) => {
+      const view = withAction('android.intent.action.VIEW');
+      const patterns = view.flatMap((filter) => attribute(filter, 'pathPattern'));
+      const cased = suffix
+        .slice(1)
+        .split('')
+        .map((c) => (/[a-z]/.test(c) ? `[${c}${c.toUpperCase()}]` : c))
+        .join('');
+      expect(patterns).toContain(`.*\\\\.${cased}`);
+      const viewTypes = view.flatMap((filter) => attribute(filter, 'mimeType'));
+      expect(viewTypes).toEqual(expect.arrayContaining(row.mimeTypes));
+      for (const action of ['android.intent.action.SEND', 'android.intent.action.SEND_MULTIPLE']) {
+        const shared = withAction(action).flatMap((filter) => attribute(filter, 'mimeType'));
+        expect(shared).toEqual(
+          expect.arrayContaining([...row.mimeTypes, 'application/octet-stream'])
+        );
+      }
     }
-  });
+  );
 });

@@ -25,7 +25,7 @@ use veloq_link::request::{Farewell, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION};
 use veloq_link::stun::Stun;
 use veloq_link_client::atomic::write_atomic;
 use veloq_link_client::flow::{
-    Reconnect, Settings, browse, pair_asking, pair_by_code, reconnect_kept,
+    Name, Reconnect, Settings, browse, pair_asking, pair_by_code, reconnect_kept,
 };
 use veloq_link_client::saved::Saved;
 use veloq_link_client::ws::WsRelay;
@@ -203,7 +203,7 @@ fn settings(reach: &Reach, kept: &[SocketAddr]) -> Result<Settings, String> {
         addresses,
         resolve_stun,
         wait: WAIT,
-        name: reach.name.clone(),
+        name: Name::Given(reach.name.clone()),
         version: env!("CARGO_PKG_VERSION").into(),
         phone_address: reach.address,
         direct_only: reach.direct_only,
@@ -572,11 +572,29 @@ fn import_paths(
     Ok(summary)
 }
 
+/// What a reconnect that failed says. A phone that removed this computer is
+/// told apart here, because pairing again is a call of this package, which the
+/// shared wording of the removal does not name.
+fn reconnect_error(error: &Error) -> String {
+    match error {
+        Error::Lost(Some(Farewell::Removed)) => REMOVED_HERE.into(),
+        Error::NeverJoined | Error::TimedOut | Error::Unreachable(_) => {
+            format!("{error}; if the phone removed this computer, call connect(pair=True) to pair it again")
+        }
+        other => other.to_string(),
+    }
+}
+
+/// The removal as this package words it, with the call that pairs again.
+const REMOVED_HERE: &str =
+    "This device was removed in Veloq: call connect(pair=True) to pair it again.";
+
 /// Open the phone: reconnect from the pairing kept at `state`, or pair first
-/// when none is kept. `show` is called with `("qr", text)` or
+/// when none is kept or `pair` asks for a new one, which replaces the kept
+/// pairing once it succeeds. `show` is called with `("qr", text)` or
 /// `("code", spelled)` for the athlete, once, before the pairing waits.
 #[pyfunction]
-#[pyo3(signature = (state, name, by, scope, show, address=None, relay=None, stun=None, direct_only=false))]
+#[pyo3(signature = (state, name, by, scope, show, address=None, relay=None, stun=None, direct_only=false, pair=false))]
 #[allow(clippy::too_many_arguments)]
 fn open(
     py: Python<'_>,
@@ -589,6 +607,7 @@ fn open(
     relay: Option<String>,
     stun: Option<String>,
     direct_only: bool,
+    pair: bool,
 ) -> PyResult<Link> {
     let address = address
         .map(|text| {
@@ -605,7 +624,7 @@ fn open(
     };
     let mut shown: Option<PyErr> = None;
     let opened = py.detach(|| -> Result<Opened, String> {
-        let saved = Saved::load(&state)?;
+        let saved = if pair { None } else { Saved::load(&state)? };
         let settings = settings(
             &reach,
             saved
@@ -625,7 +644,7 @@ fn open(
                 let before = saved.phone_addresses.clone();
                 let (connection, hello) =
                     reconnect_kept(&mut relay, &settings, &mut saved, &mut browse)
-                        .map_err(|e| e.to_string())?;
+                        .map_err(|e| reconnect_error(&e))?;
                 if saved.phone_addresses != before {
                     saved.save(&state)?;
                 }
@@ -742,6 +761,36 @@ mod tests {
 
     fn address(text: &str) -> SocketAddr {
         text.parse().unwrap()
+    }
+
+    /// Scenario: a reconnect finds the phone has removed this computer. Expected
+    /// behaviour: the error names the call that pairs again. Any other failure
+    /// keeps the link's own wording.
+    #[test]
+    fn a_removed_reconnect_names_the_call_that_pairs_again() {
+        let removed = reconnect_error(&Error::Lost(Some(Farewell::Removed)));
+        assert!(removed.contains("connect(pair=True)"), "{removed}");
+        assert_eq!(
+            reconnect_error(&Error::Lost(Some(Farewell::Disconnected))),
+            Error::Lost(Some(Farewell::Disconnected)).to_string()
+        );
+        assert_eq!(
+            reconnect_error(&Error::NoPath),
+            Error::NoPath.to_string()
+        );
+    }
+
+    /// Scenario: a reconnect gets no answer, which a phone that removed this
+    /// computer and a phone that is away both look like. Expected behaviour: the
+    /// error keeps the link's wording and offers connect(pair=True).
+    #[test]
+    fn an_unanswered_reconnect_offers_to_pair_again() {
+        let address: SocketAddr = "192.0.2.1:9".parse().unwrap();
+        for error in [Error::NeverJoined, Error::TimedOut, Error::Unreachable(address)] {
+            let said = reconnect_error(&error);
+            assert!(said.starts_with(&error.to_string()), "{said}");
+            assert!(said.contains("connect(pair=True)"), "{said}");
+        }
     }
 
     /// Scenario: the phone never answers a queued call. Expected behaviour: the

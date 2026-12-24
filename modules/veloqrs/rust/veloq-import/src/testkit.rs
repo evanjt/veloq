@@ -716,15 +716,102 @@ pub fn tcx_ride(start_unix: i64, minutes: i64, sport: &str) -> Vec<u8> {
 /// A FIT file whose `file_id` names `file_type` and which holds nothing else:
 /// a monitoring, sleep or metrics file as a watch writes beside its rides.
 pub fn not_activity_fit(file_type: u8) -> Vec<u8> {
+    fit_of(file_type, &[])
+}
+
+/// Seconds since the FIT epoch, 1989-12-31T00:00:00Z, of a Unix time.
+pub fn fit_time(unix: i64) -> u64 {
+    u64::try_from(unix - 631_065_600).expect("a time after the FIT epoch")
+}
+
+/// One field of a message [`fit_of`] writes: its number, its size in bytes
+/// (1, 2 or 4) and its value as the unsigned integer the file stores, scale
+/// applied.
+#[derive(Debug, Clone, Copy)]
+pub struct FitField {
+    pub number: u8,
+    pub size: u8,
+    pub value: u64,
+}
+
+impl FitField {
+    pub fn u8(number: u8, value: u64) -> Self {
+        Self {
+            number,
+            size: 1,
+            value,
+        }
+    }
+    pub fn u16(number: u8, value: u64) -> Self {
+        Self {
+            number,
+            size: 2,
+            value,
+        }
+    }
+    pub fn u32(number: u8, value: u64) -> Self {
+        Self {
+            number,
+            size: 4,
+            value,
+        }
+    }
+    /// The `timestamp` field every message numbers 253, at a Unix time.
+    pub fn timestamp(unix: i64) -> Self {
+        Self::u32(253, fit_time(unix))
+    }
+}
+
+/// One message [`fit_of`] writes: its global number and fields, under a
+/// definition of its own in local slot 0.
+#[derive(Debug, Clone)]
+pub struct FitMessage {
+    pub global: u16,
+    pub fields: Vec<FitField>,
+}
+
+impl FitMessage {
+    pub fn new(global: u16, fields: Vec<FitField>) -> Self {
+        Self { global, fields }
+    }
+}
+
+/// A little-endian FIT file of `file_type` holding `messages` after its
+/// `file_id`, each under its own definition.
+pub fn fit_of(file_type: u8, messages: &[FitMessage]) -> Vec<u8> {
     let mut data = vec![0x40, 0, 0, 0, 0, 1, 0, 1, 0x00];
     data.extend_from_slice(&[0x00, file_type]);
+    for message in messages {
+        data.extend_from_slice(&[0x40, 0, 0]);
+        data.extend_from_slice(&message.global.to_le_bytes());
+        data.push(u8::try_from(message.fields.len()).expect("under 256 fields"));
+        for field in &message.fields {
+            let base_type = match field.size {
+                1 => 0x02,
+                2 => 0x84,
+                4 => 0x86,
+                other => panic!("no FIT base type of {other} bytes"),
+            };
+            data.extend_from_slice(&[field.number, field.size, base_type]);
+        }
+        data.push(0x00);
+        for field in &message.fields {
+            data.extend_from_slice(&field.value.to_le_bytes()[..usize::from(field.size)]);
+        }
+    }
+    fit_wrap(&data)
+}
+
+/// `data`, a run of FIT messages, behind a 14-byte header and before the
+/// file's CRC.
+pub fn fit_wrap(data: &[u8]) -> Vec<u8> {
     let mut out = vec![14, 0x20];
     out.extend_from_slice(&2132u16.to_le_bytes());
     out.extend_from_slice(&(data.len() as u32).to_le_bytes());
     out.extend_from_slice(b".FIT");
     let header_crc = fit_crc(&out);
     out.extend_from_slice(&header_crc.to_le_bytes());
-    out.extend_from_slice(&data);
+    out.extend_from_slice(data);
     let crc = fit_crc(&out);
     out.extend_from_slice(&crc.to_le_bytes());
     out
@@ -842,6 +929,20 @@ pub fn wide_fit(message: u16, fields: u8, messages: usize) -> Vec<u8> {
     let crc = fit_crc(&out);
     out.extend_from_slice(&crc.to_le_bytes());
     out
+}
+
+/// A FIT file that opens with a definition and a data message of global
+/// `leading` before its `file_id` naming `file_type`, as a watch writes its
+/// monitoring and metrics files: 105 and 324 are the leads seen. It holds no
+/// session and no record.
+pub fn led_fit(leading: u16, file_type: u8) -> Vec<u8> {
+    let mut data = vec![0x40, 0, 0];
+    data.extend_from_slice(&leading.to_le_bytes());
+    data.extend_from_slice(&[1, 0, 1, 0x02]);
+    data.extend_from_slice(&[0x00, 7]);
+    data.extend_from_slice(&[0x41, 0, 0, 0, 0, 1, 0, 1, 0x00]);
+    data.extend_from_slice(&[0x01, file_type]);
+    fit_wrap(&data)
 }
 
 /// The FIT CRC-16 of `bytes`.

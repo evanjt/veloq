@@ -428,6 +428,12 @@ jobs:
             -PreactNativeArchitectures=armeabi-v7a,arm64-v8a \
             --build-cache --no-daemon
 
+      # A service, receiver, provider or permission a dependency adds to the release build is
+      # checked against the accepted list in config/egress-hosts.json.
+      - name: Check the merged release manifest
+        if: steps.apk-cache.outputs.cache-hit != 'true' && env.RELEASE_BUILD == 'true'
+        run: node scripts/check-release-manifest.mjs android/app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml
+
       - name: Build Android App Bundle
         if: steps.apk-cache.outputs.cache-hit != 'true' && env.RELEASE_BUILD == 'true'
         env: *ccache_env

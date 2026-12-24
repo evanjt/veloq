@@ -67,8 +67,17 @@ function pages(dir: string): string[] {
   });
 }
 
+describe('generated pages', () => {
+  it('touch no storage, so a refusing sandbox cannot stop them', () => {
+    for (const path of pages(join(SITE, 'static/api'))) {
+      expect(readFileSync(path, 'utf8')).not.toMatch(/localStorage|sessionStorage/);
+    }
+  });
+});
+
 describe('hand-written pages', () => {
-  const found = pages(join(SITE, 'static'));
+  // The link reference pages are written by `scripts/build-api-reference.mjs`.
+  const found = pages(join(SITE, 'static')).filter((path) => !path.includes('/static/api/'));
 
   it('finds the pages', () => {
     expect(found.length).toBeGreaterThanOrEqual(6);

@@ -32,6 +32,24 @@ fn assert_catalogue_empty_after_reopen(path: &Path) {
     .expect("reopened engine");
 }
 
+/// A derived clear keeps the activities unless a credential is held to fetch
+/// them again, so the tests that run it hold one and release it on any exit.
+struct HeldCredential;
+
+impl HeldCredential {
+    fn new() -> Self {
+        crate::net::sync::set_credentials_from_native("api_key", "test-secret", "athlete-1")
+            .unwrap();
+        Self
+    }
+}
+
+impl Drop for HeldCredential {
+    fn drop(&mut self) {
+        crate::net::sync::clear_test_credentials();
+    }
+}
+
 fn assert_clear_with_held_detection(clear: impl FnOnce(&VeloqEngine, &Path)) {
     let _serial = serial_global_state();
     let dir = seeded_global_engine();
@@ -78,6 +96,7 @@ fn test_clear_held_detection_cannot_restore_groups() {
 #[test]
 fn test_run_clear_derived_held_detection_cannot_restore_groups() {
     assert_clear_with_held_detection(|engine, _| {
+        let _held = HeldCredential::new();
         crate::runtime::block_on(engine.run_clear_derived()).unwrap();
     });
 }
@@ -137,6 +156,7 @@ fn test_clear_refuses_detection_started_after_retire() {
 #[test]
 fn test_run_clear_derived_refuses_detection_started_after_retire() {
     assert_clear_with_detection_started_after_retire(|engine, _| {
+        let _held = HeldCredential::new();
         crate::runtime::block_on(engine.run_clear_derived()).unwrap();
     });
 }
@@ -188,7 +208,9 @@ fn test_worker_write_in_the_gap_after_the_wipe_commits_is_refused() {
         released_tx.send(detection).expect("test still waiting");
     }));
 
+    let held = HeldCredential::new();
     crate::runtime::block_on(VeloqEngine.run_clear_derived()).unwrap();
+    drop(held);
     let detection = released_rx.try_recv().expect("the wipe must run its hook");
     let (state, _) = detection.recv_state_with_cache_within(Some(Duration::from_secs(5)));
     assert!(

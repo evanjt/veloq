@@ -6,20 +6,38 @@
  */
 
 import React from 'react';
-import { Dimensions, StyleSheet } from 'react-native';
+import { AppState, Dimensions, PermissionsAndroid, StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import {
   FfiFocusPhase,
   FfiUploadOutcome,
+  FfiWatchAction,
+  FfiWatchLinkPhase,
+  FfiWatchStage,
   type FfiFocusState,
   type FfiLiveStrengthSession,
   type FfiStrengthStartData,
+  type FfiWatchLinkFacts,
+  type FfiWatchStatus,
 } from 'veloqrs';
 
 import { StrengthImportSheet } from '@/features/recording/components/StrengthImportSheet';
-import { stopStrengthWatch } from '@/features/recording/lib/strengthWatch';
+import { StrengthWatchSheet } from '@/features/recording/components/StrengthWatchSheet';
+import {
+  getStrengthWatchHistory,
+  getStrengthWatchView,
+  followStrengthWatch,
+  getWatchTest,
+  holdWatchLink,
+  restartWatchLink,
+  runWatchTest,
+  sendPlanNow,
+  stopStrengthWatch,
+  strengthWatchChanged,
+} from '@/features/recording/lib/strengthWatch';
 import { StrengthRecorder } from '@/features/recording/components/StrengthRecorder';
+import { followLiveLiftOnWatch } from '@/features/recording/lib/liftWatch';
 import { colors } from '@/theme';
 import { stubHardwareBack } from '@/__tests__/__shared__/hardwareBack';
 
@@ -48,12 +66,35 @@ jest.mock('expo-router', () => {
   return { ...actual, Stack };
 });
 
+// The engine's change channels: a test announces a change the way the engine would.
+const mockChannels = new Map<string, Set<() => void>>();
 jest.mock('@/shared/native/engine', () => ({
   ...jest.requireActual('@/shared/native/engine'),
-  getEngine: () => ({ ready: true }),
+  getEngine: () => ({
+    ready: true,
+    subscribe: (event: string, listener: () => void) => {
+      const listeners = mockChannels.get(event) ?? new Set<() => void>();
+      mockChannels.set(event, listeners);
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  }),
+}));
+
+// The lift's notification, so a test reads what was posted and how often it was taken down.
+const mockUpdateStrengthNotification = jest.fn();
+const mockClearRecordingNotification = jest.fn();
+jest.mock('@/features/recording/lib/recordingNotification', () => ({
+  ...jest.requireActual('@/features/recording/lib/recordingNotification'),
+  updateStrengthNotification: (...args: unknown[]) => mockUpdateStrengthNotification(...args),
+  clearRecordingNotification: () => mockClearRecordingNotification(),
+  holdStrengthNotification: (...args: unknown[]) => mockHoldStrengthNotification(...args),
 }));
 
 const mockPickDocument = jest.fn();
+const mockHoldStrengthNotification = jest.fn();
 jest.mock('expo-document-picker', () => ({
   ...jest.requireActual('expo-document-picker'),
   getDocumentAsync: (options: unknown) => mockPickDocument(options),
@@ -228,22 +269,68 @@ jest.mock('@/features/recording/lib/plannedWorkout', () => ({
 }));
 
 // The link to a Garmin watch, as Garmin Connect would carry it: a test sends what the watch
-// sends, and reads what the phone sent it.
+// sends, and reads what the phone sent it. A start while the link is up keeps it up and says
+// nothing, as the link does once it no longer reopens at each start. With `hold` set, each send
+// waits until the test settles it from `held`, oldest first.
+interface HeldSend {
+  message: Record<string, unknown>;
+  settle: (result: string) => void;
+}
 const mockWatch: {
   present: boolean;
   results: string[];
   sent: Record<string, unknown>[];
+  hold: boolean;
+  held: HeldSend[];
   onMessage?: ((message: Record<string, unknown>) => void) | undefined;
-} = { present: true, results: [], sent: [] };
+  onState?: ((state: string, detail: Record<string, unknown>) => void) | undefined;
+  known: string[];
+  watchName: string | null;
+  /** How many times the phone closed the link, so a test reads whether a screen closed it. */
+  stops: number;
+  /** The delays the screen asked the next link retry in. */
+  retryAsked: number[];
+  retryCancels: number;
+  onRetry: undefined | (() => void);
+} = {
+  present: true,
+  results: [],
+  sent: [],
+  hold: false,
+  held: [],
+  known: [],
+  watchName: 'Test watch',
+  stops: 0,
+  retryAsked: [],
+  retryCancels: 0,
+  onRetry: undefined,
+};
 jest.mock('@/shared/native/garminWatch', () => ({
+  askWatchRetry: (delayMs: number) => {
+    mockWatch.retryAsked.push(delayMs);
+  },
+  cancelWatchRetry: () => {
+    mockWatch.retryCancels += 1;
+  },
+  addWatchRetryListener: (listener: () => void) => {
+    mockWatch.onRetry = listener;
+    return () => {
+      mockWatch.onRetry = undefined;
+    };
+  },
   startWatchLink: () =>
     mockWatch.present
       ? { state: 'connected', heldLocked: true }
       : { state: 'unavailable', heldLocked: false },
-  stopWatchLink: () => {},
+  stopWatchLink: () => {
+    mockWatch.stops += 1;
+  },
   sendToWatch: (message: Record<string, unknown>) => {
     if (!mockWatch.present) return Promise.resolve('unavailable');
     mockWatch.sent.push(message);
+    if (mockWatch.hold) {
+      return new Promise<string>((settle) => mockWatch.held.push({ message, settle }));
+    }
     return Promise.resolve(mockWatch.results.shift() ?? 'sent');
   },
   addWatchMessageListener: (listener: (message: Record<string, unknown>) => void) => {
@@ -252,7 +339,15 @@ jest.mock('@/shared/native/garminWatch', () => ({
       mockWatch.onMessage = undefined;
     };
   },
-  addWatchStateListener: () => () => {},
+  addWatchStateListener: (listener: (state: string, detail: Record<string, unknown>) => void) => {
+    mockWatch.onState = listener;
+    return () => {
+      mockWatch.onState = undefined;
+    };
+  },
+  watchStateDetail: () => ({ reason: null, knownWatches: mockWatch.known }),
+  readWatchInfo: () =>
+    Promise.resolve({ watchName: mockWatch.watchName, installed: {}, versions: {} }),
 }));
 
 const { strength } = jest.requireMock('veloqrs') as {
@@ -626,9 +721,29 @@ describe('the start screen', () => {
 
     expect(strength.startLiveStrengthSessionFromPlan).toHaveBeenCalledWith(
       ['Bench 18.5kg per hand 12/10/8', 'Rest 90 sec', 'Plank 60 sec'],
+      7,
+      undefined,
       expect.any(Number)
     );
     expect(screen.getByTestId('strength-set-0-0')).toBeTruthy();
+  });
+
+  it('keeps the week plan line with the session it starts, and joins it on the finish', () => {
+    mockReadPlannedWorkout.mockReturnValue({
+      name: 'Upper day',
+      lines: [{ kind: 'work', text: 'Plank', durationSeconds: 60 }],
+    });
+    strength.startLiveStrengthSessionFromPlan.mockReturnValue(BENCH_AND_ROW);
+    render(<StrengthRecorder activityType="WeightTraining" pairedEventId={7} lineId="plan-1" />);
+
+    fireEvent.press(screen.getByTestId('strength-start-plan'));
+
+    expect(strength.startLiveStrengthSessionFromPlan).toHaveBeenCalledWith(
+      ['Plank 60 sec'],
+      7,
+      'plan-1',
+      expect.any(Number)
+    );
   });
 
   it('offers no plan start when the event has no plan to read', () => {
@@ -1302,6 +1417,40 @@ describe('the session screen', () => {
     back.restore();
   });
 
+  it('hides the workout under the focus view from screen readers, and reveals it when closed', () => {
+    const back = stubHardwareBack();
+    strength.getLiveStrengthSession.mockReturnValue(BENCH_AND_ROW);
+    renderRecorder();
+    for (const id of ['strength-now', 'strength-list']) {
+      expect(screen.getByTestId(id).props.accessibilityElementsHidden).toBeFalsy();
+      expect(screen.getByTestId(id).props.importantForAccessibility).not.toBe(
+        'no-hide-descendants'
+      );
+    }
+
+    fireEvent.press(screen.getByTestId('strength-now-focus'));
+
+    for (const id of ['strength-now', 'strength-list']) {
+      const hidden = screen.getByTestId(id, { includeHiddenElements: true });
+      expect(hidden.props.accessibilityElementsHidden).toBe(true);
+      expect(hidden.props.importantForAccessibility).toBe('no-hide-descendants');
+    }
+
+    let handled: unknown;
+    act(() => {
+      handled = back.press();
+    });
+
+    expect(handled).toBe(true);
+    for (const id of ['strength-now', 'strength-list']) {
+      expect(screen.getByTestId(id).props.accessibilityElementsHidden).toBeFalsy();
+      expect(screen.getByTestId(id).props.importantForAccessibility).not.toBe(
+        'no-hide-descendants'
+      );
+    }
+    back.restore();
+  });
+
   it('leaving the review returns to the workout with every set, and nothing is discarded', () => {
     strength.getLiveStrengthSession.mockReturnValue(ONE_TICKED);
     engineStops(ONE_TICKED);
@@ -1489,6 +1638,19 @@ describe('saving the review', () => {
     expect(strength.discardLiveStrengthSession).not.toHaveBeenCalled();
   });
 
+  it('joins the line the engine kept with the session, though the route no longer carries it', async () => {
+    strength.getLiveStrengthSession.mockReturnValue({ ...ONE_TICKED, lineId: 'plan-1' });
+    engineStops({ ...ONE_TICKED, lineId: 'plan-1' });
+    mockFinishSession.mockResolvedValue({ kind: 'saved', entry, kept: null, upload: null });
+    mockSavedNoticeKey.mockReturnValue(null);
+
+    await saveReview();
+
+    expect(mockFinishSession).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Leg day', lineId: 'plan-1' })
+    );
+  });
+
   it('saves the session as a workout only once the save-as-workout switch is turned on', async () => {
     mockFinishSession.mockResolvedValue({ kind: 'saved', entry, kept: null, upload: null });
     mockSavedNoticeKey.mockReturnValue(null);
@@ -1590,6 +1752,65 @@ describe('finishing', () => {
 
     expect(screen.getByTestId('strength-review-save')).toBeTruthy();
     expect(screen.queryByTestId('strength-set-0-0')).toBeNull();
+  });
+
+  it('a lift the watch holds paused draws its own label and a finish button, and no review', () => {
+    mockWatch.present = true;
+    strength.watchJoin.mockReturnValue([]);
+    strength.watchOwed.mockReturnValue([]);
+    strength.watchCanUndo.mockReturnValue(false);
+    strength.getLiveStrengthSession.mockReturnValue({
+      ...ONE_TICKED,
+      endedAt: 1_700_000_500,
+      watchPausedAt: 1_700_000_500,
+      watchFinishOffered: false,
+    });
+
+    renderRecorder();
+
+    // The watch is still followed, so its resume reaches the phone.
+    expect(mockWatch.onMessage).toBeDefined();
+    act(() => stopStrengthWatch());
+    mockWatch.present = false;
+    expect(screen.getByText('strength.recorder.pausedOnWatch')).toBeTruthy();
+    expect(screen.queryByText('strength.recorder.pausedOnWatchOffer')).toBeNull();
+    expect(screen.queryByTestId('strength-review-save')).toBeNull();
+
+    fireEvent.press(screen.getByTestId('strength-paused-finish'));
+    expect(screen.getByTestId('strength-review-save')).toBeTruthy();
+  });
+
+  it('a paused lift the watch has gone quiet on offers to finish it from the pause', () => {
+    strength.getLiveStrengthSession.mockReturnValue({
+      ...ONE_TICKED,
+      endedAt: 1_700_000_500,
+      watchPausedAt: 1_700_000_500,
+      watchFinishOffered: true,
+    });
+
+    renderRecorder();
+
+    expect(screen.getByText('strength.recorder.pausedOnWatchOffer')).toBeTruthy();
+  });
+
+  it('a pause resumed from the phone sends one resume to the engine', () => {
+    strength.getLiveStrengthSession.mockReturnValue({
+      ...ONE_TICKED,
+      endedAt: 1_700_000_500,
+      watchPausedAt: 1_700_000_500,
+      watchFinishOffered: false,
+    });
+    strength.editLiveStrengthSession.mockReturnValueOnce({
+      session: ONE_TICKED,
+      focus: null,
+      prefilledDaysAgo: null,
+      carriedTo: [],
+    });
+
+    renderRecorder();
+    fireEvent.press(screen.getByTestId('strength-paused-resume'));
+
+    expect(editsSent()).toEqual([{ kind: 'Resume' }]);
   });
 });
 
@@ -1885,14 +2106,32 @@ describe('the watch', () => {
   const kinds = () => mockWatch.sent.map((message) => message.k);
   const settle = () => act(async () => {});
 
+  const status = (stage: FfiWatchStage): FfiWatchStatus => ({
+    stage,
+    action: FfiWatchAction.Nothing,
+    fieldOpen: stage === FfiWatchStage.PlanOnWatch,
+    planOnWatch: stage === FfiWatchStage.PlanOnWatch,
+  });
+  const factsAsked = () => strength.watchStatus.mock.calls.at(-1)?.[0] as FfiWatchLinkFacts;
+
   beforeEach(() => {
     mockWatch.present = true;
     mockWatch.results = [];
     mockWatch.sent = [];
+    mockWatch.known = [];
+    mockWatch.watchName = 'Test watch';
+    mockWatch.hold = false;
+    mockWatch.held = [];
+    mockWatch.retryAsked = [];
+    mockWatch.retryCancels = 0;
     strength.getLiveStrengthSession.mockReturnValue(BENCH_AND_ROW);
     strength.watchJoin.mockReturnValue(['{"k":"plan","rev":1}', '{"k":"place","p":1}']);
     strength.watchOwed.mockReturnValue([]);
     strength.watchCanUndo.mockReturnValue(false);
+    // The engine judges the stage; here a delivered plan stands for one the field holds.
+    strength.watchStatus.mockImplementation((facts: FfiWatchLinkFacts) =>
+      status(facts.deliveredAt == null ? FfiWatchStage.PlanOnItsWay : FfiWatchStage.PlanOnWatch)
+    );
   });
 
   afterEach(() => {
@@ -1903,7 +2142,9 @@ describe('the watch', () => {
     renderRecorder();
     await settle();
     expect(kinds()).toEqual(['plan', 'place']);
-    expect(screen.getByTestId('strength-header-watch-connected')).toBeTruthy();
+    expect(
+      screen.getByTestId('strength-header-watch-linked', { includeHiddenElements: true })
+    ).toBeTruthy();
     const ticked = { session: ONE_TICKED, focus: focusOf(ONE_TICKED), carriedTo: [] };
     strength.watchMessage
       .mockReturnValueOnce({ reply: ACK, outcome: ticked, changed: true })
@@ -1947,17 +2188,595 @@ describe('the watch', () => {
     renderRecorder();
     await settle();
 
-    expect(screen.getByTestId('strength-header-watch-waiting')).toBeTruthy();
+    expect(
+      screen.getByTestId('strength-header-watch-working', { includeHiddenElements: true })
+    ).toBeTruthy();
+    expect(kinds()).toEqual(['plan']);
+
+    // The wait is the link's, so a JavaScript timer left frozen by a locked phone changes nothing.
+    expect(mockWatch.retryAsked).toEqual([5_000]);
+    await act(async () => {
+      jest.advanceTimersByTime(60_000);
+    });
+    await settle();
     expect(kinds()).toEqual(['plan']);
 
     await act(async () => {
-      jest.advanceTimersByTime(5_000);
+      mockWatch.onRetry!();
     });
     await settle();
 
     expect(kinds()).toEqual(['plan', 'plan', 'place']);
-    expect(screen.getByTestId('strength-header-watch-connected')).toBeTruthy();
+    expect(
+      screen.getByTestId('strength-header-watch-linked', { includeHiddenElements: true })
+    ).toBeTruthy();
     jest.useRealTimers();
+  });
+
+  it('asks for the waits of 5, 10, 20, 40 and 60 s, and a stop cancels the wait', async () => {
+    mockWatch.results = ['failed', 'failed', 'failed', 'failed', 'failed', 'failed'];
+    const view = renderRecorder();
+    await settle();
+    for (let n = 0; n < 5; n += 1) {
+      await act(async () => {
+        mockWatch.onRetry!();
+      });
+      await settle();
+    }
+    expect(mockWatch.retryAsked).toEqual([5_000, 10_000, 20_000, 40_000, 60_000, 60_000]);
+
+    const cancels = mockWatch.retryCancels;
+    act(() => stopStrengthWatch());
+    expect(mockWatch.retryCancels).toBeGreaterThan(cancels);
+    view.unmount();
+  });
+
+  it('acts on an overdue retry when the app comes back to the front', async () => {
+    jest.useFakeTimers({ now: 1_700_000_000_000 });
+    const changes: ((state: string) => void)[] = [];
+    const subscribe = jest
+      .spyOn(AppState, 'addEventListener')
+      .mockImplementation((_type, listener) => {
+        changes.push(listener as (state: string) => void);
+        return { remove: () => {} };
+      });
+    mockWatch.results = ['failed'];
+    renderRecorder();
+    await settle();
+    expect(kinds()).toEqual(['plan']);
+
+    // The phone sat locked past the wait and the link's event has not reached JavaScript.
+    jest.setSystemTime(1_700_000_000_000 + 6_000);
+    await act(async () => {
+      changes.forEach((listener) => listener('active'));
+    });
+    await settle();
+
+    expect(kinds()).toEqual(['plan', 'plan', 'place']);
+    subscribe.mockImplementation(() => ({ remove: () => {} }) as never);
+    jest.useRealTimers();
+  });
+
+  it('shows no connected mark while the field stays silent, though every send was taken', async () => {
+    strength.watchStatus.mockImplementation(() => status(FfiWatchStage.FieldNotOpen));
+    renderRecorder();
+    await settle();
+
+    expect(kinds()).toEqual(['plan', 'place']);
+    expect(
+      screen.queryByTestId('strength-header-watch-linked', { includeHiddenElements: true })
+    ).toBeNull();
+    expect(
+      screen.getByTestId('strength-header-watch-setup', { includeHiddenElements: true })
+    ).toBeTruthy();
+    const facts = factsAsked();
+    expect(facts.phase).toBe(FfiWatchLinkPhase.Connected);
+    expect(facts.deliveredAt).toEqual(expect.any(Number));
+    expect(facts.connectedAt).toEqual(expect.any(Number));
+    expect(facts.watchName).toBe('Test watch');
+  });
+
+  it('shows the mark with no watch in reach, so there is something to press', async () => {
+    strength.watchStatus.mockImplementation(() => status(FfiWatchStage.NoWatch));
+    renderRecorder();
+    await settle();
+
+    expect(
+      screen.getByTestId('strength-header-watch-setup', { includeHiddenElements: true })
+    ).toBeTruthy();
+  });
+
+  it('draws a link that is starting apart from a lift screen that is not open', async () => {
+    strength.watchStatus.mockImplementation(() => status(FfiWatchStage.Starting));
+    renderRecorder();
+    await settle();
+
+    expect(
+      screen.getByTestId('strength-header-watch-working', { includeHiddenElements: true })
+    ).toBeTruthy();
+    expect(
+      screen.queryByTestId('strength-header-watch-setup', { includeHiddenElements: true })
+    ).toBeNull();
+  });
+
+  it('draws a lift screen open with no lift as linked, since the athlete has nothing to fix', async () => {
+    strength.watchStatus.mockImplementation(() => status(FfiWatchStage.OpenNoLift));
+    renderRecorder();
+    await settle();
+
+    expect(
+      screen.getByTestId('strength-header-watch-linked', { includeHiddenElements: true })
+    ).toBeTruthy();
+  });
+
+  it('tells the engine Garmin Connect is installed when it needs an update, and keeps the reason', async () => {
+    strength.watchStatus.mockImplementation((facts: FfiWatchLinkFacts) =>
+      status(
+        facts.garminConnectInstalled === true
+          ? FfiWatchStage.GarminConnectNotAnswering
+          : FfiWatchStage.GarminConnectMissing
+      )
+    );
+    renderRecorder();
+    await settle();
+
+    act(() => mockWatch.onState!('unavailable', { reason: 'needsUpdate', knownWatches: [] }));
+    await settle();
+
+    const facts = factsAsked();
+    expect(facts.phase).toBe(FfiWatchLinkPhase.Unavailable);
+    expect(facts.garminConnectInstalled).toBe(true);
+    expect(
+      screen.getByTestId('strength-header-watch-setup', { includeHiddenElements: true })
+    ).toBeTruthy();
+    expect(getStrengthWatchView().unavailableReason).toBe('needsUpdate');
+
+    act(() => mockWatch.onState!('unavailable', { reason: 'notInstalled', knownWatches: [] }));
+    await settle();
+
+    expect(factsAsked().garminConnectInstalled).toBe(false);
+    expect(
+      screen.queryByTestId('strength-header-watch-setup', { includeHiddenElements: true })
+    ).toBeNull();
+  });
+
+  it('names the watch Garmin Connect knows while none is in reach', async () => {
+    mockWatch.watchName = null;
+    renderRecorder();
+    await settle();
+
+    act(() => mockWatch.onState!('noWatch', { reason: null, knownWatches: ['Test Forerunner'] }));
+    await settle();
+
+    expect(factsAsked().phase).toBe(FfiWatchLinkPhase.NoWatch);
+    expect(factsAsked().watchName).toBe('Test Forerunner');
+
+    act(() => mockWatch.onState!('starting', { reason: null, knownWatches: [] }));
+    await settle();
+
+    expect(factsAsked().watchName).toBeUndefined();
+  });
+
+  it('asks the engine again when the watch speaks, and the mark follows its answer', async () => {
+    strength.watchStatus.mockImplementation(() => status(FfiWatchStage.FieldNotOpen));
+    renderRecorder();
+    await settle();
+    expect(
+      screen.getByTestId('strength-header-watch-setup', { includeHiddenElements: true })
+    ).toBeTruthy();
+
+    strength.watchStatus.mockImplementation(() => status(FfiWatchStage.PlanOnWatch));
+    strength.watchMessage.mockReturnValueOnce({ changed: false, owed: false });
+    act(() => mockWatch.onMessage!({ k: 'hello', v: 1, app: '1' }));
+    await settle();
+
+    expect(
+      screen.getByTestId('strength-header-watch-linked', { includeHiddenElements: true })
+    ).toBeTruthy();
+  });
+
+  it('sends the live plan when a hello leaves it owed', async () => {
+    renderRecorder();
+    await settle();
+    strength.watchMessage.mockReturnValueOnce({ changed: false, owed: true });
+    strength.watchOwed.mockReturnValueOnce(['{"k":"plan","rev":2}', '{"k":"place","p":3}']);
+
+    act(() => mockWatch.onMessage!({ k: 'hello', v: 1, app: '1', id: 'live-1', rev: 1 }));
+    await settle();
+
+    expect(mockWatch.sent.slice(-2)).toEqual([
+      { k: 'plan', rev: 2 },
+      { k: 'place', p: 3 },
+    ]);
+  });
+
+  describe('the watch sheet', () => {
+    const answerWith = (stage: FfiWatchStage, action: FfiWatchAction, heardAt?: number) =>
+      strength.watchStatus.mockImplementation((): FfiWatchStatus => ({
+        ...status(stage),
+        action,
+        watchName: 'Test watch',
+        ...(heardAt == null ? {} : { lastHeardAt: heardAt }),
+      }));
+    const openSheetFor = async (lift: boolean) => {
+      mockSheetInput.mockReturnValue({ lift });
+      // The link judges its status on a change it sees, so the stubbed answer is read now.
+      act(() => strengthWatchChanged());
+      render(<StrengthWatchSheet />);
+      await settle();
+    };
+
+    it('makes the mark in the lift header a button that opens the sheet', async () => {
+      renderRecorder();
+      await settle();
+
+      fireEvent.press(screen.getByTestId('strength-header-watch'));
+
+      expect(mockOpenSheet).toHaveBeenCalledWith('sheets/strength-watch', { lift: true });
+      expect(mockConfirm).not.toHaveBeenCalled();
+    });
+
+    it('puts the same mark on the start screen, opening the sheet for no lift yet', async () => {
+      strength.getLiveStrengthSession.mockReturnValue(null);
+      renderRecorder();
+      await settle();
+
+      fireEvent.press(screen.getByTestId('strength-start-watch'));
+
+      expect(mockOpenSheet).toHaveBeenCalledWith('sheets/strength-watch', { lift: false });
+    });
+
+    it('with the lift screen not open says to open Strength, and sends the plan again on the button', async () => {
+      renderRecorder();
+      await settle();
+      answerWith(FfiWatchStage.FieldNotOpen, FfiWatchAction.SendPlanAgain, 1_700_000_000);
+      await openSheetFor(true);
+      expect(screen.getByTestId('strength-watch-name').props.children).toBe('Test watch');
+      expect(screen.getByText('strength.watch.sheet.stage.fieldNotOpen')).toBeTruthy();
+      expect(screen.getByTestId('strength-watch-plan').props.children).toBe(
+        'strength.watch.sheet.plan.notSent'
+      );
+      expect(kinds()).toEqual(['plan', 'place']);
+
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('strength-watch-action'));
+      });
+      await settle();
+
+      expect(screen.getByText('strength.watch.sheet.action.sendPlanAgain')).toBeTruthy();
+      expect(kinds()).toEqual(['plan', 'place', 'plan', 'place']);
+    });
+
+    it('holds the button busy while the send is in flight', async () => {
+      renderRecorder();
+      await settle();
+      answerWith(FfiWatchStage.PlanOnItsWay, FfiWatchAction.SendPlanAgain);
+      await openSheetFor(true);
+      mockWatch.hold = true;
+
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('strength-watch-action'));
+      });
+
+      expect(screen.getByTestId('strength-watch-action').props.accessibilityState.busy).toBe(true);
+      expect(screen.getByText('strength.watch.sheet.action.sendPlanAgain')).toBeTruthy();
+      mockWatch.hold = false;
+      await act(async () => {
+        mockWatch.held.forEach((held) => held.settle('sent'));
+      });
+      await settle();
+      expect(screen.getByTestId('strength-watch-action').props.accessibilityState.busy).toBeFalsy();
+    });
+
+    it('with no watch in reach offers Try again, which restarts the link', async () => {
+      renderRecorder();
+      await settle();
+      answerWith(FfiWatchStage.NoWatch, FfiWatchAction.TryAgain);
+      await openSheetFor(true);
+      const stopsBefore = mockWatch.stops;
+
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('strength-watch-action'));
+      });
+      await settle();
+
+      expect(screen.getByText('strength.watch.sheet.action.tryAgain')).toBeTruthy();
+      expect(mockWatch.stops).toBe(stopsBefore + 1);
+    });
+
+    it('with the plan on the watch has no action button and keeps its cells', async () => {
+      renderRecorder();
+      await settle();
+      answerWith(FfiWatchStage.PlanOnWatch, FfiWatchAction.Nothing, 1_700_000_000);
+      await openSheetFor(true);
+
+      expect(screen.queryByTestId('strength-watch-action')).toBeNull();
+      expect(screen.getByTestId('strength-watch-name')).toBeTruthy();
+      expect(screen.getByTestId('strength-watch-state')).toBeTruthy();
+      expect(screen.getByTestId('strength-watch-plan').props.children).toBe(
+        'strength.watch.sheet.plan.onWatch'
+      );
+      expect(screen.getByTestId('strength-watch-heard')).toBeTruthy();
+    });
+
+    it('reads a dash for a watch not yet heard, and that there is no lift on the start screen', async () => {
+      strength.getLiveStrengthSession.mockReturnValue(null);
+      renderRecorder();
+      await settle();
+      answerWith(FfiWatchStage.OpenNoLift, FfiWatchAction.Nothing);
+      await openSheetFor(false);
+
+      expect(screen.getByTestId('strength-watch-plan').props.children).toBe(
+        'strength.watch.sheet.plan.noLift'
+      );
+      expect(screen.getByTestId('strength-watch-heard').props.children).toBe('–');
+    });
+
+    it('opens the setup page for How to add the screens', async () => {
+      renderRecorder();
+      await settle();
+      answerWith(FfiWatchStage.FieldNotInstalled, FfiWatchAction.HowToAddScreens);
+      await openSheetFor(true);
+
+      fireEvent.press(screen.getByTestId('strength-watch-action'));
+
+      expect(mockNavigate).toHaveBeenCalledWith('/garmin-watch');
+    });
+
+    it('asks for nearby devices with no dialog in between', async () => {
+      const request = jest
+        .spyOn(PermissionsAndroid, 'request')
+        .mockResolvedValue(PermissionsAndroid.RESULTS.GRANTED);
+      renderRecorder();
+      await settle();
+      answerWith(FfiWatchStage.NoWatch, FfiWatchAction.AllowNearby);
+      await openSheetFor(true);
+
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('strength-watch-action'));
+      });
+
+      expect(mockConfirm).not.toHaveBeenCalled();
+      expect(request).toHaveBeenCalledWith(PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT);
+      request.mockRestore();
+    });
+  });
+
+  it('sends the plan at once when asked, while the next attempt is a minute away', async () => {
+    jest.useFakeTimers();
+    mockWatch.results = ['failed', 'failed', 'failed', 'failed', 'failed'];
+    renderRecorder();
+    await settle();
+    for (const wait of [5_000, 10_000, 20_000, 40_000]) {
+      expect(mockWatch.retryAsked.at(-1)).toBe(wait);
+      await act(async () => {
+        mockWatch.onRetry!();
+      });
+      await settle();
+    }
+    expect(kinds()).toEqual(['plan', 'plan', 'plan', 'plan', 'plan']);
+
+    await act(async () => {
+      expect(sendPlanNow()).toBe(true);
+    });
+    await settle();
+
+    expect(kinds()).toEqual(['plan', 'plan', 'plan', 'plan', 'plan', 'plan', 'place']);
+    expect(
+      screen.getByTestId('strength-header-watch-linked', { includeHiddenElements: true })
+    ).toBeTruthy();
+    jest.useRealTimers();
+  });
+
+  it('a pause from the watch keeps the link up through a reread, and its resume draws the lift', async () => {
+    jest.useFakeTimers();
+    mockWatch.stops = 0;
+    renderRecorder();
+    await settle();
+    const paused = {
+      ...ONE_TICKED,
+      endedAt: 1_700_000_500,
+      watchPausedAt: 1_700_000_500,
+      watchFinishOffered: false,
+    };
+    strength.watchMessage.mockReturnValueOnce({
+      changed: true,
+      outcome: { session: paused, focus: focusOf(paused), carriedTo: [] },
+    });
+    strength.getLiveStrengthSession.mockReturnValue(paused);
+
+    act(() =>
+      mockWatch.onMessage!({ k: 'ev', v: 1, id: 'live-1', q: 2, t: 1_700_000_500, m: 'pause' })
+    );
+    await settle();
+
+    expect(screen.getByText('strength.recorder.pausedOnWatch')).toBeTruthy();
+    expect(mockWatch.stops).toBe(0);
+    expect(mockWatch.onMessage).toBeDefined();
+
+    // The paused screen rereads the engine every 30 s. The link has to survive that reread too.
+    const reads = strength.getLiveStrengthSession.mock.calls.length;
+    await act(async () => {
+      jest.advanceTimersByTime(30_000);
+    });
+    await settle();
+
+    expect(strength.getLiveStrengthSession.mock.calls.length).toBeGreaterThan(reads);
+    expect(screen.getByText('strength.recorder.pausedOnWatch')).toBeTruthy();
+    expect(mockWatch.stops).toBe(0);
+    expect(mockWatch.onMessage).toBeDefined();
+
+    strength.watchMessage.mockReturnValueOnce({
+      changed: true,
+      outcome: { session: ONE_TICKED, focus: focusOf(ONE_TICKED), carriedTo: [] },
+    });
+    strength.getLiveStrengthSession.mockReturnValue(ONE_TICKED);
+    act(() =>
+      mockWatch.onMessage!({ k: 'ev', v: 1, id: 'live-1', q: 3, t: 1_700_000_560, m: 'resume' })
+    );
+    await settle();
+
+    expect(screen.queryByText('strength.recorder.pausedOnWatch')).toBeNull();
+    expect(screen.getByTestId('strength-set-0-0-done').props.accessibilityState.checked).toBe(true);
+    jest.useRealTimers();
+  });
+
+  it('a stop after a pause from the watch leaves the paused screen for the review', async () => {
+    jest.useFakeTimers();
+    mockWatch.stops = 0;
+    renderRecorder();
+    await settle();
+    const paused = {
+      ...ONE_TICKED,
+      endedAt: 1_700_000_500,
+      watchPausedAt: 1_700_000_500,
+      watchFinishOffered: false,
+    };
+    strength.watchMessage.mockReturnValueOnce({
+      changed: true,
+      outcome: { session: paused, focus: focusOf(paused), carriedTo: [] },
+    });
+    strength.getLiveStrengthSession.mockReturnValue(paused);
+    act(() =>
+      mockWatch.onMessage!({ k: 'ev', v: 1, id: 'live-1', q: 2, t: 1_700_000_500, m: 'pause' })
+    );
+    await settle();
+    expect(screen.getByText('strength.recorder.pausedOnWatch')).toBeTruthy();
+
+    const { watchPausedAt: _pausedAt, ...stopped } = paused;
+    strength.watchMessage.mockReturnValueOnce({
+      changed: true,
+      outcome: { session: stopped, focus: focusOf(stopped), carriedTo: [] },
+    });
+    strength.getLiveStrengthSession.mockReturnValue(stopped);
+    act(() =>
+      mockWatch.onMessage!({ k: 'ev', v: 1, id: 'live-1', q: 3, t: 1_700_000_510, m: 'stop' })
+    );
+    await settle();
+
+    expect(screen.queryByText('strength.recorder.pausedOnWatch')).toBeNull();
+    expect(screen.getByTestId('strength-review-save')).toBeTruthy();
+    jest.useRealTimers();
+  });
+
+  it('holds the link for the watch page outside a lift and closes it on the last release', () => {
+    mockWatch.stops = 0;
+    const first = holdWatchLink();
+    const second = holdWatchLink();
+    expect(first.unavailable).toBeNull();
+    expect(getStrengthWatchView().status).not.toBeNull();
+    first.release();
+    expect(mockWatch.stops).toBe(0);
+    second.release();
+    second.release();
+    expect(mockWatch.stops).toBe(1);
+    expect(getStrengthWatchView().status).toBeNull();
+  });
+
+  it("leaves a lift's link open when the page holding it leaves", () => {
+    mockWatch.stops = 0;
+    followStrengthWatch();
+    const held = holdWatchLink();
+    held.release();
+    expect(mockWatch.stops).toBe(0);
+    expect(getStrengthWatchView().status).not.toBeNull();
+    stopStrengthWatch();
+  });
+
+  it('keeps a page hold open when a lift starts under it, then leaves it to the lift', () => {
+    mockWatch.stops = 0;
+    const held = holdWatchLink();
+    followStrengthWatch();
+    held.release();
+    expect(mockWatch.stops).toBe(0);
+    stopStrengthWatch();
+  });
+
+  it('keeps the link when a watch message begins a lift under the page hold', () => {
+    mockWatch.stops = 0;
+    const held = holdWatchLink();
+    strength.watchMessage.mockReturnValueOnce({
+      changed: true,
+      owed: false,
+      outcome: { session: ONE_TICKED, focus: focusOf(ONE_TICKED), carriedTo: [] },
+    });
+    act(() => mockWatch.onMessage!({ k: 'begin', v: 1 }));
+    held.release();
+    expect(mockWatch.stops).toBe(0);
+    expect(getStrengthWatchView().status).not.toBeNull();
+    stopStrengthWatch();
+    strength.watchMessage.mockReset();
+  });
+
+  it('keeps the page hold across a restart, so the last release still closes the link', () => {
+    mockWatch.stops = 0;
+    const held = holdWatchLink();
+    act(() => {
+      expect(restartWatchLink()).toBe(true);
+    });
+    mockWatch.stops = 0;
+    held.release();
+    expect(mockWatch.stops).toBe(1);
+    expect(getStrengthWatchView().status).toBeNull();
+  });
+
+  it("ignores the sets screen's hello when testing the lift field", async () => {
+    const held = holdWatchLink();
+    jest.useFakeTimers();
+    const run = runWatchTest();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    act(() => mockWatch.onMessage!({ k: 'hello', v: 1, app: '1.1.0', field: 'sets' }));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(60_000);
+    });
+    await run;
+    jest.useRealTimers();
+    held.release();
+    expect(getWatchTest()).toEqual({ kind: 'silent' });
+  });
+
+  it('reports Garmin Connect missing when the link cannot start for the page', () => {
+    mockWatch.present = false;
+    const held = holdWatchLink();
+    expect(held.unavailable).toBe('notInstalled');
+    held.release();
+  });
+
+  it('keeps the test answer after the link is closed', async () => {
+    const held = holdWatchLink();
+    const run = runWatchTest();
+    await settle();
+    act(() => mockWatch.onMessage!({ k: 'hello', v: 1, app: '2.0' }));
+    await run;
+    held.release();
+    expect(getWatchTest()).toEqual(expect.objectContaining({ kind: 'answered', version: '2.0' }));
+  });
+
+  it('keeps the last twenty things the link did, and refuses a send or a restart once stopped', async () => {
+    renderRecorder();
+    await settle();
+    expect(getStrengthWatchHistory().slice(-3)).toEqual([
+      expect.objectContaining({ kind: 'state', state: 'connected' }),
+      expect.objectContaining({ kind: 'send', result: 'sent' }),
+      expect.objectContaining({ kind: 'send', result: 'sent' }),
+    ]);
+    strength.watchMessage.mockReturnValue({ changed: false, owed: false });
+
+    for (let n = 0; n < 25; n += 1) act(() => mockWatch.onMessage!({ k: 'hr', v: 1 }));
+    await settle();
+
+    const kept = getStrengthWatchHistory();
+    expect(kept).toHaveLength(20);
+    expect(kept.every((entry) => entry.kind === 'heard' && entry.message === 'hr')).toBe(true);
+    act(() => {
+      expect(restartWatchLink()).toBe(true);
+    });
+    act(() => stopStrengthWatch());
+    expect(sendPlanNow()).toBe(false);
+    expect(restartWatchLink()).toBe(false);
+    strength.watchMessage.mockReset();
   });
 
   it('undoes the last press from the watch with one tap and moves the watch back', async () => {
@@ -2032,10 +2851,312 @@ describe('the watch', () => {
       fireEvent.press(screen.getByTestId('strength-now-done'));
     });
 
-    expect(screen.queryByTestId(/strength-header-watch/)).toBeNull();
+    expect(
+      screen.queryByTestId(/strength-header-watch/, { includeHiddenElements: true })
+    ).toBeNull();
     expect(screen.queryByTestId('strength-undo-watch')).toBeNull();
     expect(editsSent()).toHaveLength(1);
     expect(strength.watchJoin).not.toHaveBeenCalled();
     expect(strength.watchOwed).not.toHaveBeenCalled();
+  });
+
+  // The link belongs to the lift: it comes back at launch and carries on with no screen open.
+  describe('with no lift screen open', () => {
+    const TICKED = { session: ONE_TICKED, focus: focusOf(ONE_TICKED), carriedTo: [] };
+    const stoppedAt = (running: FfiLiveStrengthSession, endedAt: number, pausedAt?: number) => {
+      const paused = pausedAt == null ? {} : { watchPausedAt: pausedAt };
+      const next = { ...running, endedAt, ...paused };
+      return { session: next, focus: focusOf(next), carriedTo: [] };
+    };
+
+    beforeEach(() => {
+      mockWatch.stops = 0;
+    });
+
+    afterEach(() => strength.watchMessage.mockReset());
+
+    it('follows the watch at launch for a running lift and sends it the plan', async () => {
+      act(() => followLiveLiftOnWatch());
+      await settle();
+
+      expect(kinds()).toEqual(['plan', 'place']);
+      expect(mockWatch.onMessage).toBeDefined();
+    });
+
+    it('follows the watch at launch for a lift the watch paused', async () => {
+      strength.getLiveStrengthSession.mockReturnValue({
+        ...ONE_TICKED,
+        endedAt: 1_700_000_500,
+        watchPausedAt: 1_700_000_500,
+      });
+
+      act(() => followLiveLiftOnWatch());
+      await settle();
+
+      expect(mockWatch.onMessage).toBeDefined();
+    });
+
+    it('leaves the watch alone at launch with no lift, or one stopped', async () => {
+      strength.getLiveStrengthSession.mockReturnValue(null);
+      act(() => followLiveLiftOnWatch());
+      await settle();
+      expect(mockWatch.onMessage).toBeUndefined();
+
+      strength.getLiveStrengthSession.mockReturnValue({ ...ONE_TICKED, endedAt: 1_700_000_500 });
+      act(() => followLiveLiftOnWatch());
+      await settle();
+      expect(mockWatch.onMessage).toBeUndefined();
+      expect(mockWatch.sent).toEqual([]);
+    });
+
+    it('draws a press on the notification, and a stop ends the link and the notification once', async () => {
+      act(() => followLiveLiftOnWatch());
+      await settle();
+      mockUpdateStrengthNotification.mockClear();
+      strength.watchMessage.mockReturnValueOnce({ reply: ACK, outcome: TICKED, changed: true });
+
+      act(() => mockWatch.onMessage!(PRESS));
+      await settle();
+
+      expect(mockUpdateStrengthNotification).toHaveBeenCalledTimes(1);
+      expect(mockUpdateStrengthNotification.mock.calls[0][0]).toEqual(TICKED.focus);
+      expect(mockWatch.sent.at(-1)).toEqual(JSON.parse(ACK));
+
+      mockClearRecordingNotification.mockClear();
+      mockHoldStrengthNotification.mockClear();
+      strength.watchMessage.mockReturnValueOnce({
+        changed: true,
+        outcome: stoppedAt(ONE_TICKED, 1_700_000_600),
+      });
+      act(() =>
+        mockWatch.onMessage!({ k: 'ev', v: 1, id: 'live-1', q: 2, t: 1_700_000_600, m: 'stop' })
+      );
+      await settle();
+
+      expect(mockWatch.stops).toBe(1);
+      expect(mockWatch.onMessage).toBeUndefined();
+      expect(mockClearRecordingNotification).toHaveBeenCalledTimes(1);
+    });
+
+    it('ends the link and the notification when a linked browser stops the lift and no screen is open', async () => {
+      act(() => followLiveLiftOnWatch());
+      await settle();
+      mockClearRecordingNotification.mockClear();
+      mockHoldStrengthNotification.mockClear();
+
+      strength.getLiveStrengthSession.mockReturnValue({ ...ONE_TICKED, endedAt: 1_700_000_600 });
+      act(() => mockChannels.get('strength')?.forEach((listener) => listener()));
+      await settle();
+
+      expect(mockWatch.stops).toBe(1);
+      expect(mockClearRecordingNotification).toHaveBeenCalled();
+    });
+
+    it('keeps the link through a pause from the watch, and takes down only the countdown', async () => {
+      act(() => followLiveLiftOnWatch());
+      await settle();
+      mockClearRecordingNotification.mockClear();
+      mockHoldStrengthNotification.mockClear();
+      strength.watchMessage.mockReturnValueOnce({
+        changed: true,
+        outcome: stoppedAt(ONE_TICKED, 1_700_000_500, 1_700_000_500),
+      });
+
+      act(() =>
+        mockWatch.onMessage!({ k: 'ev', v: 1, id: 'live-1', q: 2, t: 1_700_000_500, m: 'pause' })
+      );
+      await settle();
+
+      expect(mockWatch.stops).toBe(0);
+      expect(mockWatch.onMessage).toBeDefined();
+      expect(mockHoldStrengthNotification).toHaveBeenCalledTimes(1);
+      expect(mockHoldStrengthNotification).toHaveBeenCalledWith('paused', expect.any(Number));
+      expect(mockClearRecordingNotification).not.toHaveBeenCalled();
+    });
+
+    it('keeps the link through a Finish on the phone, and takes down only the countdown', async () => {
+      strength.getLiveStrengthSession.mockReturnValue(ONE_TICKED);
+      engineStops(ONE_TICKED);
+      renderRecorder();
+      await settle();
+      mockClearRecordingNotification.mockClear();
+      mockHoldStrengthNotification.mockClear();
+
+      finishUnticked();
+      await settle();
+
+      expect(screen.getByTestId('strength-review-save')).toBeTruthy();
+      expect(mockWatch.stops).toBe(0);
+      expect(mockWatch.onMessage).toBeDefined();
+      expect(mockHoldStrengthNotification).toHaveBeenCalledWith('review', expect.any(Number));
+      expect(mockClearRecordingNotification).not.toHaveBeenCalled();
+    });
+
+    it('ends the link and the notification once on a stop from the watch with the lift screen open', async () => {
+      renderRecorder();
+      await settle();
+      mockClearRecordingNotification.mockClear();
+      mockHoldStrengthNotification.mockClear();
+      strength.watchMessage.mockReturnValueOnce({
+        changed: true,
+        outcome: stoppedAt(ONE_TICKED, 1_700_000_600),
+      });
+      strength.getLiveStrengthSession.mockReturnValue(stoppedAt(ONE_TICKED, 1_700_000_600).session);
+
+      act(() =>
+        mockWatch.onMessage!({ k: 'ev', v: 1, id: 'live-1', q: 2, t: 1_700_000_600, m: 'stop' })
+      );
+      await settle();
+
+      expect(mockWatch.stops).toBe(1);
+      expect(mockClearRecordingNotification).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('strength-review-save')).toBeTruthy();
+    });
+  });
+
+  // One exchange with the watch at a time: what arrives during one is sent after it, in order.
+  describe('with one sender', () => {
+    const PLAN = '{"k":"plan","rev":1}';
+    const PLACE = '{"k":"place","p":1}';
+    const STARTS = '{"k":"starts","entries":[]}';
+    const plans = () => kinds().filter((kind) => kind === 'plan').length;
+
+    /** Settle every held send, oldest first, with what `result` answers for it. */
+    const settleHeld = async (
+      result: (message: Record<string, unknown>) => string = () => 'sent'
+    ) => {
+      for (let next = mockWatch.held.shift(); next; next = mockWatch.held.shift()) {
+        const held = next;
+        await act(async () => held.settle(result(held.message)));
+        await settle();
+      }
+    };
+
+    /** The engine answers a join with the live lift's plan and place, or the start list. */
+    const joinAnswersTheLiveLift = () =>
+      strength.watchJoin.mockImplementation(() =>
+        strength.getLiveStrengthSession() ? [PLAN, PLACE] : [STARTS]
+      );
+
+    afterEach(() => {
+      jest.useRealTimers();
+      strength.watchMessage.mockReset();
+    });
+
+    it('joins a lift begun on the phone after the start list went', async () => {
+      strength.getLiveStrengthSession.mockReturnValue(null);
+      joinAnswersTheLiveLift();
+      strength.startLiveStrengthSession.mockImplementation(() => {
+        strength.getLiveStrengthSession.mockReturnValue(BENCH_AND_ROW);
+        return BENCH_AND_ROW;
+      });
+      renderRecorder();
+      await settle();
+      expect(kinds()).toEqual(['starts']);
+
+      fireEvent.press(screen.getByTestId('strength-start-blank'));
+      await settle();
+
+      expect(kinds()).toEqual(['starts', 'plan', 'place']);
+    });
+
+    it('sends a lift begun from the watch its plan once', async () => {
+      strength.getLiveStrengthSession.mockReturnValue(null);
+      joinAnswersTheLiveLift();
+      renderRecorder();
+      await settle();
+      strength.getLiveStrengthSession.mockReturnValue(ONE_TICKED);
+      strength.watchMessage.mockReturnValueOnce({
+        reply: ACK,
+        outcome: { session: ONE_TICKED, focus: focusOf(ONE_TICKED), carriedTo: [] },
+        changed: true,
+        owed: true,
+      });
+      strength.watchOwed.mockReturnValueOnce([PLAN, PLACE]);
+
+      act(() => mockWatch.onMessage!({ k: 'begin', i: 0 }));
+      await settle();
+
+      expect(screen.getByTestId('strength-header-sets')).toBeTruthy();
+      expect(kinds()).toEqual(['starts', 'ack', 'plan', 'place']);
+    });
+
+    it('sends the newest place last when the phone changes the lift during a join', async () => {
+      mockWatch.hold = true;
+      renderRecorder();
+      await settle();
+      expect(kinds()).toEqual(['plan']);
+      strength.watchOwed.mockReturnValueOnce(['{"k":"place","p":2}']);
+
+      act(() => strengthWatchChanged());
+      await settle();
+      await settleHeld();
+
+      expect(mockWatch.sent).toEqual([
+        { k: 'plan', rev: 1 },
+        { k: 'place', p: 1 },
+        { k: 'place', p: 2 },
+      ]);
+    });
+
+    it('joins again when a place the watch was owed during a join fails', async () => {
+      jest.useFakeTimers();
+      mockWatch.hold = true;
+      renderRecorder();
+      await settle();
+      strength.watchOwed.mockReturnValueOnce(['{"k":"place","p":2}']);
+      act(() => strengthWatchChanged());
+      await settle();
+
+      await settleHeld((message) => (message.p === 2 ? 'failed' : 'sent'));
+      await act(async () => {
+        mockWatch.onRetry!();
+      });
+      await settle();
+      await settleHeld();
+
+      expect(kinds()).toEqual(['plan', 'place', 'place', 'plan', 'place']);
+      expect(
+        screen.getByTestId('strength-header-watch-linked', { includeHiddenElements: true })
+      ).toBeTruthy();
+    });
+
+    it('starts no second plan while one hangs, however often the watch speaks', async () => {
+      mockWatch.hold = true;
+      renderRecorder();
+      await settle();
+      await settleHeld(() => 'failed');
+      strength.watchMessage.mockReturnValue({ changed: false, owed: false });
+
+      for (let n = 0; n < 10; n += 1) act(() => mockWatch.onMessage!({ k: 'hr', v: 1 }));
+      await settle();
+
+      expect(plans()).toBe(2);
+      await settleHeld();
+      expect(kinds()).toEqual(['plan', 'plan', 'place']);
+    });
+
+    it('sends a place owed on an engine change, with no word from the watch', async () => {
+      renderRecorder();
+      await settle();
+      strength.watchOwed.mockReturnValueOnce(['{"k":"place","p":2}']);
+
+      act(() => mockChannels.get('strength')?.forEach((listener) => listener()));
+      await settle();
+
+      expect(mockWatch.sent.at(-1)).toEqual({ k: 'place', p: 2 });
+      expect(plans()).toBe(1);
+    });
+
+    it('sends nothing more for a lift stopped during its join', async () => {
+      mockWatch.hold = true;
+      renderRecorder();
+      await settle();
+
+      act(() => stopStrengthWatch());
+      await settleHeld();
+
+      expect(kinds()).toEqual(['plan']);
+    });
   });
 });

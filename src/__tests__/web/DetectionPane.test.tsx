@@ -194,6 +194,147 @@ describe('connectPagePanesRead', () => {
     });
   });
 
+  describe('the detection fields', () => {
+    function deferred() {
+      let release!: () => void;
+      const promise = new Promise<null>((resolve) => {
+        release = () => resolve(null);
+      });
+      return { promise, release };
+    }
+
+    const field = (root: ReactTestRenderer, key: string) =>
+      root.root.findByProps({ id: `detection-${key}` });
+
+    async function edit(root: ReactTestRenderer, key: string, text: string) {
+      await act(async () => {
+        field(root, key).props.onChange(text);
+      });
+      await act(async () => {
+        field(root, key).props.onBlur();
+      });
+    }
+
+    async function confirm(root: ReactTestRenderer) {
+      await act(async () => {
+        root.root.findByType(ConfirmDialog).props.onConfirm();
+      });
+      await settle();
+    }
+
+    it('sends nothing until the change is confirmed', async () => {
+      const phone = fakePhone((method) => {
+        if (method === 'detection.settings') return SETTINGS;
+        if (method === 'detection.setSectionConfig') return null;
+        throw new Error(`unexpected ${method}`);
+      });
+      const root = await mount(phone.wrap(<DetectionPane />));
+      await edit(root, 'minSectionLength', '600');
+      expect(phone.callsOf('detection.setSectionConfig')).toHaveLength(0);
+      expect(root.root.findByType(ConfirmDialog).props.open).toBe(true);
+      await confirm(root);
+      expect(phone.callsOf('detection.setSectionConfig')).toEqual([
+        {
+          method: 'detection.setSectionConfig',
+          params: { ...SETTINGS.sectionConfig, minSectionLength: 600 },
+        },
+      ]);
+      root.unmount();
+    });
+
+    it('puts the held value back in the field when the confirm is cancelled, and asks no more', async () => {
+      const phone = fakePhone((method) => {
+        if (method === 'detection.settings') return SETTINGS;
+        throw new Error(`unexpected ${method}`);
+      });
+      const root = await mount(phone.wrap(<DetectionPane />));
+      await edit(root, 'minSectionLength', '600');
+      expect(root.root.findByType(ConfirmDialog).props.open).toBe(true);
+      await act(async () => {
+        root.root.findByType(ConfirmDialog).props.onClose();
+      });
+      expect(root.root.findByType(ConfirmDialog).props.open).toBe(false);
+      expect(field(root, 'minSectionLength').props.value).toBe(
+        String(SETTINGS.sectionConfig.minSectionLength)
+      );
+      await act(async () => {
+        field(root, 'minActivities').props.onBlur();
+      });
+      expect(root.root.findByType(ConfirmDialog).props.open).toBe(false);
+      expect(phone.callsOf('detection.setSectionConfig')).toHaveLength(0);
+      root.unmount();
+    });
+
+    it('carries the first change into a second edit made before the settings are read again', async () => {
+      const reread = deferred();
+      let written = false;
+      const phone = fakePhone((method) => {
+        if (method === 'detection.settings') return written ? reread.promise : SETTINGS;
+        if (method === 'detection.setSectionConfig') {
+          written = true;
+          return null;
+        }
+        throw new Error(`unexpected ${method}`);
+      });
+      const root = await mount(phone.wrap(<DetectionPane />));
+      await edit(root, 'minSectionLength', '600');
+      await confirm(root);
+      await edit(root, 'minActivities', '4');
+      await confirm(root);
+      const writes = phone.callsOf('detection.setSectionConfig');
+      expect(writes).toHaveLength(2);
+      expect(writes[1]?.params).toEqual({
+        ...SETTINGS.sectionConfig,
+        minSectionLength: 600,
+        minActivities: 4,
+      });
+      root.unmount();
+    });
+
+    it('keeps the text typed into another field when a save answers', async () => {
+      const answer = deferred();
+      const phone = fakePhone((method) => {
+        if (method === 'detection.settings') return SETTINGS;
+        if (method === 'detection.setSectionConfig') return answer.promise;
+        throw new Error(`unexpected ${method}`);
+      });
+      const root = await mount(phone.wrap(<DetectionPane />));
+      await edit(root, 'minSectionLength', '600');
+      await confirm(root);
+      await act(async () => {
+        field(root, 'minActivities').props.onChange('4');
+      });
+      await act(async () => {
+        answer.release();
+      });
+      await settle();
+      expect(field(root, 'minActivities').props.value).toBe('4');
+      root.unmount();
+    });
+
+    it('sends every pending field as one confirmed change', async () => {
+      const phone = fakePhone((method) => {
+        if (method === 'detection.settings') return SETTINGS;
+        if (method === 'detection.setSectionConfig') return null;
+        throw new Error(`unexpected ${method}`);
+      });
+      const root = await mount(phone.wrap(<DetectionPane />));
+      await act(async () => {
+        field(root, 'minActivities').props.onChange('4');
+      });
+      await edit(root, 'minSectionLength', '600');
+      await confirm(root);
+      const writes = phone.callsOf('detection.setSectionConfig');
+      expect(writes).toHaveLength(1);
+      expect(writes[0]?.params).toEqual({
+        ...SETTINGS.sectionConfig,
+        minSectionLength: 600,
+        minActivities: 4,
+      });
+      root.unmount();
+    });
+  });
+
   describe('the workouts page', () => {
     const route: Route = { screen: 'workout', id: 'new', query: [] };
     const listRoute: Route = { screen: 'workouts', id: null, query: [] };

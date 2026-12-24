@@ -6,6 +6,7 @@
  * written until the athlete accepts a dialog naming what is replaced, on a
  * button that says so; declining leaves everything untouched.
  */
+import { FfiRecordAccount } from 'veloqrs';
 import { act, renderHook } from '@testing-library/react-native';
 import { Alert, type AlertButton } from 'react-native';
 import * as Notice from '@/shared/ui/Notice';
@@ -43,7 +44,8 @@ jest.mock('@/features/settings/lib/heldImport', () => ({
 const mockEngineState = { ready: true };
 const mockCheck = {
   writtenAt: null,
-  namesAccount: false,
+  account: FfiRecordAccount.Unnamed,
+  accountKinds: [],
   names: 2,
   settings: 5,
   decisions: 0,

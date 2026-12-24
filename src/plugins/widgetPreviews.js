@@ -97,68 +97,86 @@ function ageRow(b, sample, id) {
   b.gone.add('widget_refresh');
 }
 
-/** Training load, in the order the hero's line names it. */
+/** Training load, which the list names without an arrow. */
 const TRAINING_LOAD = ['fitness', 'fatigue', 'form'];
 
+/** The rows the wide list leads with, as the size rule's `listItems` orders them by headline. */
+function leadRows(heroId) {
+  if (heroId === 'form') return ['fitness', 'fatigue'];
+  if (heroId === 'hrv') return [];
+  return ['fatigue', 'form'];
+}
+
+const COLOR_KEY = { fitness: 'blue', fatigue: 'fatigue', form: 'formZone' };
+
 /**
- * The other two readings of training load beside a hero that is one of them, as the renderer's
- * `trainingLoad` finds them: the snapshot's metric list first, then the card's own entries.
+ * One metric by id, as the renderer's `row` finds it: the snapshot's list first, then the card's,
+ * then the reading every snapshot carries.
  */
-function trainingLoad(sample, card) {
-  if (!TRAINING_LOAD.includes(card.hero.id)) return [];
-  const known = [...(sample.summaryMetrics ?? []), card.hero, ...card.entries];
-  return TRAINING_LOAD.filter((id) => id !== card.hero.id)
-    .map((id) => known.find((entry) => entry.id === id))
-    .filter(Boolean);
+function metric(sample, card, id) {
+  const listed = [...(sample.summaryMetrics ?? []), card.hero, ...card.entries].find(
+    (entry) => entry.id === id
+  );
+  if (listed) return listed;
+  const reading = sample.metrics?.[id];
+  if (!reading) return null;
+  return {
+    id,
+    label: sample.display?.metricLabels?.[id] ?? id,
+    value: reading.text ?? String(Math.round(reading.value)),
+    colorKey: COLOR_KEY[id] ?? 'default',
+  };
 }
 
 /**
- * The Summary widget at four by two: the card's hero, its line, the training load beside it, and
- * up to four supporting cells that leave out what the hero's line already shows.
+ * The Summary widget wide: the headline's name on its own line, its value and its change, and the
+ * list beside the plot, which leads with fatigue and form and then the chosen figures. The plot is
+ * a bitmap and is hidden.
  */
 function summary(sample) {
   const b = binding();
   const card = sample.summaryCard;
   const zone = sample.metrics?.form?.zone;
   const hero = card.hero;
-  b.line('sum_label', hero.label);
+  const zoneName = hero.id === 'form' ? sample.display?.formZone : null;
+  b.line('sum_label', zoneName ? `${hero.label} · ${zoneName}` : hero.label);
   keyDot(b, 'sum_key', keyColor(hero.colorKey, zone));
   b.line('sum_value', hero.value);
   b.set('sum_value', 'textColor', '@color/widget_text_primary');
-  b.line('sum_trend', TREND_ARROW[hero.trendDir] ?? '–');
-  b.set('sum_trend', 'textColor', trendColor(hero.verdict));
-  b.line('sum_line', hero.id === 'form' ? sample.display?.formZone : null);
-  b.set('sum_line', 'textColor', '@color/widget_text_primary');
+  const change = sample.plots?.[hero.id]?.change;
+  b.line('sum_change_words', change?.words ?? change?.short);
+  b.gone.add('sum_pair');
+  b.gone.add('sum_span');
   b.gone.add('sum_sparkline');
-  b.gone.add('sum_chart_caption');
-  ageRow(b, sample, 'med_updated');
-  const beside = trainingLoad(sample, card);
-  for (let i = 0; i < 2; i++) {
-    const entry = beside[i];
+  b.gone.add('sum_fat');
+  b.gone.add('sum_fatigue_plot');
+  // No plot is drawn here to give the left half its width, so the halves split by weight.
+  b.set('sum_left', 'layout_width', '0dp');
+  b.set('sum_left', 'layout_weight', '1');
+  ageRow(b, sample, 'sum_updated');
+  const lead = leadRows(hero.id);
+  const figures = card.entries
+    .filter((entry) => ![...lead, hero.id].includes(entry.id))
+    .slice(0, 4);
+  const rows = [...lead.map((id) => metric(sample, card, id)).filter(Boolean), ...figures];
+  for (let i = 0; i < 6; i++) {
+    const entry = rows[i];
     if (!entry) {
-      b.gone.add(`sum_load${i}`);
+      b.gone.add(`sum_row${i}`);
       continue;
     }
-    b.set(`sum_load${i}`, 'visibility', 'visible');
-    b.line(`sum_load${i}_label`, entry.label);
-    keyDot(b, `sum_load${i}_key`, keyColor(entry.colorKey, zone));
-    b.line(`sum_load${i}_value`, entry.value);
-    b.set(`sum_load${i}_value`, 'textColor', '@color/widget_text_primary');
-  }
-  const entries = card.entries.filter((entry) => !beside.some((shown) => shown.id === entry.id));
-  for (let i = 0; i < 4; i++) {
-    const entry = entries[i];
-    if (!entry) {
-      b.gone.add(`sum_cell${i}`);
-      if (i > 0) b.gone.add(`sum_div${i}`);
-      continue;
+    b.set(`sum_row${i}`, 'visibility', 'visible');
+    b.line(`sum_row${i}_label`, entry.label);
+    keyDot(b, `sum_row${i}_key`, keyColor(entry.colorKey, zone));
+    b.line(`sum_row${i}_value`, entry.value);
+    b.set(`sum_row${i}_value`, 'textColor', '@color/widget_text_primary');
+    b.line(`sum_row${i}_zone`, entry.id === 'form' ? sample.display?.formZone : null);
+    if (TRAINING_LOAD.includes(entry.id)) {
+      b.gone.add(`sum_row${i}_arrow`);
+    } else {
+      b.line(`sum_row${i}_arrow`, TREND_ARROW[entry.trendDir] ?? '–');
+      b.set(`sum_row${i}_arrow`, 'textColor', trendColor(entry.verdict));
     }
-    b.line(`sum_cell${i}_label`, entry.label);
-    keyDot(b, `sum_cell${i}_key`, keyColor(entry.colorKey, zone));
-    b.line(`sum_cell${i}_value`, entry.value);
-    b.set(`sum_cell${i}_value`, 'textColor', '@color/widget_text_primary');
-    b.line(`sum_cell${i}_trend`, TREND_ARROW[entry.trendDir] ?? '–');
-    b.set(`sum_cell${i}_trend`, 'textColor', trendColor(entry.verdict));
   }
   return b;
 }

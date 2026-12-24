@@ -11,7 +11,7 @@ use crate::persistence::seal::pack::manifest_name;
 use crate::persistence::seal::pack_restore::{import_pack, read_pack_offer};
 use crate::persistence::seal::pack_run::run_pack_backup;
 use crate::persistence::seal::tests::{Counter, cheap_sealing};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::json;
 use tempfile::TempDir;
 
@@ -223,6 +223,64 @@ fn a_settle_moves_the_edit_onto_the_row_that_stays() {
     assert_eq!(
         of(&engine.db, "other").unwrap().edited.name.as_deref(),
         Some("Kept")
+    );
+}
+
+/// Scenario: the athlete named the row that goes and rated the row that stays.
+///
+/// Expected behaviour: the settled row carries the name and the effort, and a
+/// field both rows set keeps the staying row's value.
+#[test]
+fn a_settle_fills_each_empty_field_from_the_edit_that_goes() {
+    let (_dir, mut engine) = library();
+    engine
+        .upsert_activity_bodies_with_metrics(&[
+            (
+                "going".into(),
+                1_700_000_000,
+                r#"{"id":"going","name":"Copy","type":"Ride"}"#.into(),
+            ),
+            (
+                "staying".into(),
+                1_700_000_000,
+                r#"{"id":"staying","name":"Original","type":"Ride"}"#.into(),
+            ),
+        ])
+        .unwrap();
+    engine
+        .set_activity_edit(
+            "going",
+            &ActivityEdit {
+                name: Some("Heavy squats".into()),
+                rpe: Some(3),
+                ..ActivityEdit::default()
+            },
+        )
+        .unwrap();
+    engine
+        .set_activity_edit(
+            "staying",
+            &ActivityEdit {
+                rpe: Some(8),
+                description: Some("Felt strong".into()),
+                ..ActivityEdit::default()
+            },
+        )
+        .unwrap();
+
+    rehome(&engine.db, "going", "staying").unwrap();
+
+    let staying = of(&engine.db, "staying").unwrap();
+    assert_eq!(staying.edited.name.as_deref(), Some("Heavy squats"));
+    assert_eq!(staying.edited.rpe, Some(8));
+    assert_eq!(staying.edited.description.as_deref(), Some("Felt strong"));
+    assert_eq!(
+        pooled::metrics_of(&engine.db, "staying").unwrap().name,
+        "Heavy squats"
+    );
+    assert_eq!(
+        of(&engine.db, "going").unwrap().edited,
+        ActivityEdit::default()
     );
 }
 
@@ -457,4 +515,225 @@ fn a_full_restore_keeps_what_the_source_last_said_for_an_edited_ride() {
     let body: serde_json::Value =
         serde_json::from_str(&fresh.get_activity_body("i700").unwrap()).unwrap();
     assert_eq!(body["name"], "Lake loop");
+}
+
+/// Scenario: a ride's sport was set to WeightTraining by a paired lift, which
+/// marks the edit as joined. The library is backed up as a record and a fresh
+/// library restores it, then the lift is unpaired there.
+///
+/// Expected behaviour: the restored edit is still joined, so unpairing gives
+/// the sport back to the source's, and an edit the fresh library holds that is
+/// later than the carried one keeps its own flag.
+#[test]
+fn a_record_restore_keeps_that_a_lift_set_the_sport() {
+    let (_dir, mut source) = library();
+    sync_page(&mut source, "i700", page_body("i700", "Lake loop"));
+    source
+        .set_activity_edit(
+            "i700",
+            &ActivityEdit {
+                sport: Some("WeightTraining".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    source
+        .db
+        .execute(
+            "UPDATE activity_edits SET joined = 1, edited_at = 1000 WHERE activity_id = 'i700'",
+            [],
+        )
+        .unwrap();
+    let record = serde_json::to_string(&collect_record_payload(&source.db).unwrap()).unwrap();
+
+    let (_fresh_dir, mut fresh) = library();
+    fresh.restore_record_json(&record).expect("record restored");
+    let joined = |engine: &PersistentEngine| -> i64 {
+        engine
+            .db
+            .query_row(
+                "SELECT joined FROM activity_edits WHERE activity_id = 'i700'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(joined(&fresh), 1);
+    crate::persistence::activity::edits::release_joined_sport(&fresh.db, "i700").unwrap();
+    let held: Option<String> = fresh
+        .db
+        .query_row(
+            "SELECT sport FROM activity_edits WHERE activity_id = 'i700'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .unwrap()
+        .flatten();
+    assert_eq!(held, None, "unpairing leaves the lift's sport behind");
+
+    // A later edit the library holds keeps its own flag over a carried joined one.
+    let (_other_dir, mut other) = library();
+    sync_page(&mut other, "i700", page_body("i700", "Lake loop"));
+    other
+        .set_activity_edit(
+            "i700",
+            &ActivityEdit {
+                sport: Some("Run".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    other
+        .db
+        .execute(
+            "UPDATE activity_edits SET edited_at = 2000 WHERE activity_id = 'i700'",
+            [],
+        )
+        .unwrap();
+    other.restore_record_json(&record).expect("record restored");
+    assert_eq!(joined(&other), 0);
+}
+
+fn pedalled_hour() -> crate::fit::synthetic::Activity {
+    use crate::fit::synthetic::{Sample, SessionTotals, Thresholds};
+    let mut ride = outdoor_ride();
+    ride.samples = (0..3600)
+        .map(|at| Sample {
+            at,
+            power: Some(250),
+            heart_rate: Some(150),
+            ..Sample::default()
+        })
+        .collect();
+    ride.totals = SessionTotals {
+        elapsed_secs: Some(3600.0),
+        timer_secs: Some(3600.0),
+        ..SessionTotals::default()
+    };
+    ride.thresholds = Some(Thresholds {
+        ftp: Some(250),
+        threshold_hr: Some(170),
+        max_hr: Some(190),
+        resting_hr: Some(50),
+        ..Thresholds::default()
+    });
+    ride
+}
+
+fn power_zone_four(engine: &PersistentEngine, key: &str) -> Option<f64> {
+    engine
+        .db
+        .query_row(
+            "SELECT power_z4 FROM activity_metrics WHERE activity_id = ?1",
+            [key],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+/// Scenario: a watch file binned as a ride against the cycling power zones the
+/// sport settings list, whose hour at threshold power sits in power zone 4.
+/// The athlete edits its sport to Run, which lists no zones, then clears the
+/// edit.
+///
+/// Expected behaviour: the zones follow the sport the activity reads as, and
+/// return when the edit is cleared.
+#[test]
+fn a_veloq_binned_activitys_zones_follow_its_edited_sport() {
+    let (_dir, mut engine) = library();
+    engine
+        .set_sport_settings(r#"[{"types":["Ride"],"power_zones":[55,75,90,105,120,150,999]}]"#)
+        .unwrap();
+    ingest_into(&mut engine, false, &listed(), &pedalled_hour().to_fit()).expect("stored");
+    let key = garmin_source_key(GARMIN_ID);
+    assert_eq!(power_zone_four(&engine, &key), Some(3600.0));
+
+    let run = ActivityEdit {
+        sport: Some("Run".to_string()),
+        ..ActivityEdit::default()
+    };
+    engine.set_activity_edit(&key, &run).expect("retyped");
+    assert_ne!(power_zone_four(&engine, &key), Some(3600.0));
+
+    engine
+        .set_activity_edit(&key, &ActivityEdit::default())
+        .expect("cleared");
+    assert_eq!(power_zone_four(&engine, &key), Some(3600.0));
+}
+
+/// Scenario: a second device sets a name after the first read the activity,
+/// and the first then writes only the fields it changed.
+///
+/// Expected behaviour: for each of the four fields, the field written lands and
+/// the other three keep what the second device set; a field named but absent
+/// from the edit is cleared.
+#[test]
+fn a_write_of_named_fields_keeps_the_others_held() {
+    let (_dir, mut engine) = library();
+    let key = import_ride(&mut engine);
+    let held = ActivityEdit {
+        name: Some("Held name".into()),
+        sport: Some("Run".into()),
+        description: Some("Held text".into()),
+        rpe: Some(3),
+    };
+    let sent = ActivityEdit {
+        name: Some("Sent name".into()),
+        sport: Some("Ride".into()),
+        description: Some("Sent text".into()),
+        rpe: Some(9),
+    };
+    let fields = [
+        ActivityEditField::Name,
+        ActivityEditField::Sport,
+        ActivityEditField::Description,
+        ActivityEditField::Rpe,
+    ];
+    for field in fields {
+        engine.set_activity_edit(&key, &held).expect("held");
+        engine
+            .set_activity_edit_fields(&key, Some(&[field]), &sent)
+            .expect("one field");
+        let expected = held.with_fields_of(&[field], &sent);
+        assert_eq!(of(&engine.db, &key).unwrap().edited, expected, "{field:?}");
+    }
+
+    engine.set_activity_edit(&key, &held).expect("held");
+    engine
+        .set_activity_edit_fields(
+            &key,
+            Some(&[ActivityEditField::Rpe]),
+            &ActivityEdit::default(),
+        )
+        .expect("cleared");
+    assert_eq!(
+        of(&engine.db, &key).unwrap().edited,
+        ActivityEdit {
+            rpe: None,
+            ..held.clone()
+        }
+    );
+}
+
+#[test]
+fn a_write_of_named_fields_is_checked_as_a_whole_and_refused_whole() {
+    let (_dir, mut engine) = library();
+    let key = import_ride(&mut engine);
+    engine
+        .set_activity_edit(&key, &renamed("Kept"))
+        .expect("held");
+    let refused = engine.set_activity_edit_fields(
+        &key,
+        Some(&[ActivityEditField::Rpe]),
+        &ActivityEdit {
+            rpe: Some(11),
+            ..ActivityEdit::default()
+        },
+    );
+    assert_eq!(
+        refused,
+        Err("an effort is from 1 to 10, not 11".to_string())
+    );
+    assert_eq!(of(&engine.db, &key).unwrap().edited, renamed("Kept"));
 }

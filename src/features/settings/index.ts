@@ -3,7 +3,6 @@ import type {
   RecoveryKeySheetInput,
   RecoveryKeySheetResult,
 } from '@/features/settings/lib/backup/recoveryKeySheet';
-import type { ThresholdEditorInput } from '@/features/settings/lib/thresholdEditor';
 import type { TileCacheBudgetSheetInput } from '@/features/settings/lib/tileCacheBudgetSheet';
 import type { ExportForm } from '@/features/settings/lib/backup/backup';
 
@@ -12,12 +11,12 @@ export type { ActivityCameraState } from './stores/MapPreferencesContext';
 export {
   useDashboardPreferences,
   initialiseDashboardPreferences,
+  stepSummaryCardPeriod,
   shownSupportingMetrics,
   type MetricId,
 } from './stores/summaryCardPreferences';
 export { setBackfillCapLifted, downloadEveryOriginalNow } from './lib/backfillCap';
 export { useNotificationPreferences } from './stores/NotificationPreferencesStore';
-export { LibraryRebuiltNotice } from './components/LibraryRebuiltNotice';
 export { HeldKeyCard } from './components/HeldKeyWaiting';
 export { RestoreOfferCard } from './components/RestoreOfferCard';
 export { RestoredPacksCard } from './hooks/useRestoredPacks';
@@ -35,11 +34,12 @@ export { useGarminOffer } from './hooks/useGarminOffer';
 export { RestoreChooser } from './components/RestoreChooser';
 export { captureQuarantineReport } from './lib/backup/quarantineReport';
 export { cleanUpRetiredBackupSettings } from './lib/autobackup/autoBackup';
+export { startBackupKeyReminder } from './lib/autobackup/backupKeyReminder';
 export {
   excludeLocalBackupsFromDeviceBackup,
   moveOlderBackupsToSharedFolder,
 } from './lib/autobackup/backends/localBackend';
-export { applyOpenedFile, receiveOpenedFile } from './lib/backup/openedBackup';
+export { applyOpenedFile, receiveOpenedFile, startsFilesLibrary } from './lib/backup/openedBackup';
 export { runLaunchRestores } from './lib/backup/launchRestore';
 export { resumeImportAtLaunch } from './lib/importResume';
 export {
@@ -54,7 +54,7 @@ export { ExportPrivacyRow } from './components/ExportPrivacyRow';
 export { PairingAskSheet, type PairingAnswer, type PairingAsk } from './components/PairingAskSheet';
 export { sweepIdleBackupFiles } from './lib/backup/backupCache';
 export { settingsStyles } from './components/settingsStyles';
-export { SettingsCard } from './components/SettingsCard';
+export { SettingsCard, SettingsNotice } from './components/SettingsCard';
 export { SettingsScreen } from './components/SettingsScreen';
 export { AppLockSection } from './components/AppLockSection';
 export { mapsHubSubtitle } from './lib/mapOverrides';
@@ -63,7 +63,8 @@ export { ExperimentalFeatures } from './components/ExperimentalFeatures';
 export { ExperimentalOnly } from './components/ExperimentalOnly';
 export { GarminAccountOnly } from './components/GarminAccountOnly';
 export { useDebugStore, initialiseDebugStore } from './stores/DebugStore';
-export { developerLinksOpen } from './lib/developerLinks';
+export { developerLinksOpen, developmentBuild } from './lib/developerLinks';
+export { devSourcesAction, runDevSourcesAction } from './lib/devSources';
 export type { SectionRowStyle } from './lib/sectionRowStyles';
 export { useExperimental, useGarminAccountShown } from './lib/experimental';
 export {
@@ -87,6 +88,7 @@ export {
 } from './lib/notifications/reconcilePushRegistration';
 export { withDatabaseSnapshot } from './lib/clearSnapshot';
 export { useGpxExport, useImportDatabaseBackup } from './hooks/exportIndex';
+export { GarminAllowPrompt } from './components/GarminAllowPrompt';
 export { WhatsNewModal, TourReturnPill } from './components/whatsNew';
 export {
   ActivityHistoryRow,
@@ -142,6 +144,7 @@ export {
   dismissLinkWakeNotifications,
 } from './lib/notifications/notificationService';
 export { GarminConnector } from './components/GarminConnector';
+export { GarminWatchPage, refreshWatchPage } from './components/GarminWatchPage';
 export { GARMIN_KEY_PAGE, connectGarminKey, restoreGarminKey } from './lib/garmin/garminConnector';
 export { useAccountScreen } from './hooks/useAccountScreen';
 export { LinkedDevices } from './components/LinkedDevices';
@@ -153,9 +156,9 @@ export { remoteLink } from './lib/deviceLink/remoteLinkSession';
 export { AthleteThresholds } from './components/AthleteThresholds';
 export { ImportCollection } from './components/ImportCollection';
 export { ImportEntries, type EntryFilter } from './components/ImportEntries';
+export { importReasonFromToken } from './lib/importReasons';
 export type { TileCacheBudgetSheetInput } from './lib/tileCacheBudgetSheet';
 export { PURPOSES, writePurpose } from './lib/purposes';
-export type { ThresholdEditorInput } from './lib/thresholdEditor';
 export { LicensesScreen } from './components/LicensesScreen';
 export { useAppStorageBytes } from './hooks/useAppStorageBytes';
 export { AccountInitials } from './components/AccountInitials';
@@ -166,10 +169,11 @@ export { AccountScreen } from './components/AccountScreen';
 /** The sheet routes this feature opens, merged into the shared contract map. */
 declare module '@/shared/app/sheetRequest' {
   interface SheetContracts {
-    'sheets/export-form': { input: null; result: ExportForm };
+    'sheets/export-form': { input: { keySaved: boolean }; result: ExportForm };
     'sheets/pairing-ask': { input: PairingAsk; result: PairingAnswer };
     'sheets/recovery-key': { input: RecoveryKeySheetInput; result: RecoveryKeySheetResult };
-    'sheets/threshold-editor': { input: ThresholdEditorInput; result: void };
     'sheets/tile-cache-budget': { input: TileCacheBudgetSheetInput; result: number };
   }
 }
+export { useLinkedSettingsFollowEngine } from './hooks/useLinkedSettingsFollowEngine';
+export { useLinkNoticesFollowEngine } from './hooks/useLinkNoticesFollowEngine';

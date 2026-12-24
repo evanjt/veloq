@@ -3,7 +3,10 @@ import { getLinkingConfig } from 'expo-router/build/getLinkingConfig';
 import { Linking, Platform } from 'react-native';
 import * as nativeIntent from '@/app/+native-intent';
 import { redirectSystemPath } from '@/app/+native-intent';
+import { FfiSourceKind, sync } from 'veloqrs';
 import { useDebugStore } from '@/features/settings';
+import { useAuthStore } from '@/shared/app/AuthStore';
+import { takePostEntryRoute } from '@/shared/app/postEntryRoute';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('expo-constants', () =>
@@ -147,6 +150,27 @@ describe('coldStartSystemLink', () => {
   });
 });
 
+describe('healthPrivacyLink', () => {
+  beforeAll(() => {
+    useVariant('expo-constants', 0);
+  });
+
+  /**
+   * Scenario: Health Connect's permission sheet and Android's permission usage
+   * view open the app with an intent that carries no link. MainActivity gives
+   * that intent the health data link, cold or warm, and the athlete may not be
+   * signed in.
+   * Expected behaviour: the link opens the health data page with nobody signed
+   * in, rather than the Feed the router falls back to.
+   */
+
+  it.each([true, false])('opens the health data page from a link, initial %s', async (initial) => {
+    await expect(redirectSystemPath({ path: 'veloq://health-data', initial })).resolves.toBe(
+      'veloq://health-data'
+    );
+  });
+});
+
 describe('developerLinkDevBuild', () => {
   beforeAll(() => {
     useVariant('expo-constants', 1);
@@ -175,5 +199,126 @@ describe('developerLinkDevBuild', () => {
         redirectSystemPath({ path: 'veloq://sheets/param-editor', initial: false })
       ).resolves.toBeNull();
     });
+  });
+});
+
+describe('devSourcesLinks', () => {
+  /**
+   * Scenario: a flow opens the link that seeds a library of intervals.icu and
+   * Garmin, then the link that rejects its session. On a release build the
+   * same links arrive from anywhere, with the athlete's debug switch unlocked.
+   * Expected behaviour: the development build runs each where the app is and
+   * opens no screen. A release build runs neither, unlocked or not, and opens
+   * nothing.
+   */
+
+  const SEED = 'veloq://dev-seed-sources?sources=intervals,garmin';
+  const REJECT = 'veloq://dev-reject-session';
+  const setCredentials = jest.fn(async (_apiKey: string, _athleteId: string) => undefined);
+
+  /** The action is not awaited by the redirect, so its own steps settle here. */
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  beforeEach(() => {
+    jest.mocked(sync.debugSeedSources).mockClear();
+    jest.mocked(sync.debugRejectSession).mockClear();
+    setCredentials.mockClear();
+    useAuthStore.setState({ isLoading: false, setCredentials } as never);
+  });
+
+  describe('in the development build', () => {
+    beforeAll(() => {
+      useVariant('expo-constants', 1);
+    });
+    beforeEach(() => useDebugStore.setState({ unlocked: false }));
+
+    it('seeds both sources, signs in and opens no screen', async () => {
+      await expect(redirectSystemPath({ path: SEED, initial: false })).resolves.toBeNull();
+      await settle();
+
+      expect(sync.debugSeedSources).toHaveBeenCalledWith(
+        [FfiSourceKind.Intervals, FfiSourceKind.Garmin],
+        expect.any(String)
+      );
+      expect(setCredentials).toHaveBeenCalledTimes(1);
+    });
+
+    it('parks the session on the rejection link and opens no screen', async () => {
+      await expect(redirectSystemPath({ path: REJECT, initial: false })).resolves.toBeNull();
+      await settle();
+
+      expect(sync.debugRejectSession).toHaveBeenCalledTimes(1);
+      expect(sync.debugSeedSources).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('in a release build', () => {
+    beforeAll(() => {
+      useVariant('expo-constants', 0);
+    });
+
+    it.each([false, true])(
+      'runs neither link and opens nothing, debug switch unlocked %s',
+      async (unlocked) => {
+        useDebugStore.setState({ unlocked });
+
+        await expect(redirectSystemPath({ path: SEED, initial: false })).resolves.toBeNull();
+        await expect(redirectSystemPath({ path: REJECT, initial: false })).resolves.toBeNull();
+        await settle();
+
+        expect(sync.debugSeedSources).not.toHaveBeenCalled();
+        expect(sync.debugRejectSession).not.toHaveBeenCalled();
+        expect(setCredentials).not.toHaveBeenCalled();
+      }
+    );
+  });
+});
+
+describe('a file shared before any sign-in', () => {
+  beforeAll(() => {
+    useVariant('expo-constants', 0);
+  });
+
+  beforeEach(() => {
+    takePostEntryRoute();
+    useAuthStore.setState({ isAuthenticated: false, authMethod: null, athleteId: null });
+  });
+
+  /**
+   * Scenario: a first-time athlete shares a ride file or an export archive to the app from a
+   * file manager, with no account and no library.
+   * Expected behaviour: the files source starts and the import screen is the destination, so the
+   * share lands on its preview with no screen in between. A backup shared the same way, and any
+   * share while signed in, change nothing.
+   */
+  it('starts the files source and opens the import screen for a ride file', async () => {
+    await expect(
+      redirectSystemPath({ path: 'file:///docs/Inbox/ride.fit', initial: false })
+    ).resolves.toBeNull();
+
+    expect(useAuthStore.getState()).toMatchObject({ isAuthenticated: true, authMethod: 'files' });
+    expect(takePostEntryRoute()).toBe('/import-collection');
+  });
+
+  it('starts the files source for an archive', async () => {
+    await redirectSystemPath({ path: 'file:///docs/Inbox/export.zip', initial: false });
+
+    expect(useAuthStore.getState().authMethod).toBe('files');
+  });
+
+  it('leaves a signed-in athlete where they are', async () => {
+    useAuthStore.setState({ isAuthenticated: true, authMethod: 'oauth', athleteId: 'i1' });
+
+    await redirectSystemPath({ path: 'file:///docs/Inbox/ride.fit', initial: false });
+
+    expect(useAuthStore.getState().authMethod).toBe('oauth');
+    expect(takePostEntryRoute()).toBeNull();
+  });
+
+  it('leaves a backup file for the sign-in that restores it', async () => {
+    await redirectSystemPath({ path: 'file:///docs/Inbox/library.veloq', initial: false });
+
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+    expect(takePostEntryRoute()).toBeNull();
   });
 });

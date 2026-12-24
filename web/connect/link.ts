@@ -1314,7 +1314,7 @@ const FLAG_RAW = 4;
 export const FRAMED_FROM = 3;
 
 /** How long an ask waits for its reply before it is an error the page acts on. */
-export const REPLY_TIMEOUT_MS = 30_000;
+export const REPLY_TIMEOUT_MS = 60_000;
 
 /** Why an ask was rejected: a newer ask in its slot replaced it. Callers ignore it. */
 export class SupersededError extends Error {

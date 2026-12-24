@@ -13,7 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { formatDuration, formatPower, formatFullDate, M_TO_FT } from '@/shared/format/format';
 import { formatDecimal } from '@/shared/format';
 import { useMetricSystem } from '@/shared/app';
-import { useExperimental } from '@/features/settings/lib/experimental';
+import { useExperimental } from '@/features/settings/light';
 import {
   Button,
   Card,

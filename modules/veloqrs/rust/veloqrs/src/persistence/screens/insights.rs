@@ -1,10 +1,5 @@
 //! Screen reads for the insights family.
 
-/// The window the feed card's sparklines cover. The card draws a month and
-/// nothing else asks for a different one, so it is a constant here rather
-/// than a parameter on the read.
-pub(super) const FEED_SPARKLINE_DAYS: u32 = 30;
-
 /// Every `stride`-th point of a track, plus the last one, so the result is at
 /// most `max_points` plus one.
 ///
@@ -56,6 +51,7 @@ pub(super) fn chronic_week_average(chronic: &crate::FfiPeriodStats) -> crate::Ff
         total_duration: chronic.total_duration / CHRONIC_WEEKS,
         total_distance: chronic.total_distance / CHRONIC_WEEKS,
         total_tss: chronic.total_tss / CHRONIC_WEEKS,
+        loadless_count: (chronic.loadless_count as f64 / CHRONIC_WEEKS).round() as u32,
     }
 }
 
@@ -135,6 +131,45 @@ pub(super) fn weekly_totals(
     weeks
 }
 
+/// The share of a period's activities with no load beyond which its load total
+/// stands for too little of it to compare.
+const LOADLESS_SHARE_LARGE: f64 = 0.5;
+
+/// How far the two periods' shares of activities with no load may differ
+/// before their load totals measure different things.
+const LOADLESS_SHARE_STEP: f64 = 0.25;
+
+/// Whether two periods' load totals can be set against each other.
+///
+/// A total counts an activity with no recorded load as zero, so a period that
+/// lost the load of most of its activities falls against one that kept it
+/// without having trained less. A steady share of such activities in both
+/// periods, one unscored class a week, leaves the totals comparable.
+pub(crate) fn load_comparable(
+    current: &crate::FfiPeriodStats,
+    previous: &crate::FfiPeriodStats,
+) -> bool {
+    loadless_shares_comparable(
+        (current.count, current.loadless_count),
+        (previous.count, previous.loadless_count),
+    )
+}
+
+/// [`load_comparable`] on each period's `(count, loadless count)`.
+pub(crate) fn loadless_shares_comparable(current: (u32, u32), previous: (u32, u32)) -> bool {
+    let share = |(count, loadless): (u32, u32)| {
+        if count == 0 {
+            0.0
+        } else {
+            f64::from(loadless) / f64::from(count)
+        }
+    };
+    let (cur, prev) = (share(current), share(previous));
+    cur <= LOADLESS_SHARE_LARGE
+        && prev <= LOADLESS_SHARE_LARGE
+        && (cur - prev).abs() <= LOADLESS_SHARE_STEP
+}
+
 /// One period against an earlier one, on training load where both carry it and
 /// on moving time where either does not.
 ///
@@ -146,7 +181,10 @@ pub(super) fn period_comparison(
     previous: &crate::FfiPeriodStats,
     compared_start: f64,
 ) -> Option<crate::FfiPeriodComparison> {
-    let metric = if previous.total_tss > 0.0 && current.total_tss > 0.0 {
+    let metric = if previous.total_tss > 0.0
+        && current.total_tss > 0.0
+        && load_comparable(current, previous)
+    {
         crate::FfiLoadMetric::Tss
     } else {
         crate::FfiLoadMetric::Duration

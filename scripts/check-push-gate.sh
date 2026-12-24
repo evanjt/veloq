@@ -10,13 +10,30 @@ branch=${VELOQ_PUSH_GATE_BRANCH:-main}
 zero=0000000000000000000000000000000000000000
 
 pushes_branch=
+pushed_sha=
 while read -r local_ref local_sha remote_ref remote_sha; do
   [ "$remote_ref" = "refs/heads/$branch" ] || continue
   [ -n "$local_sha" ] && [ "$local_sha" != "$zero" ] || continue
   pushes_branch=yes
+  pushed_sha=$local_sha
 done
 
 [ -n "$pushes_branch" ] || exit 0
+
+# The steps read the checkout, so a green run only speaks for the commit being pushed when the
+# checkout holds that commit's tree. Trees are compared and not ids, since a squashed publish
+# branch carries the same content under another sha.
+cd "$root" || exit 1
+pushed_tree=$(git rev-parse --verify --quiet "$pushed_sha^{tree}" 2>/dev/null)
+head_tree=$(git rev-parse --verify --quiet "HEAD^{tree}" 2>/dev/null)
+if [ -z "$pushed_tree" ] || [ "$pushed_tree" != "$head_tree" ]; then
+  echo "Refusing to push $branch: the commit being pushed ($pushed_sha) differs from the checkout, so the push gate would judge other files. Check out the commit and push again." >&2
+  exit 1
+fi
+if ! git diff --quiet HEAD -- || [ -n "$(git ls-files --others --exclude-standard)" ]; then
+  echo "Refusing to push $branch: the checkout has changed tracked or untracked files, so the push gate would judge more than the commit being pushed. Commit, remove or ignore them and push again." >&2
+  exit 1
+fi
 
 echo "Pushing $branch: running the push gate..."
 if ! sh "$root/scripts/push-gate.sh"; then

@@ -25,8 +25,16 @@
 //! marshal, so everything below is tested on the host rather than on a device.
 
 #[cfg(target_os = "android")]
+#[allow(
+    unsafe_code,
+    reason = "exports the JNI functions the Android app calls"
+)]
 mod jni;
 
+#[allow(
+    unsafe_code,
+    reason = "exports the C symbols the iOS notification extension calls"
+)]
 mod c;
 pub mod claims;
 pub(crate) mod garmin;
@@ -585,6 +593,7 @@ fn activity_push_json_for(
     event_type: Option<&str>,
     now: DateTime<Utc>,
 ) -> Result<Option<String>, String> {
+    let mut times = runs::RunTimes::starting_now();
     let with_event = |mut entry: Entry| {
         entry.claim.event_type = event_type.map(str::to_string);
         entry
@@ -595,7 +604,13 @@ fn activity_push_json_for(
     if let Some(session) = crate::net::sync::current_session()
         && session?.account() != incoming_athlete_id
     {
-        runs::record_for(install, activity_id, PushRunOutcome::AthleteMismatch, None);
+        runs::record_for(
+            install,
+            activity_id,
+            PushRunOutcome::AthleteMismatch,
+            None,
+            &times,
+        );
         return Ok(None);
     }
     let row = crate::persistence::read_pool::with_read_conn(|conn| {
@@ -617,17 +632,31 @@ fn activity_push_json_for(
                 PushRunOutcome::Failed,
                 Some(&e),
                 entry,
-                claims::ClaimPath::of_webhook(),
+                &times,
             )));
         }
     };
     let Some(gate) = handler_gate(row.as_deref()) else {
         log::warn!("[push] notifications are off, leaving {activity_id} alone");
-        runs::record_for(install, activity_id, PushRunOutcome::NotificationsOff, None);
+        runs::record_for(
+            install,
+            activity_id,
+            PushRunOutcome::NotificationsOff,
+            None,
+            &times,
+        );
         return Ok(None);
     };
 
-    match activity_push_run(install, activity_id, incoming_athlete_id, &gate, now) {
+    let run = activity_push_run(
+        install,
+        activity_id,
+        incoming_athlete_id,
+        &gate,
+        now,
+        &mut times,
+    );
+    match run {
         // The library is no longer the one this push started in or the
         // incoming athlete's, so nothing was written and the run says nothing:
         // the server's plain notification is what the athlete gets.
@@ -647,7 +676,13 @@ fn activity_push_json_for(
                 },
         })) if quiet.outcome == PushRunOutcome::NotNews => {
             let detail = run_detail(None, sections.as_deref());
-            runs::record_for(install, &key, PushRunOutcome::NotNews, detail.as_deref());
+            runs::record_for(
+                install,
+                &key,
+                PushRunOutcome::NotNews,
+                detail.as_deref(),
+                &times,
+            );
             Ok(None)
         }
         Ok(Some(Pushed { key, run })) => {
@@ -666,7 +701,7 @@ fn activity_push_json_for(
                 outcome,
                 why.as_deref(),
                 with_event(entry_for_run(run.answer)),
-                claims::ClaimPath::of_webhook(),
+                &times,
             )))
         }
         Err(e) => {
@@ -678,7 +713,7 @@ fn activity_push_json_for(
                 PushRunOutcome::Failed,
                 Some(&e),
                 entry,
-                claims::ClaimPath::of_webhook(),
+                &times,
             )))
         }
     }
@@ -690,14 +725,15 @@ fn activity_push_json_for(
 ///
 /// `key` is the library key of the ride, never the id the push arrived under,
 /// so a run is compared with every other announcement of the same row and the
-/// answer names the row a tap opens.
+/// answer names the row a tap opens. The run arrived by the platform's push,
+/// and `times` is when it started and how long its phases took.
 fn settle(
     install: u64,
     key: &str,
     outcome: PushRunOutcome,
     detail: Option<&str>,
     entry: Entry,
-    path: claims::ClaimPath,
+    times: &runs::RunTimes,
 ) -> String {
     settle_with(
         REPEAT_POSTS_NOTHING,
@@ -706,7 +742,7 @@ fn settle(
         outcome,
         detail,
         entry,
-        path,
+        times,
     )
 }
 
@@ -722,13 +758,14 @@ fn settle_with(
     outcome: PushRunOutcome,
     detail: Option<&str>,
     entry: Entry,
-    path: claims::ClaimPath,
+    times: &runs::RunTimes,
 ) -> String {
     let posted = runs::Posted {
         title: &entry.title,
         body: &entry.body,
-        path,
+        path: claims::ClaimPath::of_webhook(),
         claim: &entry.claim,
+        times: *times,
     };
     if !repeat_posts_nothing {
         let (placement, (title, body)) =
@@ -794,16 +831,16 @@ struct PushRun {
 }
 
 /// Run the ride's section detection before the ladder reads, where the
-/// platform allows it, and say what became of it for the run row.
-fn detect_before_ladder(install: u64, key: &str) -> Option<String> {
+/// platform allows it, and say what became of it for the run row. How long it
+/// took goes into `times`.
+fn detect_before_ladder(install: u64, key: &str, times: &mut runs::RunTimes) -> Option<String> {
     if !PUSH_DETECTS_SECTIONS {
         return None;
     }
-    sections_line(crate::objects::detection::detect_for_activity(
-        install,
-        key,
-        PUSH_DETECTION_LIMIT,
-    ))
+    let detection = runs::timed(&mut times.sections_ms, || {
+        crate::objects::detection::detect_for_activity(install, key, PUSH_DETECTION_LIMIT)
+    });
+    sections_line(detection)
 }
 
 /// The run row's line for how the ride's detection ended. Nothing for a ride
@@ -859,12 +896,16 @@ impl From<PushRunOutcome> for Quiet {
 /// `return`.
 ///
 /// `Ok(None)` is a run that wrote nothing because the library changed under it.
+///
+/// Each phase it finishes writes its duration into `times`, so the run row
+/// says where the time went, up to a failure as well.
 fn activity_push_run(
     install: u64,
     activity_id: &str,
     incoming_athlete_id: &str,
     gate: &NotificationGate,
     now: DateTime<Utc>,
+    times: &mut runs::RunTimes,
 ) -> Result<Option<Pushed>, String> {
     let session =
         crate::net::sync::current_session().ok_or_else(|| "no credentials set".to_string())??;
@@ -878,11 +919,13 @@ fn activity_push_run(
     })
     .flatten()
     .unwrap_or_else(|| activity_id.to_string());
-    let body = crate::runtime::block_on(crate::net::source::Source::activity_body(
-        &session,
-        &upstream,
-        crate::net::governor::Lane::Interactive.into(),
-    ))
+    let body = runs::timed(&mut times.fetch_ms, || {
+        crate::runtime::block_on(crate::net::source::Source::activity_body(
+            &session,
+            &upstream,
+            crate::net::governor::Lane::Interactive.into(),
+        ))
+    })
     .map_err(|e| {
         if matches!(e, crate::net::transport::NetError::Unauthorized)
             && let Some(Ok(current)) = crate::net::sync::current_session()
@@ -896,13 +939,20 @@ fn activity_push_run(
     // is not announced. A webhook can arrive for each file of a bulk upload, and
     // each old file would otherwise post an entry.
     let news = serde_json::from_str::<crate::net::intervals::wire::ActivityRecord>(&body)
-        .is_ok_and(|record| pulled::is_recent_local(record.start_date_local.as_deref(), now));
+        .is_ok_and(|record| {
+            pulled::is_recent_detail(
+                record.start_date.as_deref(),
+                record.start_date_local.as_deref(),
+                now,
+            )
+        });
 
     // The push names the activity by intervals.icu's id. The body goes through
     // the ride door first, so a row that already holds the ride, an uploaded
     // recording, a health session or a Garmin original, is given the id, and
     // everything below reads and writes that row's key. A second row is never
     // kept under the id beside it.
+    let indexing = std::time::Instant::now();
     let Some(library_key) = place_pushed(install, incoming_athlete_id, activity_id, &body)? else {
         return Ok(None);
     };
@@ -916,7 +966,8 @@ fn activity_push_run(
                 log::warn!("[push] {activity_id} was not completed from Garmin: {why}");
             }
             garmin::Step::Completed { key, settled } => {
-                let mut run = announce_completed(install, &key, gate, news)?;
+                times.index_ms = Some(runs::millis_since(indexing));
+                let mut run = announce_completed(install, &key, gate, news, times)?;
                 let claim = match &mut run.answer {
                     Ok(entry) => &mut entry.claim,
                     Err(quiet) => &mut *quiet.claim,
@@ -943,12 +994,15 @@ fn activity_push_run(
         activity_id: library_key.to_string(),
     });
     let readied = ready_pushed_activity(install, &session, library_key, &upstream, &stored);
+    times.index_ms = Some(runs::millis_since(indexing));
     // The index only scheduled the regroup that puts the ride in a route, and
     // the route rungs read committed membership, so the feed and the ladder
     // both wait for it.
-    let settled = readied
-        .is_ok()
-        .then(|| crate::persistence::regroup::settle_regroup(install, PUSH_REGROUP_LIMIT));
+    let settled = readied.is_ok().then(|| {
+        runs::timed(&mut times.regroup_ms, || {
+            crate::persistence::regroup::settle_regroup(install, PUSH_REGROUP_LIMIT)
+        })
+    });
     if settled == Some(false) {
         log::warn!("[push] {activity_id} is announced before its route settled");
     }
@@ -964,7 +1018,7 @@ fn activity_push_run(
     // catalogue with this ride in it rather than the one a later run replaces.
     // A ride too old to be news is detected too: its sections are stored data
     // the catalogue keeps, and only its announcement is withheld.
-    let sections = detect_before_ladder(install, library_key);
+    let sections = detect_before_ladder(install, library_key, times);
     if !news {
         return Ok(Some(Pushed {
             key: library_key.to_string(),
@@ -978,6 +1032,7 @@ fn activity_push_run(
     // The pace milestone reads the critical speed snapshot a pace curve
     // stores, and a push is the first the library hears of this run or swim.
     // A failed fetch leaves the ladder reading what is stored.
+    let ladder = std::time::Instant::now();
     if let Err(e) = crate::runtime::block_on(crate::net::sync::ready_pace_curve(
         install,
         &session,
@@ -997,6 +1052,7 @@ fn activity_push_run(
         ));
         if let Err(why) = downloaded {
             log::warn!("[push] {activity_id} has no sets for its sentence: {why}");
+            times.ladder_ms = Some(runs::millis_since(ladder));
             return Ok(Some(Pushed {
                 key: library_key.to_string(),
                 run: PushRun {
@@ -1016,11 +1072,12 @@ fn activity_push_run(
         }
     }
 
-    let mut answer =
-        activity_notification_entry(library_key, &detail.name, gate)?.map_err(|quiet| Quiet {
-            activity_name: Some(detail.name.clone()),
-            ..quiet
-        });
+    let entry = activity_notification_entry(library_key, &detail.name, gate);
+    times.ladder_ms = Some(runs::millis_since(ladder));
+    let mut answer = entry?.map_err(|quiet| Quiet {
+        activity_name: Some(detail.name.clone()),
+        ..quiet
+    });
     let claim = match &mut answer {
         Ok(entry) => &mut entry.claim,
         Err(quiet) => &mut *quiet.claim,
@@ -1094,12 +1151,14 @@ fn in_incoming_library<T>(
 /// ladder reads the stored original.
 ///
 /// A strength session's sets are not settled here: they come from the file
-/// intervals.icu holds, which a stub has none of.
+/// intervals.icu holds, which a stub has none of. The detection and the ladder
+/// each write how long they took into `times`.
 fn announce_completed(
     install: u64,
     key: &str,
     gate: &NotificationGate,
     news: bool,
+    times: &mut runs::RunTimes,
 ) -> Result<PushRun, String> {
     crate::observer::notify(crate::observer::Announcement::BodyStored {
         kind: "activity_detail".to_string(),
@@ -1108,7 +1167,7 @@ fn announce_completed(
     if crate::persistence::engine_install() == install {
         crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
     }
-    let sections = detect_before_ladder(install, key);
+    let sections = detect_before_ladder(install, key, times);
     if !news {
         return Ok(PushRun {
             answer: Err(PushRunOutcome::NotNews.into()),
@@ -1116,8 +1175,11 @@ fn announce_completed(
         });
     }
     let name = garmin::stored_name(key).unwrap_or_default();
+    let entry = runs::timed(&mut times.ladder_ms, || {
+        activity_notification_entry(key, &name, gate)
+    });
     Ok(PushRun {
-        answer: activity_notification_entry(key, &name, gate)?.map_err(|quiet| Quiet {
+        answer: entry?.map_err(|quiet| Quiet {
             activity_name: Some(name.clone()),
             ..quiet
         }),
@@ -1577,7 +1639,7 @@ mod tests {
             PushRunOutcome::Posted,
             None,
             entry,
-            claims::ClaimPath::Webhook,
+            &runs::RunTimes::default(),
         );
 
         let recorded = claims_of("a1");
@@ -1640,7 +1702,7 @@ mod tests {
             PushRunOutcome::NothingWorthPosting,
             None,
             entry,
-            claims::ClaimPath::Webhook,
+            &runs::RunTimes::default(),
         );
 
         let recorded = claims_of("q1");
@@ -2261,7 +2323,13 @@ mod tests {
 
         let stored = store_pushed_detail(started_in, "i1", "i9", &body, PUSH_READIES_ACTIVITY)
             .expect("no error");
-        runs::record_for(started_in, "i9", PushRunOutcome::Posted, None);
+        runs::record_for(
+            started_in,
+            "i9",
+            PushRunOutcome::Posted,
+            None,
+            &runs::RunTimes::default(),
+        );
 
         assert!(stored.is_none());
         assert_eq!(metrics_rows("i9"), 0);
@@ -2300,6 +2368,7 @@ mod tests {
                 "1",
                 &test_gate(false, false),
                 test_now(),
+                &mut runs::RunTimes::default(),
             );
 
             assert!(outcome.is_err(), "a refused detail posts nothing");

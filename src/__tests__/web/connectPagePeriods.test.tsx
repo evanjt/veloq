@@ -31,6 +31,7 @@ const totals = (count: number, duration = 0) => ({
   distance: 0,
   climb: 0,
   load: 0,
+  loadlessCount: 0,
 });
 const none = { count: null, duration: null, distance: null, climb: null, load: null };
 

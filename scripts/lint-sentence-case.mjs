@@ -42,6 +42,11 @@ const PROPER_PHRASES = [
   'Open Devices',
   'Open in Activities',
   'press Start',
+  // Device and sensor names as the manufacturer and the phone's permission sheet write them.
+  'Body Battery',
+  'Nearby devices',
+  // A screen of the map, named as its tab and sheet title write it.
+  'Map layers',
 ];
 const PROPER_WORDS = new Set([
   'American',
@@ -68,6 +73,8 @@ const PROPER_WORDS = new Set([
   'Siff',
   'Smith',
   'Spiderman',
+  // The strength screen's name, as its tab writes it.
+  'Strength',
   'Superman',
   'Swiss',
   'Turkish',

@@ -76,6 +76,8 @@ mod migration_ride_part_looked;
 mod migration_wellness_hrv_method;
 mod migration_wellness_upstream_answer;
 
+mod migration_intervals_local_refs;
+
 mod migration_local_curves;
 
 mod migration_pre_upgrade_copy;
@@ -107,6 +109,7 @@ mod migration_ride_identity;
 mod migration_strength_live_position;
 
 mod migration_strength_rest_target;
+mod migration_strength_session_paired_event;
 
 mod migration_strength_sessions;
 mod migration_strength_watch_link;
@@ -131,10 +134,15 @@ mod migration_activity_sync_failures;
 mod migration_activity_held_back;
 
 mod migration_garmin_link_unresolved;
+mod migration_garmin_threshold_source;
 
 mod migration_pass_projection;
 
 mod migration_drop_rank_record_flag;
+
+mod migration_rank_inputs_reach;
+
+mod migration_filled_readings;
 
 mod migration_push_runs_posted_entry;
 
@@ -145,6 +153,8 @@ mod migration_section_rank_measures;
 mod migration_activity_terrain_pose;
 
 mod migration_push_claims;
+
+mod migration_push_run_phases;
 
 mod migration_saved_views;
 
@@ -187,6 +197,7 @@ mod migration_library_sources;
 mod migration_measured_elevation_gain;
 mod migration_measured_moving_time;
 mod migration_remeasured_moving_time;
+mod migration_ride_identity_multisport;
 mod migration_strength_file_replace_owed;
 
 mod migration_wellness_sources;
@@ -195,3 +206,15 @@ mod migration_wellness_sleep_source;
 mod migration_wellness_vitals_source;
 
 mod migration_zone_settings;
+
+mod migration_watch_pause;
+
+mod migration_drop_computed_figure_settings;
+
+mod migration_watch_link_address;
+
+mod migration_phone_series_checked;
+
+mod migration_strength_session_line;
+
+mod migration_exercise_set_side;

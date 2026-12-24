@@ -2,6 +2,7 @@ const { IDENTITIES, selected } = require('./scripts/lib/app-identity.js');
 const { buildStamp } = require('./scripts/lib/build-stamp.js');
 const { appleLanguages, infoPlistFallback } = require('./src/plugins/nativeStrings.js');
 const appColours = require('./src/theme/appColours.json');
+const { ACTIVITY_MIME_TYPES } = require('./src/plugins/with-backup-file-types');
 
 // Native code draws these before any JavaScript runs, so prebuild writes them
 // from the same token file the app's palette reads, and app.json holds none.
@@ -27,6 +28,24 @@ function withNativeColours(config) {
   };
 }
 
+// A shared file is offered to the app as any type the import's walk reads, so
+// the share filter takes its list from the walk's table and app.json holds none.
+function withSharedTypes(config) {
+  return {
+    ...config,
+    plugins: (config.plugins ?? []).map((plugin) => {
+      const [name, props] = Array.isArray(plugin) ? plugin : [plugin, {}];
+      if (name !== 'expo-sharing') return plugin;
+      const android = {
+        ...props.android,
+        singleShareMimeTypes: ACTIVITY_MIME_TYPES,
+        multipleShareMimeTypes: ACTIVITY_MIME_TYPES,
+      };
+      return [name, { ...props, android }];
+    }),
+  };
+}
+
 // iOS offers a per-app language from the bundle's declared localisations, so
 // they are the languages the catalogues are generated for rather than a second
 // list. Android's half of `supportedLocales` also narrows the build's
@@ -47,7 +66,7 @@ function withDeclaredLocalisations(config) {
 // `Constants.expoConfig` without a native module of its own.
 module.exports = ({ config: input }) => {
   const identity = selected(process.env);
-  const config = withDeclaredLocalisations(withNativeColours(input));
+  const config = withSharedTypes(withDeclaredLocalisations(withNativeColours(input)));
   return {
     ...config,
     name: identity.name,

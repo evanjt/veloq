@@ -91,6 +91,7 @@ export function LinkedDeviceDetail({
   onDisconnect,
   onRemove,
   onPutBack,
+  onShowMore,
 }: {
   device: FfiLinkedDevice;
   writes: FfiRemoteWrite[];
@@ -100,6 +101,8 @@ export function LinkedDeviceDetail({
   onDisconnect: () => void;
   onRemove: () => void;
   onPutBack: (write: FfiRemoteWrite) => void;
+  /** Set while older changes may be unlisted. */
+  onShowMore?: (() => void) | undefined;
 }) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
@@ -186,7 +189,7 @@ export function LinkedDeviceDetail({
               <Text style={muted}>
                 {whenChanged(write.at)}
                 {write.putBackAt != null
-                  ? `${SEPARATOR}${t('remoteLink.putBackStatus')} ${whenChanged(write.putBackAt)}`
+                  ? SEPARATOR + t('remoteLink.putBackAt', { when: whenChanged(write.putBackAt) })
                   : null}
               </Text>
               {write.canPutBack ? (
@@ -202,6 +205,16 @@ export function LinkedDeviceDetail({
             </View>
           ))
         )}
+        {onShowMore ? (
+          <View style={styles.buttons}>
+            <Button
+              label={t('common.showMore')}
+              variant="ghost"
+              onPress={onShowMore}
+              testID={`linked-device-more-${device.id}`}
+            />
+          </View>
+        ) : null}
       </Section>
 
       {isWatch ? null : (

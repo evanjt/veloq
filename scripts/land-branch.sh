@@ -183,17 +183,23 @@ gate() {
   (cd "$LANDING" && VELOQ_MERGE_BASE=$base VELOQ_MERGE_TEST_REVISION=$test_revision VELOQ_GATE_REPORT=$report ./scripts/merge-gates.sh)
 }
 
-# The style baselines are written down as the tree now holds them, so the daily
-# `--set all` sweep does not flag a stale baseline. The candidate's own lowerer
-# does that here, before the gates, and what it wrote becomes a commit on the
-# candidate. A count above its baseline is left as it is.
+# The baselines are written down as the tree now holds them, so a count the
+# candidate beat does not stay recorded high for the next build to put back. The
+# candidate's own lowerers do that here, before the gates: the style literal one
+# and the per-file ratchet one, which also drops stale rows from the Maestro id
+# and engine reach lists. What they wrote becomes a commit on the candidate. A
+# count above its baseline is left as it is.
 lower_baselines() {
-  local lowered classes list
-  [ -e "$LANDING/scripts/lower-style-baselines.mjs" ] || return 0
-  if ! lowered=$(cd "$LANDING" && node scripts/lower-style-baselines.mjs); then
-    echo "land-branch: the style lowerer failed, so no baseline was lowered; the gates judge the candidate as it is." >&2
-    return 0
-  fi
+  local lowered classes list script out
+  lowered=
+  for script in lower-style-baselines.mjs lower-ratchet-baselines.mjs; do
+    [ -e "$LANDING/scripts/$script" ] || continue
+    if ! out=$(cd "$LANDING" && node "scripts/$script"); then
+      echo "land-branch: $script failed, so the baselines it holds were not lowered; the gates judge the candidate as it is." >&2
+    fi
+    [ -z "$out" ] || lowered=$(printf '%s\n%s' "$lowered" "$out")
+  done
+  lowered=$(printf '%s\n' "$lowered" | sed '/^$/d')
   [ -n "$lowered" ] || return 0
   printf '%s\n' "$lowered" | cut -f1 | sort -u | (cd "$LANDING" && xargs git add --)
   git -C "$LANDING" diff --cached --quiet && return 0

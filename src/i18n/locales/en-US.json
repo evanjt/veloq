@@ -38,7 +38,6 @@
   "formZones": {
     "greyZone": "Gray zone"
   },
-  "insights": {},
   "licenses": {
     "footer": "Tap any license badge to view the full license text. Tap the link icon to visit the project repository.",
     "intro": "Veloq is built with open-source software. This screen lists the third-party libraries and their licenses.",
@@ -59,7 +58,6 @@
     "splitReachedKm": "Kilometer {{index}}",
     "batteryOptNudge": "Battery optimization"
   },
-  "sections": {},
   "settings": {
     "customiseByActivity": "Customize by activity type",
     "reanalyzeSections": "Reanalyze sections",
@@ -153,7 +151,6 @@
   "importCollection": {
     "cancelledTitle": "Import canceled. What was stored stays."
   },
-  "strength": {},
   "strengthImport": {
     "refused": {
       "unknownExercise": "Row {{row}}: this exercise is not in the catalog."
@@ -161,7 +158,7 @@
   },
   "notifications": {
     "settings": {
-      "fasterPercentDescription": "A ride counts as faster than usual when it is this many percent quicker. The route screen's trend uses the same figure."
+      "fasterPercentDescription": "An activity counts as faster than usual when it is this many percent quicker. The route screen's trend uses the same figure."
     }
   }
 }

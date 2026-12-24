@@ -140,6 +140,51 @@ fn a_window_not_fully_downloaded_has_no_trend_at_all() {
 }
 
 #[test]
+fn a_load_move_is_withheld_when_most_of_a_window_has_no_load() {
+    let mut engine = signed_in();
+    let mut rows = Vec::new();
+    for (i, date) in ["2026-02-02", "2026-02-03", "2026-02-04", "2026-02-05"]
+        .iter()
+        .enumerate()
+    {
+        let mut row = ride(&format!("p{i}"), date, "Ride", HOUR, 0.0);
+        row.training_load = Some(60.0);
+        rows.push(row);
+    }
+    for (i, date) in ["2026-03-02", "2026-03-03", "2026-03-04", "2026-03-05"]
+        .iter()
+        .enumerate()
+    {
+        let mut row = ride(&format!("c{i}"), date, "Ride", HOUR, 0.0);
+        row.training_load = if i == 0 { Some(60.0) } else { None };
+        rows.push(row);
+    }
+    store(&mut engine, &rows);
+
+    let got = compare(&engine.db, &ask(&[])).unwrap();
+
+    assert_eq!(got.total.current.loadless_count, 3);
+    assert_eq!(got.total.previous.loadless_count, 0);
+    assert!(got.total.load.is_none());
+    assert!(got.total.duration.is_some());
+    assert!(got.families[0].load.is_none());
+}
+
+#[test]
+fn a_load_move_is_kept_when_both_windows_carry_load() {
+    let mut engine = signed_in();
+    let mut a = ride("p1", "2026-02-02", "Ride", HOUR, 0.0);
+    a.training_load = Some(60.0);
+    let mut b = ride("c1", "2026-03-02", "Ride", HOUR, 0.0);
+    b.training_load = Some(90.0);
+    store(&mut engine, &[a, b]);
+
+    let got = compare(&engine.db, &ask(&[])).unwrap();
+
+    assert_eq!(got.total.load.expect("comparable").percent, Some(50));
+}
+
+#[test]
 fn rides_and_runs_are_judged_apart() {
     let mut engine = signed_in();
     store(

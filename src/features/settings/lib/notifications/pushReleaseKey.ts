@@ -11,7 +11,7 @@ import { getRandomBytes } from 'expo-crypto';
  * credential: sign-out does not delete it, and it can remove this device's
  * own row and nothing else.
  */
-export const PUSH_RELEASE_KEY_STORAGE_KEY = 'veloq_push_release_key';
+const PUSH_RELEASE_KEY_STORAGE_KEY = 'veloq_push_release_key';
 
 /** Only the app reads it, so it takes no access group. */
 const RELEASE_KEY_OPTIONS: SecureStore.SecureStoreOptions = {

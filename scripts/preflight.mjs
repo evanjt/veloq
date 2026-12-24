@@ -6,6 +6,7 @@
 //   map-pages   the map-page smoke
 //   tooling     the tooling suites
 //   advisories  cargo audit --deny warnings
+//   watch       both Garmin fields' unit tests, which need the Connect IQ SDK
 //   workflows   the workflow lint
 //
 // Every check runs, so one pass lists every failure. Exit 0: all passed. 1: at
@@ -29,6 +30,11 @@ const CHECKS = [
     command: 'cargo',
     args: ['audit', '--deny', 'warnings'],
     cwd: 'modules/veloqrs/rust',
+  },
+  {
+    name: 'watch field tests',
+    command: 'sh',
+    args: ['scripts/watch-fields-check.sh', '--require'],
   },
   { name: 'lint:workflows', command: 'npm', args: ['run', '--silent', 'lint:workflows'] },
 ];

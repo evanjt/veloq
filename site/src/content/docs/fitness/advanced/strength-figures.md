@@ -24,8 +24,6 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/strength/aggregate.rs#WATCH_RATIO
   - says: Estimated one-rep max is weight times one plus repetitions over thirty, for sets of one to ten repetitions only.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/screens/strength.rs#estimated_one_rep_max
-  - says: A strength session adds to fatigue and not to fitness.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/fitness_series.rs#daily_loads
   - says: A set can be reassigned to another exercise, and reverted.
     proof: src/features/strength/hooks/useCorrectExercise.ts
 ---

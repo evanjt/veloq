@@ -8,7 +8,6 @@
 //! demo. The Garmin connector flag leaves the settings for the Garmin row.
 
 use super::migration_support;
-use super::released_upgrades::{open_read_only, upgraded_040};
 
 use migration_support::*;
 use rusqlite::Connection;
@@ -85,9 +84,11 @@ fn a_released_library_with_an_athlete_id_has_one_intervals_source() {
 
 #[test]
 fn the_released_demo_library_has_no_source() {
-    let conn = open_read_only(&upgraded_040().after);
+    let _serial = super::serial_state();
+    let dir = TempDir::new().unwrap();
+    let path = released_library(&dir, "demo");
 
-    assert!(library_sources::list(&conn).expect("sources").is_empty());
+    assert!(upgrade(&path).is_empty());
 }
 
 #[test]

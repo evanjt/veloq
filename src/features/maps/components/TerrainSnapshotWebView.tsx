@@ -31,7 +31,7 @@ import { WebView } from 'react-native-webview';
 import { veloqWebViewNativeConfig, type WebViewHandle } from '@/features/maps/lib/veloqWebView';
 import { mapPageBaseUrl } from '@/features/maps/lib/tileTransport';
 
-import { buildSnapshotWorkerHtml } from '@/features/maps/lib/htmlBuilders';
+import { buildSnapshotWorkerHtml, isMapPageUrl } from '@/features/maps/lib/htmlBuilders';
 import {
   markNativeReleasedSurface,
   rebuildReleasedSurfaces,
@@ -213,7 +213,8 @@ export const TerrainSnapshotWebView = forwardRef<
               domStorageEnabled={true}
               startInLoadingState={false}
               originWhitelist={['*']}
-              mixedContentMode="always"
+              mixedContentMode="never"
+              onShouldStartLoadWithRequest={(request) => isMapPageUrl(request.url)}
               androidLayerType="hardware"
               nativeConfig={veloqWebViewNativeConfig}
               onMessage={handleMessage}

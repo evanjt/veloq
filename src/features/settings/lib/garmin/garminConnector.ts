@@ -8,6 +8,7 @@
 
 import {
   FfiPullTrigger,
+  FfiSourceAdd,
   FfiSourceKind,
   FfiSourceScheme,
   GarminKeyStatus,
@@ -15,6 +16,8 @@ import {
   type GarminAccount,
 } from 'veloqrs';
 
+import { announceReplacedAccount, useAuthStore } from '@/shared/app/AuthStore';
+import { garminAthleteId } from '@/shared/app/storedSession';
 import {
   SHARED_KEYCHAIN_OPTIONS,
   GARMIN_KEY_STORAGE_KEY,
@@ -116,7 +119,7 @@ export async function saveGarminAutoSwap(on: boolean): Promise<boolean> {
 async function saveEnabled(on: boolean): Promise<void> {
   try {
     if (on) settings.addLibrarySource(FfiSourceKind.Garmin, FfiSourceScheme.PersonalKey, null);
-    else settings.removeLibrarySource(FfiSourceKind.Garmin);
+    else await settings.removeLibrarySource(FfiSourceKind.Garmin);
   } catch (error) {
     if (__DEV__)
       console.warn(`[Garmin] The library's Garmin source was not written: ${String(error)}`);
@@ -129,6 +132,15 @@ async function readEnabled(): Promise<string | null> {
     .getLibrarySources()
     ?.find((source) => source.kind === FfiSourceKind.Garmin);
   return garmin ? String(garmin.enabled) : null;
+}
+
+/** Whether the library lists its Garmin source as enabled. The engine is the only reader. */
+export function garminSourceEnabled(): boolean {
+  return (
+    settings
+      .getLibrarySources()
+      ?.some((source) => source.kind === FfiSourceKind.Garmin && source.enabled) ?? false
+  );
 }
 
 function pullConnected(): void {
@@ -154,7 +166,8 @@ export function onGarminConnectorChange(listener: () => void): () => void {
 }
 
 /** The part of the engine the connector calls. */
-export type GarminEngine = typeof engineKey;
+export type GarminEngine = Omit<typeof engineKey, 'takeGarminReplacement'> &
+  Partial<Pick<typeof engineKey, 'takeGarminReplacement'>>;
 
 interface Deps {
   io?: CredentialKeychainIo;
@@ -163,6 +176,11 @@ interface Deps {
   /** Asks for the sources' first pull once Garmin is connected. */
   pull?: () => void;
   readEnabled?: () => Promise<string | null>;
+  /**
+   * Takes the count of another account's rides that stayed, in place of the
+   * phone's own notice, for a caller that shows it somewhere else.
+   */
+  onReplaced?: (ridesKept: number) => void;
 }
 
 /** The connector's state from the device: the flag beside the key the keychain holds. */
@@ -206,10 +224,43 @@ export async function connectGarminKey(pasted: string, deps: Deps = {}): Promise
       return GarminKeyStatus.Unreachable;
     }
     await (deps.setEnabled ?? saveEnabled)(true);
+    await followKeyAccount(key, deps);
+    const replacement = await readReplacement(engine);
+    if (deps.onReplaced) {
+      if (replacement && FfiSourceAdd.Replaced.instanceOf(replacement)) {
+        deps.onReplaced(replacement.inner.ridesKept);
+      }
+    } else {
+      announceReplacedAccount(replacement, 'garmin');
+    }
     changed();
     (deps.pull ?? pullConnected)();
   }
   return status;
+}
+
+/**
+ * A Garmin-only session is named for its account, and the library's Garmin
+ * source takes the account of the key just connected. A key of another account
+ * moves the session's id with it, or the next launch adds the first account
+ * again and departs this one's holders.
+ */
+async function followKeyAccount(key: string, deps: Deps): Promise<void> {
+  const { authMethod, athleteId } = useAuthStore.getState();
+  if (authMethod !== 'garmin') return;
+  const account = (await readGarminAccount(deps))?.accountId?.trim();
+  if (!account || athleteId === garminAthleteId(account)) return;
+  await useAuthStore.getState().setGarminCredentials(key, account);
+}
+
+/** A failed read shows no notice: the connection stands and nothing was removed. */
+async function readReplacement(engine: GarminEngine) {
+  try {
+    return await engine.takeGarminReplacement?.();
+  } catch {
+    // empty-on-error: the notice is a courtesy beside a connection that stands
+    return undefined;
+  }
 }
 
 /**

@@ -1183,8 +1183,7 @@ fn stamp_targets(engine: &PersistentEngine, folder_to: &str, webdav_to: &str) {
 ///
 /// Expected behaviour: the next run stages both month packs again, because the
 /// new place holds none of them. A run after the new place took them stages
-/// the manifest alone, and a destination set up for the first time, which has
-/// no carried month, restages nothing.
+/// the manifest alone.
 #[test]
 fn a_destination_pointed_elsewhere_is_owed_every_month_again() {
     let engine = seeded();
@@ -1219,6 +1218,67 @@ fn a_destination_pointed_elsewhere_is_owed_every_month_again() {
 
     for text in ["2023-11", "2023-12"] {
         carry_to(&engine, &sealing, text, &["folder"]);
+    }
+    assert_eq!(
+        names(&run(&engine, dir.path(), &sealing)),
+        [manifest.as_str()]
+    );
+}
+
+fn declare_object_carriers(engine: &PersistentEngine, ids: &[&str]) {
+    crate::persistence::settings::set_settings_on(
+        &engine.db,
+        &[(
+            OBJECT_CARRIERS_KEY.to_string(),
+            serde_json::to_string(ids).unwrap(),
+        )],
+    )
+    .unwrap();
+}
+
+/// Scenario: a folder has taken both months. A server is then set up and
+/// stamped, with the library unchanged and no month carried to it.
+///
+/// Expected behaviour: both month packs are staged for the server alone, ahead
+/// of the manifest, since it holds none of them. A destination that is stamped
+/// but takes no objects is owed nothing, and once the server has taken both
+/// months the run stages the manifest alone.
+#[test]
+fn a_destination_set_up_later_is_owed_every_month() {
+    let engine = seeded();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+    stamp_targets(&engine, "folder-a", "https://dav.example");
+    run(&engine, dir.path(), &sealing);
+    for text in ["2023-11", "2023-12"] {
+        carry_to(&engine, &sealing, text, &["folder"]);
+    }
+    let manifest = manifest_name(&sealing.key_id);
+    let november = pack_name(&sealing.key_id, month("2023-11"));
+    let december = pack_name(&sealing.key_id, month("2023-12"));
+
+    declare_object_carriers(&engine, &["folder"]);
+    assert_eq!(
+        names(&run(&engine, dir.path(), &sealing)),
+        [manifest.as_str()]
+    );
+
+    declare_object_carriers(&engine, &["folder", "webdav"]);
+    let later = run(&engine, dir.path(), &sealing);
+    assert_eq!(
+        names(&later),
+        [november.as_str(), december.as_str(), manifest.as_str()]
+    );
+    let only_for: Vec<&[String]> = later
+        .staged
+        .iter()
+        .map(|object| object.only_for.as_slice())
+        .collect();
+    let webdav = ["webdav".to_string()];
+    assert_eq!(only_for, [&webdav[..], &webdav[..], &[][..]]);
+
+    for text in ["2023-11", "2023-12"] {
+        carry_to(&engine, &sealing, text, &["webdav"]);
     }
     assert_eq!(
         names(&run(&engine, dir.path(), &sealing)),
@@ -1553,4 +1613,27 @@ fn a_run_that_gathers_a_damaged_original_marks_the_ride_lost() {
     .unwrap();
     run(&engine, dir.path(), &sealing);
     assert_eq!(original_lost_since(&engine.db, "a").unwrap(), None);
+}
+
+#[test]
+fn an_object_that_does_not_open_is_not_given_its_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"secret");
+    let mut damaged = crate::persistence::seal::pack::seal_bare(
+        b"rows",
+        crate::persistence::seal::Kind::Wellness,
+        &sealing,
+        &mut Counter(7),
+    )
+    .unwrap();
+    let last = damaged.len() - 1;
+    damaged[last] ^= 0x01;
+
+    let refused = stage(dir.path(), "object", &damaged, &sealing).unwrap_err();
+
+    assert_eq!(
+        refused,
+        crate::persistence::record_backup::SEALED_DID_NOT_OPEN
+    );
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
 }

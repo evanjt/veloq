@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
 
 import { FITNESS_DEFAULT_PERIOD, periodStart } from '@/shared/app/period';
@@ -7,6 +8,9 @@ import type { FitnessEntry } from '@/shared/app/fitnessEntry';
 import { useChartInteraction } from '@/shared/charts/useChartInteraction';
 import { FLOW_FITNESS_RANGE, completeFlowAfterFrame, markFlow } from '@/shared/debug/flowTiming';
 import type { TimeRange } from '@/features/wellness';
+
+/** How long a day a chart scrub picked stays after the finger lifts, so its link can be pressed. */
+export const DAY_HOLD_MS = 8000;
 
 /**
  * The range the Fitness tab shows and the day pinned in it.
@@ -22,8 +26,31 @@ export function useFitnessWindow(entry: FitnessEntry, clearEntry: () => void) {
   const [timeRange, setTimeRange] = useState<TimeRange>(entryRange ?? FITNESS_DEFAULT_PERIOD);
   const interaction = useChartInteraction(entryDate);
   const { setSelectedDate } = interaction;
+  const { handleDateSelect: pickDate, handleInteractionChange: setInteracting } = interaction;
   // Shared with the charts for the crosshair, so it moves with the selection.
   const sharedSelectedIdx = useSharedValue(-1);
+
+  const scrubbed = useRef(false);
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const screenReader = useRef(false);
+  useEffect(() => {
+    let live = true;
+    void AccessibilityInfo.isScreenReaderEnabled().then((on) => {
+      if (live) screenReader.current = on;
+    });
+    const sub = AccessibilityInfo.addEventListener('screenReaderChanged', (on) => {
+      screenReader.current = on;
+    });
+    return () => {
+      live = false;
+      sub.remove();
+    };
+  }, []);
+  const stopHold = useCallback(() => {
+    if (holdTimer.current) clearTimeout(holdTimer.current);
+    holdTimer.current = null;
+  }, []);
+  useEffect(() => stopHold, [stopHold]);
 
   // Taken while rendering, so the screen never commits a frame on the old
   // window. The first entry already seeded the state above.
@@ -42,8 +69,41 @@ export function useFitnessWindow(entry: FitnessEntry, clearEntry: () => void) {
   useEffect(() => {
     if (!entryKey) return;
     sharedSelectedIdx.set(-1);
+    stopHold();
+    scrubbed.current = false;
     clearEntry();
-  }, [entryKey, clearEntry, sharedSelectedIdx]);
+  }, [entryKey, clearEntry, sharedSelectedIdx, stopHold]);
+
+  // A day a chart scrub picked goes after the hold. A day a link or the day bar pinned stays until
+  // cleared, and nothing expires under a screen reader.
+
+  const handleDateSelect = useCallback(
+    (day: string | null) => {
+      stopHold();
+      if (day) {
+        scrubbed.current = true;
+        pickDate(day);
+        return;
+      }
+      // The scrub let go: keep the day, and clear it later only if the scrub chose it.
+      if (!scrubbed.current || screenReader.current) return;
+      holdTimer.current = setTimeout(() => {
+        holdTimer.current = null;
+        scrubbed.current = false;
+        sharedSelectedIdx.set(-1);
+        pickDate(null);
+      }, DAY_HOLD_MS);
+    },
+    [pickDate, stopHold, sharedSelectedIdx]
+  );
+
+  const handleInteractionChange = useCallback(
+    (active: boolean) => {
+      if (active) stopHold();
+      setInteracting(active);
+    },
+    [setInteracting, stopHold]
+  );
 
   const changeTimeRange = useCallback(
     (next: TimeRange) => {
@@ -61,10 +121,12 @@ export function useFitnessWindow(entry: FitnessEntry, clearEntry: () => void) {
   // a day set away from the charts clears it and they place themselves from the day.
   const selectDay = useCallback(
     (day: string | null) => {
+      stopHold();
+      scrubbed.current = false;
       sharedSelectedIdx.set(-1);
       setSelectedDate(day);
     },
-    [setSelectedDate, sharedSelectedIdx]
+    [setSelectedDate, sharedSelectedIdx, stopHold]
   );
 
   // Runs after the commit that shows the range; with no mark pending it records nothing.
@@ -72,5 +134,13 @@ export function useFitnessWindow(entry: FitnessEntry, clearEntry: () => void) {
     completeFlowAfterFrame(FLOW_FITNESS_RANGE);
   }, [timeRange]);
 
-  return { ...interaction, timeRange, changeTimeRange, selectDay, sharedSelectedIdx };
+  return {
+    ...interaction,
+    handleDateSelect,
+    handleInteractionChange,
+    timeRange,
+    changeTimeRange,
+    selectDay,
+    sharedSelectedIdx,
+  };
 }

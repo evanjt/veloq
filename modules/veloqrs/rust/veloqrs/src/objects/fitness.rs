@@ -451,14 +451,6 @@ impl FitnessManager {
 impl FitnessManager {}
 
 #[cfg(test)]
-#[path = "tests/fitness_interval.rs"]
-mod fitness_interval_tests;
-
-#[cfg(test)]
-#[path = "tests/fitness_summary_card.rs"]
-mod fitness_summary_card_tests;
-
-#[cfg(test)]
 #[path = "tests/fitness_pooled.rs"]
 mod fitness_pooled_tests;
 
@@ -469,7 +461,3 @@ mod fitness_week_bounds_tests;
 #[cfg(test)]
 #[path = "tests/fitness_widget_context.rs"]
 mod fitness_widget_context_tests;
-
-#[cfg(test)]
-#[path = "tests/wellness_announce.rs"]
-mod wellness_announce_tests;

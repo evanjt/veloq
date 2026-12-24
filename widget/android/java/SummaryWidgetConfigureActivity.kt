@@ -12,8 +12,8 @@ import __PKG__.R
 
 /**
  * The picker a placed Summary widget opens, the summary card's own: a hero among the card's
- * heroes, whether the sparkline shows, and up to four supporting metrics in the order they are
- * ticked. Every choice and its rows come from the snapshot, so the widget offers what the card
+ * heroes, whether the sparkline shows, whether fatigue gets a plot of its own, and up to four
+ * supporting metrics in the order they are ticked. Every choice and its rows come from the snapshot, so the widget offers what the card
  * offers and names each metric as the snapshot names it. "Summary Card" in a section, or no
  * supporting metric ticked, follows the card.
  *
@@ -62,6 +62,18 @@ class SummaryWidgetConfigureActivity : WidgetConfigureActivity() {
       sparklines.indexOf(current.sparkline),
     )
 
+    val onOff = listOf(null, true, false)
+    val fatigueGroup = findViewById<RadioGroup>(R.id.summary_configure_fatigue)
+    addRadios(
+      fatigueGroup,
+      listOf(
+        followCard,
+        getString(R.string.widget_summary_on),
+        getString(R.string.widget_summary_off),
+      ),
+      onOff.indexOf(current.fatigueLine),
+    )
+
     val choices = SummaryWidget.supportingChoices(snap)
     val ticked = current.supporting.filter { id -> choices.any { it.id == id } }.toMutableList()
     val list = findViewById<LinearLayout>(R.id.summary_configure_supporting)
@@ -101,6 +113,7 @@ class SummaryWidgetConfigureActivity : WidgetConfigureActivity() {
           hero = heroes[checkedIndex(heroGroup)],
           sparkline = sparklines[checkedIndex(sparklineGroup)],
           supporting = ticked.toList(),
+          fatigueLine = onOff[checkedIndex(fatigueGroup)],
         ),
       )
       commit(widgetId)

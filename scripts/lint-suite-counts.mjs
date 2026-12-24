@@ -1,9 +1,8 @@
 #!/usr/bin/env node
-// Three suite sizes held against `config/suite-ceilings.json`, so a suite that was cut does not
+// Two suite sizes held against `config/suite-ceilings.json`, so a suite that was cut does not
 // grow back unseen. The daily run on main calls this as its `counts` lane.
 //
 //   taggedFlows    Maestro flows under `.maestro` that carry the `core` tag or a `tier` tag
-//   coreJestFiles  files `jest --selectProjects app dom --listTests` lists
 //   rustTempDirs   `TempDir::new(` and `tempdir()` sites under the veloqrs crate's src and tests,
 //                  each a test that opens its engine on a disk file; a test that needs no file
 //                  opens `PersistentEngine::in_memory()` instead
@@ -11,7 +10,8 @@
 // Each ceiling is today's value. A count over its ceiling fails naming both, and a count under it
 // prints the number to lower the ceiling to, in the change that cut it.
 //
-// The guard and core Rust test counts are not held: the lane table prints their cost as time, and
+// The core Jest file count is printed and not held, since the lane is held to a time budget
+// (`lib/jestBudget.mjs`). The guard and core Rust test counts are not held either: the lane table prints their cost as time, and
 // no wall time is judged.
 //
 // Usage: node scripts/lint-suite-counts.mjs [--root DIR] [--jest-files FILE]
@@ -87,8 +87,9 @@ for (const [path, bytes] of treeSources(root, [`${VELOQRS_CRATE}src`, `${VELOQRS
 const counts = {
   rustTempDirs: tempDirs,
   taggedFlows: flows,
-  coreJestFiles: jestFileCount(),
 };
+
+console.log(`coreJestFiles: ${jestFileCount()}`);
 
 const failures = holdCeilings(root, counts);
 if (failures.length > 0) {

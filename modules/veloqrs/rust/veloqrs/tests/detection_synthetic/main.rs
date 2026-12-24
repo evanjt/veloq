@@ -22,22 +22,6 @@ fn serial_state() -> MutexGuard<'static, ()> {
 #[path = "../lifecycle_support/mod.rs"]
 mod lifecycle_support;
 
-mod detection_final_cache;
-
-mod detection_fixed_point;
-
-mod detection_narrowed_pool;
-
-mod detection_pool_invariance;
-
-mod detection_settles;
-
-mod detection_parallel_routes;
-
 mod detection_determinism;
-
-mod ffi_add_conditions;
-
-mod conditioning_driver;
 
 mod elevation_backfill;

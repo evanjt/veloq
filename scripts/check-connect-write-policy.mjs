@@ -6,11 +6,34 @@
 // an `undo` or a `confirm` and the reason. A write missing from the table, or
 // left in it after the method went, fails here.
 //
+// A method marked `confirm` must also be asked for. A file under `web/connect` that names one as
+// a string and holds no `ConfirmDialog` or `UnlinkDialog` fails, unless `CONFIRMED_ELSEWHERE`
+// names the file and says where the athlete is asked. A file there that no longer names a
+// confirm method fails too, so the list cannot outlive the send.
+//
 // Usage: node scripts/check-connect-write-policy.mjs [--root <repo>]
 
 import { resolve } from 'node:path';
 
-import { trackedText } from './lib/indexedSources.mjs';
+import { indexedSources, trackedText } from './lib/indexedSources.mjs';
+
+// Files that name a confirm method and ask nowhere inside themselves: each builds the write or
+// sends it on after the component that holds the dialog has the answer.
+const CONFIRMED_ELSEWHERE = new Map([
+  [
+    'web/connect/detectionSettings.ts',
+    'builds the writes the detection pane sends after its dialog',
+  ],
+  ['web/connect/detectionLab.ts', 'builds the writes the lab page sends after its keep warning'],
+  ['web/connect/calendarLines.ts', 'builds the removal the calendar lines dialog confirms'],
+  ['web/connect/importFiles.ts', 'names the strength import method the import pane sends'],
+  ['web/connect/StrengthImport.tsx', 'the athlete reads the parsed file and confirms in the pane'],
+  ['web/connect/upload.ts', 'sends after the athlete has read the scan and chosen to continue'],
+  ['web/connect/session.ts', 'sends after the Unlink dialog is confirmed'],
+]);
+const DIALOG = /\b(ConfirmDialog|UnlinkDialog)\b/;
+// Where a method name is a string literal. The table, the schema and tests are not senders.
+const NOT_SENDERS = /(^web\/connect\/(routesEdits|schema\.d)\.ts$)|(\.test\.tsx?$)|\/__tests__\//;
 
 const rootIndex = process.argv.indexOf('--root');
 const root = resolve(rootIndex === -1 ? process.cwd() : process.argv[rootIndex + 1]);
@@ -46,6 +69,26 @@ const problems = [
     .filter((name) => !writes.includes(name))
     .map((name) => `${name} is in WRITE_POLICY but is not a write method`),
 ];
+
+const confirmed = [...entries].filter((entry) => entry[2] === 'confirm').map((entry) => entry[1]);
+const sources = indexedSources(root, ['web/connect']);
+const naming = new Set();
+for (const [file, bytes] of sources) {
+  if (!/\.tsx?$/.test(file) || NOT_SENDERS.test(file)) continue;
+  const text = bytes.toString('utf8');
+  const sent = confirmed.filter((name) => text.includes(`'${name}'`));
+  if (sent.length === 0) continue;
+  naming.add(file);
+  if (DIALOG.test(text) || CONFIRMED_ELSEWHERE.has(file)) continue;
+  problems.push(
+    `${file} sends ${sent.join(', ')} (confirm) with no ConfirmDialog in the same file`
+  );
+}
+for (const file of CONFIRMED_ELSEWHERE.keys()) {
+  if (!naming.has(file)) {
+    problems.push(`${file} is on CONFIRMED_ELSEWHERE but names no confirm method`);
+  }
+}
 if (start === -1) problems.push('WRITE_POLICY is missing from web/connect/routesEdits.ts');
 
 if (problems.length > 0) {

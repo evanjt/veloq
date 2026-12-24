@@ -19,6 +19,7 @@ import { holdRecordingOnSignOut } from '@/features/recording/lib/holdRecordingOn
 import {
   FfiAvailability,
   FfiDataKind,
+  FfiDisconnectApp_Tags,
   type FfiLibraryState,
   FfiSourceAdd,
   FfiSourceKind,
@@ -38,6 +39,10 @@ import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { initialiseI18n } from '@/i18n';
 
+const mockPostNotice = jest.fn();
+jest.mock('@/features/settings/lib/notifications/panelNotice', () => ({
+  postPanelNotice: (...args: unknown[]) => mockPostNotice(...args),
+}));
 jest.mock('@/features/recording/lib/holdRecordingOnSignOut', () =>
   require('@/__tests__/__shared__/moduleVariants').variants(
     '@/features/recording/lib/holdRecordingOnSignOut',
@@ -467,10 +472,12 @@ describe('authStore', () => {
           });
 
           it('stays signed in when a library file exists but no marker', async () => {
-            jest.mocked(FileSystem.getInfoAsync).mockImplementation(
-              async (uri: string) =>
-                ({ exists: uri.endsWith('routes.db'), isDirectory: false, uri }) as never
-            );
+            jest
+              .mocked(FileSystem.getInfoAsync)
+              .mockImplementation(
+                async (uri: string) =>
+                  ({ exists: uri.endsWith('routes.db'), isDirectory: false, uri }) as never
+              );
             await useAuthStore.getState().initialise();
             expect(useAuthStore.getState().isAuthenticated).toBe(true);
             expect(deletedKeys()).toEqual([]);
@@ -577,6 +584,34 @@ describe('authStore', () => {
       });
 
       describe('setCredentials() - API Key Auth', () => {
+        it('releases the push registration of an OAuth session before its token is replaced', async () => {
+          useNotificationPreferences.setState({ enabled: true, privacyAccepted: true });
+          useAuthStore.setState({
+            accessToken: 'tok',
+            athleteId: 'i12345',
+            authMethod: 'oauth',
+            isAuthenticated: true,
+          });
+          mockDeleteItemAsync.mockClear();
+          let tokenGoneAtRelease: boolean | null = null;
+          jest.mocked(unregisterPushToken).mockImplementationOnce(async () => {
+            tokenGoneAtRelease = mockDeleteItemAsync.mock.calls.some(
+              ([key]) => key === ACCESS_TOKEN_STORAGE_KEY
+            );
+            return true;
+          });
+
+          await useAuthStore.getState().setCredentials('key', 'i12345');
+
+          expect(unregisterPushToken).toHaveBeenCalledWith('i12345');
+          expect(tokenGoneAtRelease).toBe(false);
+        });
+        it('does not release push when the outgoing session is already an API key', async () => {
+          useAuthStore.setState({ apiKey: 'old', athleteId: 'i12345', authMethod: 'apiKey' });
+          jest.mocked(unregisterPushToken).mockClear();
+          await useAuthStore.getState().setCredentials('key', 'i12345');
+          expect(unregisterPushToken).not.toHaveBeenCalled();
+        });
         it('turns off a carried-over push preference for an API-key athlete', async () => {
           useNotificationPreferences.setState({ enabled: true, privacyAccepted: true });
           await useAuthStore.getState().setCredentials('key', 'i12345');
@@ -803,7 +838,8 @@ describe('authStore', () => {
               authMethod: 'oauth',
             });
             await useAuthStore.getState().handleSessionExpired();
-            expect(alertSpy).toHaveBeenCalledTimes(1);
+            expect(alertSpy).not.toHaveBeenCalled();
+            expect(mockPostNotice).toHaveBeenCalledTimes(1);
           });
           it('says nothing when notifications were never on', async () => {
             useAuthStore.setState({
@@ -1136,7 +1172,7 @@ describe('authStore', () => {
         jest
           .mocked(settings.getLibrarySources)
           .mockImplementation(() => library?.map((s) => ({ ...s })));
-        jest.mocked(settings.removeLibrarySource).mockImplementation((kind) => {
+        jest.mocked(settings.removeLibrarySource).mockImplementation(async (kind) => {
           const held = library?.find((s) => s.kind === kind && s.enabled);
           if (held) held.enabled = false;
           return { removed: held !== undefined, ridesLeftUnheld: 0, stillConnected: [] };
@@ -1262,7 +1298,7 @@ describe('authStore', () => {
         const clear = jest.fn();
         mockGetEngine.mockReturnValue({ clear } as unknown as ReturnType<typeof getEngine>);
         const order: string[] = [];
-        jest.mocked(settings.removeLibrarySource).mockImplementationOnce(() => {
+        jest.mocked(settings.removeLibrarySource).mockImplementationOnce(async () => {
           order.push('engine');
           return { removed: true, ridesLeftUnheld: 0, stillConnected: [FfiSourceKind.Files] };
         });
@@ -1392,8 +1428,288 @@ describe('authStore', () => {
         });
       });
 
+      /**
+       * Scenario: the athlete ends a source in each way the app offers, then the
+       * app is closed and opened again.
+       *
+       * Expected behaviour: the next launch lands where the session said it would
+       * on screen, from the keychain and the library alone.
+       */
+      describe('the next launch after a source ends', () => {
+        const relaunch = async () => {
+          unhydrated();
+          await useAuthStore.getState().initialise();
+          // The library opens after the credentials are read and names the source.
+          await useAuthStore.getState().settleWithLibrary();
+          const { isAuthenticated, authMethod, sessionExpired } = useAuthStore.getState();
+          return { isAuthenticated, authMethod, sessionExpired };
+        };
+
+        const signedInKeychain = (extra: Record<string, string> = {}) => {
+          const held: Record<string, string> = {
+            [API_KEY_STORAGE_KEY]: 'invented-api-key',
+            [ATHLETE_ID_STORAGE_KEY]: 'i4242',
+            [API_KEY_ATHLETE_STORAGE_KEY]: 'i4242',
+            ...extra,
+          };
+          mockGetItemAsync.mockImplementation(async (key: string) => held[key] ?? null);
+          mockDeleteItemAsync.mockImplementation(async (key: string) => {
+            delete held[key];
+          });
+          useAuthStore.setState({
+            apiKey: 'invented-api-key',
+            accessToken: null,
+            athleteId: 'i4242',
+            isLoading: false,
+            isAuthenticated: true,
+            isDemoMode: false,
+            authMethod: 'apiKey',
+          });
+        };
+
+        beforeEach(async () => {
+          await AsyncStorage.clear();
+          await AsyncStorage.setItem('install_marker', '1');
+        });
+
+        const ways: {
+          name: string;
+          sources: () => FfiLibrarySourceEntry[];
+          end: () => Promise<unknown>;
+          expected: Record<string, unknown>;
+        }[] = [
+          {
+            name: 'removing intervals.icu beside files',
+            sources: () => [
+              source(FfiSourceKind.Intervals, FfiSourceScheme.ApiKey),
+              source(FfiSourceKind.Files),
+            ],
+            end: () => useAuthStore.getState().removeSource(FfiSourceKind.Intervals),
+            expected: { isAuthenticated: true, authMethod: 'files', sessionExpired: null },
+          },
+          {
+            name: 'removing intervals.icu beside a Garmin key',
+            sources: () => [
+              source(FfiSourceKind.Intervals, FfiSourceScheme.ApiKey),
+              source(FfiSourceKind.Garmin, FfiSourceScheme.PersonalKey),
+            ],
+            end: () => useAuthStore.getState().removeSource(FfiSourceKind.Intervals),
+            expected: { isAuthenticated: true, authMethod: 'garmin', sessionExpired: null },
+          },
+          {
+            name: 'signing out beside files',
+            sources: () => [
+              source(FfiSourceKind.Intervals, FfiSourceScheme.ApiKey),
+              source(FfiSourceKind.Files),
+            ],
+            end: () => useAuthStore.getState().signOut(),
+            expected: { isAuthenticated: true, authMethod: 'files', sessionExpired: null },
+          },
+          {
+            name: 'signing out with intervals.icu the only source',
+            sources: () => [source(FfiSourceKind.Intervals, FfiSourceScheme.ApiKey)],
+            end: () => useAuthStore.getState().signOut(),
+            expected: { isAuthenticated: false, authMethod: null, sessionExpired: null },
+          },
+          {
+            name: 'a rejected key beside files',
+            sources: () => [
+              source(FfiSourceKind.Intervals, FfiSourceScheme.ApiKey),
+              source(FfiSourceKind.Files),
+            ],
+            end: () => useAuthStore.getState().handleSessionExpired(),
+            expected: { isAuthenticated: true, authMethod: 'files', sessionExpired: null },
+          },
+          {
+            name: 'a rejected key with intervals.icu the only source',
+            sources: () => [source(FfiSourceKind.Intervals, FfiSourceScheme.ApiKey)],
+            end: () => useAuthStore.getState().handleSessionExpired(),
+            expected: { isAuthenticated: false, authMethod: null, sessionExpired: 'key_rejected' },
+          },
+          {
+            name: 'disconnecting intervals.icu from Connect beside files',
+            sources: () => [
+              source(FfiSourceKind.Intervals, FfiSourceScheme.ApiKey),
+              source(FfiSourceKind.Files),
+            ],
+            end: () =>
+              useAuthStore
+                .getState()
+                .removeSource(FfiSourceKind.Intervals, { endRemoteAccess: true }),
+            expected: { isAuthenticated: true, authMethod: 'files', sessionExpired: null },
+          },
+        ];
+
+        it.each(ways)(
+          'opens as the session says after $name',
+          async ({ sources, end, expected }) => {
+            library = sources();
+            signedInKeychain(
+              library.some((s) => s.kind === FfiSourceKind.Garmin)
+                ? { [GARMIN_KEY_STORAGE_KEY]: 'invented-garmin-key' }
+                : {}
+            );
+            jest
+              .mocked(settings.disconnectIntervalsApp)
+              .mockResolvedValue({ tag: FfiDisconnectApp_Tags.Ended } as never);
+
+            await end();
+
+            await expect(relaunch()).resolves.toEqual(expected);
+          }
+        );
+      });
+
+      describe('ending the remote link', () => {
+        const oauthSession = () =>
+          useAuthStore.setState({
+            apiKey: null,
+            accessToken: 'invented-token',
+            athleteId: 'i4242',
+            isLoading: false,
+            isAuthenticated: true,
+            isDemoMode: false,
+            authMethod: 'oauth',
+          });
+
+        it('asks intervals.icu after the push release and before the row and token go', async () => {
+          library = [
+            source(FfiSourceKind.Intervals, FfiSourceScheme.Oauth),
+            source(FfiSourceKind.Files),
+          ];
+          oauthSession();
+          const order: string[] = [];
+          jest.mocked(unregisterPushToken).mockImplementationOnce(async () => {
+            order.push('push');
+            return true;
+          });
+          jest.mocked(settings.disconnectIntervalsApp).mockImplementationOnce(async () => {
+            order.push('disconnect');
+            return { tag: FfiDisconnectApp_Tags.Ended } as never;
+          });
+          jest.mocked(settings.removeLibrarySource).mockImplementationOnce(async () => {
+            order.push('row');
+            return { removed: true, ridesLeftUnheld: 0, stillConnected: [FfiSourceKind.Files] };
+          });
+          mockDeleteItemAsync.mockImplementation(async () => {
+            order.push('keychain');
+          });
+
+          const result = await useAuthStore
+            .getState()
+            .removeSource(FfiSourceKind.Intervals, { endRemoteAccess: true });
+
+          expect(order.slice(0, 3)).toEqual(['push', 'disconnect', 'row']);
+          expect(order).toContain('keychain');
+          expect(result.remoteAccessEnded).toBe(true);
+        });
+
+        it('still removes the row and deletes the token when the call fails, and says so', async () => {
+          library = [
+            source(FfiSourceKind.Intervals, FfiSourceScheme.Oauth),
+            source(FfiSourceKind.Files),
+          ];
+          oauthSession();
+          jest.mocked(settings.disconnectIntervalsApp).mockResolvedValueOnce({
+            tag: FfiDisconnectApp_Tags.Failed,
+            inner: { reason: 0, message: 'offline' },
+          } as never);
+
+          const result = await useAuthStore
+            .getState()
+            .removeSource(FfiSourceKind.Intervals, { endRemoteAccess: true });
+
+          expect(result.remoteAccessEnded).toBe(false);
+          expect(settings.removeLibrarySource).toHaveBeenCalledWith(FfiSourceKind.Intervals);
+          expect(deletedKeys()).toContain('intervals_access_token');
+          expect(useAuthStore.getState().accessToken).toBeNull();
+        });
+
+        it('still removes the row when the call throws', async () => {
+          library = [
+            source(FfiSourceKind.Intervals, FfiSourceScheme.Oauth),
+            source(FfiSourceKind.Files),
+          ];
+          oauthSession();
+          jest.mocked(settings.disconnectIntervalsApp).mockRejectedValueOnce(new Error('boom'));
+
+          const result = await useAuthStore
+            .getState()
+            .removeSource(FfiSourceKind.Intervals, { endRemoteAccess: true });
+
+          expect(result.remoteAccessEnded).toBe(false);
+          expect(settings.removeLibrarySource).toHaveBeenCalledWith(FfiSourceKind.Intervals);
+          expect(deletedKeys()).toContain('intervals_access_token');
+        });
+
+        it('sends nothing for an API key source and reports no failure', async () => {
+          library = [
+            source(FfiSourceKind.Intervals, FfiSourceScheme.ApiKey),
+            source(FfiSourceKind.Files),
+          ];
+          useAuthStore.setState({
+            apiKey: 'invented-api-key',
+            accessToken: null,
+            athleteId: 'i4242',
+            isAuthenticated: true,
+            authMethod: 'apiKey',
+          });
+          jest.mocked(settings.disconnectIntervalsApp).mockResolvedValueOnce({
+            tag: FfiDisconnectApp_Tags.NoOAuthToken,
+          } as never);
+
+          const result = await useAuthStore
+            .getState()
+            .removeSource(FfiSourceKind.Intervals, { endRemoteAccess: true });
+
+          expect(result.remoteAccessEnded).toBe(true);
+        });
+
+        it('is not asked for by a removal that does not name it', async () => {
+          library = [
+            source(FfiSourceKind.Intervals, FfiSourceScheme.Oauth),
+            source(FfiSourceKind.Files),
+          ];
+          oauthSession();
+
+          await useAuthStore.getState().removeSource(FfiSourceKind.Intervals);
+
+          expect(settings.disconnectIntervalsApp).not.toHaveBeenCalled();
+        });
+
+        it('is not asked for by a sign-out, with or without another source', async () => {
+          library = [
+            source(FfiSourceKind.Intervals, FfiSourceScheme.Oauth),
+            source(FfiSourceKind.Files),
+          ];
+          oauthSession();
+          await useAuthStore.getState().signOut();
+
+          library = [source(FfiSourceKind.Intervals, FfiSourceScheme.Oauth)];
+          oauthSession();
+          await useAuthStore.getState().signOut();
+
+          expect(settings.disconnectIntervalsApp).not.toHaveBeenCalled();
+        });
+
+        it('is not asked for by clearCredentials or a rejected session', async () => {
+          library = [source(FfiSourceKind.Intervals, FfiSourceScheme.Oauth)];
+          oauthSession();
+          await useAuthStore.getState().clearCredentials();
+
+          library = [
+            source(FfiSourceKind.Intervals, FfiSourceScheme.Oauth),
+            source(FfiSourceKind.Files),
+          ];
+          oauthSession();
+          await useAuthStore.getState().handleSessionExpired();
+
+          expect(settings.disconnectIntervalsApp).not.toHaveBeenCalled();
+        });
+      });
+
       describe('a rejected intervals.icu credential', () => {
-        it('disables that source and keeps the session of a library holding files', async () => {
+        it('keeps the source row and the session of a library holding files', async () => {
           library = [
             source(FfiSourceKind.Intervals, FfiSourceScheme.Oauth),
             source(FfiSourceKind.Files),
@@ -1408,8 +1724,8 @@ describe('authStore', () => {
 
           await useAuthStore.getState().handleSessionExpired();
 
-          expect(settings.removeLibrarySource).toHaveBeenCalledWith(FfiSourceKind.Intervals);
-          expect(settings.removeLibrarySource).toHaveBeenCalledTimes(1);
+          expect(settings.removeLibrarySource).not.toHaveBeenCalled();
+          await expect(readFilesSession()).resolves.toBe(true);
           expect(useAuthStore.getState()).toMatchObject({
             isAuthenticated: true,
             authMethod: 'files',
@@ -1419,6 +1735,27 @@ describe('authStore', () => {
           });
           expect(deletedKeys()).toEqual(['intervals_access_token']);
           expect(mockSync.setSyncCredentials).toHaveBeenLastCalledWith('none', '', '');
+        });
+
+        it('is still signed in at the next launch', async () => {
+          library = [
+            source(FfiSourceKind.Intervals, FfiSourceScheme.Oauth),
+            source(FfiSourceKind.Files),
+          ];
+          useAuthStore.setState({
+            accessToken: 'invented-dead-token',
+            athleteId: 'i4242',
+            isLoading: false,
+            isAuthenticated: true,
+            authMethod: 'oauth',
+          });
+          await useAuthStore.getState().handleSessionExpired();
+          useAuthStore.setState({ isAuthenticated: false, authMethod: null, isLoading: true });
+
+          await useAuthStore.getState().initialise();
+
+          expect(useAuthStore.getState().isAuthenticated).toBe(true);
+          expect(useAuthStore.getState().accessToken).toBeNull();
         });
 
         it('takes the expiry path when intervals.icu is the only source', async () => {
@@ -1880,9 +2217,11 @@ describe('garminOnlySession', () => {
     afterEach(async () => {
       await forgetFilesSession();
       jest.mocked(settings.getLibrarySources).mockImplementation(() => undefined);
-      jest
-        .mocked(settings.removeLibrarySource)
-        .mockImplementation(() => ({ removed: false, ridesLeftUnheld: 0, stillConnected: [] }));
+      jest.mocked(settings.removeLibrarySource).mockImplementation(async () => ({
+        removed: false,
+        ridesLeftUnheld: 0,
+        stillConnected: [],
+      }));
     });
 
     it('removes Garmin and leaves a files session when phone is also connected', async () => {
@@ -1900,7 +2239,7 @@ describe('garminOnlySession', () => {
         entry(FfiSourceKind.Phone),
       ];
       jest.mocked(settings.getLibrarySources).mockImplementation(() => held.map((e) => ({ ...e })));
-      jest.mocked(settings.removeLibrarySource).mockImplementation((kind) => {
+      jest.mocked(settings.removeLibrarySource).mockImplementation(async (kind) => {
         const source = held.find((e) => e.kind === kind);
         if (source) source.enabled = false;
         return { removed: source !== undefined, ridesLeftUnheld: 0, stillConnected: [] };

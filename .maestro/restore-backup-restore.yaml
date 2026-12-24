@@ -1,0 +1,109 @@
+# Restore a sealed backup with its activities, part 3 of 3: restore.
+# The driver has cleared the app's data, so this is a new phone with only the
+# WebDAV server and the key. Opens the newest backup from the server, types the
+# key and accepts the activities the offer names, then asserts the offer's
+# count, that the run stored that many and refused none, and that a ride card
+# is on the feed.
+# Env: WEBDAV_URL, WEBDAV_USER, WEBDAV_PASS, RECOVERY_KEY, RIDES (the count
+# the driver shared in).
+
+appId: ${APP_ID}
+tags:
+  - tier5
+  - pack-settings
+---
+- launchApp:
+    stopApp: true
+
+- extendedWaitUntil:
+    visible:
+      id: "login-other-ways-button"
+    timeout: 60000
+- tapOn:
+    id: "login-other-ways-button"
+- tapOn:
+    id: "login-restore-button"
+- extendedWaitUntil:
+    visible:
+      id: "restore-chooser-webdav"
+    timeout: 10000
+- tapOn:
+    id: "restore-chooser-webdav"
+
+- extendedWaitUntil:
+    visible:
+      id: "backup-webdav-url"
+    timeout: 10000
+- tapOn:
+    id: "backup-webdav-url"
+- inputText: ${WEBDAV_URL}
+- tapOn:
+    id: "backup-webdav-username"
+- inputText: ${WEBDAV_USER}
+- tapOn:
+    id: "backup-webdav-password"
+- inputText: ${WEBDAV_PASS}
+- runFlow:
+    file: helpers/dismiss-keyboard.yaml
+
+- scrollUntilVisible:
+    element:
+      id: "restore-chooser-list"
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: "restore-chooser-list"
+
+- extendedWaitUntil:
+    visible:
+      id: "restore-chooser-entry-.*"
+    timeout: 30000
+- tapOn:
+    id: "restore-chooser-entry-.*"
+
+# The check's summary, then the key the sealed backup asks for.
+- extendedWaitUntil:
+    visible: "Replace settings"
+    timeout: 60000
+- tapOn: "Replace settings"
+
+- extendedWaitUntil:
+    visible:
+      id: "recovery-key-input"
+    timeout: 30000
+- tapOn:
+    id: "recovery-key-input"
+- inputText: ${RECOVERY_KEY}
+- runFlow:
+    file: helpers/dismiss-keyboard.yaml
+- tapOn:
+    id: "recovery-key-open"
+
+# The offer names the rides before anything is fetched.
+- extendedWaitUntil:
+    visible:
+      id: "pack-restore-offer"
+    timeout: 120000
+- assertVisible:
+    id: "pack-restore-offer"
+    text: "Activities: ${RIDES} .*"
+- tapOn:
+    id: "pack-restore-accept"
+
+- extendedWaitUntil:
+    visible:
+      id: "pack-restore-summary"
+    timeout: 120000
+- assertVisible: "Stored ${RIDES}, already here 0, refused 0."
+- assertNotVisible:
+    id: "pack-restore-activity-owed"
+- assertNotVisible:
+    id: "pack-restore-activity-refused"
+- tapOn:
+    id: "pack-restore-done"
+
+# The rides are in the library, not only counted.
+- extendedWaitUntil:
+    visible:
+      id: "activity-card-.*"
+    timeout: 60000

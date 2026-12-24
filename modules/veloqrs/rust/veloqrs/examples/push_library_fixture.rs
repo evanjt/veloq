@@ -58,10 +58,7 @@ fn main() {
             .unwrap_or_else(|| "Ride".to_string());
         let start = starts[id];
         let distance: f64 = track.windows(2).map(|w| metres(&w[0], &w[1])).sum();
-        let secs: Vec<u32> = seconds
-            .get(id)
-            .map(|s| s.iter().map(|v| v.round() as u32).collect())
-            .unwrap_or_default();
+        let secs: Vec<u32> = seconds.get(id).cloned().unwrap_or_default();
         let elapsed = secs.last().copied().unwrap_or(0);
         engine
             .add_activity(id.clone(), track.clone(), sport.clone())

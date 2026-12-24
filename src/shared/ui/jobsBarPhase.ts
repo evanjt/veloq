@@ -8,7 +8,7 @@
 import { motionPairs } from '@/theme';
 
 /** How long the bar stays open once grown, untouched. */
-export const JOBS_BAR_HOLD_MS = 5000;
+const JOBS_BAR_HOLD_MS = 5000;
 
 export type JobsBarPhase = 'opening' | 'open' | 'closing' | 'closed';
 

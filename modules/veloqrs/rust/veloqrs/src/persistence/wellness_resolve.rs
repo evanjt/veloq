@@ -46,6 +46,15 @@ pub(crate) enum Group {
     SelfReport,
 }
 
+impl Group {
+    /// Whether the athlete's single-source choice governs the group: the
+    /// figures a device measures. Load and eFTP are computed over
+    /// intervals.icu's days and the self-report scores come from it alone.
+    pub(crate) fn follows_exclusive(self) -> bool {
+        !matches!(self, Group::Load | Group::Eftp | Group::SelfReport)
+    }
+}
+
 const DEVICES: &[Source] = &[
     Source::INTERVALS,
     Source::GARMIN,
@@ -114,9 +123,10 @@ impl Order {
     /// The order the athlete's connector list gives. Each group tries the
     /// connectors it takes in the listed order, those the list leaves out
     /// after them in the default order. Veloq's own figures stay last
-    /// whatever the list. `exclusive` takes the connector's rows alone, so a
-    /// group that connector does not serve resolves empty, Veloq's own
-    /// figures aside.
+    /// whatever the list. `exclusive` takes the connector's rows alone for the
+    /// measured groups, so one that connector does not serve resolves empty.
+    /// Load, eFTP and the self-reported scores ignore it: intervals.icu alone
+    /// serves them, and hiding them would blank fitness, fatigue and form.
     pub(crate) fn from_connectors(connectors: &[Source], exclusive: Option<Source>) -> Self {
         let groups = PRECEDENCE.iter().map(|(group, defaults)| {
             let takes = |s: &Source| *s != Source::Veloq && defaults.contains(s);
@@ -126,7 +136,7 @@ impl Order {
                     sources.push(*s);
                 }
             }
-            if let Some(only) = exclusive {
+            if let Some(only) = exclusive.filter(|_| group.follows_exclusive()) {
                 sources.retain(|s| *s == only);
             }
             if defaults.contains(&Source::Veloq) {
@@ -150,6 +160,11 @@ impl Order {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct SourceDay {
     pub source: Source,
+    /// Whether an account that has since been replaced served the row. It is
+    /// shown where no connected source gives the group, and ranks below every
+    /// row that is not departed, whatever the order says. It names no source:
+    /// the source of that kind is now another account's.
+    pub departed: bool,
     pub ctl: Option<f64>,
     pub atl: Option<f64>,
     pub ramp_rate: Option<f64>,
@@ -247,25 +262,29 @@ pub(crate) fn served_eftp(raw: Option<&str>) -> (bool, Option<f64>) {
 }
 
 /// Resolve one day: per group, the first source in `order` whose row holds a
-/// value of the group. `None` when no row holds the day.
+/// value of the group, a departed row only when no other row does. A group a
+/// departed row gives names no source. `None` when no row holds the day.
 pub(crate) fn resolve_day(day: &DaySources, order: &Order) -> Option<ResolvedDay> {
     if day.rows.is_empty() {
         return None;
     }
     let mut used: Vec<usize> = Vec::new();
     let mut pick = |group: Group, holds: &dyn Fn(&SourceDay) -> bool| -> Option<usize> {
-        let found = order.of(group).iter().find_map(|source| {
-            day.rows
-                .iter()
-                .position(|row| row.source == *source && holds(row))
-        })?;
+        let first_held = |departed: bool| {
+            order.of(group).iter().find_map(|source| {
+                day.rows
+                    .iter()
+                    .position(|row| row.source == *source && row.departed == departed && holds(row))
+            })
+        };
+        let found = first_held(false).or_else(|| first_held(true))?;
         if !used.contains(&found) {
             used.push(found);
         }
         Some(found)
     };
     let rows = &day.rows;
-    let from = |at: Option<usize>| at.map(|i| rows[i].source);
+    let from = |at: Option<usize>| at.filter(|&i| !rows[i].departed).map(|i| rows[i].source);
     let mut out = ResolvedDay {
         date: day.date.clone(),
         ..ResolvedDay::default()
@@ -290,7 +309,7 @@ pub(crate) fn resolve_day(day: &DaySources, order: &Order) -> Option<ResolvedDay
     });
     out.raw = intervals_body.map(str::to_string);
     if let Some(i) = at {
-        out.eftp_from = Some(rows[i].source);
+        out.eftp_from = from(Some(i));
         if rows[i].source == Source::INTERVALS {
             out.eftp = served_eftp(rows[i].raw.as_deref()).1;
         } else if !served {

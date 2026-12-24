@@ -31,12 +31,5 @@
       "reason": "reached only through miniflare, which wrangler runs in development"
     }
   ],
-  "exceptions": [
-    {
-      "package": "maplibre-gl",
-      "id": "GHSA-jrc7-96c5-q579",
-      "reason": "the renderer stays at 5.19.0 until it moves to a patched 5.x release; every map the app and Connect construct turns the attribution control off, and the flaw needs a page that turns it on",
-      "expires": "2027-01-31"
-    }
-  ]
+  "exceptions": []
 }

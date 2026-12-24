@@ -10,14 +10,19 @@
 //! A session has no recording device, so [`super::ride_identity`] decides
 //! whether the library holds it by the start and the sport alone. A ride the
 //! library already holds, from intervals.icu, Garmin or a file, always wins:
-//! the session is then only noted as another source of that row and nothing
-//! is stored. A session that arrives first is kept, and a file that arrives
-//! later is linked into its row by the import path. More than one candidate
-//! links nothing: the session is stored as a row of its own and counted.
+//! the session joins that row as another source, gives it nothing, and its text
+//! is held beside the row's original rather than becoming it. A session that
+//! arrives first is kept, and a device's file that arrives later joins its row
+//! and gives it the parts a device's file outranks a health copy for, by
+//! [`ride_supply::choose`]. More than one candidate links nothing: the session
+//! is stored as a row of its own and counted.
 //! A session read again rewrites its own row when it is fuller than the read
 //! the row was made from, a longer route or more of a series, such as heart
 //! rate the store had not yet written or whose read failed, and a read that
-//! holds less takes nothing away.
+//! holds less takes nothing away. A read the platform reports as a change is
+//! the exception: a session whose start, end or type differs from the one the
+//! row was made from replaces the row, under the same id or as a new id beside
+//! the deletion of the old one, and the athlete's own rows follow it.
 //!
 //! The source, Health Connect or Apple Health, is a parameter, since more than
 //! one platform hands sessions over. A row is keyed `src-<store>-<record id>`
@@ -30,7 +35,7 @@ use crate::net::types::StreamDto;
 use crate::persistence::activity::FileSeries;
 use crate::persistence::origin::SOURCE_KEY_PREFIX;
 use crate::persistence::ride_door::{self, Placed};
-use crate::persistence::{Origin, PersistentEngine, SourceKind, ride_sources};
+use crate::persistence::{Origin, PersistentEngine, SourceKind, ride_sources, ride_supply};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -79,6 +84,12 @@ pub struct HealthSession {
     pub distance: Vec<HealthDistance>,
     #[serde(default)]
     pub laps: Vec<HealthLap>,
+    /// Set by a reader whose platform reported this session as changed: the
+    /// record ids it reported deleted in the same read. Unset for a read the
+    /// library asked for again, which takes nothing away. It is a property of
+    /// the read, so it is not part of the session's text.
+    #[serde(default, skip_serializing)]
+    pub changed: Option<Vec<String>>,
 }
 
 /// The device a platform names as the session's recorder.
@@ -283,43 +294,146 @@ fn refuse(why: &str) -> IngestError {
     IngestError::Storage(why.to_string())
 }
 
-/// The sport a platform's exercise type is stored under. A type nothing here
-/// names is a generic activity, never dropped.
+/// The sport a platform's exercise type is stored under, read through the one
+/// taxonomy table. A type nothing there names is a generic activity, never
+/// dropped. Skiing without its kind is read from its route by [`sport_for`].
 pub fn sport_of(kind: &str) -> &'static str {
-    let folded: String = kind
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .map(|c| c.to_ascii_lowercase())
-        .collect();
-    match folded.as_str() {
-        "biking" | "cycling" | "bikingstationary" | "bike" | "ride" => "Ride",
-        "mountainbiking" | "mountainbike" => "MountainBikeRide",
-        "ebiking" | "ebike" => "EBikeRide",
-        "running" | "run" => "Run",
-        "runningtreadmill" | "treadmill" => "Treadmill",
-        "walking" | "walk" => "Walk",
-        "hiking" | "hike" => "Hike",
-        "swimmingpool" | "swimmingopenwater" | "swimming" | "swim" => "Swim",
-        "rowing" | "rowingmachine" => "Rowing",
-        "elliptical" => "Elliptical",
-        "stairclimbing" | "stairclimbingmachine" => "StairStepper",
-        "strengthtraining" | "weightlifting" | "traditionalstrengthtraining" => "WeightTraining",
-        "yoga" => "Yoga",
-        "pilates" => "Pilates",
-        "highintensityintervaltraining" | "hiit" => "HighIntensityIntervalTraining",
-        "skiing" | "crosscountryskiing" => "NordicSki",
-        "downhillskiing" | "alpineskiing" => "AlpineSki",
-        "snowboarding" => "Snowboard",
-        "snowshoeing" => "Snowshoe",
-        "iceskating" => "IceSkate",
-        "kayaking" | "paddling" => "Kayaking",
-        "surfing" => "Surfing",
-        "sailing" => "Sail",
-        "tennis" => "Tennis",
-        "golf" => "Golf",
-        "rockclimbing" | "climbing" => "RockClimbing",
-        _ => "Other",
+    crate::sport::from_type_key(kind)
+}
+
+/// The descent, in metres per kilometre of route, from which a skiing session
+/// is read as alpine. A chosen threshold, not a measured boundary: a route that
+/// falls less is read as cross-country.
+pub const ALPINE_DESCENT_PER_KM: f64 = 100.0;
+
+/// The shortest horizontal route, in metres, whose descent is read at all.
+const DESCENT_MIN_METRES: f64 = 1_000.0;
+
+/// The sport a session is filed under. A skiing session names no kind, so its
+/// route decides it: alpine when the route descends at least
+/// [`ALPINE_DESCENT_PER_KM`], cross-country when it descends less. With no
+/// route to read, skiing stays `Other`, named from the platform's word.
+pub fn sport_for(session: &HealthSession) -> &'static str {
+    if crate::sport::same_label(&session.kind, "skiing") {
+        return match route_descent_per_km(&session.route) {
+            Some(descent) if descent >= ALPINE_DESCENT_PER_KM => "AlpineSki",
+            Some(_) => "NordicSki",
+            None => crate::sport::UNKNOWN,
+        };
     }
+    sport_of(&session.kind)
+}
+
+/// The descent of a route in metres per kilometre of its horizontal length,
+/// from the points that carry an altitude. `None` when the altitudes cover
+/// less than [`DESCENT_MIN_METRES`] of route.
+fn route_descent_per_km(route: &[HealthRoutePoint]) -> Option<f64> {
+    let mut fixes: Vec<(&HealthRoutePoint, f64)> = route
+        .iter()
+        .filter_map(|p| {
+            let altitude = p.altitude.filter(|a| a.is_finite())?;
+            valid_fix(p.lat, p.lon).then_some((p, altitude))
+        })
+        .collect();
+    fixes.sort_by_key(|(p, _)| p.time_ms);
+    let points: Vec<tracematch::GpsPoint> = fixes
+        .iter()
+        .map(|(p, altitude)| tracematch::GpsPoint::with_elevation(p.lat, p.lon, *altitude))
+        .collect();
+    let (_, descent, _) = tracematch::geo_utils::elevation_stats(&points)?;
+    let metres: f64 = fixes
+        .windows(2)
+        .map(|w| {
+            let (a, b) = (w[0].0, w[1].0);
+            crate::persistence::haversine_distance_meters(a.lat, a.lon, b.lat, b.lon)
+        })
+        .sum();
+    (metres >= DESCENT_MIN_METRES).then(|| descent / (metres / 1_000.0))
+}
+
+/// The words a platform's type is made of, split at separators and at a
+/// lower-case letter followed by a capital: `downhillSkiing` and
+/// `DOWNHILL_SKIING` both give `downhill`, `skiing`.
+fn words_of(kind: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut after_lower = false;
+    for c in kind.chars() {
+        if !c.is_alphanumeric() {
+            if !word.is_empty() {
+                words.push(std::mem::take(&mut word));
+            }
+            after_lower = false;
+            continue;
+        }
+        if c.is_uppercase() && after_lower && !word.is_empty() {
+            words.push(std::mem::take(&mut word));
+        }
+        after_lower = c.is_lowercase();
+        word.push(c);
+    }
+    if !word.is_empty() {
+        words.push(word);
+    }
+    words
+}
+
+/// The name an activity takes when no sport fits it: the platform's word read
+/// as a name, such as `Boxing` or `Downhill skiing`. Only an `Other` session
+/// takes one, and a type that is itself generic names nothing.
+fn platform_name(session: &HealthSession) -> Option<String> {
+    if sport_for(session) != crate::sport::UNKNOWN {
+        return None;
+    }
+    let words = words_of(&session.kind);
+    let plain = words
+        .iter()
+        .map(|w| w.to_lowercase())
+        .collect::<Vec<_>>()
+        .join(" ");
+    if plain.is_empty() || matches!(plain.as_str(), "other" | "unknown" | "other workout") {
+        return None;
+    }
+    let mut chars = plain.chars();
+    let first = chars.next()?;
+    Some(first.to_uppercase().chain(chars).collect())
+}
+
+/// The app that wrote the session a health row was made from, as the store
+/// named it. It is read from the session text the row kept, so it is none
+/// when the store named no app, or when the row kept no text, which a session
+/// without series does not.
+pub fn writing_app_of(conn: &rusqlite::Connection, activity_id: &str) -> Option<String> {
+    let (format, bytes) =
+        crate::persistence::originals::original_with_format_of(conn, activity_id).ok()??;
+    if format != "health" {
+        return None;
+    }
+    serde_json::from_slice::<HealthSession>(&bytes)
+        .ok()?
+        .writing_app
+}
+
+/// The prepared activity of a health session. The sport and name it stores
+/// are the session's own answer, from [`sport_for`] and the platform's word:
+/// a profile number cannot carry every sport the table names, such as squash,
+/// so the body's `type` and `name` are written here rather than read back from
+/// the number. The identity still reads the number.
+pub fn prepare_session(
+    key: String,
+    session: &HealthSession,
+) -> Result<ingest::Prepared, IngestError> {
+    let mut prepared = ingest::prepare_activity(key, &activity_of(session), None, "health")?;
+    let sport = sport_for(session);
+    let name = platform_name(session).unwrap_or_else(|| sport.to_string());
+    let mut raw: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(&prepared.body.raw)
+            .map_err(|e| IngestError::Storage(e.to_string()))?;
+    raw.insert("type".into(), sport.into());
+    raw.insert("name".into(), name.into());
+    prepared.body.raw = serde_json::Value::Object(raw).to_string();
+    prepared.sport = sport.to_string();
+    Ok(prepared)
 }
 
 fn finite(value: f64) -> Option<f64> {
@@ -436,6 +550,7 @@ pub fn canonical_text(session: &HealthSession) -> Option<String> {
     }
     let bare = HealthSession {
         samples: Vec::new(),
+        changed: None,
         ..session.clone()
     };
     let text = serde_json::to_string(&bare).ok()?;
@@ -472,7 +587,7 @@ fn lap_distance(lap: &HealthLap, timed: &[&HealthSample]) -> Option<f64> {
 /// device serial, the developer fields, temperature, power balance and
 /// training load stay empty: a health store does not carry them.
 pub fn activity_of(session: &HealthSession) -> FitActivity {
-    let (sport, sub_sport) = crate::sport::to_fit(sport_of(&session.kind));
+    let (sport, sub_sport) = crate::sport::to_fit(sport_for(session));
     let joined;
     let source: &[HealthSample] = if session.has_series() {
         joined = join(session);
@@ -529,8 +644,22 @@ pub fn activity_of(session: &HealthSession) -> FitActivity {
     let elapsed = (end - session.start_unix).max(0) as f64;
     let heart = || samples.iter().filter_map(|s| s.heart_rate);
     let power = || samples.iter().filter_map(|s| s.power);
+    // A session with no track and no distance has nothing to measure a
+    // moving time from, and its elapsed time is the time it took. One with a
+    // track or a distance that cannot be measured stays unknown, which keeps
+    // it out of route records.
+    let unmeasurable_by_nature = !routed && !given;
+    // The samples may stop long before the session's own end, so a moving
+    // time is only trusted when they span at least half of the session.
+    let sampled = match (samples.first(), samples.last()) {
+        (Some(first), Some(last)) => (last.timestamp - first.timestamp) as f64,
+        _ => 0.0,
+    };
+    let covers_session = sampled * 2.0 >= elapsed;
     let totals = FitTotals {
-        moving_secs: veloq_import::fit::moving_seconds(&samples, Some(sport)),
+        moving_secs: veloq_import::fit::moving_seconds(&samples, Some(sport))
+            .filter(|_| covers_session)
+            .or((unmeasurable_by_nature && elapsed > 0.0).then_some(elapsed)),
         elapsed_secs: Some(elapsed),
         distance: samples
             .iter()
@@ -568,7 +697,8 @@ pub fn activity_of(session: &HealthSession) -> FitActivity {
 }
 
 /// Offer the session's text to the ride `row` as a file of the format
-/// `health`. A text the row already holds is not kept twice.
+/// `health`. A text the row already holds is not kept twice, and one the
+/// store gave no part of the ride is held beside its original.
 fn offer_original(
     engine: &PersistentEngine,
     row: &str,
@@ -578,15 +708,18 @@ fn offer_original(
     let Some(text) = text else {
         return Ok(());
     };
-    crate::persistence::originals::keep_fuller(
+    let storage = |e: rusqlite::Error| IngestError::Storage(e.to_string());
+    let gave = ride_supply::gave_any(&engine.db, row, source).map_err(storage)?;
+    ride_supply::keep_offered(
         &engine.db,
         row,
         source,
         "health",
         text.as_bytes(),
+        gave,
         chrono::Utc::now().timestamp(),
     )
-    .map_err(|e| IngestError::Storage(e.to_string()))
+    .map_err(storage)
 }
 
 /// What a read holds of each series: the route's points, then the readings of
@@ -688,10 +821,30 @@ fn fuller_than_held(
     ))
 }
 
+/// Whether a source other than the health store `source` gave the row `key`
+/// its track, series or body, as the part stamps say. A row so joined is the
+/// other source's, and a health read is not offered to rewrite it.
+fn parts_given_elsewhere(
+    engine: &PersistentEngine,
+    key: &str,
+    source: SourceKind,
+) -> rusqlite::Result<bool> {
+    use crate::persistence::ride_parts::{Part, origin_of};
+    for part in [Part::Track, Part::Series, Part::Body] {
+        if let Some(Origin::Source(given)) = origin_of(&engine.db, key, part)?
+            && given != source
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Rewrite the ride a session made from a fuller read of it: more heart rate
 /// once the store holds the rest, a series whose read failed or was not yet
 /// granted, or the route, or more of it, once it is written. A read that is
-/// not fuller writes nothing, so a withdrawn permission takes nothing away.
+/// not fuller writes nothing, so a withdrawn permission takes nothing away,
+/// and neither does one of a row whose parts another source gave.
 /// The text read replaces the original, which is set aside. `Some` with
 /// whether the ride is tracked when the row was written.
 fn refresh_own_row(
@@ -701,8 +854,11 @@ fn refresh_own_row(
     session: &HealthSession,
     text: Option<&str>,
 ) -> Result<Option<bool>, IngestError> {
-    let prepared =
-        ingest::prepare_activity(key.to_string(), &activity_of(session), None, "health")?;
+    let storage = |e: rusqlite::Error| IngestError::Storage(e.to_string());
+    if parts_given_elsewhere(engine, key, source).map_err(storage)? {
+        return Ok(None);
+    }
+    let prepared = prepare_session(key.to_string(), session)?;
     if !fuller_than_held(engine, key, session, &prepared)? {
         return Ok(None);
     }
@@ -711,7 +867,6 @@ fn refresh_own_row(
         clock: &prepared.clock,
         origin: Origin::from(source),
     };
-    let storage = |e: rusqlite::Error| IngestError::Storage(e.to_string());
     if !engine
         .refill_row(key, &prepared.coords, &prepared.body, &series)
         .map_err(storage)?
@@ -729,7 +884,6 @@ fn refresh_own_row(
         )
         .map_err(storage)?;
     }
-    ingest::finish_batch(engine, &[key.to_string()]);
     Ok(Some(!prepared.coords.is_empty()))
 }
 
@@ -748,11 +902,321 @@ pub fn store_session(
     source: SourceKind,
     session: &HealthSession,
 ) -> Result<Stored, IngestError> {
+    let mut written = Vec::new();
+    let stored = place_session(engine, source, session, &mut written);
+    if !written.is_empty() {
+        ingest::finish_batch(engine, &written);
+    }
+    stored
+}
+
+/// Store a page of sessions read from `source`, each as [`store_session`]
+/// stores one, and work out the page's scores, curves and fitness series once.
+/// The answers keep the page's order, and a session the library refuses
+/// answers its error without stopping the rest.
+pub fn store_page(
+    engine: &mut PersistentEngine,
+    source: SourceKind,
+    sessions: &[HealthSession],
+) -> Vec<Result<Stored, IngestError>> {
+    let mut written = Vec::new();
+    let stored = sessions
+        .iter()
+        .map(|session| place_session(engine, source, session, &mut written))
+        .collect();
+    if !written.is_empty() {
+        ingest::finish_batch(engine, &written);
+    }
+    stored
+}
+
+/// The session a row was made from, as its kept original holds it.
+fn kept_session(
+    engine: &PersistentEngine,
+    key: &str,
+) -> Result<Option<HealthSession>, IngestError> {
+    Ok(
+        crate::persistence::originals::original_with_format_of(&engine.db, key)
+            .map_err(|e| IngestError::Storage(e.to_string()))?
+            .filter(|(format, _)| format == "health")
+            .and_then(|(_, bytes)| serde_json::from_slice::<HealthSession>(&bytes).ok()),
+    )
+}
+
+/// Whether no source but the health store `source`, under `record_id`, holds
+/// the ride `holder`.
+fn held_only_by(
+    db: &rusqlite::Connection,
+    holder: &str,
+    source: SourceKind,
+    record_id: &str,
+) -> rusqlite::Result<bool> {
+    let others: i64 = db.query_row(
+        "SELECT COUNT(*) FROM ride_sources
+         WHERE activity_id = ?1 AND NOT (kind = ?2 AND upstream_ref = ?3)",
+        rusqlite::params![holder, source, record_id],
+        |row| row.get(0),
+    )?;
+    Ok(others == 0)
+}
+
+/// Whether the row `key` was made from a session with another start, end or
+/// type than `session`, read from the row's own body, for a row that kept no
+/// session text, such as a session with no series apart.
+fn row_identity_differs(
+    engine: &PersistentEngine,
+    key: &str,
+    session: &HealthSession,
+) -> Result<bool, IngestError> {
+    let storage = |e: rusqlite::Error| IngestError::Storage(e.to_string());
+    let stored: Option<String> = engine
+        .db
+        .query_row(
+            "SELECT raw FROM activity_bodies WHERE activity_id = ?1",
+            [key],
+            |row| row.get(0),
+        )
+        .map(Some)
+        .or_else(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => Ok(None),
+            other => Err(other),
+        })
+        .map_err(storage)?;
+    let Some(stored) = stored else {
+        return Ok(false);
+    };
+    let wanted = prepare_session(key.to_string(), session)?;
+    let identity = |raw: &str| {
+        let body: serde_json::Value = serde_json::from_str(raw).unwrap_or_default();
+        ["start_date", "elapsed_time", "type"].map(|field| body.get(field).cloned())
+    };
+    Ok(identity(&stored) != identity(&wanted.body.raw))
+}
+
+/// The record id of the session a changed read replaces, when it does: the
+/// session's own id when its row was made from a session with another start,
+/// end or type, or the id of a deleted session whose row only this store holds
+/// and whose span the new session overlaps, when the session's own id is new.
+fn changed_from(
+    engine: &PersistentEngine,
+    source: SourceKind,
+    session: &HealthSession,
+    gone: &[String],
+) -> Result<Option<String>, IngestError> {
+    let storage = |e: rusqlite::Error| IngestError::Storage(e.to_string());
+    let own = key_of(source, &session.record_id);
+    if engine.has_stored_activity(&own) {
+        let differs = match kept_session(engine, &own)? {
+            Some(kept) => {
+                kept.start_unix != session.start_unix
+                    || kept.end_unix != session.end_unix
+                    || sport_of(&kept.kind) != sport_of(&session.kind)
+            }
+            None => row_identity_differs(engine, &own, session)?,
+        };
+        return Ok(differs.then(|| session.record_id.clone()));
+    }
+    if ride_door::held(&engine.db, source, &session.record_id)
+        .map_err(storage)?
+        .is_some()
+    {
+        return Ok(None);
+    }
+    let span = |s: &HealthSession| (s.start_unix, s.end_unix.unwrap_or(s.start_unix));
+    let (start, end) = span(session);
+    for id in gone {
+        let old = key_of(source, id);
+        if !engine.has_stored_activity(&old)
+            || !held_only_by(&engine.db, &old, source, id).map_err(storage)?
+        {
+            continue;
+        }
+        let Some(kept) = kept_session(engine, &old)? else {
+            continue;
+        };
+        let (kept_start, kept_end) = span(&kept);
+        if start <= kept_end && kept_start <= end {
+            return Ok(Some(id.clone()));
+        }
+    }
+    Ok(None)
+}
+
+/// Replace the ride the session `old_id` made with the session as changed. The
+/// athlete's own rows move to the new ride and the old text is set aside beside
+/// the new. A ride a section is cut from with nothing else to cut it from, or
+/// one another source also holds, is left as it is.
+fn retake(
+    engine: &mut PersistentEngine,
+    source: SourceKind,
+    old_id: &str,
+    session: &HealthSession,
+    written: &mut Vec<String>,
+) -> Result<Stored, IngestError> {
+    let storage = |e: rusqlite::Error| IngestError::Storage(e.to_string());
+    let old = key_of(source, old_id);
+    let old_text = kept_session(engine, &old)?
+        .as_ref()
+        .and_then(canonical_text);
+    if !held_only_by(&engine.db, &old, source, old_id).map_err(storage)?
+        || !engine.release_section_references(&old, None)
+    {
+        return Ok(Stored::AlreadyHeld);
+    }
+    let parked = format!("{old}{PARKED_SUFFIX}");
+    // The parking, the removal, the placement and the move back are one
+    // transaction: a store that fails leaves the old ride and the athlete's
+    // rows where they were.
+    crate::persistence::begin_write_txn(&engine.db).map_err(storage)?;
+    // The athlete's section and route exclusions park under a key no ride row
+    // holds, so their foreign keys are checked at the commit, when they have
+    // moved home, and not at each statement.
+    if let Err(e) = engine.db.execute_batch("PRAGMA defer_foreign_keys = ON") {
+        crate::persistence::rollback_write_txn(&engine.db);
+        return Err(storage(e));
+    }
+    let result = replace_ride(
+        engine, source, &old, old_id, &parked, old_text, session, written,
+    );
+    match result {
+        Ok(stored) => {
+            crate::persistence::commit_write_txn(&engine.db).map_err(storage)?;
+            Ok(stored)
+        }
+        Err(error) => {
+            crate::persistence::rollback_write_txn(&engine.db);
+            // The removal changed the memory tiers when its own savepoint
+            // released, and the rollback did not undo that.
+            if let Err(e) = engine.load() {
+                log::error!("veloqrs: [HealthSession] reloading after a failed change: {e}");
+            }
+            engine.clear_memory_caches();
+            Err(error)
+        }
+    }
+}
+
+/// The marker a ride's key carries while the athlete's rows are parked beside
+/// the ride that replaces it.
+const PARKED_SUFFIX: &str = "#changed";
+
+/// The writes of a replacement, for the caller to run inside one transaction.
+#[allow(clippy::too_many_arguments)]
+fn replace_ride(
+    engine: &mut PersistentEngine,
+    source: SourceKind,
+    old: &str,
+    old_id: &str,
+    parked: &str,
+    old_text: Option<String>,
+    session: &HealthSession,
+    written: &mut Vec<String>,
+) -> Result<Stored, IngestError> {
+    let storage = |e: rusqlite::Error| IngestError::Storage(e.to_string());
+    crate::persistence::ride_rows::move_athlete_rows(engine, old, parked).map_err(storage)?;
+    engine.remove_activity(old).map_err(storage)?;
+    engine
+        .db
+        .execute(
+            "DELETE FROM ride_sources WHERE kind = ?1 AND upstream_ref = ?2",
+            rusqlite::params![source, old_id],
+        )
+        .map_err(storage)?;
+    let stored = place_session(engine, source, session, written)?;
+    let home = match &stored {
+        Stored::Row { key, .. } => key.clone(),
+        Stored::Linked { to } => to.clone(),
+        Stored::AlreadyHeld => old.to_string(),
+    };
+    crate::persistence::ride_rows::move_athlete_rows(engine, parked, &home).map_err(storage)?;
+    // An alert or an open page that names the key that went still opens the ride.
+    crate::persistence::ride_sources::record_merge(&engine.db, old, &home).map_err(storage)?;
+    if let Some(text) = old_text {
+        crate::persistence::originals::set_aside(
+            &engine.db,
+            &home,
+            source,
+            "health",
+            text.as_bytes(),
+            chrono::Utc::now().timestamp(),
+        )
+        .map_err(storage)?;
+    }
+    Ok(stored)
+}
+
+/// Move the athlete's rows back from every parking key to the ride that holds
+/// the record, for rows an earlier replacement left behind when it failed
+/// part-way.
+fn restore_parked(engine: &mut PersistentEngine, source: SourceKind) -> Result<(), IngestError> {
+    let storage = |e: rusqlite::Error| IngestError::Storage(e.to_string());
+    let pattern = format!("%{PARKED_SUFFIX}");
+    let parked: Vec<String> = {
+        let mut stmt = engine
+            .db
+            .prepare(
+                "SELECT activity_id FROM activity_edits WHERE activity_id LIKE ?1
+                 UNION SELECT activity_id FROM activity_labels WHERE activity_id LIKE ?1
+                 UNION SELECT activity_id FROM exercise_set_corrections WHERE activity_id LIKE ?1
+                 UNION SELECT recorded_activity_id FROM week_plan_lines
+                       WHERE recorded_activity_id LIKE ?1",
+            )
+            .map_err(storage)?;
+        let found = stmt
+            .query_map([&pattern], |row| row.get::<_, String>(0))
+            .map_err(storage)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(storage)?;
+        found
+    };
+    let prefix = key_of(source, "");
+    for parked_key in parked {
+        let Some(old) = parked_key.strip_suffix(PARKED_SUFFIX) else {
+            continue;
+        };
+        let Some(record_id) = old.strip_prefix(&prefix) else {
+            continue;
+        };
+        let home = if engine.has_stored_activity(old) {
+            Some(old.to_string())
+        } else {
+            ride_door::held(&engine.db, source, record_id).map_err(storage)?
+        };
+        let Some(home) = home else {
+            continue;
+        };
+        crate::persistence::begin_write_txn(&engine.db).map_err(storage)?;
+        let moved = crate::persistence::ride_rows::move_athlete_rows(engine, &parked_key, &home);
+        match moved {
+            Ok(()) => crate::persistence::commit_write_txn(&engine.db).map_err(storage)?,
+            Err(e) => {
+                crate::persistence::rollback_write_txn(&engine.db);
+                return Err(storage(e));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Place one session and push the key of each row it wrote onto `written`,
+/// which the caller finishes.
+fn place_session(
+    engine: &mut PersistentEngine,
+    source: SourceKind,
+    session: &HealthSession,
+    written: &mut Vec<String>,
+) -> Result<Stored, IngestError> {
     let source = health_store(source)?;
     if session.record_id.trim().is_empty() {
         return Err(refuse("the session has no record id"));
     }
     let key = key_of(source, &session.record_id);
+    restore_parked(engine, source)?;
+    if let Some(gone) = &session.changed
+        && let Some(old_id) = changed_from(engine, source, session, gone)?
+    {
+        return retake(engine, source, &old_id, session, written);
+    }
     let text = canonical_text(session);
     let storage = |e: rusqlite::Error| IngestError::Storage(e.to_string());
     let held = if engine.has_stored_activity(&key) {
@@ -764,6 +1228,7 @@ pub fn store_session(
         if row == key
             && let Some(tracked) = refresh_own_row(engine, &key, source, session, text.as_deref())?
         {
+            written.push(key.clone());
             return Ok(Stored::Row {
                 key,
                 tracked,
@@ -773,23 +1238,23 @@ pub fn store_session(
         offer_original(engine, &row, source, text.as_deref())?;
         return Ok(Stored::AlreadyHeld);
     }
-    let prepared = ingest::prepare_activity(key.clone(), &activity_of(session), None, "health");
+    let prepared = prepare_session(key.clone(), session);
     let ambiguous = match ingest::place_file(engine, &prepared, source, &session.record_id, &[]) {
         Placed::Held(row) => {
             offer_original(engine, &row, source, text.as_deref())?;
             return Ok(Stored::AlreadyHeld);
         }
         Placed::Declared(row) | Placed::Same(row) => {
-            offer_original(engine, &row, source, text.as_deref())?;
-            ride_sources::record(
-                &engine.db,
+            let bytes = text.as_deref().map(str::as_bytes).unwrap_or_default();
+            ingest::link_to_row_owing(
+                engine,
                 &row,
                 source,
-                "",
-                &session.record_id,
-                chrono::Utc::now().timestamp(),
-            )
-            .map_err(|e| IngestError::Storage(e.to_string()))?;
+                bytes,
+                &prepared,
+                (source, &session.record_id),
+                written,
+            )?;
             return Ok(Stored::Linked { to: row });
         }
         Placed::New { rivals } => !rivals.is_empty(),
@@ -816,7 +1281,7 @@ pub fn store_session(
         chrono::Utc::now().timestamp(),
     )
     .map_err(|e| IngestError::Storage(e.to_string()))?;
-    ingest::finish_batch(engine, std::slice::from_ref(&key));
+    written.push(key.clone());
     Ok(Stored::Row {
         key,
         tracked,
@@ -824,9 +1289,23 @@ pub fn store_session(
     })
 }
 
+/// Whether the athlete has work of their own on the activity: an edit, a
+/// label, a set correction or a week-plan line recording it.
+fn athlete_has_rows(db: &rusqlite::Connection, id: &str) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM activity_edits WHERE activity_id = ?1)
+             OR EXISTS (SELECT 1 FROM activity_labels WHERE activity_id = ?1)
+             OR EXISTS (SELECT 1 FROM exercise_set_corrections WHERE activity_id = ?1)
+             OR EXISTS (SELECT 1 FROM week_plan_lines WHERE recorded_activity_id = ?1)",
+        [id],
+        |row| row.get(0),
+    )
+}
+
 /// Take a deleted session out of the library. The row the session made goes
-/// only when no other source holds it; a ride a file or another connector also
-/// holds stays, without the session's name.
+/// only when no other source holds it and the athlete has added nothing to it;
+/// a ride a file or another connector also holds stays, without the session's
+/// name, and one the athlete added to stays under the store's name.
 ///
 /// # Errors
 ///
@@ -841,7 +1320,8 @@ pub fn remove_session(
     let holder: Option<String> = engine
         .db
         .query_row(
-            "SELECT activity_id FROM ride_sources WHERE kind = ?1 AND upstream_ref = ?2",
+            "SELECT activity_id FROM ride_sources
+             WHERE kind = ?1 AND upstream_ref = ?2 AND gone_at IS NULL",
             rusqlite::params![source, record_id],
             |row| row.get(0),
         )
@@ -864,6 +1344,20 @@ pub fn remove_session(
         )
         .map_err(storage)?;
     if holder == key_of(source, record_id) && others == 0 {
+        if athlete_has_rows(&engine.db, &holder).map_err(storage)? {
+            // The athlete's name, notes, labels, set corrections or plan link
+            // are theirs and nothing else holds them, so the ride stays, still
+            // named by the store, with its holder stamped gone.
+            ride_sources::depart(
+                &engine.db,
+                source,
+                "",
+                record_id,
+                chrono::Utc::now().timestamp(),
+            )
+            .map_err(storage)?;
+            return Ok(Removed::Kept);
+        }
         if !engine.release_section_references(&holder, None) {
             // A section has nothing else to be cut from, so the row stays and
             // the store's claim on it goes: a later read must not see the
@@ -888,6 +1382,50 @@ pub fn remove_session(
         )
         .map_err(storage)?;
     Ok(Removed::Unlinked)
+}
+
+/// Settle the store's held sessions that a full read of `from..=to` (Unix
+/// seconds of the session's start) did not deliver, through the rule a reported
+/// deletion follows. A session starting outside the range, or with no known
+/// start, is left alone, as the read said nothing of it. Returns how many rows
+/// went.
+///
+/// # Errors
+///
+/// A source that is not a health store, or a removal the library refused.
+pub fn settle_unseen_sessions(
+    engine: &mut PersistentEngine,
+    source: SourceKind,
+    seen: &[String],
+    from: i64,
+    to: i64,
+) -> Result<u32, IngestError> {
+    let source = health_store(source)?;
+    let storage = |e: rusqlite::Error| IngestError::Storage(e.to_string());
+    let held: Vec<String> = {
+        let mut query = engine
+            .db
+            .prepare_cached(
+                "SELECT s.upstream_ref FROM ride_sources s
+                 JOIN ride_identity i ON i.activity_id = s.activity_id
+                 WHERE s.kind = ?1 AND s.account_ref = '' AND s.gone_at IS NULL
+                   AND i.start_utc BETWEEN ?2 AND ?3",
+            )
+            .map_err(storage)?;
+        query
+            .query_map(rusqlite::params![source, from, to], |row| row.get(0))
+            .map_err(storage)?
+            .collect::<Result<_, _>>()
+            .map_err(storage)?
+    };
+    let seen: std::collections::HashSet<&str> = seen.iter().map(String::as_str).collect();
+    let mut settled = 0;
+    for id in held.iter().filter(|id| !seen.contains(id.as_str())) {
+        if remove_session(engine, source, id)? == Removed::Row {
+            settled += 1;
+        }
+    }
+    Ok(settled)
 }
 
 #[cfg(test)]

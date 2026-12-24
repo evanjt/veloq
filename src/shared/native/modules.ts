@@ -1,6 +1,6 @@
 import { requireOptionalNativeModule } from 'expo';
 
-import type { AppleNativePage, AppleWellnessRead } from './appleHealthTypes';
+import type { AppleNativePage, AppleWellnessRead, AppleZoneRun } from './appleHealthTypes';
 
 /**
  * The typed accessors for the native modules Veloq reaches through
@@ -51,7 +51,11 @@ export interface VeloqHealthModule {
   readWorkouts(uuids: string[]): Promise<string[]>;
   requestWellnessAuthorization(): Promise<boolean>;
   wellnessGranted(): Promise<boolean>;
-  readWellness(sinceDate: string | null): Promise<AppleWellnessRead>;
+  readWellness(sinceDate: string | null, zones: AppleZoneRun[]): Promise<AppleWellnessRead>;
+  /** Unix seconds of the oldest workout the store lets us read; null when none. */
+  oldestWorkout(): Promise<number | null>;
+  /** Unix seconds of the oldest reading of each wellness type that holds any. */
+  oldestWellness(): Promise<Record<string, number>>;
 }
 
 export function veloqHealth(): VeloqHealthModule | null {
@@ -188,18 +192,38 @@ export function veloqSaveDocument(): VeloqSaveDocumentModule | null {
  * The `VeloqWatch` module, Android only: the link to a Garmin watch through Garmin Connect. The
  * strings are the ones `src/shared/native/garminWatch.ts` reads, which narrows them.
  */
-export interface VeloqWatchModule {
+interface VeloqWatchModule {
   state(): string;
+  status(): { state: string; reason: string | null; knownWatches: string[] };
   start(
     appId: string,
     notificationTitle: string,
-    companionAppId?: string
+    companionAppId?: string | null,
+    /** The lift the service's notification opens and ends, with the label of its Finish button. */
+    liftSession?: number,
+    finishLabel?: string
   ): { state: string; heldLocked: boolean };
+  /** Ask for one `onRetry` event after `delayMs`, run by the link's own thread. Replaces any earlier. */
+  askRetry(delayMs: number): void;
+  cancelRetry(): void;
   stop(): void;
+  /** Opens the link with no foreground service, to read the watch from Settings. */
+  probe(appId: string, companionAppId?: string): string;
+  info(appIds: string[]): Promise<{
+    watchName: string | null;
+    installed: Record<string, boolean>;
+    versions?: Record<string, number | null>;
+  }>;
+  openStore(appId: string): boolean;
   send(message: Record<string, unknown>): Promise<string>;
   addListener(
-    name: 'onMessage' | 'onState',
-    listener: (event: { message?: Record<string, unknown>; state?: string }) => void
+    name: 'onMessage' | 'onState' | 'onRetry',
+    listener: (event: {
+      message?: Record<string, unknown>;
+      state?: string;
+      reason?: string | null;
+      knownWatches?: string[];
+    }) => void
   ): { remove(): void };
 }
 

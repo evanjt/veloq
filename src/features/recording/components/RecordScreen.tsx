@@ -25,6 +25,7 @@ import { Stack } from 'expo-router';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as haptics from '@/shared/ui/haptics';
 import { useTranslation } from 'react-i18next';
+import { lineName } from '@/features/fitness';
 import { useMetricSystem, useTheme } from '@/shared/app';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { recordingOwnerId } from '@/features/recording/lib/recordingOwner';
@@ -48,6 +49,7 @@ import {
   entrySportChips,
   recordingEntryHref,
   startableLines,
+  startableWorkouts,
   type EntryGpsState,
 } from '../lib/recordEntry';
 import { locationServicesOffMessage } from '../lib/locationServicesCopy';
@@ -139,7 +141,7 @@ function RecordScreenContent() {
   // yet answers empty either way, and the subscriptions below recover it.
   const [todayEvents, setTodayEvents] = useState<FfiPlannedEvent[]>(() => {
     const today = formatLocalDate(new Date());
-    return readPlannedWorkouts(today, today);
+    return startableWorkouts(readPlannedWorkouts(today, today));
   });
 
   // The athlete's own lines for today and the week, read apart from the source's
@@ -195,7 +197,7 @@ function RecordScreenContent() {
     const engine = getEngine();
     if (!engine) return undefined;
     const reread = () => {
-      setTodayEvents(readPlannedWorkouts(today, today));
+      setTodayEvents(startableWorkouts(readPlannedWorkouts(today, today)));
       setTodayLines(startableLines(fitness.getWeekPlan(today), today));
     };
     const offCalendar = engine.subscribe(BODY_STORED_CHANNEL, (payload) => {
@@ -204,11 +206,13 @@ function RecordScreenContent() {
     });
     const offActivities = engine.subscribe('activities', reread);
     const offSettings = engine.subscribe('settings', reread);
+    const offPlan = engine.subscribe('calendar', reread);
     refreshPlannedWorkouts(today, today);
     return () => {
       offCalendar();
       offActivities();
       offSettings();
+      offPlan();
     };
   }, []);
 
@@ -428,7 +432,7 @@ function RecordScreenContent() {
 
             {/* The athlete's own lines for today and the week */}
             {todayLines.map((line) => {
-              const name = line.text || line.savedWorkoutName || line.sport;
+              const name = lineName(line, t);
               return (
                 <UiStack
                   key={line.id}

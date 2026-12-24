@@ -60,7 +60,7 @@ const ENTRIES = [
     id: 'screens-sheet-slide',
     package: 'react-native-screens',
     consequence:
-      'A build here would report no Android sheet position between stops, so the map layers jump as the sheet settles rather than fade with the drag.',
+      'A build here would report no Android sheet position between stops, so the map layers jump as the sheet settles rather than fade with the drag, and an open sheet could not be moved to a stop without presenting it again.',
     checked: true,
     linkedTree: false,
   },

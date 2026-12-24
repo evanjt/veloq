@@ -1,0 +1,84 @@
+# Sources with no account and no demo
+# Tests: a library that starts from nothing but the phone lists its source.
+# Start without an account, record one manual entry, save it, then open
+# Settings, Account and read the Sources list: the phone's source is there.
+#
+# Demo mode cannot answer this: a demo library lists no source, so no flow
+# that starts in demo reaches the way from Settings to a source, the order of
+# the rows or the sources page itself.
+#
+# It clears the app's data first, so it carries no tier tag and no suite picks
+# it up. Run it on a test handset or an emulator through the wrapper, never on
+# a phone someone uses day to day:
+#
+#   scripts/with-maestro.sh test .maestro/sources-no-account.yaml
+#
+# Delete the screenshots it leaves afterwards.
+
+appId: ${APP_ID}
+---
+- runFlow:
+    file: helpers/start-without-account.yaml
+
+# One manual entry, saved.
+- tapOn:
+    id: "record-fab"
+- runFlow:
+    file: helpers/start-from-entry.yaml
+    env:
+      SPORT: Yoga
+      ARMED: "false"
+- extendedWaitUntil:
+    visible:
+      id: "manual-entry-duration"
+    timeout: 10000
+- tapOn:
+    id: "manual-entry-duration"
+- eraseText:
+    charactersToErase: 10
+- inputText: "30"
+- runFlow:
+    file: helpers/dismiss-keyboard.yaml
+- swipe:
+    start: 50%, 75%
+    end: 50%, 45%
+    duration: 800
+- tapOn:
+    id: "manual-entry-continue"
+- extendedWaitUntil:
+    visible:
+      id: "review-save-button"
+    timeout: 10000
+- tapOn:
+    id: "review-save-button"
+- extendedWaitUntil:
+    notVisible:
+      id: "review-save-button"
+    timeout: 20000
+
+# Settings, Account, then the phone's row on the Sources list.
+- runFlow:
+    file: helpers/navigate-to-settings.yaml
+- tapOn:
+    id: "settings-account-row"
+- scrollUntilVisible:
+    element:
+      id: "sources-screen"
+    direction: DOWN
+    timeout: 15000
+    speed: 40
+    visibilityPercentage: 20
+- scrollUntilVisible:
+    element:
+      id: "source-row-phone"
+    direction: DOWN
+    timeout: 15000
+    speed: 40
+    visibilityPercentage: 20
+- assertVisible:
+    id: "source-row-phone"
+- assertNotVisible:
+    text: "NaN"
+- assertNotVisible:
+    text: "undefined"
+- takeScreenshot: "screenshots/sources-no-account"

@@ -91,10 +91,10 @@ import { styles } from './ActivityMapView.styles';
 export const ACTIVITY_MAP_2D_LAYER_TEST_ID = 'activity-map-2d-layer';
 
 /** The feed's own snapshot, stood up while the surface behind it boots. */
-export const ACTIVITY_MAP_POSTER_TEST_ID = 'activity-map-poster';
+const ACTIVITY_MAP_POSTER_TEST_ID = 'activity-map-poster';
 
 /** The wait cue over the snapshot while the surface boots in 3D. */
-export const ACTIVITY_MAP_LOADING_CUE_TEST_ID = 'activity-map-loading-cue';
+const ACTIVITY_MAP_LOADING_CUE_TEST_ID = 'activity-map-loading-cue';
 
 /** Section overlay for map visualization */
 export interface SectionOverlay {

@@ -594,39 +594,6 @@ pub struct FfiLinkSettingSetAsk {
     pub value: String,
 }
 
-/// What `settings.setThreshold` is asked: the sport the figure belongs to,
-/// the figure, and its value, or `null` to clear the athlete's own figure so
-/// the one before it answers again. `value` has to be present. `effectiveFrom`
-/// is the day, `YYYY-MM-DD`, the figure holds from, so rides before it keep
-/// the figure in force on their own date; absent, the figure holds from the
-/// start of history.
-#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
-#[serde(rename_all = "camelCase")]
-pub struct FfiLinkThresholdAsk {
-    pub sport: String,
-    pub field: crate::FfiThresholdField,
-    /// Unit: varies.
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub value: Option<f64>,
-    #[serde(default)]
-    pub effective_from: Option<String>,
-}
-
-/// What `settings.setZones` is asked: the sport the zones belong to, their
-/// kind, and the upper edge of each zone in ascending order, or `null` to
-/// clear the athlete's own so the sport settings or the defaults answer again.
-/// `upper` has to be present. Power edges are percents of FTP and pace edges
-/// percents of threshold pace, 999 for an open top zone; heart rate edges are bpm.
-#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
-#[serde(rename_all = "camelCase")]
-pub struct FfiLinkZoneBoundsAsk {
-    pub sport: String,
-    pub kind: crate::FfiZoneKind,
-    /// Unit: varies.
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub upper: Option<Vec<f64>>,
-}
-
 /// What `garmin.connectKey` is asked. The key is a credential, so the record
 /// has no `Debug` that prints it.
 #[derive(Clone, Serialize, Deserialize, uniffi::Record)]
@@ -1312,6 +1279,10 @@ pub struct FfiLinkActivityPreview {
     pub has_gps_track: bool,
     /// Whether the FIT export has timed samples or strength sets to write.
     pub has_samples: bool,
+    /// Where the FIT file comes from, `None` when the export hands out no file.
+    pub fit_source: Option<crate::persistence::export::FitSource>,
+    /// The source the kept original came from, set exactly when `fit_source` is `kept`.
+    pub fit_kept_from: Option<crate::persistence::SourceKind>,
     #[serde(with = "crate::remote::bytes")]
     pub track: Vec<u8>,
     /// Elevation along the track, at most `PREVIEW_PROFILE_POINTS` values.
@@ -1591,12 +1562,16 @@ pub struct FfiLinkHeatmapHiddenManyAsk {
 
 /// What `activity.setEdit` is asked: the activity and the edit the athlete
 /// sets on it. A field left out is the source's value; every field out clears
-/// the edit.
+/// the edit. With `changed` given, only those fields of `edit` are written,
+/// over the edit the activity holds when the write runs, and every other field
+/// keeps what it holds; without it the whole edit is replaced.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiLinkActivityEditAsk {
     pub activity_id: String,
     pub edit: crate::persistence::activity_edits::ActivityEdit,
+    #[serde(default)]
+    pub changed: Option<Vec<crate::persistence::activity_edits::ActivityEditField>>,
 }
 
 /// What `activity.setLabels` is asked: the activities and the labels to add
@@ -1964,7 +1939,7 @@ pub struct FfiLinkImportResultPageAsk {
     pub run_id: Option<u32>,
     pub filter: crate::ffi_types::FfiImportOutcomeFilter,
     #[serde(default)]
-    pub reason: Option<String>,
+    pub reason: Option<crate::ffi_types::FfiImportReason>,
     /// Unit: count.
     pub offset: u32,
     /// At most 500.
@@ -1986,14 +1961,16 @@ pub struct FfiLinkImportResultPage {
 pub struct FfiLinkImportFailure {
     pub name: String,
     pub key: Option<String>,
-    pub reason: String,
+    pub reason: crate::ffi_types::FfiImportReason,
+    /// What the failure itself said, for a report; never shown as the reason.
+    pub detail: Option<String>,
 }
 
 /// What `import.status` answers: where one import stands and what its job has
 /// walked. `state` is `idle` for an id the phone does not hold, `receiving`
 /// while its bytes arrive, `scanning`, `scanned` once its preview can be read,
 /// then `running`, `done` or `stopped` once the athlete confirmed it. A stopped
-/// import says why in `stopped`: `cancelled`, `unreadable` or `unstorable`.
+/// import says why in `stopped`: `cancelled`, `unreadable`, `unstorable` or `storage`.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiLinkImportStatus {
@@ -2006,8 +1983,18 @@ pub struct FfiLinkImportStatus {
     pub stored: u32,
     /// Unit: count.
     pub already_stored: u32,
+    /// Files that could not be read or did not store.
     /// Unit: count.
     pub failed: u32,
+    /// Files of a format the import reads that hold no activity, never among
+    /// `failed`.
+    /// Unit: count.
+    #[serde(default)]
+    pub not_activity: u32,
+    /// Entries whose bytes an earlier entry of the same collection held.
+    /// Unit: count.
+    #[serde(default)]
+    pub copies: u32,
     /// Unit: count.
     pub other_format: u32,
     /// Unit: count.

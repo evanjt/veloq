@@ -7,11 +7,14 @@
  * fetched, for a sport the caller shows, is asked for.
  */
 
-import { renderHook, waitFor } from '@testing-library/react-native';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
 
+import { useFeedDateSpan } from '@/features/activity/hooks/useFeedDateSpan';
 import { useBestEfforts } from '@/features/stats/hooks/useBestEfforts';
+import { appQueryOptions } from '@/shared/query/QueryProvider';
+import { useClosedScreenInvalidation } from '@/shared/query/useClosedScreenInvalidation';
 import { bestEffortsOf } from '@/features/stats/hooks/useSeasonBests';
 import { t } from 'i18next';
 import { getEngine } from '@/shared/native/engine';
@@ -30,13 +33,25 @@ jest.mock('@/shared/native/engine', () => ({
   getEngine: jest.fn(),
 }));
 
+type Listener = (payload: unknown) => void;
+const engineListeners = new Map<string, Set<Listener>>();
+
+function announce(event: string) {
+  engineListeners.get(event)?.forEach((callback) => callback({}));
+}
+
 const engine = {
   getBestEffortsData: jest.fn(),
   getPowerCurve: jest.fn(),
   getPaceCurve: jest.fn(),
   syncPowerCurve: jest.fn(),
   syncPaceCurve: jest.fn(),
-  subscribe: jest.fn(() => () => {}),
+  subscribe: jest.fn((event: string, callback: Listener) => {
+    const set = engineListeners.get(event) ?? new Set<Listener>();
+    engineListeners.set(event, set);
+    set.add(callback);
+    return () => set.delete(callback);
+  }),
   getBodiesStored: jest.fn(() => 0),
 };
 
@@ -91,6 +106,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  engineListeners.clear();
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   mockGetEngine.mockReturnValue(engine as unknown as ReturnType<typeof getEngine>);
   engine.getBestEffortsData.mockReturnValue(screen());
@@ -240,5 +256,86 @@ describe('the Best Efforts screen read', () => {
 
     await waitFor(() => expect(result.current.error).toBeTruthy());
     expect(engine.syncPaceCurve).not.toHaveBeenCalled();
+  });
+});
+
+describe('a read held while its screen is closed', () => {
+  /**
+   * Scenario: the athlete opens Best Efforts and goes back. A sync then lands a new
+   * 5K best while no page is mounted, and the Fitness trophy lights for it.
+   *
+   * Expected behaviour: the next visit reads the new best. The activities
+   * announcement marks the read out of date, and the app's query defaults refetch
+   * a marked read on mount, so the visit does not show the answer cached before
+   * the sync.
+   */
+  function screenWithNewFiveK(): BestEffortsData {
+    const data = screen();
+    const fiveK = data.sports
+      .find((s) => s.sport === 'Run')
+      ?.efforts.find((effort) => effort.checkpoint === 5000);
+    if (fiveK) fiveK.isNew = true;
+    return data;
+  }
+
+  it('reads a best the sync landed while the page was unmounted', async () => {
+    const appClient = new QueryClient({
+      defaultOptions: { queries: { ...appQueryOptions, retry: false } },
+    });
+    const appWrapper = ({ children }: { children: React.ReactNode }) =>
+      React.createElement(QueryClientProvider, { client: appClient }, children);
+
+    await renderHook(() => useClosedScreenInvalidation(), { wrapper: appWrapper });
+
+    const firstVisit = await renderHook(() => useBestEfforts(42, ['Run']), {
+      wrapper: appWrapper,
+    });
+    await waitFor(() => expect(firstVisit.result.current.data).toBeDefined());
+    firstVisit.unmount();
+
+    engine.getBestEffortsData.mockReturnValue(screenWithNewFiveK());
+    await act(async () => {
+      announce('activities');
+    });
+
+    const nextVisit = await renderHook(() => useBestEfforts(42, ['Run']), {
+      wrapper: appWrapper,
+    });
+    await waitFor(() =>
+      expect(
+        nextVisit.result.current.data?.sports
+          .find((s) => s.sport === 'Run')
+          ?.efforts.find((effort) => effort.checkpoint === 5000)?.isNew
+      ).toBe(true)
+    );
+    appClient.clear();
+  });
+
+  it('reads the feed span a sync widened while the feed was unmounted', async () => {
+    const appClient = new QueryClient({
+      defaultOptions: { queries: { ...appQueryOptions, retry: false } },
+    });
+    const appWrapper = ({ children }: { children: React.ReactNode }) =>
+      React.createElement(QueryClientProvider, { client: appClient }, children);
+    const veloqrs = jest.requireMock('veloqrs');
+    const span = jest.spyOn(veloqrs.activities, 'getFeedDateSpan');
+    span.mockReturnValue({ oldest: '2024-01-01', newest: '2024-06-01' });
+
+    await renderHook(() => useClosedScreenInvalidation(), { wrapper: appWrapper });
+    const firstVisit = await renderHook(() => useFeedDateSpan(), { wrapper: appWrapper });
+    await waitFor(() => expect(firstVisit.result.current.data).toBeTruthy());
+    firstVisit.unmount();
+
+    span.mockReturnValue({ oldest: '2024-01-01', newest: '2024-07-01' });
+    await act(async () => {
+      announce('activities');
+    });
+
+    const nextVisit = await renderHook(() => useFeedDateSpan(), { wrapper: appWrapper });
+    await waitFor(() =>
+      expect(nextVisit.result.current.data).toEqual({ oldest: '2024-01-01', newest: '2024-07-01' })
+    );
+    span.mockRestore();
+    appClient.clear();
   });
 });

@@ -4,7 +4,7 @@ description: How Veloq records an activity on the phone, what it does when somet
 sidebar:
   order: 5
 claims:
-  - says: Recording writes a ride to the phone first, and only intervals.icu is an upload target.
+  - says: Recording writes an activity to the phone first, and only intervals.icu is an upload target.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/ride_uploads.rs#INTERVALS
 ---
 

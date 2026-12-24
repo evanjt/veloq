@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
@@ -128,7 +129,13 @@ export function MergeConfirmView({
       key={candidate.sectionId}
       testID={`merge-candidate-${candidate.sectionId}`}
       selected={chosen?.sectionId === candidate.sectionId}
-      accessibilityLabel={candidate.name ?? candidate.sectionId}
+      accessibilityLabel={composeAccessibilityLabel(
+        candidate.name ?? candidate.sectionId,
+        t('sections.overlapPercent', { percent: formatPercent(candidate.overlapPct * 100) }),
+        t('sections.distanceAway', {
+          distance: formatDistance(candidate.centerDistanceMeters, isMetric),
+        })
+      )}
       onPress={() => {
         setChosenCandidateId(candidate.sectionId);
         setKeepsPrimaryChoice(undefined);
@@ -157,7 +164,11 @@ export function MergeConfirmView({
       key={section.id}
       testID={`merge-keep-${section.id}`}
       selected={section.id === kept?.id}
-      accessibilityLabel={section.name}
+      accessibilityLabel={composeAccessibilityLabel(
+        section.name,
+        t('sections.traversalsCount', { count: section.visitCount }),
+        formatDistance(section.distanceMeters, isMetric)
+      )}
       onPress={() => setKeepsPrimaryChoice(isPrimary)}
     >
       <View style={styles.optionContent}>

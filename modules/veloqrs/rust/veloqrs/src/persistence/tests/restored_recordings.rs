@@ -71,7 +71,7 @@ fn the_backup_holds_the_athletes_words_and_not_the_file_or_the_upload_state() {
     assert_eq!(values["paired_event_id"], 4242);
     assert_eq!(values["state"], "localOnly");
     assert_eq!(values["duration_seconds"], 3600.0);
-    for left_out in ["fit_path", "streams_path", "retry_count", "last_error"] {
+    for left_out in ["fit_path", "streams_path", "retry_count"] {
         assert!(!values.contains_key(left_out), "{left_out} travelled");
     }
 }
@@ -183,4 +183,60 @@ fn a_restored_row_without_an_upload_id_is_never_queued() {
             .unwrap()
             .is_none()
     );
+}
+
+/// Scenario: a recording's upload stopped for good on the old phone, perhaps
+/// because the athlete deleted the duplicate on intervals.icu. Its original is
+/// in the restored library.
+///
+/// Expected behaviour: the recording comes back `failed` with its reason, and
+/// is not offered to the automatic queue, so only the athlete's Upload now
+/// sends it. One that was only waiting still comes back `pending`.
+#[test]
+fn a_restored_failed_recording_stays_failed_and_a_waiting_one_stays_owed() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = engine(&dir, "source.db");
+    let mut failed = recording("rec-1");
+    failed.upload_status = "failed".to_string();
+    failed.last_error = Some("rejected".to_string());
+    source.insert_recording(&failed).unwrap();
+    let mut waiting = recording("rec-2");
+    waiting.upload_status = "pending".to_string();
+    waiting.last_error = None;
+    waiting.start_time += 1_000.0;
+    waiting.created_at += 1_000.0;
+    source.insert_recording(&waiting).unwrap();
+    let json = backup_of(&source);
+
+    let mut target = engine(&dir, "target.db");
+    for id in ["rec-1", "rec-2"] {
+        target
+            .db
+            .execute(
+                "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng)
+                 VALUES (?1, 'Ride', 1, 1, 1, 1)",
+                [id],
+            )
+            .unwrap();
+        crate::persistence::originals::keep_original(
+            &target.db,
+            id,
+            crate::persistence::SourceKind::Phone,
+            "fit",
+            b"fit bytes",
+            0,
+        )
+        .unwrap();
+    }
+    target.restore_record_json(&json).unwrap();
+
+    let row = target.get_recording("rec-1").unwrap().unwrap();
+    assert_eq!(row.upload_status, "failed");
+    assert_eq!(row.last_error.as_deref(), Some("rejected"));
+    let due = target
+        .next_pending_recording(i64::MAX / 2)
+        .unwrap()
+        .expect("the waiting recording is still owed");
+    assert_eq!(due.id, "rec-2");
+    assert_eq!(due.upload_status, "pending");
 }

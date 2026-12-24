@@ -61,12 +61,16 @@ export function BackupSummaryView({
     sharedFolder,
   });
 
-  const ridesLeftOut = backupStatus?.ridesNotOnIntervals ?? 0;
-  const autoBackupScope = destinations.scopes.activity
-    ? t('backup.autoBackupScopeRides')
-    : ridesLeftOut > 0
-      ? t('backup.autoBackupScopeMetadataLeaves', { count: ridesLeftOut })
-      : t('backup.autoBackupScope');
+  const ridesLeftOut = backupStatus?.ridesNoSourceReturns ?? 0;
+  // With activity data on and no folder or server set up to hold it, nothing sends the activities.
+  const activitiesUnsent = destinations.scopes.activity && !destinations.objectsHeld;
+  const autoBackupScope = activitiesUnsent
+    ? t('backup.autoBackupScopeNone')
+    : destinations.scopes.activity
+      ? t('backup.autoBackupScopeRides')
+      : ridesLeftOut > 0
+        ? t('backup.autoBackupScopeMetadataLeaves', { count: ridesLeftOut })
+        : t('backup.autoBackupScope');
 
   // Until the key's status is read, the lead is Back up now: a run that finds
   // the key unsaved opens the key step itself.
@@ -112,6 +116,7 @@ export function BackupSummaryView({
                 failures={carrierFailures}
                 onTryAgain={run.handleBackupNow}
                 running={run.backingUp}
+                monthsShown={!activitiesUnsent}
               />
               {lead === 'saveKey' ? (
                 run.autoEnabled && run.pausedForKey ? (

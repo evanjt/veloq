@@ -9,6 +9,7 @@ import * as routesStatusDelegates from '../../../modules/veloqrs/src/delegates/r
 import * as detectionDelegates from '../../../modules/veloqrs/src/delegates/detection';
 import * as sectionDelegates from '../../../modules/veloqrs/src/delegates/sections';
 import * as previewDelegates from '../../../modules/veloqrs/src/delegates/preview';
+import * as fitnessDelegates from '../../../modules/veloqrs/src/delegates/fitness';
 import * as activityDelegates from '../../../modules/veloqrs/src/delegates/activities';
 import * as syncDelegates from '../../../modules/veloqrs/src/delegates/sync';
 import { initialiseRouteSettings } from '@/features/routes/stores/RouteSettingsStore';
@@ -186,6 +187,7 @@ const mockNativeEngine = {
   runClearAll: jest.fn(() => Promise.resolve()),
   destroy: jest.fn(),
   settings: () => mockSettings,
+  fitness: () => mockFitness,
   heatmap: () => mockHeatmap,
 };
 
@@ -362,6 +364,7 @@ const READS: [string, (client: EngineClient) => unknown][] = [
     'getSectionExtensionTrack',
     (c) => bindDelegates(c, sectionDelegates).getSectionExtensionTrack('sec-1'),
   ],
+  ['getLineVersion', (c) => bindDelegates(c, sectionDelegates).getLineVersion('sec-1')],
   ['getAthleteProfile', (c) => bindDelegates(c, settingsDelegates).getAthleteProfile()],
   ['hrZoneFor', (c) => bindDelegates(c, settingsDelegates).hrZoneFor('Ride', 140)],
   [
@@ -399,6 +402,8 @@ const OPENED = 1;
 
 const BUSY = 2;
 
+const STORAGE_UNAVAILABLE = 4;
+
 const RUNNING = 2;
 
 const FINISHED = 3;
@@ -414,6 +419,7 @@ const mockNativeEngineOpenWithPath = {
   initOutcome: () => 1,
   setObserver: jest.fn(),
   destroy: jest.fn(),
+  runClearAll: jest.fn(() => Promise.resolve()),
 };
 
 function closedClientOpenWithPath() {
@@ -442,7 +448,10 @@ const mockSettingsPendingWriteReplay = {
   setSettings: jest.fn(() => 2),
 };
 
-const mockFitness = { upsertWellness: jest.fn() };
+const mockFitness = {
+  upsertWellness: jest.fn(),
+  changeWeekPlan: jest.fn(() => ({ before: [], after: [] })),
+};
 
 const mockActivities = {
   setCurveBody: jest.fn(),
@@ -954,19 +963,81 @@ describe('EngineClient', () => {
         off();
       });
 
+      it('delivers a browser write to the week plan on the calendar channel', async () => {
+        const { client, observer } = clientWithFakeEngine();
+        const seen: string[] = [];
+        const off = client.subscribe('calendar', () => seen.push('calendar'));
+
+        observer.remoteWrote('calendar');
+        await flush();
+
+        expect(seen).toEqual(['calendar']);
+        off();
+      });
+
+      it('announces every kind of browser write on remoteWrote, and wakes no screen for one with no channel', async () => {
+        const { client, observer } = clientWithFakeEngine();
+        const wrote: string[] = [];
+        const screens: string[] = [];
+        const offs = [
+          client.subscribe('remoteWrote', () => wrote.push('wrote')),
+          ...['activities', 'groups', 'sections', 'settings', 'strength', 'calendar'].map(
+            (channel) => client.subscribe(channel, () => screens.push(channel))
+          ),
+        ];
+
+        observer.remoteWrote('library');
+        observer.remoteWrote('views');
+        observer.remoteWrote('a kind this build does not know');
+        await flush();
+
+        expect(wrote).toHaveLength(3);
+        expect(screens).toEqual([]);
+
+        observer.remoteWrote('calendar');
+        await flush();
+
+        expect(wrote).toHaveLength(4);
+        expect(screens).toEqual(['calendar']);
+        offs.forEach((off) => off());
+      });
+
+      it('announces a write made on this thread as the engine announces one a worker made', async () => {
+        const { client } = clientWithFakeEngine();
+        const seen: string[] = [];
+        const offs = [
+          client.subscribe('activities', () => seen.push('activities')),
+          client.subscribe('groups', () => seen.push('groups')),
+          client.subscribe('sections', () => seen.push('sections')),
+          client.subscribe('fitParsed', (payload) =>
+            seen.push(`fitParsed:${(payload as { activityId: string }).activityId}`)
+          ),
+        ];
+
+        client.announce('fitParsed', 'a1');
+        client.announce('activitiesStored');
+        client.announce('groupsChanged');
+        client.announce('detectionApplied');
+        await flush();
+
+        expect(seen.sort()).toEqual(['activities', 'fitParsed:a1', 'groups', 'sections']);
+        offs.forEach((off) => off());
+      });
+
       it('routes a browser write onto the channel of the fact it moved', async () => {
         const { client, observer } = clientWithFakeEngine();
         const seen: string[] = [];
-        const offs = ['settings', 'sections', 'groups', 'activities'].map((channel) =>
+        const offs = ['settings', 'sections', 'groups', 'activities', 'strength'].map((channel) =>
           client.subscribe(channel, () => seen.push(channel))
         );
 
         observer.remoteWrote('settings');
         observer.remoteWrote('sections');
+        observer.remoteWrote('strength');
         observer.remoteWrote('a kind this build does not know');
         await flush();
 
-        expect(seen.sort()).toEqual(['sections', 'settings']);
+        expect(seen.sort()).toEqual(['sections', 'settings', 'strength']);
         offs.forEach((off) => off());
       });
     });
@@ -1078,6 +1149,18 @@ describe('EngineClient', () => {
 
           expect(client.ready).toBe(true);
           expect(mockCreate).toHaveBeenLastCalledWith(DB);
+        });
+
+        it('announces a week plan change on the calendar channel', async () => {
+          const client = openClient();
+          const seen: string[] = [];
+          const off = client.subscribe('calendar', () => seen.push('calendar'));
+
+          bindDelegates(client, fitnessDelegates).changeWeekPlan({} as never);
+          await flush();
+
+          expect(seen).toEqual(['calendar']);
+          off();
         });
 
         it('lands the demo marker write that follows a clear', async () => {
@@ -1258,9 +1341,9 @@ describe('EngineClient', () => {
         it('notifies sections readers only once the engine has finished', async () => {
           const client = openClientEnginePreferSection();
           const notify = jest.spyOn(client, 'notifyAll');
-          let finish: () => void = () => {};
+          let finish: (changed: boolean) => void = () => {};
           mockSections.preferSection.mockReturnValue(
-            new Promise<void>((resolve) => (finish = resolve))
+            new Promise<boolean>((resolve) => (finish = resolve))
           );
 
           const pending = client.preferSection('kept-1', 'other-1');
@@ -1268,17 +1351,24 @@ describe('EngineClient', () => {
           expect(mockSections.preferSection).toHaveBeenCalledWith('kept-1', 'other-1');
           expect(notify).not.toHaveBeenCalled();
 
-          finish();
-          await expect(pending).resolves.toBe(true);
+          finish(true);
+          await expect(pending).resolves.toBe('changed');
           expect(notify).toHaveBeenCalledWith('sections');
         });
 
-        it('resolves false and notifies nobody when the engine refuses the pair', async () => {
+        it('resolves unchanged when the engine found the choice already standing', async () => {
+          const client = openClientEnginePreferSection();
+          mockSections.preferSection.mockResolvedValue(false);
+
+          await expect(client.preferSection('kept-1', 'other-1')).resolves.toBe('unchanged');
+        });
+
+        it('resolves failed and notifies nobody when the engine refuses the pair', async () => {
           const client = openClientEnginePreferSection();
           const notify = jest.spyOn(client, 'notifyAll');
           mockSections.preferSection.mockRejectedValue(new Error('do not share ground'));
 
-          await expect(client.preferSection('kept-1', 'other-1')).resolves.toBe(false);
+          await expect(client.preferSection('kept-1', 'other-1')).resolves.toBe('failed');
 
           expect(notify).not.toHaveBeenCalled();
           expect(errorSpy).toHaveBeenCalled();
@@ -1290,6 +1380,64 @@ describe('EngineClient', () => {
           await expect(client.preferSection('', 'other-1')).rejects.toThrow();
 
           expect(mockSections.preferSection).not.toHaveBeenCalled();
+        });
+      });
+    });
+
+    describe('takeExternalWrites', () => {
+      beforeAll(() => {
+        useVariant('../../../modules/veloqrs/src/generated/veloqrs', 1);
+        useVariant('@/shared/native/engine', 0);
+        useVariant('veloqrs', 0);
+        useVariant('@/shared/storage', 0);
+      });
+
+      /**
+       * Scenario: the iOS push extension stored an activity and attached it to a
+       * section while the app was suspended with its engine open. On foreground
+       * the engine takes that write and reloads its tiers.
+       *
+       * Expected behaviour: when the engine took something, every screen that reads
+       * activities, groups or sections is told, so an open section re-reads its
+       * counts. When there was nothing to take, nobody is told.
+       */
+      describe('announcing what the foreground took', () => {
+        beforeEach(() => {
+          jest.clearAllMocks();
+        });
+
+        afterEach(() => {
+          delete (mockNativeEngine as Record<string, unknown>).takeExternalWrites;
+        });
+
+        it('announces activities, groups and sections when the engine took a write', async () => {
+          const client = openClient();
+          (mockNativeEngine as Record<string, unknown>).takeExternalWrites = jest.fn(() => true);
+          const heard: string[] = [];
+          const unsubscribe = ['activities', 'groups', 'sections'].map((event) =>
+            client.subscribe(event, () => heard.push(event))
+          );
+
+          expect(client.takeExternalWrites()).toBe(true);
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          unsubscribe.forEach((off) => off());
+
+          expect([...heard].sort()).toEqual(['activities', 'groups', 'sections']);
+        });
+
+        it('announces nothing when there was nothing to take', async () => {
+          const client = openClient();
+          (mockNativeEngine as Record<string, unknown>).takeExternalWrites = jest.fn(() => false);
+          const heard = jest.fn();
+          const unsubscribe = ['activities', 'groups', 'sections'].map((event) =>
+            client.subscribe(event, heard)
+          );
+
+          expect(client.takeExternalWrites()).toBe(false);
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          unsubscribe.forEach((off) => off());
+
+          expect(heard).not.toHaveBeenCalled();
         });
       });
     });
@@ -1493,6 +1641,46 @@ describe('EngineClient', () => {
           expect(mockCreateOpenWithPath).not.toHaveBeenCalled();
         });
 
+        it('carries the bytes an upgrade needs when the open ended for want of space', async () => {
+          jest.useFakeTimers();
+          mockStart.mockReturnValue(1);
+          const shortfall = { neededBytes: 5_000_000, freeBytes: 1_000_000 };
+          mockProgress.mockReturnValue({
+            phase: FINISHED,
+            outcome: STORAGE_UNAVAILABLE,
+            storageShortfall: shortfall,
+          });
+          const client = closedClientOpenWithPath();
+
+          const opened = client.openWithPath(DB);
+          await jest.advanceTimersByTimeAsync(1_000);
+
+          await expect(opened).resolves.toBe(false);
+          expect(client.initOutcome()).toBe(STORAGE_UNAVAILABLE);
+          expect(client.initStorageShortfall()).toEqual(shortfall);
+        });
+
+        it('clears an earlier shortfall when a later open fails another way', async () => {
+          jest.useFakeTimers();
+          mockStart.mockReturnValue(1);
+          mockProgress.mockReturnValue({
+            phase: FINISHED,
+            outcome: STORAGE_UNAVAILABLE,
+            storageShortfall: { neededBytes: 5_000_000 },
+          });
+          const client = closedClientOpenWithPath();
+          const first = client.openWithPath(DB);
+          await jest.advanceTimersByTimeAsync(1_000);
+          await first;
+
+          mockProgress.mockReturnValue({ phase: FINISHED, outcome: BUSY });
+          const second = client.openWithPath(DB);
+          await jest.advanceTimersByTimeAsync(1_000);
+          await second;
+
+          expect(client.initStorageShortfall()).toBeNull();
+        });
+
         it('gives up at the deadline without falling back to the blocking open', async () => {
           jest.useFakeTimers();
           mockStart.mockReturnValue(1);
@@ -1544,6 +1732,23 @@ describe('EngineClient', () => {
 
           await expect(client.openWithPath(DB)).resolves.toBe(true);
           expect(mockCreateOpenWithPath).toHaveBeenCalledTimes(1);
+        });
+
+        it('opens an upgrading library off the thread for a wipe asked for on a closed engine', async () => {
+          jest.useFakeTimers();
+          mockStart.mockReturnValue(1);
+          mockProgress
+            .mockReturnValueOnce({ phase: RUNNING })
+            .mockReturnValue({ phase: FINISHED, outcome: OPENED, schemaVersion: 73 });
+          const client = closedClientOpenWithPath();
+
+          const cleared = client.clear(DB);
+          await jest.advanceTimersByTimeAsync(1_000);
+          await cleared;
+
+          expect(mockStart).toHaveBeenCalledWith(DB);
+          expect(mockProgress).toHaveBeenCalled();
+          expect(client.ready).toBe(true);
         });
       });
     });

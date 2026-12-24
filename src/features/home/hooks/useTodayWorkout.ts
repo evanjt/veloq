@@ -3,10 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import type { FfiPlannedEvent, FfiWeekPlanLine } from 'veloqrs';
 import { CACHE } from '@/shared/app/constants';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { useEngineChannel } from '@/shared/native/useEngineChannel';
-import { BODY_STORED_CHANNEL } from '@/shared/native/engineChannels';
-import { readPlannedWorkouts } from '@/features/home/lib/calendarEvents';
-import { readTodayPlanLines } from '@/features/home/lib/todayPlanLines';
+import { isAnsweredWorkout, readPlannedWorkouts } from '@/features/home/lib/calendarEvents';
+import { isAnsweredLine, readTodayPlanLines } from '@/features/home/lib/todayPlanLines';
 import { queryKeys } from '@/shared/query/queryKeys';
 
 /**
@@ -31,10 +29,6 @@ export function useTodayWorkout() {
 
   const queryKey = queryKeys.calendar.events(today);
 
-  useEngineChannel(BODY_STORED_CHANNEL, queryKey, 'calendar');
-  // A source connected or removed changes whether the stored plan is offered.
-  useEngineChannel('settings', queryKey);
-
   const query = useQuery<FfiPlannedEvent[]>({
     queryKey,
     queryFn: () => readPlannedWorkouts(today, horizon),
@@ -45,8 +39,7 @@ export function useTodayWorkout() {
   });
 
   // The athlete's own lines for today are the engine's stored list, read beside the source's.
-  const linesKey = ['week-plan-today', today] as const;
-  useEngineChannel('settings', linesKey);
+  const linesKey = queryKeys.calendar.todayPlanLines(today);
   const lines = useQuery<FfiWeekPlanLine[]>({
     queryKey: linesKey,
     queryFn: () => readTodayPlanLines(today),
@@ -54,13 +47,17 @@ export function useTodayWorkout() {
     gcTime: CACHE.HOUR,
   });
 
-  const todayWorkout = query.data?.find((e) => e.day === today) ?? null;
-  const tomorrowWorkout = query.data?.find((e) => e.day === tomorrow) ?? null;
+  // A workout an activity has answered is done, so the banner moves past it to the next one.
+  const open = (query.data ?? []).filter((e) => !isAnsweredWorkout(e));
+  const todayWorkout = open.find((e) => e.day === today) ?? null;
+  const tomorrowWorkout = open.find((e) => e.day === tomorrow) ?? null;
 
   return {
     todayWorkout,
     tomorrowWorkout,
-    todayLines: lines.data ?? [],
+    todayLines: (lines.data ?? []).filter((line) => !isAnsweredLine(line)),
     isLoading: query.isLoading,
+    // A read that failed shows no banner, so the caller can tell it from a day with nothing planned.
+    isError: query.isError || lines.isError,
   };
 }

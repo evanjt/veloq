@@ -6,6 +6,7 @@ import {
   applyRecordingNotificationAction,
   parsePendingAction,
   buildStrengthNotificationPayload,
+  buildHeldStrengthPayload,
   type StrengthNotificationNames,
 } from '@/features/recording/lib/recordingNotification';
 import { formatRecordingSpeed } from '@/features/recording/lib/formatRecordingSpeed';
@@ -366,6 +367,22 @@ describe('recordingNotification', () => {
         expect(useRecordingStore.getState().status).toBe('paused');
       });
 
+      it('applies when the phone clock was set after the notification was posted', () => {
+        useRecordingStore.getState().startRecording('Ride', 'gps');
+        const { sessionId, startTime } = useRecordingStore.getState();
+        const posted = buildRecordingNotificationPayload(stateWith({ sessionId, startTime }), {
+          translate,
+          isMetric: true,
+          now: NOW,
+        })!.session;
+
+        // A step of the phone clock moves the ride's start and leaves the ride the same.
+        useRecordingStore.setState({ startTime: startTime! + 5_000 });
+        applyRecordingNotificationAction('pause', posted);
+
+        expect(useRecordingStore.getState().status).toBe('paused');
+      });
+
       /// The queue predates the stamp, so an unstamped action from an older build
       /// still has to work rather than being silently dropped on the upgrade.
       it('applies when no session is named at all', () => {
@@ -397,6 +414,15 @@ describe('recordingNotification', () => {
       /// upgrade would swallow a press already sitting in the queue.
       it('reads an unstamped line as a session-less action', () => {
         expect(parsePendingAction('stop')).toEqual({ action: 'stop' });
+      });
+
+      /// The receiver stamps the moment of the press, because the line may be drained minutes later.
+      it('reads the moment of the press from a third field', () => {
+        expect(parsePendingAction('1800000000\tfinishLift\t1800000240000')).toEqual({
+          action: 'finishLift',
+          session: 1_800_000_000,
+          pressedAt: 1_800_000_240_000,
+        });
       });
     });
   });
@@ -435,7 +461,7 @@ describe('recordingNotification', () => {
           countdown: true,
           chronometerBase: 1_090_000,
           ownChannel: 'Weight Training',
-          actions: [],
+          actions: [{ id: 'finishLift', label: 'Finish' }],
           session: 7,
         });
         // The end of the rest is the scheduled alert's, so no pulse is asked of the module.
@@ -468,6 +494,29 @@ describe('recordingNotification', () => {
           running: false,
           countdown: false,
         });
+      });
+
+      // A lift can be ended from the shade, so a press on Finish does what Finish on the screen does.
+      it('carries Finish while the lift runs, in a rest and in a set', () => {
+        const options = { translate: translateStrengthNotification, session: 7, nowMs: 0 };
+        for (const phase of [FfiFocusPhase.Set, FfiFocusPhase.Rest]) {
+          expect(
+            buildStrengthNotificationPayload(state({ phase }), names, options)?.actions
+          ).toEqual([{ id: 'finishLift', label: 'Finish' }]);
+        }
+      });
+
+      it('says a service kept up after a pause or a stop is not recording, with no buttons', () => {
+        const options = { translate: translateStrengthNotification, session: 7 };
+        const paused = buildHeldStrengthPayload('paused', options);
+        const review = buildHeldStrengthPayload('review', options);
+
+        expect(paused).toMatchObject({ held: true, status: 'paused', running: false, actions: [] });
+        expect(paused.body).toBe('Paused on your watch');
+        expect(review).toMatchObject({ held: true, status: 'paused', running: false, actions: [] });
+        expect(review.body).toBe('Review activity');
+        // No channel of its own: with no service to speak for, nothing is posted.
+        expect(paused).not.toHaveProperty('ownChannel');
       });
 
       it('clears when the session is finished or has no current set', () => {

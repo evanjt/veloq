@@ -47,7 +47,7 @@ pub(super) const LIBRARY_TABLES: &[&str] = &[
     "exercise_sets",
 ];
 
-/// Names `examples/released_library.rs` writes into every release's library.
+/// Names `examples/released_library/main.rs` writes into every release's library.
 const AUTO_SECTION_NAME: &str = "Vineyard climb";
 const CUSTOM_SECTION_NAME: &str = "Lake sprint";
 const RETIRED_SECTION_NAME: &str = "Old drag";
@@ -55,6 +55,8 @@ const ROUTE_ID: &str = "lib-route-1";
 const ROUTE_NAME: &str = "Vineyard loop";
 const RIDE_IDS: [&str; 3] = ["lib-ride-1", "lib-ride-2", "lib-ride-3"];
 const RUN_ID: &str = "lib-run-1";
+/// The athlete `examples/released_library/main.rs` signs every library in as.
+const INVENTED_ATHLETE: &str = "i900100";
 
 fn libraries() -> Vec<(&'static Release, &'static str)> {
     let found: Vec<_> = RELEASES
@@ -161,12 +163,49 @@ fn each_release_library_is_that_release_schema_holding_no_real_athlete_data() {
         assert_eq!(
             ids(
                 &conn,
-                "SELECT value FROM settings WHERE key = '__athlete_id' AND value <> 'demo'"
+                &format!(
+                    "SELECT value FROM settings
+                     WHERE key = '__athlete_id' AND value <> '{INVENTED_ATHLETE}'"
+                )
             ),
             Vec::<String>::new(),
             "the {} library holds a real athlete id",
             release.name
         );
+    }
+}
+
+/// Scenario: a release library opens on this build, its sport settings
+/// stored as the athlete endpoint sends them, a list of entries.
+/// Expected behaviour: the thresholds screen reads each sport's zones from that
+/// entry rather than falling back to the default bands, so every figure a zone
+/// feeds is the athlete's own.
+#[test]
+fn each_release_library_reads_its_zones_from_its_sport_settings() {
+    let _serial_state = super::serial_state();
+    for (release, sql) in libraries() {
+        let (_dir, path) = replay(sql);
+        let engine = open_and_load(&path);
+        let screen = engine.thresholds_screen_data();
+        for sport in ["Ride", "Run"] {
+            let card = screen
+                .sports
+                .iter()
+                .find(|card| card.sport == sport)
+                .unwrap_or_else(|| panic!("{}: no {sport} card", release.name));
+            assert_eq!(
+                card.hr_zones.source,
+                veloqrs::FfiZoneSource::SportSettings,
+                "{}: the {sport} heart rate zones are not read from its sport settings",
+                release.name
+            );
+            assert_eq!(
+                card.power_zone_source,
+                veloqrs::FfiZoneSource::SportSettings,
+                "{}: the {sport} power zones are not read from its sport settings",
+                release.name
+            );
+        }
     }
 }
 
@@ -848,6 +887,225 @@ fn an_upgraded_release_library_holding_both_rows_of_a_garmin_ride_opens_with_one
     assert_eq!(named.as_deref(), Some(copy));
 }
 
+/// The Garmin id of the original the upgraded library is asked to take.
+const GARMIN_ORIGINAL_ID: i64 = 18_342_901_776;
+
+/// A ride an upgraded library holds with a stored body, which a Garmin original
+/// of the same ride has to match.
+struct HeldRide {
+    id: String,
+    sport: String,
+    start: i64,
+    duration: i64,
+    distance: f64,
+    /// Minimum and maximum latitude, then longitude.
+    bounds: [f64; 4],
+}
+
+fn held_ride(conn: &Connection) -> HeldRide {
+    conn.query_row(
+        "SELECT a.id, a.sport_type, a.start_date, a.duration_secs, a.distance_meters,
+                a.min_lat, a.max_lat, a.min_lng, a.max_lng
+         FROM activities a JOIN activity_bodies b ON b.activity_id = a.id
+         WHERE a.sport_type IN ('Ride', 'Run')
+         ORDER BY a.start_date, a.id LIMIT 1",
+        [],
+        |row| {
+            Ok(HeldRide {
+                id: row.get(0)?,
+                sport: row.get(1)?,
+                start: row.get(2)?,
+                duration: row.get(3)?,
+                distance: row.get(4)?,
+                bounds: [row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?],
+            })
+        },
+    )
+    .expect("an upgraded library holds a ride with a body")
+}
+
+/// The library's activity count, which an original stored as a row would raise.
+fn activity_count(conn: &Connection) -> i64 {
+    conn.query_row("SELECT COUNT(*) FROM activities", [], |row| row.get(0))
+        .expect("count the activities")
+}
+
+/// The training load of every activity that started on the held ride's day.
+fn day_load(conn: &Connection, start: i64) -> f64 {
+    conn.query_row(
+        "SELECT COALESCE(SUM(m.training_load), 0.0) FROM activity_metrics m
+         JOIN activities a ON a.id = m.activity_id
+         WHERE a.start_date / 86400 = ?1 / 86400",
+        [start],
+        |row| row.get(0),
+    )
+    .expect("sum the day's load")
+}
+
+/// Garmin's list entry and FIT file for an original of `held`: one track of
+/// five samples over the ride's own duration, distance and bounds, starting
+/// when it did.
+fn garmin_original_of(held: &HeldRide) -> (veloqrs::net::garmin::wire::ListedActivity, Vec<u8>) {
+    use veloqrs::fit::recording::{FfiRecordingFit, FfiRecordingLap, FfiRecordingStreams};
+
+    const SAMPLES: usize = 5;
+    let along = |from: f64, to: f64| -> Vec<f64> {
+        (0..SAMPLES)
+            .map(|i| from + (to - from) * i as f64 / (SAMPLES - 1) as f64)
+            .collect()
+    };
+    let [min_lat, max_lat, min_lng, max_lng] = held.bounds;
+    let duration = held.duration as f64;
+    let streams = FfiRecordingStreams {
+        time: along(0.0, duration),
+        latitude: along(min_lat, max_lat),
+        longitude: along(min_lng, max_lng),
+        altitude: vec![f64::NAN; SAMPLES],
+        heartrate: vec![0.0; SAMPLES],
+        power: vec![None; SAMPLES],
+        cadence: vec![0.0; SAMPLES],
+        speed: vec![held.distance / duration; SAMPLES],
+        distance: along(0.0, held.distance),
+    };
+    let fit = FfiRecordingFit {
+        activity_type: held.sport.clone(),
+        start_unix_millis: held.start as f64 * 1000.0,
+        streams,
+        laps: vec![FfiRecordingLap {
+            start_time: 0.0,
+            end_time: duration,
+            moving_end_time: duration,
+            start_index: 0,
+            end_index: Some((SAMPLES - 1) as u32),
+        }],
+        paused_seconds: 0.0,
+    }
+    .to_fit();
+
+    let clock = chrono::DateTime::from_timestamp(held.start, 0)
+        .expect("a representable start")
+        .naive_utc()
+        .format("%Y-%m-%d %H:%M:%S")
+        .to_string();
+    let type_key = if held.sport == "Run" {
+        "running"
+    } else {
+        "cycling"
+    };
+    let listed = serde_json::from_value(serde_json::json!({
+        "activityId": GARMIN_ORIGINAL_ID,
+        "activityName": "Lake loop",
+        "startTimeLocal": clock,
+        "startTimeGMT": clock,
+        "activityType": {"typeKey": type_key},
+        "duration": duration,
+        "elapsedDuration": duration,
+        "distance": held.distance
+    }))
+    .expect("the list entry");
+    (listed, fit)
+}
+
+/// Upgrade `sql` as the install left it, and return the upgraded library with
+/// its ride held by intervals.icu. The copy's body serves the ride's load, as
+/// intervals.icu's bodies do, and names its Garmin id before the upgrade when
+/// `names_garmin` is set, so the upgrade has to keep both.
+fn upgraded_with_held_ride(sql: &str, names_garmin: bool) -> (TempDir, PathBuf, HeldRide) {
+    use serde_json::Value;
+
+    let (dir, path) = replay(sql);
+    let held = {
+        let conn = Connection::open(&path).expect("open the release library");
+        let held = held_ride(&conn);
+        let load: f64 = conn
+            .query_row(
+                "SELECT training_load FROM activity_metrics WHERE activity_id = ?1",
+                [&held.id],
+                |row| row.get(0),
+            )
+            .expect("the held ride's load");
+        let raw: String = conn
+            .query_row(
+                "SELECT raw FROM activity_bodies WHERE activity_id = ?1",
+                [&held.id],
+                |row| row.get(0),
+            )
+            .expect("the held copy's body");
+        let mut body: Value = serde_json::from_str(&raw).expect("the body is JSON");
+        body["icu_training_load"] = load.into();
+        if names_garmin {
+            body["source"] = "GARMIN_CONNECT".into();
+            body["external_id"] = GARMIN_ORIGINAL_ID.to_string().into();
+        }
+        conn.execute(
+            "UPDATE activity_bodies SET raw = ?2 WHERE activity_id = ?1",
+            rusqlite::params![held.id, body.to_string()],
+        )
+        .expect("write the copy's body");
+        held
+    };
+    drop(open_and_load(&path));
+    (dir, path, held)
+}
+
+/// Scenario: an athlete on a release updates, then connects Garmin, and Garmin's
+/// original of a ride the upgraded library holds arrives. Checked once with the
+/// copy naming its Garmin id and once with it naming none.
+///
+/// Expected behaviour: one ride holds both the intervals.icu copy and Garmin's
+/// original, the library keeps the same number of activities, and the day's
+/// training load is what intervals.icu served for the copy.
+#[test]
+fn a_garmin_original_of_a_ride_a_release_holds_joins_it_once_upgraded() {
+    use veloqrs::net::garmin::ingest::ingest_into;
+
+    let _serial_state = super::serial_state();
+    for (release, sql) in libraries() {
+        for names_garmin in [true, false] {
+            let case = format!("{} (the copy names Garmin: {names_garmin})", release.name);
+            let (_dir, path, held) = upgraded_with_held_ride(sql, names_garmin);
+            let (count, load) = {
+                let conn = Connection::open(&path).expect("open the upgraded library");
+                (activity_count(&conn), day_load(&conn, held.start))
+            };
+
+            let (listed, fit) = garmin_original_of(&held);
+            let mut engine = open_and_load(&path);
+            ingest_into(&mut engine, false, &listed, &fit)
+                .unwrap_or_else(|e| panic!("{case}: the original did not store: {e:?}"));
+            drop(engine);
+
+            let conn = Connection::open(&path).expect("open after the original");
+            assert_eq!(activity_count(&conn), count, "{case}: a second row");
+            assert_eq!(
+                day_load(&conn, held.start),
+                load,
+                "{case}: the day's load moved"
+            );
+            let joined: Vec<String> = conn
+                .prepare(
+                    "SELECT g.activity_id FROM ride_sources g
+                     JOIN ride_sources i ON i.activity_id = g.activity_id
+                     WHERE g.kind = 'garmin' AND g.upstream_ref = ?1 AND g.gone_at IS NULL
+                       AND i.kind = 'intervals' AND i.upstream_ref = ?2 AND i.gone_at IS NULL",
+                )
+                .expect("prepare the ride's holders")
+                .query_map(
+                    rusqlite::params![GARMIN_ORIGINAL_ID.to_string(), held.id],
+                    |row| row.get(0),
+                )
+                .expect("read the ride's holders")
+                .collect::<Result<_, _>>()
+                .expect("read the ride's holders");
+            assert_eq!(
+                joined.len(),
+                1,
+                "{case}: no ride holds both the copy and Garmin's original: {joined:?}"
+            );
+        }
+    }
+}
+
 fn stored_clusters(path: &Path) -> i64 {
     Connection::open(path)
         .expect("open")
@@ -930,4 +1188,234 @@ fn an_upgraded_release_library_stores_its_clusters_after_one_detection_run() {
             "{name}: a ride on the library's ground joined no stored cluster"
         );
     }
+}
+
+#[path = "../../examples/released_library/figures.rs"]
+mod figures;
+
+/// A figure this build reads otherwise than the release that wrote the
+/// library, and why. An intended change says what the athlete is told; a
+/// difference owed a fix says what the fix restores, and goes when it lands.
+struct AllowedChange {
+    /// The figures it moves, each a name or a prefix ending in `.`, where a
+    /// `*` stands for one part of the name.
+    figures: &'static [&'static str],
+    reason: &'static str,
+}
+
+/// Every change allowed to move a figure after the upgrade, one line each.
+/// Each must still move one somewhere, so the fix that ends a difference also
+/// ends its line.
+const ALLOWED_CHANGES: &[AllowedChange] = &[
+    AllowedChange {
+        figures: &["zones.*.hr."],
+        reason: "intended: a heart rate on a zone edge counts in the zone below and a gap in \
+                 the recording is held as the ride score holds it, so the score, the chart \
+                 and the calendar agree",
+    },
+    AllowedChange {
+        figures: &[
+            "bests.Ride.15",
+            "bests.Ride.30",
+            "bests.Ride.120",
+            "bests.Run.800",
+        ],
+        reason: "intended, since 0.4.1: best efforts list the 15 s, 30 s and 2 min powers and \
+                 the 800 m run, so a 0.4.0 library gains them",
+    },
+    AllowedChange {
+        figures: &["notice.fitness_source_change"],
+        reason: "intended: the fitness read carries no notice of days moving from Veloq's \
+                 figures to intervals.icu's, since Veloq works none out",
+    },
+];
+
+/// Whether `name` is `pattern`, or lies under it when it ends in `.`, with a
+/// `*` matching one part of the name.
+fn figure_matches(pattern: &str, name: &str) -> bool {
+    let (pattern, under) = match pattern.strip_suffix('.') {
+        Some(prefix) => (prefix, true),
+        None => (pattern, false),
+    };
+    let wanted: Vec<&str> = pattern.split('.').collect();
+    let parts: Vec<&str> = name.split('.').collect();
+    let long_enough = if under {
+        parts.len() >= wanted.len()
+    } else {
+        parts.len() == wanted.len()
+    };
+    long_enough
+        && wanted
+            .iter()
+            .zip(&parts)
+            .all(|(want, part)| *want == "*" || want == part)
+}
+
+impl AllowedChange {
+    fn covers(&self, name: &str) -> bool {
+        self.figures
+            .iter()
+            .any(|pattern| figure_matches(pattern, name))
+    }
+}
+
+/// The figures a release's run wrote beside its library.
+fn recorded_figures(text: &str) -> figures::Figures {
+    text.lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| {
+            let (name, value) = line
+                .split_once(" = ")
+                .unwrap_or_else(|| panic!("not a figure line: {line}"));
+            (name.to_string(), value.to_string())
+        })
+        .collect()
+}
+
+/// Each figure that reads otherwise now, as `name: was -> now`.
+fn figure_changes(was: &figures::Figures, now: &figures::Figures) -> Vec<(String, String)> {
+    let names: std::collections::BTreeSet<&String> = was.keys().chain(now.keys()).collect();
+    names
+        .into_iter()
+        .filter_map(|name| {
+            let (before, after) = (was.get(name), now.get(name));
+            (before != after).then(|| {
+                let shown = |v: Option<&String>| v.map_or("absent", String::as_str).to_string();
+                (
+                    name.clone(),
+                    format!("{name}: {} -> {}", shown(before), shown(after)),
+                )
+            })
+        })
+        .collect()
+}
+
+/// The wellness days the library holds, as the server serves them back to a
+/// sync that finds nothing new.
+fn served_days(conn: &Connection) -> Vec<veloqrs::persistence::wellness::WellnessRow> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT date, ctl, atl, ramp_rate, hrv, resting_hr, weight, sleep_secs, sleep_score,
+                    soreness, fatigue, stress, mood, motivation
+             FROM wellness ORDER BY date",
+        )
+        .expect("read the served days");
+    stmt.query_map([], |row| {
+        Ok(veloqrs::persistence::wellness::WellnessRow {
+            date: row.get(0)?,
+            ctl: row.get(1)?,
+            atl: row.get(2)?,
+            ramp_rate: row.get(3)?,
+            hrv: row.get(4)?,
+            resting_hr: row.get(5)?,
+            weight: row.get(6)?,
+            sleep_secs: row.get::<_, Option<i64>>(7)?.map(Into::into),
+            sleep_score: row.get(8)?,
+            soreness: row.get(9)?,
+            fatigue: row.get(10)?,
+            stress: row.get(11)?,
+            mood: row.get(12)?,
+            motivation: row.get(13)?,
+            raw: None,
+        })
+    })
+    .expect("read the served days")
+    .collect::<Result<_, _>>()
+    .expect("read the served days")
+}
+
+/// Scenario: a signed-in athlete on each release updates. The library opens,
+/// its passes are recounted, and the app is opened on the next day and the
+/// day after, each launch rolling the day over and syncing with nothing new
+/// on the server.
+///
+/// Expected behaviour: at every step the screens read the figures the release
+/// read off the same library: totals, form, vitals, zones, thresholds, trends,
+/// bests, lap times, visit counts, record marks and calendar levels. A figure
+/// may differ only under a line of `ALLOWED_CHANGES`, and every line there
+/// still names a difference.
+#[test]
+fn an_upgraded_release_library_reads_the_figures_its_release_read() {
+    let _serial_state = super::serial_state();
+    let mut unexplained = Vec::new();
+    let mut explained = vec![false; ALLOWED_CHANGES.len()];
+    for (release, sql) in libraries() {
+        let recorded = recorded_figures(
+            release
+                .figures
+                .unwrap_or_else(|| panic!("the {} library has no figures", release.name)),
+        );
+        assert!(
+            !recorded.is_empty(),
+            "the {} figures are empty",
+            release.name
+        );
+        // Replayed as the release left it, with its passes counted by the old
+        // rule, so the open recounts them as the update does.
+        let dir = TempDir::new().expect("tempdir");
+        let path = dir.path().join("routes.db");
+        Connection::open(&path)
+            .expect("open fixture database")
+            .execute_batch(sql)
+            .expect("replay the library dump");
+        let (activity_ids, section_ids, served) = {
+            let conn = Connection::open(&path).expect("open fixture");
+            (
+                ids(&conn, "SELECT id FROM activities ORDER BY id"),
+                ids(&conn, "SELECT id FROM sections ORDER BY id"),
+                served_days(&conn),
+            )
+        };
+        let activity_ids: Vec<&str> = activity_ids.iter().map(String::as_str).collect();
+
+        let mut engine = open_and_load(&path);
+        let report = engine
+            .wait_for_pass_recount()
+            .unwrap_or_else(|| panic!("{}: the upgrade starts no recount", release.name));
+        assert!(
+            report.complete,
+            "{}: the recount did not finish",
+            release.name
+        );
+        let mut steps = vec![(
+            "upgraded",
+            figures::read(&engine, &activity_ids, &section_ids),
+        )];
+        for (step, day) in [("first day", 0), ("second day", 1)] {
+            engine
+                .settle_day_at(figures::NOW_WALL + day * 86_400)
+                .expect("roll the day over");
+            engine
+                .upsert_wellness(&served)
+                .expect("sync the served days again");
+            steps.push((step, figures::read(&engine, &activity_ids, &section_ids)));
+        }
+        drop(engine);
+
+        for (step, read) in &steps {
+            for (name, line) in figure_changes(&recorded, read) {
+                match ALLOWED_CHANGES.iter().position(|c| c.covers(&name)) {
+                    Some(i) => explained[i] = true,
+                    None => unexplained.push(format!("{} {step}: {line}", release.name)),
+                }
+            }
+        }
+    }
+    assert!(
+        unexplained.is_empty(),
+        "the upgraded libraries read figures their releases did not, with no line in \
+         ALLOWED_CHANGES:\n{}",
+        unexplained.join("\n")
+    );
+    let stale: Vec<String> = ALLOWED_CHANGES
+        .iter()
+        .zip(&explained)
+        .filter(|(_, seen)| !**seen)
+        .map(|(change, _)| format!("{:?}: {}", change.figures, change.reason))
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "ALLOWED_CHANGES names figures that now read as their release read them:\n{}",
+        stale.join("\n")
+    );
 }

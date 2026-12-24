@@ -383,6 +383,20 @@ impl SourceWrites for RecordingSource {
         Ok(self.listed.clone())
     }
 
+    async fn update_activity_description(
+        &self,
+        upstream: &str,
+        description: &str,
+        dispatch: Dispatch,
+    ) -> Result<(), NetError> {
+        self.note(
+            "update_activity_description",
+            &[upstream, description],
+            dispatch,
+        );
+        Ok(())
+    }
+
     async fn update_activity_rpe(
         &self,
         upstream: &str,

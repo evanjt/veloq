@@ -28,6 +28,8 @@ const toolingSuites = [
   'src/__tests__/web/headlessLaunchers.test.ts',
   // The committed gallery catalogue under scripts/lib.
   'src/__tests__/shared/gallery/registry.test.tsx',
+  // Reads the Apple Health declaration under config/fastlane, which the App Review notes repeat.
+  'src/__tests__/plugins/withIosHealth.test.ts',
 ];
 
 const toolingRoots = 'scripts|config|\\.husky|\\.github|\\.maestro';

@@ -3,26 +3,18 @@ import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
-import { settings, type FfiSourceKind, type FfiWellnessConnectors } from 'veloqrs';
+import { settings, type FfiSourceKind } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
 import { SOURCE_NAME_KEY } from '@/shared/format/syncErrorReason';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { queryKeys } from '@/shared/query/queryKeys';
-import { Button, InlineNotice } from '@/shared/ui';
+import { IconButton, InlineNotice, SectionTitle, SelectButton, Stack } from '@/shared/ui';
 import { RowDivider } from '@/shared/ui/RowGroup';
-import { SwitchRow } from '@/shared/ui/SwitchRow';
-import { colors, darkColors, spacing, typography } from '@/theme';
+import { colors, darkColors, iconSize, layout, MIN_TAP_TARGET, spacing, typography } from '@/theme';
 import { sourceKindKey } from '@/shared/app/source/sourceKindKey';
-import { SettingsCard } from './SettingsCard';
-
-function readHeld(): FfiWellnessConnectors | null {
-  try {
-    return settings.wellnessConnectors() ?? null;
-  } catch {
-    return null;
-  }
-}
+import { connectorOrderShown, readWellnessConnectors } from '../lib/wellnessConnectorOrder';
+import { SettingsCard, SettingsNotice } from './SettingsCard';
 
 /**
  * The connected connectors that serve wellness, in the order that decides which
@@ -38,7 +30,7 @@ export function WellnessConnectorOrder() {
   // Read again when a source is connected or removed on the screen around it.
   const [asked, reload] = useReducer((n: number) => n + 1, 0);
   const readEngine = useEngineRead(['settings', 'activities'], [asked]);
-  const held = useMemo(() => readEngine(readHeld), [readEngine]);
+  const held = useMemo(() => readEngine(readWellnessConnectors), [readEngine]);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
   const muted = isDark ? darkColors.textSecondary : colors.textSecondary;
@@ -52,6 +44,12 @@ export function WellnessConnectorOrder() {
         await settings.setWellnessConnectors(order, exclusive);
         reload();
         await queryClient.invalidateQueries({ queryKey: queryKeys.wellness.all });
+        // A threshold and a profile field are read from the first source in
+        // this order, so a mounted page re-reads them.
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: queryKeys.thresholdsScreen }),
+          queryClient.invalidateQueries({ queryKey: queryKeys.profile.fields }),
+        ]);
       } catch {
         setFailed(true);
         reload();
@@ -62,7 +60,7 @@ export function WellnessConnectorOrder() {
     [queryClient]
   );
 
-  if (!held || held.order.length < 2) return null;
+  if (!connectorOrderShown(held)) return null;
   const { order, exclusive, intervalsPullsGarmin } = held;
 
   const move = (index: number, by: -1 | 1) => {
@@ -72,80 +70,114 @@ export function WellnessConnectorOrder() {
     void write(next, exclusive);
   };
 
+  const choices = [
+    { value: 'all', label: t('sources.wellnessOrder.all') },
+    ...order.map((kind) => ({ value: sourceKindKey(kind), label: t(SOURCE_NAME_KEY[kind]) })),
+  ];
+  const chosen = exclusive === undefined ? 'all' : sourceKindKey(exclusive);
+
   return (
     <View testID="wellness-order">
-      <Text style={[styles.heading, { color: ink }]}>{t('sources.wellnessOrder.title')}</Text>
-      <Text style={[styles.detail, { color: muted }]}>{t('sources.wellnessOrder.rule')}</Text>
-      {intervalsPullsGarmin ? (
-        <Text style={[styles.detail, { color: muted }]} testID="wellness-order-intervals-garmin">
-          {t('sources.wellnessOrder.intervalsPullsGarmin')}
-        </Text>
-      ) : null}
-      {failed ? (
-        <InlineNotice
-          testID="wellness-order-error"
-          tone="error"
-          icon="alert-circle-outline"
-          title={t('sources.wellnessOrder.failed')}
-        />
-      ) : null}
-      {saving ? (
-        <Text style={[styles.detail, { color: muted }]} testID="wellness-order-saving">
-          {t('sources.wellnessOrder.saving')}
-        </Text>
-      ) : null}
+      <SectionTitle level="group">{t('sources.wellnessOrder.title')}</SectionTitle>
       <SettingsCard>
         {order.map((kind, index) => {
           const id = sourceKindKey(kind);
           const name = t(SOURCE_NAME_KEY[kind]);
           return (
             <View key={id}>
-              {index > 0 ? <RowDivider /> : null}
-              <View style={styles.row} testID={`wellness-order-row-${id}`}>
+              {index > 0 ? <RowDivider inset="edge" /> : null}
+              <Stack row gap="xs" style={styles.row} testID={`wellness-order-row-${id}`}>
+                <Text
+                  style={[styles.position, { color: muted }]}
+                  testID={`wellness-order-position-${id}`}
+                >
+                  {index + 1}
+                </Text>
                 <Text style={[styles.title, { color: ink }]}>{name}</Text>
-                <View style={styles.actions}>
-                  <Button
-                    label={t('sources.wellnessOrder.moveUp')}
-                    accessibilityLabel={t('sources.wellnessOrder.moveUpNamed', { name })}
-                    variant="secondary"
-                    size="sm"
-                    icon="arrow-up"
-                    disabled={saving || index === 0}
-                    onPress={() => move(index, -1)}
-                    testID={`wellness-order-up-${id}`}
-                  />
-                  <Button
-                    label={t('sources.wellnessOrder.moveDown')}
-                    accessibilityLabel={t('sources.wellnessOrder.moveDownNamed', { name })}
-                    variant="secondary"
-                    size="sm"
-                    icon="arrow-down"
-                    disabled={saving || index === order.length - 1}
-                    onPress={() => move(index, 1)}
-                    testID={`wellness-order-down-${id}`}
-                  />
-                </View>
-                <SwitchRow
-                  title={t('sources.wellnessOrder.only')}
-                  value={exclusive === kind}
-                  disabled={saving}
-                  onValueChange={(on) => void write(order, on ? kind : undefined)}
-                  inset="none"
-                  testID={`wellness-only-${id}`}
-                />
-              </View>
+                <IconButton
+                  testID={`wellness-order-up-${id}`}
+                  variant="ghost"
+                  compact
+                  accessibilityLabel={t('sources.wellnessOrder.moveUpNamed', { name })}
+                  disabled={saving || index === 0}
+                  onPress={() => move(index, -1)}
+                >
+                  <IconButton.Glyph name="arrow-up" size={iconSize.md} />
+                </IconButton>
+                <IconButton
+                  testID={`wellness-order-down-${id}`}
+                  variant="ghost"
+                  compact
+                  accessibilityLabel={t('sources.wellnessOrder.moveDownNamed', { name })}
+                  disabled={saving || index === order.length - 1}
+                  onPress={() => move(index, 1)}
+                >
+                  <IconButton.Glyph name="arrow-down" size={iconSize.md} />
+                </IconButton>
+              </Stack>
             </View>
           );
         })}
+        <RowDivider inset="edge" />
+        <Stack row gap="xs" style={styles.row}>
+          <Text style={[styles.title, { color: ink }]}>{t('sources.wellnessOrder.useFrom')}</Text>
+          <SelectButton
+            testID="wellness-only"
+            accessibilityLabel={t('sources.wellnessOrder.useFrom')}
+            value={chosen}
+            options={choices}
+            disabled={saving}
+            onChange={(value) =>
+              void write(
+                order,
+                value === 'all' ? undefined : order.find((k) => sourceKindKey(k) === value)
+              )
+            }
+          />
+        </Stack>
       </SettingsCard>
+      <View style={styles.slot}>
+        {saving ? (
+          <Text style={[styles.detail, { color: muted }]} testID="wellness-order-saving">
+            {t('sources.wellnessOrder.saving')}
+          </Text>
+        ) : null}
+      </View>
+      {failed ? (
+        <SettingsNotice testID="wellness-order-error-frame">
+          <InlineNotice
+            testID="wellness-order-error"
+            tone="error"
+            icon="alert-circle-outline"
+            title={t('sources.wellnessOrder.failed')}
+          />
+        </SettingsNotice>
+      ) : null}
+      <Text style={[styles.detail, styles.caption, { color: muted }]}>
+        {t('sources.wellnessOrder.rule')}
+      </Text>
+      {intervalsPullsGarmin ? (
+        <Text
+          style={[styles.detail, styles.caption, { color: muted }]}
+          testID="wellness-order-intervals-garmin"
+        >
+          {t('sources.wellnessOrder.intervalsPullsGarmin')}
+        </Text>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  heading: { ...typography.body, marginTop: spacing.md },
-  row: { padding: spacing.md, gap: spacing.xs },
-  title: { ...typography.body },
+  row: {
+    minHeight: MIN_TAP_TARGET.android,
+    paddingLeft: spacing.md,
+    paddingRight: spacing.md,
+    alignItems: 'center',
+  },
+  position: { ...typography.bodyCompact, minWidth: spacing.lg },
+  title: { ...typography.body, flex: 1 },
   detail: { ...typography.bodyCompact },
-  actions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
+  caption: { marginHorizontal: layout.screenPadding, marginBottom: spacing.sm },
+  slot: { minHeight: spacing.lg, marginHorizontal: layout.screenPadding },
 });

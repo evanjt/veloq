@@ -1427,7 +1427,6 @@ src/__tests__/hooks/useSectionTimeStreamSync.test.ts	__tests__/hooks	app	494	22	
 src/__tests__/hooks/useSectionTrimDepartedRides.test.ts	__tests__/hooks	app	197	8	31	mock	src/features/routes/hooks/useSectionTrim.ts	src/features/routes/hooks/useSectionTrim.ts	2026-10-07	2	0
 src/__tests__/hooks/useSectionTrimExpandShrink.test.ts	__tests__/hooks	app	155	5	13	mock	src/features/routes/hooks/useSectionTrim.ts	src/features/routes/hooks/useSectionTrim.ts	2026-10-10	2	0
 src/__tests__/hooks/useSectionUnflagLift.test.ts	__tests__/hooks	app	188	7	18	mock	src/features/routes/hooks/useSectionActions.ts		2026-09-26	4	2
-src/__tests__/hooks/useStreamBackfill.test.ts	__tests__/hooks	app	207	10	21	behaviour	src/features/settings/hooks/useStreamBackfill.ts	src/features/settings/hooks/useStreamBackfill.ts	2026-10-07	0	0
 src/__tests__/hooks/useStrengthTabState.test.ts	__tests__/hooks	app	107	6	7	behaviour	src/features/strength/hooks/useStrengthScreenData.ts		2026-09-26	2	1
 src/__tests__/hooks/useSyncAuthExpiry.test.ts	__tests__/hooks	app	69	4	4	mock	src/shared/native/useSyncAuthExpiry.ts	src/shared/native/useSyncAuthExpiry.ts	2026-08-07	0	0
 src/__tests__/hooks/useSyncHealth.test.ts	__tests__/hooks	app	119	6	10	behaviour	src/shared/native/useSyncHealth.ts	src/shared/native/useSyncHealth.ts	2026-08-30	1	1

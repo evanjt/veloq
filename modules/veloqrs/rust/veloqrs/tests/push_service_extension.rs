@@ -20,6 +20,8 @@
 //!
 //! Run: `cargo test -p veloqrs --test push_service_extension`
 
+#![allow(unsafe_code, reason = "calls the C entries the iOS extension links")]
+
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
 

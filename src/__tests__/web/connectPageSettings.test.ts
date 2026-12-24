@@ -18,19 +18,20 @@ import {
 import { km, kmh, setUnitSystem } from '../../../web/connect/format';
 
 describe('settings pane controls', () => {
-  it('credits a name and weight the athlete set to the athlete', () => {
+  it('credits a name and weight to the source that gave each', () => {
     const rows = profileRows({
       name: 'Ada',
-      nameSource: 'athlete',
+      nameSource: 'profile',
       weightKg: 71.4,
-      weightSource: 'athlete',
+      weightSource: 'garmin',
     });
 
-    for (const key of ['name', 'weight']) {
-      expect(rows.find((row) => row.key === key)?.source).toBe(
-        'connectPage.settings.thresholds.source.athlete'
-      );
-    }
+    expect(rows.find((row) => row.key === 'name')?.source).toBe(
+      'connectPage.settings.thresholds.source.profile'
+    );
+    expect(rows.find((row) => row.key === 'weight')?.source).toBe(
+      'connectPage.settings.thresholds.source.garmin'
+    );
   });
 
   it('credits units the engine resolved from the device to the device', () => {

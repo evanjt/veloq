@@ -21,7 +21,7 @@ import { excludeExistingFromBackup, excludeFromBackup } from '@/shared/native/ba
 import { fileUri, plainPath } from '@/shared/native/plainPath';
 
 /** Where a folder sits: Documents, beside the database (the App Group on iOS), or the cache. */
-export type FolderRoot = 'documents' | 'group' | 'cache';
+type FolderRoot = 'documents' | 'group' | 'cache';
 
 /**
  * How the iOS device backup treats a folder. `excluded` is marked at launch and
@@ -30,7 +30,7 @@ export type FolderRoot = 'documents' | 'group' | 'cache';
  * encrypted before it leaves, and a carried one is in the backup for a stated
  * reason.
  */
-export type DeviceBackupAnswer = 'excluded' | 'system cache' | 'sealed' | 'carried';
+type DeviceBackupAnswer = 'excluded' | 'system cache' | 'sealed' | 'carried';
 
 /**
  * When a leftover goes. `sweepAfterDays` deletes a file by age at launch.
@@ -38,9 +38,9 @@ export type DeviceBackupAnswer = 'excluded' | 'system cache' | 'sealed' | 'carri
  * swept by the engine, and `library` lives and goes with the library, so a
  * recording, a held import or a share not yet taken is never aged out.
  */
-export type Leftover = { sweepAfterDays: number } | 'replaced' | 'engine' | 'library';
+type Leftover = { sweepAfterDays: number } | 'replaced' | 'engine' | 'library';
 
-export interface AthleteFolder {
+interface AthleteFolder {
   root: FolderRoot;
   /** The folder with a trailing slash. */
   folder: string;
@@ -107,12 +107,7 @@ export const ATHLETE_FOLDERS: readonly AthleteFolder[] = [
 
 const rowsIn = (root: FolderRoot) => ATHLETE_FOLDERS.filter((row) => row.root === root);
 
-/** Folders under Documents that are made here and marked where they are made. */
-export const DOCUMENT_ATHLETE_FOLDERS = rowsIn('documents')
-  .filter((row) => !row.foreign)
-  .map((row) => row.folder) as readonly string[];
-
-export type DocumentAthleteFolder =
+type DocumentAthleteFolder =
   | 'recordings/'
   | 'recording-drafts/'
   | 'garmin-swap/'
@@ -161,8 +156,8 @@ export async function deleteGroupLibraryFolders(dbPath: string | null): Promise<
   const base = groupBase(dbPath);
   if (!base) return;
   await Promise.all(
-    ATHLETE_FOLDERS.filter((row) => row.root === 'group' && row.leftover === 'library').map(
-      (row) => FileSystem.deleteAsync(fileUri(`${base}${row.folder}`), { idempotent: true })
+    ATHLETE_FOLDERS.filter((row) => row.root === 'group' && row.leftover === 'library').map((row) =>
+      FileSystem.deleteAsync(fileUri(`${base}${row.folder}`), { idempotent: true })
     )
   );
 }

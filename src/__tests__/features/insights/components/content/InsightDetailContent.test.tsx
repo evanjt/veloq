@@ -145,6 +145,15 @@ const EFFICIENCY = {
   effortCount: 9,
   hrChangeBpm: -4,
   hrChangeIntervalBpm: 2,
+  comparison: {
+    recentCount: 5,
+    baselineCount: 10,
+    recentFrom: 1_700_000_000,
+    baselineFrom: 1_690_000_000,
+    recentHrBpm: 150,
+    baselineHrBpm: 156,
+    isNew: false,
+  },
   effortsNeeded: 0,
   signalDelta: 1.2,
   points: [820, 805, 790, 781].map((hrAtReferencePace, i) => ({ hrAtReferencePace, date: i })),
@@ -230,6 +239,15 @@ const efficiencyTrend = generateEfficiencyTrendInsights(
         hrAtReferencePace: 36000 - index * 100,
       })),
       hrChangeIntervalBpm: 2,
+      comparison: {
+        recentCount: 5,
+        baselineCount: 10,
+        recentFrom: 1_700_000_000,
+        baselineFrom: 1_690_000_000,
+        recentHrBpm: 150,
+        baselineHrBpm: 156,
+        isNew: false,
+      },
       effortsNeeded: 0,
       direction: 0,
       hrChangeBpm: -5,
@@ -374,9 +392,13 @@ function count(text: string, figure: RegExp): number {
   return text.match(new RegExp(figure.source, 'g'))?.length ?? 0;
 }
 
-function eftpMilestone(withHistory: boolean): InsightMilestoneSheetFiguresOnce {
+function eftpMilestone(
+  withHistory: boolean,
+  origin: { latestComputed?: boolean; previousComputed?: boolean } = {}
+): InsightMilestoneSheetFiguresOnce {
   const [insight] = generateFitnessMilestoneInsights(
     {
+      ...origin,
       previousFtp: 233,
       latestFtp: 261,
       deltaWatts: 28,
@@ -702,6 +724,13 @@ describe('InsightDetailSheet', () => {
         expect(count(text, /\+28\b/)).toBe(1);
         expect(count(text, /\b28\b/)).toBe(1);
         expect(count(text, /\b233\b/)).toBeLessThanOrEqual(1);
+      });
+
+      it("credits intervals.icu for the eFTP whoever made the trend's days, with no Veloq variant", async () => {
+        const text = await sheetText(eftpMilestone(false, { latestComputed: true }));
+
+        expect(text).toContain("intervals.icu's estimate");
+        expect(text).not.toContain('Veloq');
       });
 
       it('carries words and no figure in its title and subtitle', () => {

@@ -490,6 +490,91 @@ describe('MapSurface', () => {
     });
   });
 
+  describe('MapSurface camera commands before the page is ready', () => {
+    beforeAll(() => {
+      useVariant('react-native-webview', 0);
+      useVariant('@/shared/app', 0);
+      useVariant('@/shared/ui/reduceMotion', 0);
+      useVariant('@/shared/debug/crashLog', 0);
+      useVariant('@/features/maps/lib/storage/terrainPreviewCache', 0);
+    });
+
+    beforeEach(() => {
+      mockInjected.length = 0;
+      mockOnMessage = null;
+    });
+
+    // Scenario: a link opens the map on a section in another town, so the page is built fresh and
+    // the fit is asked for before the page has run.
+    // Expected behaviour: the page ignores nothing the athlete asked for. The last camera command
+    // made while the page loads runs once it reports ready, after the style catch-up.
+
+    const FIT = { sw: [8.1, 46.1] as [number, number], ne: [8.2, 46.2] as [number, number] };
+    const fitScripts = () => mockInjected.filter((script) => script.includes('[[8.1,46.1]'));
+
+    async function mount() {
+      const surface = React.createRef<MapSurfaceRef>();
+      const view = await render(
+        <MapSurface
+          ref={surface}
+          mapStyle="light"
+          initialCamera={CAMERA}
+          sources={{}}
+          layers={[]}
+        />
+      );
+      return { surface, view };
+    }
+
+    it('runs a fit made before the page was ready once it is ready', async () => {
+      const { surface, view } = await mount();
+      await act(() => surface.current!.fitBounds(FIT, undefined, 0));
+      expect(fitScripts()).toEqual([]);
+
+      await post({ type: 'mapReady' });
+
+      expect(fitScripts()).toHaveLength(1);
+      await view.unmount();
+    });
+
+    it('runs only the last camera command made before the page was ready', async () => {
+      const { surface, view } = await mount();
+      await act(() => {
+        surface.current!.fitBounds(FIT, undefined, 0);
+        surface.current!.setCamera({ center: [9.5, 47.5], zoom: 11 }, 0);
+      });
+
+      await post({ type: 'mapReady' });
+
+      expect(fitScripts()).toEqual([]);
+      expect(mockInjected.filter((script) => script.includes('9.5,47.5'))).toHaveLength(1);
+      await view.unmount();
+    });
+
+    it('does not replay a held command on a later ready', async () => {
+      const { surface, view } = await mount();
+      await act(() => surface.current!.fitBounds(FIT, undefined, 0));
+      await post({ type: 'mapReady' });
+      mockInjected.length = 0;
+
+      await post({ type: 'mapReady' });
+
+      expect(fitScripts()).toEqual([]);
+      await view.unmount();
+    });
+
+    it('injects a fit at once when the page is ready', async () => {
+      const { surface, view } = await mount();
+      await post({ type: 'mapReady' });
+      mockInjected.length = 0;
+
+      await act(() => surface.current!.fitBounds(FIT, undefined, 0));
+
+      expect(fitScripts()).toHaveLength(1);
+      await view.unmount();
+    });
+  });
+
   describe('mapReduceMotionInjection', () => {
     beforeAll(() => {
       useVariant('react-native-webview', 1);

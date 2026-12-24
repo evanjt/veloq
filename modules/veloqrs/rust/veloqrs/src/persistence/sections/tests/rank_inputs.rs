@@ -12,8 +12,8 @@ use std::collections::BTreeMap;
 use tracematch::GpsPoint;
 
 use super::pooled::{
-    page_trends, ranked_sections_by_sports, refresh_rank_inputs, score_traversals,
-    traversals_by_sport,
+    page_trends, ranked_sections_by_sports, refresh_rank_inputs,
+    score_traversals_charting_the_record, traversals_by_sport,
 };
 use crate::PersistentEngine;
 
@@ -107,11 +107,16 @@ fn stored(engine: &PersistentEngine, limit: u32) -> String {
 }
 
 /// Every traversal scored, the way the read worked before the inputs were kept.
+/// The chart tail is the record's direction, which is the one fact the stored
+/// inputs do not carry.
 fn scanned(engine: &PersistentEngine, limit: u32) -> String {
     let rows = traversals_by_sport(&engine.db)
         .remove("Ride")
         .unwrap_or_default();
-    format!("{:?}", score_traversals(rows, limit, &BTreeMap::new()))
+    format!(
+        "{:?}",
+        score_traversals_charting_the_record(&engine.db, "Ride", rows, limit, &BTreeMap::new())
+    )
 }
 
 fn dirty(engine: &PersistentEngine) -> i64 {
@@ -327,4 +332,94 @@ fn a_refresh_that_clears_a_mark_mid_read_does_not_drop_the_section() {
     assert_eq!(dirty(&engine), 0, "the refresh did not land");
     ids.sort();
     assert_eq!(ids, ["s0", "s1", "s2", "s3", "s4", "s5"]);
+}
+
+/// One section ridden once on each of `efforts`' dates, forward, at its time.
+fn section_ridden(engine: &mut PersistentEngine, id: &str, efforts: &[(i64, f64)]) {
+    engine
+        .db
+        .execute(
+            "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
+                                   distance_meters, disabled, version)
+             VALUES (?1, 'auto', ?1, 'Ride', '[]', 800.0, 0, 1)",
+            [id],
+        )
+        .expect("section");
+    for (n, &(date, lap)) in efforts.iter().enumerate() {
+        let activity = format!("{id}_{n}");
+        engine
+            .add_activity(activity.clone(), track(), "Ride".into())
+            .expect("activity");
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
+                     elapsed_time, elevation_gain, sport_type)
+                 VALUES (?1, ?1, ?2, 800.0, 200, 200, 0, 'Ride')",
+                rusqlite::params![activity, date],
+            )
+            .expect("metrics");
+        engine
+            .db
+            .execute(
+                "INSERT INTO section_activities (section_id, activity_id, direction,
+                     start_index, end_index, distance_meters, lap_time, lap_pace, excluded)
+                 VALUES (?1, ?2, 'same', 0, 2, 800.0, ?3, ?4, 0)",
+                rusqlite::params![id, activity, lap, 800.0 / lap],
+            )
+            .expect("traversal");
+    }
+}
+
+/// Scenario: one section ridden five times five years ago and once today, and
+/// one ridden three times last December and three times this December.
+///
+/// Expected behaviour: the stored inputs, like the scan, count back from the
+/// newest effort and stop at the reach. The first section has no improvement
+/// and no trend, the fallback of first against last included; the second reads
+/// faster and names last December as how far it went back.
+#[test]
+fn the_ranking_counts_back_only_as_far_as_the_reach() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    let years_ago = NOW - 5 * 365 * DAY;
+    let mut long_ago: Vec<(i64, f64)> = (0..5).map(|n| (years_ago + n * DAY, 600.0)).collect();
+    long_ago.push((NOW, 500.0));
+    section_ridden(&mut engine, "long_ago", &long_ago);
+    let last_december = NOW - 369 * DAY;
+    let yearly = [
+        (last_december, 600.0),
+        (NOW - 367 * DAY, 600.0),
+        (NOW - 365 * DAY, 600.0),
+        (NOW - 4 * DAY, 500.0),
+        (NOW - 2 * DAY, 500.0),
+        (NOW - DAY, 500.0),
+    ];
+    section_ridden(&mut engine, "yearly", &yearly);
+    refresh_rank_inputs(&engine.db).expect("refresh");
+    assert_exact(&engine, "dated efforts");
+
+    let ranked = ranked_sections_by_sports(&engine.db, &sports(), 10, &BTreeMap::new());
+    let row = |id: &str| {
+        ranked[0]
+            .sections
+            .iter()
+            .find(|s| s.section_id == id)
+            .unwrap_or_else(|| panic!("{id} is ranked"))
+            .clone()
+    };
+    let old = row("long_ago");
+    assert_eq!(old.trend, 0);
+    assert_eq!(old.improvement_change, None);
+    assert_eq!(old.improvement_basis, None);
+    assert_eq!(old.improvement_since, None);
+    assert_eq!(old.improvement_score, 0.5);
+
+    let yearly = row("yearly");
+    assert_eq!(yearly.trend, 1);
+    assert_eq!(
+        yearly.improvement_basis,
+        Some(crate::FfiImprovementBasis::MedianOfThree)
+    );
+    assert!((yearly.improvement_change.unwrap() - 100.0 / 600.0).abs() < 1e-9);
+    assert_eq!(yearly.improvement_since, Some(last_december as f64));
 }

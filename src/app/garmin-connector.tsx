@@ -14,8 +14,9 @@ function GarminConnectorScreenContent() {
         <ScreenScrollView
           contentContainerStyle={{ paddingTop: spacing.md, paddingBottom: spacing.xl }}
         >
-          <SourceDetail kind={FfiSourceKind.Garmin} />
-          <GarminConnector />
+          <SourceDetail kind={FfiSourceKind.Garmin}>
+            <GarminConnector />
+          </SourceDetail>
         </ScreenScrollView>
       </ScreenSafeAreaView>
     </GarminAccountOnly>

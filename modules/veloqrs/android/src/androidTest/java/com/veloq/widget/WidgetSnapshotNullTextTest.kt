@@ -42,6 +42,8 @@ class WidgetSnapshotNullTextTest {
       "formAfterText",
       "formBeforeZone",
       "formAfterZone",
+      "formBeforeZoneText",
+      "formAfterZoneText",
     )
     nulled(root.getJSONObject("display"), "formZone", "demoLabel", "dataAsOfLabel")
     nulled(root.getJSONObject("metrics").getJSONObject("form"), "zone", "text")
@@ -60,6 +62,8 @@ class WidgetSnapshotNullTextTest {
         "formAfterText" to snap.impact?.afterText,
         "formBeforeZone" to snap.impact?.beforeZone,
         "formAfterZone" to snap.impact?.afterZone,
+        "formBeforeZoneText" to snap.impact?.beforeZoneText,
+        "formAfterZoneText" to snap.impact?.afterZoneText,
         "formZone" to snap.formZoneLabel,
         "demoLabel" to snap.demoLabel,
         "dataAsOfLabel" to snap.dataAsOfLabel,

@@ -2,10 +2,8 @@
 //! stored upstream's corrected series where it found one, and before that a
 //! series nothing named.
 //!
-//! Expected behaviour: a pass names what it stores, and the settle puts the
-//! recorded series on every older track in place: no coordinate moves, nothing
-//! enters the elevation queue, and what is measured from the elevation follows.
-//! Until it has settled, a track on the corrected series offers none.
+//! Expected behaviour: a track carrying the answered series records it, and
+//! its points are kept.
 
 use super::*;
 use crate::net::connectivity;

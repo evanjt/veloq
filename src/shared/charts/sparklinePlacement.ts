@@ -71,3 +71,20 @@ export function sparklineSvg(points: readonly XY[]): string | null {
       .curve(curveMonotoneX)(points as XY[]) ?? null
   );
 }
+
+/**
+ * The placed points whose date falls in `[from, to)`, with `to` open so two blocks that meet
+ * at a date never both claim it. Points with no matching date are left out.
+ */
+export function pointsInSpan(
+  points: readonly XY[],
+  dates: readonly number[] | undefined,
+  from: number,
+  to: number
+): XY[] {
+  if (!dates || dates.length !== points.length) return [];
+  return points.filter((_, i) => {
+    const date = dates[i] as number;
+    return date >= from && date < to;
+  });
+}

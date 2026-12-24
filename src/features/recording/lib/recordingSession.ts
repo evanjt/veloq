@@ -313,7 +313,8 @@ function armBackups(status: RecordingStatus, laps: number): void {
  * there is no such service, iOS, the Bluetooth background mode does the same.
  */
 function startIndoorService(): void {
-  indoorServiceStarted = startIndoorRecordingService();
+  const { sessionId, startTime } = useRecordingStore.getState();
+  indoorServiceStarted = startIndoorRecordingService(sessionId ?? startTime ?? undefined);
   if (indoorServiceStarted) updateRecordingNotification();
 }
 

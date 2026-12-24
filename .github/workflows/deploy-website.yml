@@ -75,15 +75,12 @@ jobs:
         continue-on-error: true
         run: node scripts/check-main-gates.mjs "$(git rev-parse '${{ steps.pick.outputs.ref }}^{commit}')"
 
-      # The last deploy recorded what it built from beside its manifest.
+      # Each deploy recorded what it built from beside its manifest. The newest recent one that
+      # still has it is kept; with none, the page is built from the commit picked above.
       - name: Keep the page the last deploy served when the gates are red
-        if: steps.gates.outcome == 'failure'
-        run: |
-          run_id=$(gh run list --workflow deploy-website.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')
-          gh run download "$run_id" --name connect-manifest --dir previous
-          echo "::warning::gates are red for the commit, serving the page of run $run_id"
-          echo "ref=$(cat previous/connect-source.txt)" | tee -a "$GITHUB_OUTPUT"
         id: previous
+        if: steps.gates.outcome == 'failure'
+        run: node scripts/keep-connect-source.mjs "$(git rev-parse '${{ steps.pick.outputs.ref }}^{commit}')" | tee -a "$GITHUB_OUTPUT"
 
   # The connect page keeps the athlete's link keys in the browser's storage for veloq.fit, and the
   # docs and the pages share that origin. So the page is built here, apart from them, and its files
@@ -208,6 +205,7 @@ jobs:
         with:
           name: docs-site
           path: site/dist
+          include-hidden-files: true
           retention-days: 1
 
   # The only job that publishes. It installs no package: it checks the two outputs against the

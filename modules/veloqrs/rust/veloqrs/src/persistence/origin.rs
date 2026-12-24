@@ -161,6 +161,16 @@ pub fn origin_of(key: &str) -> ActivityOrigin {
     }
 }
 
+/// Whether `key` is one this library minted, for a recording or a file. No
+/// upstream ever gives such an id, so it is never what intervals.icu calls a
+/// ride.
+pub fn minted_here(key: &str) -> bool {
+    matches!(
+        origin_of(key),
+        ActivityOrigin::Device | ActivityOrigin::Source
+    )
+}
+
 /// Whether an upstream may know a ride the library does not store by this
 /// key: one this library did not mint that is not sample data. It does not say
 /// that any source holds a stored ride, which is `ride_sources`' answer.
@@ -168,30 +178,30 @@ pub fn names_upstream_activity(activity_id: &str) -> bool {
     origin_of(activity_id) == ActivityOrigin::External
 }
 
-/// The rides the library holds that intervals.icu does not: a file imported
-/// here, a Garmin original, and a recording no upload has named, each in key
-/// order. A sync gives none of them back, so a backup that carries no ride
-/// loses them, and the backup screen names them before such a backup is
-/// chosen.
+/// The rides no connected source sends again: a file imported here, a
+/// recording no upload has named, and a ride whose intervals.icu or Garmin
+/// source is disconnected, each in key order. A sync gives none of them back,
+/// so a backup that carries no ride loses them, and the backup screen names
+/// them before such a backup is chosen.
 #[cfg(test)]
-pub fn rides_intervals_does_not_hold(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<String>> {
+pub fn rides_no_source_returns(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<String>> {
     conn.prepare_cached(&format!(
         "SELECT m.activity_id FROM activity_bodies m
          WHERE NOT {}
          ORDER BY m.activity_id",
-        crate::persistence::ride_sources::NAMED_UPSTREAM_SQL
+        crate::persistence::ride_sources::SENT_AGAIN_SQL
     ))?
     .query_map([], |row| row.get(0))?
     .collect()
 }
 
-/// How many rides `rides_intervals_does_not_hold` lists, counted by the
+/// How many rides `rides_no_source_returns` lists, counted by the
 /// database without reading the ids.
-pub fn count_rides_intervals_does_not_hold(conn: &rusqlite::Connection) -> rusqlite::Result<u32> {
+pub fn count_rides_no_source_returns(conn: &rusqlite::Connection) -> rusqlite::Result<u32> {
     let count: i64 = conn
         .prepare_cached(&format!(
             "SELECT COUNT(*) FROM activity_bodies m WHERE NOT {}",
-            crate::persistence::ride_sources::NAMED_UPSTREAM_SQL
+            crate::persistence::ride_sources::SENT_AGAIN_SQL
         ))?
         .query_row([], |row| row.get(0))?;
     Ok(u32::try_from(count).unwrap_or(u32::MAX))

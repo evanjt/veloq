@@ -30,6 +30,7 @@ import {
   isFolderUnavailableError,
   isHeldFolderInICloud,
   isPickedFolderInICloud,
+  isBackupFolderOnPhone,
   isSharedBackupFolder,
   listBookmarkedFolder,
   listSharedFolder,
@@ -45,7 +46,7 @@ import { BackupTransferError, missingObjectFailure } from './errors';
 import { readBackupScopes, type BackupScopes } from '../backupScopes';
 import type { BackupBackend, BackupEntry, BackupObject } from './types';
 
-export { forgetBackupFolder, isSharedBackupFolder, stopBackupFolder };
+export { forgetBackupFolder, isBackupFolderOnPhone, isSharedBackupFolder, stopBackupFolder };
 
 function folderUnavailable(operation: string, cause: unknown): BackupTransferError {
   const detail = errorMessage(cause);
@@ -97,10 +98,9 @@ function treeFiles(operation: string): File[] {
 }
 
 const STAGING_SUFFIX = '.part';
-const PREVIOUS_SUFFIX = '.prev';
 
 function isSwapName(name: string): boolean {
-  return name.endsWith(STAGING_SUFFIX) || name.endsWith(PREVIOUS_SUFFIX);
+  return name.endsWith(STAGING_SUFFIX);
 }
 
 function deleteQuietly(file: File): void {
@@ -112,41 +112,38 @@ function deleteQuietly(file: File): void {
 }
 
 /**
- * Replace the file `name` in a storage-access folder without a moment when no
- * whole copy exists. The new bytes are written under a staging name and read
- * back by size, the held copy is renamed to a previous name, the staged file
- * takes the name, and only then does the previous copy go. A previous copy a
- * stopped run left is put back first when the name is missing.
+ * Replace the file `name` in a storage-access folder. A document uri cannot be
+ * renamed through the file module, so the swap uses only create, write and
+ * delete. The new bytes are written under a staging name and read back by
+ * size, the held copy goes, the final name is written and read back, and only
+ * then does the staged copy go. A stop between the steps leaves the whole new
+ * copy under the staging name, and the next put of the object starts again
+ * from the bytes it still owes.
  */
 function swapIntoTree(dir: Directory, operation: string, name: string, bytes: Uint8Array): void {
   const staging = name + STAGING_SUFFIX;
-  const previous = name + PREVIOUS_SUFFIX;
   let files = treeFiles(operation);
   const find = (n: string) => files.find((file) => file.name === n);
-  if (!find(name)) find(previous)?.rename(name);
-  for (const leftover of [find(staging), find(previous)]) if (leftover) deleteQuietly(leftover);
-  const target = dir.createFile(staging, OBJECT_MIME_TYPE);
-  try {
-    target.write(bytes);
-    if (target.size !== bytes.length) throw new Error('The backup object was written short');
-  } catch (e) {
-    deleteQuietly(target);
-    throw e;
-  }
+  const leftover = find(staging);
+  if (leftover) deleteQuietly(leftover);
+  const writeVerified = (fileName: string): File => {
+    const target = dir.createFile(fileName, OBJECT_MIME_TYPE);
+    try {
+      target.write(bytes);
+      if (target.size !== bytes.length) throw new Error('The backup object was written short');
+    } catch (e) {
+      deleteQuietly(target);
+      throw e;
+    }
+    return target;
+  };
+  const staged = writeVerified(staging);
   files = treeFiles(operation);
   const held = find(name);
-  if (held) held.rename(previous);
-  try {
-    find(staging)?.rename(name);
-  } catch (e) {
-    // The earlier copy goes back under its name; the staged file stays for the next run.
-    files = treeFiles(operation);
-    if (!find(name)) find(previous)?.rename(name);
-    throw e;
-  }
-  files = treeFiles(operation);
-  const old = find(previous);
-  if (old) deleteQuietly(old);
+  if (held) held.delete();
+  // A failure here leaves the staged copy whole for the next run.
+  writeVerified(name);
+  deleteQuietly(staged);
 }
 
 /**
@@ -314,10 +311,10 @@ export const folderBackend: BackupBackend = {
   },
 
   /**
-   * An object of the same name is replaced: on a storage-access folder it is
-   * set aside under a temporary name while the new one, written and read back
-   * under another, is renamed into place, so a kill at any step leaves a whole
-   * copy in the folder. The iOS folder and the shared
+   * An object of the same name is replaced: on a storage-access folder the new
+   * bytes are written and read back under a staging name, then written under the
+   * name once the held copy goes, so a kill leaves a whole copy under one of the
+   * two. The iOS folder and the shared
    * Documents/Veloq take a replace option on their native write. A second file
    * under a taken name would otherwise be refused or kept under a numbered one.
    */

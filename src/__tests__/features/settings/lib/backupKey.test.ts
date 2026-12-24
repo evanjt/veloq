@@ -3,9 +3,13 @@ import type { FfiSeal } from 'veloqrs';
 import {
   backupKeyVault,
   createBackupKeyOwner,
+  isBackupKeyLost,
   pickConfirmGroups,
+  type BackupKeyEngine,
+  type BackupKeyMarker,
+  type BackupKeyVault,
 } from '@/features/settings/lib/backup/backupKey';
-import type { BackupKeyEngine, BackupKeyVault } from '@/features/settings/lib/backup/backupKey';
+import { SEAL_WITHHELD } from '@/features/settings/lib/backup/backupSeal';
 import { KEYCHAIN_ACCESS_GROUP } from '@/shared/app/credentialKeychain';
 import { toHex } from '@/shared/format/hex';
 
@@ -206,6 +210,7 @@ describe('backupKey', () => {
       retireKey?: (keyId: string) => Promise<void>;
       inSlot?: <T>(write: () => Promise<T>) => Promise<T>;
       library?: () => string | null;
+      marker?: BackupKeyMarker;
     } = {}
   ) {
     const engine = fakeEngine();
@@ -221,8 +226,24 @@ describe('backupKey', () => {
       retireKey: opts.retireKey,
       inSlot: opts.inSlot,
       libraryId: opts.library,
+      marker: opts.marker,
     });
     return { instance, engine, vault, held, keys };
+  }
+
+  /** The engine setting the marker is kept in, held in memory. */
+  function memoryMarker() {
+    const box: { value: string | null } = { value: null };
+    const marker: BackupKeyMarker = {
+      read: jest.fn(() => box.value),
+      write: jest.fn((keyId: string) => {
+        box.value = keyId;
+      }),
+      clear: jest.fn(() => {
+        box.value = null;
+      }),
+    };
+    return { marker, box };
   }
 
   /** The shape the engine throws for a key that opens nothing: `message` is the class name. */
@@ -325,6 +346,153 @@ describe('backupKey', () => {
 
       expect(engine.made).toBe(1);
       expect(vault.write).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  /**
+   * Scenario: the athlete saved their recovery key, then the phone's keystore lost the key that
+   * decrypts the keychain entry, so the vault answers null as if no key had ever been made.
+   *
+   * Expected behaviour: the marker kept outside the keychain says a key was held, so no second key
+   * is made without the athlete's tap, runs write nothing, and the screen is told the key is lost.
+   */
+  describe('a key the keystore lost', () => {
+    async function savedThenLost() {
+      const { marker, box } = memoryMarker();
+      const made = owner({ marker });
+      await made.instance.ensureBackupKey();
+      await made.instance.markRecoverySaved(made.instance.heldKeyId()!);
+      made.held.delete('entry');
+      return { ...made, marker, box };
+    }
+
+    it('makes no second key and answers lost, at a run and at the seal source', async () => {
+      const { instance, engine, vault } = await savedThenLost();
+      const writes = (vault.write as jest.Mock).mock.calls.length;
+
+      const state = await instance.ensureBackupKey();
+
+      expect(state.lost).toBe(true);
+      expect(state.seal).toBeUndefined();
+      expect(await instance.runSeal()).toBe(SEAL_WITHHELD);
+      expect(await instance.sealForRun()).toBeUndefined();
+      expect(engine.made).toBe(1);
+      expect(vault.write).toHaveBeenCalledTimes(writes);
+    });
+
+    it('tells the recovery key screen the key is lost rather than showing a new one', async () => {
+      const { instance, engine } = await savedThenLost();
+
+      const refusal: unknown = await instance.showRecoveryKey().then(
+        () => null,
+        (error: unknown) => error
+      );
+
+      expect(isBackupKeyLost(refusal)).toBe(true);
+      expect(engine.made).toBe(1);
+    });
+
+    it("makes a new key only on the athlete's tap, which ends the lost state", async () => {
+      const { instance, engine, box } = await savedThenLost();
+
+      const shown = await instance.makeNewKeyForUnreadable();
+
+      expect(engine.made).toBe(2);
+      expect(box.value).toBe(shown?.keyId);
+      const state = await instance.ensureBackupKey();
+      expect(state.lost).toBe(false);
+      expect(state.recoveryRequired).toBe(true);
+      expect(engine.made).toBe(2);
+    });
+
+    it('holds the key id only, written after the entry', async () => {
+      const { marker, box } = memoryMarker();
+      const { instance, vault } = owner({ marker });
+
+      await instance.ensureBackupKey();
+
+      expect(box.value).toBe(instance.heldKeyId());
+      expect((vault.write as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
+        (marker.write as jest.Mock).mock.invocationCallOrder[0]!
+      );
+    });
+
+    it('writes no marker when the entry could not be written', async () => {
+      const { marker, box } = memoryMarker();
+      const { instance, vault } = owner({ marker });
+      (vault.write as jest.Mock).mockRejectedValueOnce(new Error('keychain full'));
+
+      await expect(instance.ensureBackupKey()).rejects.toThrow('keychain full');
+
+      expect(box.value).toBeNull();
+    });
+
+    it('repairs a missing marker when an entry is read, so a later loss is seen', async () => {
+      const { marker, box } = memoryMarker();
+      const before = owner();
+      await before.instance.ensureBackupKey();
+      const after = createBackupKeyOwner({
+        engine: before.engine,
+        vault: before.vault,
+        platform: before.keys,
+        authenticate: async () => true,
+        now: () => NOW,
+        marker,
+      });
+
+      await after.recoveryStatus();
+      expect(box.value).toBe(after.heldKeyId());
+
+      before.held.delete('entry');
+      expect((await after.ensureBackupKey()).lost).toBe(true);
+      expect(before.engine.made).toBe(1);
+    });
+
+    it('clears the marker on removal, so the next first run makes a key', async () => {
+      const { instance, engine, box } = await savedThenLost();
+
+      await instance.removeBackupKey();
+
+      expect(box.value).toBeNull();
+      const state = await instance.ensureBackupKey();
+      expect(state.lost).toBe(false);
+      expect(engine.made).toBe(2);
+    });
+
+    it('still removes the entry when the marker cannot be cleared', async () => {
+      const { marker } = memoryMarker();
+      const { instance, held } = owner({ marker });
+      await instance.ensureBackupKey();
+      (marker.clear as jest.Mock).mockImplementationOnce(() => {
+        throw new Error('library closed');
+      });
+
+      await instance.removeBackupKey();
+
+      expect(held.size).toBe(0);
+    });
+
+    it('makes no key when the vault is empty and the marker cannot be read', async () => {
+      const { marker } = memoryMarker();
+      (marker.read as jest.Mock).mockImplementation(() => {
+        throw new Error('library closed');
+      });
+      const { instance, engine } = owner({ marker });
+
+      await expect(instance.ensureBackupKey()).rejects.toThrow('library closed');
+
+      expect(engine.made).toBe(0);
+    });
+
+    it('makes the first key on a phone that never held one', async () => {
+      const { marker, box } = memoryMarker();
+      const { instance, engine } = owner({ marker });
+
+      const state = await instance.ensureBackupKey();
+
+      expect(state.lost).toBe(false);
+      expect(engine.made).toBe(1);
+      expect(box.value).toBe(instance.heldKeyId());
     });
   });
 
@@ -877,6 +1045,7 @@ describe('backupKey', () => {
       const ctx = await restoredWith(TYPED);
 
       expect(await ctx.instance.adoptTypedRecoveryKey(KEY_ID_HEX, false)).toBe('older');
+      expect(await ctx.instance.adoptTypedRecoveryKey(KEY_ID_HEX, undefined)).toBe('unlisted');
 
       expect(ctx.engine.makeBackupKeyFor).not.toHaveBeenCalled();
       expect(ctx.vault.write).not.toHaveBeenCalled();
@@ -921,12 +1090,32 @@ describe('backupKey', () => {
     });
 
     it('replaces a key that is not saved, which sealed nothing', async () => {
-      const ctx = owner({ ask: typing(TYPED).ask });
+      const ctx = owner({ ask: typing('QRSTUVWXYZABCDEFGHIJKLMNOP').ask });
       await ctx.instance.ensureBackupKey();
-      await ctx.instance.openWithRecoveryKey('0a0b0c0d0e0f1011', opener(RECOVERY));
+      await ctx.instance.openWithRecoveryKey(
+        '0a0b0c0d0e0f1011',
+        opener('QRSTUVWXYZABCDEFGHIJKLMNOP')
+      );
 
       expect(await ctx.instance.adoptTypedRecoveryKey('0a0b0c0d0e0f1011', true)).toBe('adopted');
       expect(await ctx.instance.recoveryTypedBack()).toBe(true);
+    });
+
+    it('still holds the typed key, under the ledger key id, after a restart', async () => {
+      const ctx = await restoredWith(TYPED);
+      await ctx.instance.adoptTypedRecoveryKey(KEY_ID_HEX, true);
+      const restarted = createBackupKeyOwner({
+        engine: ctx.engine,
+        vault: ctx.vault,
+        platform: ctx.keys,
+        authenticate: async () => true,
+        now: () => NOW,
+      });
+
+      expect(restarted.heldKeyId()).not.toBe(KEY_ID_HEX);
+      expect(await restarted.holdsRecoveryKey(KEY_ID_HEX)).toBe(true);
+      const used = jest.fn(async () => 'ok');
+      expect(await restarted.openWithHeldRecoveryKey(KEY_ID_HEX, used)).toBe('ok');
     });
 
     it('changes nothing when the keychain cannot be read', async () => {

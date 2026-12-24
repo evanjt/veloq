@@ -17,9 +17,11 @@
  * ends its content, or its footer, clear of the home indicator by the frame's padding.
  *
  * Android's form sheet hands a drag to its content only through the first view, depth first,
- * that scrolls nested. With none it takes every drag it can follow, so a body scrolled down never
- * scrolls back up: each drag down moves the sheet. A sheet's scroll view therefore scrolls nested,
- * and a list that cannot be this view spreads `sheetScrollProps` for the same hand-off.
+ * that scrolls nested and can move up or down at that moment. With none it takes every drag it
+ * can follow, so a body scrolled down never scrolls back up without a scroll view that scrolls
+ * nested, and a body too short to scroll moves the sheet on any vertical drag. A sheet's scroll
+ * view therefore scrolls nested, and a list that cannot be this view spreads `sheetScrollProps`
+ * for the same hand-off.
  *
  * A press on a button inside the body acts while the keyboard is up. The scroll view's default
  * spends that press on closing the keyboard, so Done after typing a name would take two.

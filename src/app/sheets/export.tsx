@@ -1,10 +1,12 @@
 import React, { useRef } from 'react';
 import { StyleSheet, View, type ViewInstance } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { FfiSourceKind, FitSource } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
 import { goBack } from '@/shared/app/navigation';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
+import { SOURCE_NAME_KEY } from '@/shared/format/syncErrorReason';
 import { SheetHeader } from '@/shared/ui';
 import { Txt } from '@/shared/ui/Txt';
 import { ChromeIcon } from '@/shared/ui/ChromeIcon';
@@ -14,6 +16,19 @@ import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { useGpxExport } from '@/features/settings';
 import { activityExportAvailability } from '@/features/activity';
 import { colors, darkColors, iconSize, spacing } from '@/theme';
+
+/**
+ * Whether a kept FIT original names the account that served it. A file the athlete imported or
+ * this phone recorded is the original file itself, with no account to credit.
+ */
+const KEPT_FROM_ACCOUNT = {
+  [FfiSourceKind.Intervals]: true,
+  [FfiSourceKind.Garmin]: true,
+  [FfiSourceKind.Files]: false,
+  [FfiSourceKind.Phone]: false,
+  [FfiSourceKind.HealthConnect]: false,
+  [FfiSourceKind.AppleHealth]: false,
+} as const satisfies Record<FfiSourceKind, boolean>;
 
 /**
  * The export sheet of a route, a section or an activity: one row per file format, each sharing the
@@ -54,6 +69,15 @@ function ExportSheetContent() {
           json: false,
           csv: false,
         };
+  const keptFrom = input.subject === 'activity' ? input.fitKeptFrom : undefined;
+  const fitNote =
+    input.subject !== 'activity' || input.fitSource == null
+      ? undefined
+      : input.fitSource !== FitSource.Kept
+        ? t('export.fitSourceRebuilt')
+        : keptFrom != null && KEPT_FROM_ACCOUNT[keptFrom]
+          ? t('export.fitSourceKept', { source: t(SOURCE_NAME_KEY[keptFrom]) })
+          : t('export.fitSourceOriginal');
   const strengthRows = [
     { kind: 'json', offered: availability.json, anchor: jsonAnchor, label: t('export.json') },
     { kind: 'csv', offered: availability.csv, anchor: csvAnchor, label: t('export.csv') },
@@ -105,6 +129,7 @@ function ExportSheetContent() {
           <FormatLabel
             label={exportingKind === 'fit' ? t('export.exporting') : t('export.fit')}
             reason={availability.fit.available ? undefined : t(availability.fit.reason)}
+            note={fitNote}
           />
         </Row>
         {strengthRows.map(({ kind, offered, anchor, label }) =>
@@ -132,14 +157,23 @@ function ExportSheetContent() {
   );
 }
 
-/** A format's name, and under it the reason it is off when it is. */
-function FormatLabel({ label, reason }: { label: string; reason: string | undefined }) {
+/** A format's name, and under it the reason it is off, or what the file is when it is on. */
+function FormatLabel({
+  label,
+  reason,
+  note,
+}: {
+  label: string;
+  reason: string | undefined;
+  note?: string | undefined;
+}) {
+  const detail = reason ?? note;
   return (
     <View style={styles.labelColumn}>
       <Txt>{label}</Txt>
-      {reason ? (
+      {detail ? (
         <Txt role="caption" tone="secondary">
-          {reason}
+          {detail}
         </Txt>
       ) : null}
     </View>

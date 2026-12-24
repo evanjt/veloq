@@ -89,6 +89,7 @@ describe('WeeklySummary', () => {
       totalDuration: hours * 3600,
       totalDistance: km * 1000,
       totalTss: load,
+      loadlessCount: 0,
     });
 
     const engine = {
@@ -165,6 +166,94 @@ describe('WeeklySummary', () => {
     });
   });
 
+  describe('WeeklySummary load trend withheld for activities without load', () => {
+    /**
+     * Scenario: two of this week's five activities have no recorded load and none of last
+     * week's did, so the engine withholds the load arrow and the card gave no reason for it.
+     *
+     * Expected behaviour: beside the load figure, the card says how many activities have no
+     * recorded load. A drawn arrow, or a period the device has not downloaded, gets no such line.
+     */
+    const stats = (count: number, load: number, loadless: number) => ({
+      count,
+      totalDuration: count * 3600,
+      totalDistance: count * 10000,
+      totalTss: load,
+      loadlessCount: loadless,
+    });
+
+    const engineWith = (part: Parameters<typeof summaryComparison>[1]) => ({
+      getFitnessScreenData: fitnessScreenRead({
+        comparisons: (now) => ({ week: summaryComparison(now, part) }),
+      }),
+      rangeCoverage: jest.fn(() => RangeCoverage.Loaded),
+      subscribe: jest.fn(() => () => {}),
+    });
+
+    it('names the activities with no recorded load beside a withheld load trend', async () => {
+      useEngine(
+        engineWith({
+          currentStats: stats(5, 240, 2),
+          previousStats: stats(5, 300, 0),
+        })
+      );
+
+      const view = await renderSummary();
+
+      await waitFor(() => expect(view.getByTestId('weekly-summary-tss')).toBeTruthy());
+      expect(view.queryByTestId('weekly-summary-tss-delta')).toBeNull();
+      expect(view.getByTestId('weekly-summary-tss-caption')).toHaveTextContent(
+        '2 without a recorded load'
+      );
+    });
+
+    it('counts the earlier period too, since its share alone can withhold the arrow', async () => {
+      useEngine(
+        engineWith({
+          currentStats: stats(5, 240, 0),
+          previousStats: stats(4, 300, 3),
+        })
+      );
+
+      const view = await renderSummary();
+
+      await waitFor(() => expect(view.getByTestId('weekly-summary-tss-caption')).toBeTruthy());
+      expect(view.getByTestId('weekly-summary-tss-caption')).toHaveTextContent(
+        '3 without a recorded load'
+      );
+    });
+
+    it('draws no such line beside a load arrow the engine drew', async () => {
+      useEngine(
+        engineWith({
+          currentStats: stats(5, 240, 1),
+          previousStats: stats(5, 300, 0),
+          moves: { load: { glyph: '↓', percent: 20 } },
+        })
+      );
+
+      const view = await renderSummary();
+
+      await waitFor(() => expect(view.getByTestId('weekly-summary-tss-delta')).toBeTruthy());
+      expect(view.queryByTestId('weekly-summary-tss-caption')).toBeNull();
+    });
+
+    it('draws no such line while the period is not downloaded', async () => {
+      useEngine(
+        engineWith({
+          currentStats: stats(5, 240, 2),
+          previousStats: stats(5, 300, 0),
+          currentCoverage: RangeCoverage.NotFetched,
+        })
+      );
+
+      const view = await renderSummary();
+
+      await waitFor(() => expect(view.getByTestId('weekly-summary-tss')).toBeTruthy());
+      expect(view.queryByTestId('weekly-summary-tss-caption')).toBeNull();
+    });
+  });
+
   describe('WeeklySummary calendar windows', () => {
     /**
      * Scenario: the summary's 3M and 6M ranges start on the first of a calendar
@@ -176,7 +265,13 @@ describe('WeeklySummary', () => {
      * their dates, and no chip or heading on a calendar range reads as a trailing
      * period.
      */
-    const STATS = { count: 3, totalDuration: 7200, totalDistance: 60000, totalTss: 90 };
+    const STATS = {
+      count: 3,
+      totalDuration: 7200,
+      totalDistance: 60000,
+      totalTss: 90,
+      loadlessCount: 0,
+    };
 
     /** The windows the engine answers for 17 June 2026 at noon. */
     const WINDOWS = {
@@ -341,6 +436,7 @@ describe('WeeklySummaryKeysOnly', () => {
         totalDuration: count * 3600,
         totalDistance: count * 20000,
         totalTss: count * 40,
+        loadlessCount: 0,
       };
     }
 

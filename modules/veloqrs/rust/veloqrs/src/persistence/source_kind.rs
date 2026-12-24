@@ -96,6 +96,16 @@ impl SourceKind {
     pub const fn is_health_store(self) -> bool {
         matches!(self, SourceKind::HealthConnect | SourceKind::AppleHealth)
     }
+
+    /// Whether this platform's app reads the kind. Each health store is read
+    /// only on its own platform, and every other kind is read everywhere.
+    pub const fn read_on(self, ios: bool) -> bool {
+        match self {
+            SourceKind::HealthConnect => !ios,
+            SourceKind::AppleHealth => ios,
+            _ => true,
+        }
+    }
 }
 
 impl std::fmt::Display for SourceKind {

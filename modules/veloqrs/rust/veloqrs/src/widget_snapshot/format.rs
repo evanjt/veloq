@@ -2,7 +2,7 @@
 //! separators, units and words the app hands over in its context.
 
 use super::{FfiWidgetContext, M_TO_FT, fill, int_text, translate, write_date};
-use crate::clock::Clock;
+use crate::clock::{Clock, day_count};
 use crate::units::{KM_TO_MI, MAX_DURATION_SECONDS};
 
 /// A number already written with a point and no grouping, rewritten with the
@@ -185,10 +185,10 @@ pub(super) fn relative_date_label(
         }
         return date.format("%Y-%m-%d").to_string();
     }
-    let pattern = if date.year() == now.year() {
-        &ctx.dates.month_day
-    } else {
+    let pattern = if veloq_link::window::year_differs(day_count(date), day_count(now)) {
         &ctx.dates.month_day_year
+    } else {
+        &ctx.dates.month_day
     };
     write_date(pattern, date).unwrap_or_else(|| date.format("%Y-%m-%d").to_string())
 }

@@ -44,11 +44,14 @@ pub struct Release {
     /// must survive. Absent for 0.3.x, whose captured dump has its own tests
     /// because the chain since rewrites its rows on purpose.
     pub library: Option<&'static str>,
+    /// The figures its screens read off that library, written by the same
+    /// run, for the upgrade to read back the same.
+    pub figures: Option<&'static str>,
 }
 
 /// Every release whose installs are in the field, oldest first. Cutting a
 /// release adds its row here and its library fixture, written by
-/// `examples/released_library.rs` from the release tag, so the next change
+/// `examples/released_library/main.rs` from the release tag, so the next change
 /// is gated on upgrading what that release wrote.
 pub const RELEASES: &[Release] = &[
     Release {
@@ -56,18 +59,21 @@ pub const RELEASES: &[Release] = &[
         user_version: 12,
         last_migration: "012_v030.sql",
         library: None,
+        figures: None,
     },
     Release {
         name: "0.4.0",
         user_version: 79,
         last_migration: "m20261030_225057_drop_rank_record_flag.sql",
         library: Some(include_str!("../fixtures/v79_library.sql")),
+        figures: Some(include_str!("../fixtures/v79_figures.txt")),
     },
     Release {
         name: "0.4.1",
         user_version: 81,
         last_migration: "m20261108_130440_section_rep_reversed.sql",
         library: Some(include_str!("../fixtures/v81_library.sql")),
+        figures: Some(include_str!("../fixtures/v81_figures.txt")),
     },
 ];
 

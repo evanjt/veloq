@@ -3,6 +3,7 @@ import { FfiSourceKind, settings } from 'veloqrs';
 
 import { HEALTH_CONNECT_AVAILABLE } from './healthConnectAvailable';
 import { healthConnectInstalled, readHealthConnect } from './healthConnectRead';
+import { HealthReadCancelled } from './healthReadGate';
 import {
   HealthPermissionWithdrawn,
   reportHealthReadStarted,
@@ -65,6 +66,7 @@ export function pullHealthConnect({ askForRoutes = false } = {}): Promise<void> 
     })
     // empty-on-error: a failed read is stamped and left for the next open or pull
     .catch((error: unknown) => {
+      if (error instanceof HealthReadCancelled) return false;
       stampHealthSource(FfiSourceKind.HealthConnect, { error });
       return false;
     })

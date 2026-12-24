@@ -6,6 +6,8 @@
 //! the file named by `--key-file`, or typed on a prompt. It is never taken from
 //! the command line, where a process list and a shell history would keep it.
 
+#![forbid(unsafe_code)]
+
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;

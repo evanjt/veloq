@@ -1,13 +1,15 @@
 ---
 title: Import and export on a computer
-description: Drop a folder of old rides onto the page, or take the whole library out, with the phone doing the work and you confirming it.
+description: Drop a folder of old activities onto the page, or take the whole library out, with the phone doing the work and you confirming it.
 sidebar:
   order: 4
 claims:
   - says: Importing needs the import right, and a browser linked without it says so and does nothing on a drop.
     proof: src/i18n/locales/en-GB.json#noRightTitle
-  - says: The page reads FIT, GPX and TCX files, folders of them, and ZIP, TAR and GZ archives.
+  - says: The page reads FIT, GPX and TCX files, folders of them, and every archive and compressed file the phone's import opens, and sends an export's CSV and JSON index files with the activities in its folder.
     proof: web/connect/importFiles.ts
+  - says: A whole-library export dropped on the page is restored as one, as it is when picked on the phone.
+    proof: modules/veloqrs/rust/veloqrs/src/remote/import.rs#commit
   - says: The phone scans what was sent and shows a preview, and nothing is stored until the athlete confirms.
     proof: src/i18n/locales/en-GB.json#beforeStartBody
   - says: A transfer that breaks resumes where it stopped.
@@ -34,13 +36,13 @@ Open **Library**, then **Import**, or drop files anywhere on the page.
 
 {{walk connect-import}}
 
-The page takes FIT, GPX and TCX files, folders of them, and ZIP, TAR and GZ archives, including an export from another service. A folder is searched for activity files inside it.
+The page takes FIT, GPX and TCX files, folders of them, and the same archives and compressed files the phone opens (ZIP, 7z, TAR, gzip, bzip2, xz and Zstandard), including an export from another service. A folder is searched for activity files inside it, and the CSV and JSON lists an export keeps beside its activities go with them, so each activity keeps the name the export gave it. A Veloq library export is restored whole.
 
 1. Drop the files. They queue, and nothing is sent yet.
 2. Press **Start**. The page checks which files the phone already holds and sends only the rest.
-3. The phone scans them and shows what it found: new activities, ones that add to an activity you hold, ones already there, and files that are not activities or could not be read.
+3. The phone scans them and shows what it found: new activities, ones that add to an activity you hold, ones already there, files with no activity in them, and files that could not be read. A file the drop holds twice is counted once, and its second copy is counted as a copy, never as already there.
 4. Read the preview. Press **Import** to store them, or leave and nothing is stored.
-5. The result lists each file as stored, stored beside a possible duplicate, or failed with the phone's reason. **Open the activities added** takes you to them.
+5. The result lists each file as stored, stored beside a possible duplicate, a file with no activity, or failed with the phone's reason. A watch's monitoring and sleep files have no activity in them, so they are never counted as failures. **Open the activities added** takes you to them.
 
 If the link drops partway, it resumes from where it stopped. An import left half sent is dropped after a day.
 

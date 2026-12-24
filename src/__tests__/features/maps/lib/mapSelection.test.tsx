@@ -405,6 +405,7 @@ const demoRead: FfiSectionPerformanceData = {
     records: [],
     bestForwardIsPr: false,
     bestReverseIsPr: false,
+    outingCopies: [],
     forwardStats,
     bestForwardRecord: {
       activityId: best.id,
@@ -457,6 +458,7 @@ const demoRead: FfiSectionPerformanceData = {
       largestN: 0,
       reading: 'none',
       demoted: false,
+      hrvSources: [],
     } as unknown as FfiSectionPerformanceData['correlations'][number],
   ],
   correlationFloor: 8,

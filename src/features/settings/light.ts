@@ -20,11 +20,10 @@ export { presentActivityNotification } from './lib/notifications/notificationSer
 export { refreshPushTokenRegistration } from './lib/notifications/pushTokenRegistration';
 export { shareText, type ShareAnchor } from '@/shared/native/shareFile';
 export {
-  getNotificationPreferences,
   parseNotificationPreferences,
   NOTIFICATION_PREFERENCES_KEY,
   type NotificationPreferences,
 } from './stores/NotificationPreferencesStore';
 export { runLinkWakeDeferred } from './lib/deviceLink/runLinkWakeDeferred';
-export { useComputedFigures } from './hooks/useComputedFigures';
 export { useFormDisplay, type FormDisplay } from './hooks/useFormDisplay';
+export { askThenRequestHealth } from './lib/autobackup/healthNotice';

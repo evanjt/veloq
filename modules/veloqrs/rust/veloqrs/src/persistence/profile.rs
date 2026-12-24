@@ -1,13 +1,13 @@
 //! The athlete's profile, resolved once: which name, sex and birth date the
-//! library answers when the athlete and several sources each give one.
+//! library answers when several sources each give one.
 //!
-//! The athlete's own value wins, then intervals.icu's, then Garmin's, then a
-//! file's, then the phone's stores: the order thresholds resolve in. Clearing
-//! the athlete's value gives the sourced one back. intervals.icu's values are
-//! read through from its stored body at resolve time and never copied here.
-//! Every other value sits in `profile_values` under the source that supplied
-//! it, `athlete` for the athlete's own and a [`FfiSourceKind`] word for a
-//! source's.
+//! The first source in the order thresholds resolve in answers: intervals.icu,
+//! then Garmin, then a file, then the phone's stores. intervals.icu's values
+//! are read through from its stored body at resolve time and never copied
+//! here. Every other value sits in `profile_values` under the source that
+//! supplied it, as a [`FfiSourceKind`] word. Rows under `athlete`, which an
+//! earlier build let the athlete set, are placed back by a restore and read by
+//! nothing.
 
 use chrono::Datelike;
 use rusqlite::{Connection, params};
@@ -16,7 +16,7 @@ use super::fitness::sport_settings::{ThresholdSource, thresholds_for};
 use super::library_sources::{self, FfiSourceKind};
 use super::settings::{AthleteProfile, intervals_profile};
 
-/// A profile field a source or the athlete can supply.
+/// A profile field a source can supply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
 pub enum FfiProfileField {
@@ -61,34 +61,33 @@ impl FfiProfileField {
     }
 }
 
-/// One profile field as the editor shows it: what the athlete set, and the
-/// sourced value that answers without it and comes back when it is cleared.
+/// One profile field as the profile page shows it: the value the first source
+/// gives, its source, and the other sources' values.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiProfileFieldEntry {
     pub field: FfiProfileField,
-    /// The value the athlete set in Veloq, which answers over every source.
-    pub athlete_value: Option<String>,
     /// The first source's value in precedence order.
-    pub sourced_value: Option<String>,
-    /// The source `sourced_value` came from.
-    pub sourced_from: Option<FfiSourceKind>,
+    pub value: Option<String>,
+    /// The source `value` came from.
+    pub source: Option<FfiSourceKind>,
+    /// The other sources' values, in precedence order after the one `value`
+    /// came from. A value equal to it is still listed.
+    pub others: Vec<FfiProfileOther>,
+}
+
+/// One source's value for a profile field.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiProfileOther {
+    pub value: String,
+    pub source: FfiSourceKind,
 }
 
 impl FfiProfileFieldEntry {
-    /// The value the profile answers for this field.
-    fn value(&self) -> Option<&str> {
-        self.athlete_value
-            .as_deref()
-            .or(self.sourced_value.as_deref())
-    }
-
     /// Where [`Self::value`] came from, in the words a figure's source takes.
     fn origin(&self) -> Option<crate::FfiThresholdSource> {
-        if self.athlete_value.is_some() {
-            return Some(crate::FfiThresholdSource::Athlete);
-        }
-        self.sourced_from.map(|kind| match kind {
+        self.source.map(|kind| match kind {
             // intervals.icu's values come from its athlete profile.
             FfiSourceKind::Intervals => crate::FfiThresholdSource::Profile,
             other => ThresholdSource::of_kind(other).into(),
@@ -96,19 +95,8 @@ impl FfiProfileFieldEntry {
     }
 }
 
-/// The source word the athlete's own values are stored under.
+/// The source word an earlier build stored the athlete's own values under.
 const ATHLETE: &str = "athlete";
-
-/// The sources after the athlete's, in the order a field resolves through
-/// them. intervals.icu's is its stored body, never a row.
-const SOURCE_ORDER: [FfiSourceKind; 6] = [
-    FfiSourceKind::Intervals,
-    FfiSourceKind::Garmin,
-    FfiSourceKind::Files,
-    FfiSourceKind::Phone,
-    FfiSourceKind::HealthConnect,
-    FfiSourceKind::AppleHealth,
-];
 
 /// `raw` read as a calendar day, written back as `YYYY-MM-DD`. A timestamp
 /// after the day is cut off, since the date is the part a birth date carries.
@@ -180,39 +168,58 @@ fn stored(conn: &Connection, source: &str, field: FfiProfileField) -> Option<Str
     }
 }
 
-/// Each profile field with what the athlete set and the value its sources
-/// give, over the intervals.icu body already read.
+/// Each profile field with the value its sources give, over the intervals.icu
+/// body already read.
 fn entries(conn: &Connection, body: Option<&AthleteProfile>) -> Vec<FfiProfileFieldEntry> {
+    // A removed intervals.icu keeps its stored body, which answers only after
+    // every connected source has not.
+    let mut order = super::wellness_order::threshold_order(conn);
+    if library_sources::is_removed(conn, FfiSourceKind::Intervals).unwrap_or(false)
+        && let Some(at) = order
+            .iter()
+            .position(|kind| *kind == FfiSourceKind::Intervals)
+    {
+        let intervals = order.remove(at);
+        order.push(intervals);
+    }
     FfiProfileField::ALL
         .into_iter()
         .map(|field| {
-            let sourced = SOURCE_ORDER.into_iter().find_map(|kind| {
-                let value = match kind {
-                    FfiSourceKind::Intervals => body.and_then(|b| field.of(b)).map(str::to_string),
-                    _ => stored(conn, kind.as_str(), field),
-                };
-                value.map(|value| (value, kind))
-            });
+            let mut given = order
+                .iter()
+                .copied()
+                .filter_map(|kind| {
+                    let value = match kind {
+                        FfiSourceKind::Intervals => {
+                            body.and_then(|b| field.of(b)).map(str::to_string)
+                        }
+                        _ => stored(conn, kind.as_str(), field),
+                    };
+                    value.map(|value| (value, kind))
+                })
+                .collect::<Vec<_>>();
+            let sourced = (!given.is_empty()).then(|| given.remove(0));
             FfiProfileFieldEntry {
                 field,
-                athlete_value: stored(conn, ATHLETE, field),
-                sourced_from: sourced.as_ref().map(|(_, kind)| *kind),
-                sourced_value: sourced.map(|(value, _)| value),
+                source: sourced.as_ref().map(|(_, kind)| *kind),
+                value: sourced.map(|(value, _)| value),
+                others: given
+                    .into_iter()
+                    .map(|(value, source)| FfiProfileOther { value, source })
+                    .collect(),
             }
         })
         .collect()
 }
 
-/// Each profile field with what the athlete set and the sourced value that
-/// answers without it, for the editor.
+/// Each profile field with the value its sources give, for the profile page.
 pub fn profile_fields(conn: &Connection) -> Vec<FfiProfileFieldEntry> {
     entries(conn, intervals_profile(conn).as_ref())
 }
 
 /// The athlete's profile, resolved, from a connection that holds no engine
-/// lock. Name, sex and birth date are the athlete's, else the first source's;
-/// weight and resting heart rate are what the thresholds resolve, the athlete's
-/// figure first; every other field is the stored intervals.icu body's, and `id`
+/// lock. Name, sex and birth date are the first source's; weight and resting
+/// heart rate are what the thresholds resolve; every other field is the stored intervals.icu body's, and `id`
 /// is only ever intervals.icu's. The Garmin switches are absent while the
 /// intervals.icu source is removed. `None` when there is no body and no field
 /// resolves.
@@ -225,17 +232,13 @@ pub fn athlete_profile_on(conn: &Connection, today: chrono::NaiveDate) -> Option
     let body = intervals_profile(conn);
     let entries = entries(conn, body.as_ref());
     let held = thresholds_for(conn, "Ride", chrono::Utc::now().timestamp());
-    // A figure Veloq estimates is not the athlete's own, so the profile does not hold it.
-    let given = |figure: Option<super::fitness::sport_settings::Sourced>| {
-        figure.filter(|f| f.source != ThresholdSource::Estimate)
-    };
-    let weight = given(held.weight_kg);
+    let weight = held.weight_kg;
     let weight_kg = weight.map(|f| f.value);
-    let resting_hr = given(held.resting_hr).map(|f| f.value);
+    let resting_hr = held.resting_hr.map(|f| f.value);
     if body.is_none()
         && weight_kg.is_none()
         && resting_hr.is_none()
-        && entries.iter().all(|entry| entry.value().is_none())
+        && entries.iter().all(|entry| entry.value.is_none())
     {
         return None;
     }
@@ -244,7 +247,7 @@ pub fn athlete_profile_on(conn: &Connection, today: chrono::NaiveDate) -> Option
     profile.weight_source = weight.map(|f| f.source.into());
     profile.resting_hr = resting_hr;
     for entry in &entries {
-        *entry.field.slot(&mut profile) = entry.value().map(str::to_string);
+        entry.field.slot(&mut profile).clone_from(&entry.value);
         if entry.field == FfiProfileField::Name {
             profile.name_source = entry.origin();
         }
@@ -302,29 +305,6 @@ fn upsert(
     )
 }
 
-/// Set the athlete's own value of `field`, or clear it with `None` so the
-/// sourced value answers again. A value outside the field's rules is refused
-/// and nothing is written.
-pub(crate) fn set_profile_field(
-    conn: &Connection,
-    field: FfiProfileField,
-    value: Option<&str>,
-    today: chrono::NaiveDate,
-    now: i64,
-) -> Result<(), String> {
-    let write = match value {
-        Some(value) => {
-            let value = checked(field, value, today)?;
-            upsert(conn, ATHLETE, field, &value, now)
-        }
-        None => conn.execute(
-            "DELETE FROM profile_values WHERE source = ?1 AND field = ?2",
-            params![ATHLETE, field.as_str()],
-        ),
-    };
-    write.map(|_| ()).map_err(|e| e.to_string())
-}
-
 /// The first of July of the year in which an athlete aged `age_years` on `at`
 /// has that age, as `YYYY-MM-DD`. A file states an age and no birth date, so
 /// the middle of the year stands in for one, and a birth date answered from
@@ -337,12 +317,13 @@ fn approximate_birth_date(age_years: u8, at: i64) -> Option<String> {
     chrono::NaiveDate::from_ymd_opt(year, 7, 1).map(|day| day.format("%Y-%m-%d").to_string())
 }
 
-/// Keep the sex and age an activity file at `at` carries as the files source's
-/// sex and approximate birth date. The newest file answers: a file older than
+/// Keep the sex and age an activity file at `at` carries as `source`'s sex and
+/// approximate birth date. The newest file answers: a file older than
 /// the one a value came from changes nothing. A value the file lacks writes
 /// nothing.
 pub(crate) fn record_file_profile(
     conn: &Connection,
+    source: FfiSourceKind,
     at: i64,
     found: &crate::fit::FitThresholds,
 ) -> rusqlite::Result<()> {
@@ -361,14 +342,14 @@ pub(crate) fn record_file_profile(
              ON CONFLICT (source, field) DO UPDATE
              SET value = excluded.value, seen_at = excluded.seen_at
              WHERE excluded.seen_at >= profile_values.seen_at",
-            params![FfiSourceKind::Files.as_str(), field.as_str(), value, at],
+            params![source.as_str(), field.as_str(), value, at],
         )?;
     }
     Ok(())
 }
 
 /// Keep `value` for `field` as the one `source` supplied, read by the
-/// profile beside the athlete's and intervals.icu's. A value outside the
+/// profile beside intervals.icu's. A value outside the
 /// field's rules writes nothing and reads `false`, as a placed backup row
 /// does. intervals.icu's values are its stored body and never a row here.
 pub(crate) fn record_source_value(
@@ -396,7 +377,8 @@ pub(crate) fn holds_source(conn: &Connection, source: FfiSourceKind) -> rusqlite
 }
 
 /// Remove every value `source` supplied, so the profile answers from what is
-/// left. The athlete's own values are not a source's and stay.
+/// left. The rows an earlier build let the athlete set are not a source's and
+/// stay.
 pub(crate) fn forget_source(conn: &Connection, source: FfiSourceKind) -> rusqlite::Result<usize> {
     conn.execute(
         "DELETE FROM profile_values WHERE source = ?1",
@@ -433,4 +415,85 @@ pub(crate) fn place(
         params![source, field.as_str(), value, seen_at],
     )?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Scenario: the stored intervals.icu body names the athlete `Bea` and a
+    /// Garmin value says `Bee`; no source gives a sex.
+    ///
+    /// Expected behaviour: the name reads `Bea` from intervals.icu with Garmin's
+    /// `Bee` in `others`; a field no source gives lists none.
+    #[test]
+    fn a_field_lists_the_values_other_sources_give() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let engine = crate::persistence::PersistentEngine::new(
+            dir.path().join("profile.db").to_str().unwrap(),
+        )
+        .unwrap();
+        engine
+            .set_athlete_profile(r#"{"id":"i1","name":"Bea"}"#)
+            .unwrap();
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 6, 1).unwrap();
+        record_source_value(
+            &engine.db,
+            FfiSourceKind::Garmin,
+            FfiProfileField::Name,
+            "Bee",
+            today,
+            1,
+        )
+        .unwrap();
+
+        let entries = profile_fields(&engine.db);
+        let entry = |field| entries.iter().find(|e| e.field == field).unwrap();
+        let name = entry(FfiProfileField::Name);
+        assert_eq!(name.value.as_deref(), Some("Bea"));
+        assert_eq!(name.source, Some(FfiSourceKind::Intervals));
+        assert_eq!(
+            name.others,
+            vec![FfiProfileOther {
+                value: "Bee".into(),
+                source: FfiSourceKind::Garmin,
+            }]
+        );
+        assert!(entry(FfiProfileField::Sex).others.is_empty());
+    }
+
+    /// Scenario: an earlier build kept the name `Ada` the athlete typed, and
+    /// the stored intervals.icu body names them `Bea`.
+    ///
+    /// Expected behaviour: the profile answers `Bea` from the body, and the
+    /// athlete's row stays in the table, read by nothing.
+    #[test]
+    fn an_athletes_stored_value_does_not_answer_over_the_source() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let engine = crate::persistence::PersistentEngine::new(
+            dir.path().join("profile.db").to_str().unwrap(),
+        )
+        .unwrap();
+        engine
+            .set_athlete_profile(r#"{"id":"i1","name":"Bea"}"#)
+            .unwrap();
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 6, 1).unwrap();
+        assert!(place(&engine.db, ATHLETE, "name", "Ada", 1, today).unwrap());
+
+        let profile = athlete_profile_on(&engine.db, today).unwrap();
+        assert_eq!(profile.name.as_deref(), Some("Bea"));
+        assert_eq!(
+            profile.name_source,
+            Some(crate::FfiThresholdSource::Profile)
+        );
+        let kept: i64 = engine
+            .db
+            .query_row(
+                "SELECT count(*) FROM profile_values WHERE source = 'athlete'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(kept, 1);
+    }
 }

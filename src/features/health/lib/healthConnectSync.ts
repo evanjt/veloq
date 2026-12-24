@@ -8,12 +8,19 @@
  * read asks for the changes since the token: an upserted session is handed over
  * again (the engine treats a repeat as already held) and a deleted one reaches
  * the engine by its id. A token the platform no longer honours is replaced by a
- * re-read from the last stored session start.
+ * re-read from well before the last stored session start, as another app may
+ * have written a session late, dated before it. A deletion made while the token
+ * was out of reach is never reported, so a read that began at its first page
+ * names the ids it saw and the range it covered, and the engine settles every
+ * held session of the store in that range that was not among them. The range
+ * starts no earlier than the platform lets the read reach: without the history
+ * grant, at the first session the read delivered.
  *
  * The token moves only when every session of the read stored, so a failure is
  * read again next time. A first or re-read that fails part way keeps the token
  * it began with and the page it stopped at, and the next read carries on from
- * that page rather than from the start of the history.
+ * that page rather than from the start of the history. The page reached is
+ * stored after each page, so a read the process does not outlive resumes too.
  *
  * A route the athlete has not shared is asked for after the sessions are stored,
  * newest first, and only on a read the athlete started: the first refusal ends
@@ -25,9 +32,12 @@
  * days and each is read whole again, before the token is saved. A session the
  * platform no longer holds is passed over, as its deletion arrives as a change.
  *
- * The state names the series types every stored session was read with. When
- * the athlete grants one more, or the state names none, every session is read
- * again after the changes, and the engine gives each ride the series it lacks.
+ * The state names the series types, and the history grant, every stored session
+ * was read with. When the athlete grants one more, or the state names none,
+ * every session is read again after the changes, and the engine gives each ride
+ * the series it lacks. A history grant added later reads every session again
+ * with no start bound, which brings in the history the 30 days before the grant
+ * left out.
  *
  * The daily vitals (resting heart rate, RMSSD HRV, sleep and body weight) are
  * a second read, one record per day, of the record types the athlete granted.
@@ -48,6 +58,12 @@ import {
 
 /** The source the engine files these sessions under. */
 export const HEALTH_CONNECT_SOURCE = FfiSourceKind.HealthConnect;
+
+/**
+ * The grant that lets a read reach past the 30 days before the athlete granted
+ * the app. Without it the platform gives only those 30 days.
+ */
+export const HISTORY_GRANT = 'ReadHealthDataHistory';
 
 /*
  * The field names are the engine's session (`HealthSession` in
@@ -144,12 +160,20 @@ export interface SessionQuery {
   fromUnix?: number | undefined;
   includeRoute: boolean;
   pageToken?: string | undefined;
+  /** The grants the read began with, so a later grant is not marked as covered by it. */
+  granted?: string[];
+  /** The sessions the pages already read delivered, with their starts, so a finished read can settle the range. */
+  seen?: Record<string, number>;
+  /** When the read began, the end of the range it settles. */
+  startedUnix?: number;
 }
 
 export interface HealthPlatform {
   routeGranted(): Promise<boolean>;
   /** The series record types the athlete lets a session read take, sorted. */
   seriesGranted(): Promise<string[]>;
+  /** Whether the athlete granted the history read. */
+  historyGranted(): Promise<boolean>;
   changesToken(): Promise<string>;
   readSessions(query: SessionQuery): Promise<SessionPage>;
   readChanges(token: string, includeRoute: boolean): Promise<SessionChanges>;
@@ -159,8 +183,10 @@ export interface HealthPlatform {
   requestRoute(recordId: string): Promise<RoutePoint[] | null>;
 }
 
-export interface HealthEngine {
+interface HealthEngine {
   storeHealthSession(source: FfiSourceKind, sessionJson: string): Promise<unknown>;
+  /** A page of sessions stored together, one outcome each in the page's order. */
+  storeHealthSessions(source: FfiSourceKind, sessionJsons: string[]): Promise<unknown[]>;
   removeHealthSession(source: FfiSourceKind, recordId: string): Promise<unknown>;
 }
 
@@ -168,7 +194,24 @@ export interface HealthEngine {
 export interface HealthConnectEngine extends HealthEngine {
   /** Record ids of the source's sessions stored in the last two days, newest first. */
   recentHealthSessions(source: FfiSourceKind, nowUnix: number): Promise<string[]>;
+  /**
+   * Settle the source's held sessions that start within the range and are not
+   * among the ids a full read of it delivered, as a reported deletion would.
+   * A store whose engine does not carry it settles only reported deletions.
+   */
+  settleUnseenHealthSessions?(
+    source: FfiSourceKind,
+    seenIds: string[],
+    fromUnix: number,
+    toUnix: number
+  ): Promise<number>;
 }
+
+/**
+ * How far before the last stored session start an expired-token read begins. A
+ * token lapses after about a month, and another app can write a session late.
+ */
+const EXPIRED_LOOKBACK_SECS = 90 * 86400;
 
 /** `readSession` could not find the session: the platform no longer holds it. */
 export class SessionGoneError extends Error {
@@ -188,7 +231,10 @@ export interface HealthSyncState {
    * bound it read from (null for none) and the page token it had reached.
    */
   resume?: HealthSyncResume;
-  /** The series record types every stored session was read with granted. */
+  /**
+   * The series record types, and the history grant, every stored session was
+   * read with granted.
+   */
   seriesGranted?: string[];
 }
 
@@ -196,6 +242,14 @@ export interface HealthSyncResume {
   token: string;
   fromUnix: number | null;
   pageToken?: string | undefined;
+  /** The grants the read began with, which a resume carries from its first page. */
+  granted?: string[];
+  /** Each session the earlier pages delivered, by id, with its start. */
+  seen?: Record<string, number>;
+  /** The second the read began, the end of the range it covers. */
+  startedUnix?: number;
+  /** Set when the read replaced an expired token, so its resume settles unseen sessions too. */
+  settle?: boolean;
 }
 
 export interface HealthSyncStore {
@@ -205,9 +259,9 @@ export interface HealthSyncStore {
 
 // The engine joins the series by second and keeps the session as read, so the
 // app sends each series as the platform returned it and no samples.
-function payload(session: PlatformSession): string {
+function payload(session: PlatformSession, changed?: string[]): string {
   const { id, routeWithheld: _, ...rest } = session;
-  return JSON.stringify({ recordId: id, ...rest });
+  return JSON.stringify({ recordId: id, ...rest, ...(changed ? { changed } : {}) });
 }
 
 /**
@@ -225,7 +279,9 @@ export async function syncHealthConnect(
   const state = await store.load();
   const pending = new Set(state.pendingRoutes);
   const includeRoute = await platform.routeGranted();
-  const granted = await platform.seriesGranted();
+  // The series types, then the history grant, beside them in the same list.
+  const granted = [...(await platform.seriesGranted())];
+  if (await platform.historyGranted()) granted.push(HISTORY_GRANT);
   // What every stored session was read with: a type taken away since is no
   // longer, so granting it back reads every session again.
   let covered = (state.seriesGranted ?? []).filter((type) => granted.includes(type));
@@ -236,9 +292,26 @@ export async function syncHealthConnect(
   };
   // The sessions handed over in this read, so none is read twice.
   const handed = new Set<string>();
-  const hand = async (session: PlatformSession) => {
+  // `changed` is set only for a session the platform reported changed: the ids
+  // it reported deleted in the same read. A read asked for again leaves it unset.
+  const hand = async (session: PlatformSession, changed?: string[]) => {
     handed.add(session.id);
-    const outcome = await engine.storeHealthSession(HEALTH_CONNECT_SOURCE, payload(session));
+    const outcome = await engine.storeHealthSession(
+      HEALTH_CONNECT_SOURCE,
+      payload(session, changed)
+    );
+    handled(session, outcome);
+  };
+  // A page stored together, which works out the library's curves once.
+  const handPage = async (sessions: PlatformSession[]) => {
+    for (const session of sessions) handed.add(session.id);
+    const outcomes = await engine.storeHealthSessions(
+      HEALTH_CONNECT_SOURCE,
+      sessions.map((session) => payload(session))
+    );
+    sessions.forEach((session, i) => handled(session, outcomes[i]));
+  };
+  const handled = (session: PlatformSession, outcome: unknown) => {
     noteStart(session.startUnix);
     // A ride another source holds takes its track from that source.
     const linked =
@@ -300,25 +373,82 @@ export async function syncHealthConnect(
     }
   };
 
-  const readFrom = async (fromUnix: number | undefined, resumeAt?: HealthSyncResume) => {
+  // Only a read that replaces a token this store issued may settle unseen
+  // sessions: a first read has no token, and a restored library's holders
+  // name records in another phone's store, which this one never held.
+  const readFrom = async (
+    fromUnix: number | undefined,
+    resumeAt?: HealthSyncResume,
+    settleRequested = false
+  ) => {
+    const settle = settleRequested || resumeAt?.settle === true;
     // Taken first: a session written during the read then shows as a change.
     const token = resumeAt?.token ?? (await platform.changesToken());
     let pageToken = resumeAt?.pageToken;
+    // The grants this read began with, which a resume carries from its first page.
+    const startGrants = resumeAt?.granted ?? granted;
+    const seen = new Map<string, number>(Object.entries(resumeAt?.seen ?? {}));
+    // A resume that carries what the earlier pages delivered has seen all.
+    const sawAll = pageToken === undefined || resumeAt?.seen !== undefined;
+    const readStartedUnix = resumeAt?.startedUnix ?? Math.floor(Date.now() / 1000); // true-instant: the end of the range a read covers
+    const resumeFor = (next: string | undefined): HealthSyncResume => ({
+      token,
+      fromUnix: fromUnix ?? null,
+      pageToken: next,
+      granted: startGrants,
+      ...(sawAll ? { seen: Object.fromEntries(seen) } : {}),
+      startedUnix: readStartedUnix,
+      ...(settle ? { settle: true } : {}),
+    });
     try {
       do {
         const page = await platform.readSessions({ fromUnix, includeRoute, pageToken });
-        for (const session of page.sessions) await hand(session);
+        for (const session of page.sessions) seen.set(session.id, session.startUnix);
+        await handPage(page.sessions);
         pageToken = page.nextPageToken;
+        // Kept after every page, so a read the process does not survive carries
+        // on from here and not from the oldest session.
+        if (pageToken) await save(state.token, resumeFor(pageToken));
       } while (pageToken);
     } catch (error) {
       // The page that failed is read again first; the sessions already stored are held.
-      await save(state.token, { token, fromUnix: fromUnix ?? null, pageToken });
+      await save(state.token, resumeFor(pageToken));
       throw error;
     }
     await readRecent();
-    if (fromUnix === undefined) covered = granted;
+    if (sawAll && settle) await settleUnseen(seen, fromUnix, readStartedUnix);
+    // Only a type held at both ends is covered: one granted part way through
+    // was not on the earlier pages.
+    if (fromUnix === undefined) covered = granted.filter((type) => startGrants.includes(type));
     await save(token);
     if (includeRoute) await fetchRoutes(token);
+  };
+
+  // The held sessions in the range a full read covered that it did not deliver.
+  const settleUnseen = async (
+    seen: Map<string, number>,
+    fromUnix: number | undefined,
+    toUnix: number
+  ) => {
+    // A store that delivered nothing is a reset or a new one, not a deletion.
+    if (seen.size === 0) return;
+    let from = fromUnix ?? 0;
+    if (!granted.includes(HISTORY_GRANT)) {
+      // The platform gives only the 30 days before the grant, which this read
+      // cannot name, so the range begins at the oldest session it delivered.
+      from = Math.max(from, Math.min(...seen.values()));
+    }
+    try {
+      await engine.settleUnseenHealthSessions?.(
+        HEALTH_CONNECT_SOURCE,
+        [...seen.keys()],
+        from,
+        toUnix
+      );
+    } catch (error) {
+      // The token has to move on, or one refusal stops every read behind it.
+      console.warn('[HealthConnect] Unseen sessions not settled:', error);
+    }
   };
 
   if (state.resume) {
@@ -335,10 +465,17 @@ export async function syncHealthConnect(
   for (;;) {
     const changes = await platform.readChanges(token, includeRoute);
     if (changes.expired) {
-      await readFrom(seriesOwed() ? undefined : (state.lastSessionStart ?? undefined));
+      const lastStored = state.lastSessionStart;
+      await readFrom(
+        seriesOwed() || lastStored === null
+          ? undefined
+          : Math.max(0, lastStored - EXPIRED_LOOKBACK_SECS),
+        undefined,
+        true
+      );
       return withheld;
     }
-    for (const session of changes.upserted) await hand(session);
+    for (const session of changes.upserted) await hand(session, changes.deletedIds);
     for (const id of changes.deletedIds) {
       // A refused deletion is stepped past: the token has to move on, or the
       // same change repeats on every read and stops the sessions behind it.
@@ -356,7 +493,7 @@ export async function syncHealthConnect(
   await save(token);
   if (includeRoute) await fetchRoutes(token);
   // After the changes, so a session deleted since the token is removed first.
-  if (seriesOwed()) await readFrom(undefined);
+  if (seriesOwed()) await readFrom(undefined, undefined, true);
   return withheld;
 }
 
@@ -485,6 +622,21 @@ async function readWellness(
   };
 }
 
+/**
+ * Whether the history read is held. The library never lists that grant, so the
+ * phone's own answer comes first, then the list.
+ */
+export async function historyHeld(api: HealthConnectApi): Promise<boolean> {
+  try {
+    if ((await api.historyAllowed?.()) === true) return true;
+  } catch {
+    // empty-on-error: a grant that cannot be read is not held.
+  }
+  return (await api.getGrantedPermissions()).some(
+    (p) => p.accessType === 'read' && p.recordType === HISTORY_GRANT
+  );
+}
+
 /** Run one wellness read. With no wellness type granted it reads and writes nothing. */
 export async function syncHealthConnectWellness(
   api: HealthConnectApi,
@@ -504,6 +656,11 @@ export async function syncHealthConnectWellness(
     engine,
     store,
     today,
-    WELLNESS_TYPES.filter((type) => granted.has(type))
+    // The history grant beside the types: held for the first time, it reads
+    // the whole history rather than the days beside the watermark.
+    [
+      ...WELLNESS_TYPES.filter((type) => granted.has(type)),
+      ...((await historyHeld(api)) ? [HISTORY_GRANT] : []),
+    ]
   );
 }

@@ -15,7 +15,9 @@
 //!    [`overlapping_lift_for`] finds it by the time the two ran at once. A row
 //!    that already holds another reference of the arrival's kind, or of a kind
 //!    the arrival declares, is another ride when that kind is exclusive:
-//!    intervals.icu and Garmin each name a ride once. Files, phone recordings
+//!    intervals.icu and Garmin each name a ride once, save that the phone's
+//!    own upload of a lift does not make its row another workout than the
+//!    watch's copy of it. Files, phone recordings
 //!    and health sessions are not exclusive, so two files or two sessions of
 //!    one ride share a row. A phone recording the athlete parted from its pair
 //!    by hand is placed by none of this ([`super::lift_pairing`]).
@@ -29,8 +31,10 @@ use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 use serde::{Deserialize, Serialize};
 
 use super::origin::{garmin_id_named, garmin_source_key};
-use super::ride_identity::{Existing, RideIdentity, existing_ride_for, overlapping_lift_for};
-use super::ride_sources::garmin_id_of;
+use super::ride_identity::{
+    Existing, RideIdentity, existing_ride_for, legs_within, overlapping_lift_for, zoned_rivals,
+};
+use super::ride_sources::{garmin_id_of, live_holder_sql};
 use super::source_kind::SourceKind;
 
 /// A ride arriving from one source.
@@ -126,30 +130,52 @@ fn garmin_id_in_body(conn: &Connection, key: &str) -> SqlResult<Option<i64>> {
     Ok(named)
 }
 
-/// Whether the row `key` holds any reference of the source `kind`.
+/// Whether the row `key` holds a reference of `kind` from elsewhere: any but
+/// the intervals.icu id the phone's own upload of a lift landed as, which is
+/// the lift's own copy ([`super::lift_pairing::own_lift_upload`]).
 ///
 /// # Errors
 ///
 /// A read of the library that failed.
-pub fn held_by(conn: &Connection, key: &str, kind: SourceKind) -> SqlResult<bool> {
-    conn.prepare_cached("SELECT 1 FROM ride_sources WHERE activity_id = ?1 AND kind = ?2")?
-        .exists(params![key, kind])
+pub fn held_from_elsewhere(conn: &Connection, key: &str, kind: SourceKind) -> SqlResult<bool> {
+    let own = own_copy(conn, key, kind)?;
+    conn.prepare_cached(
+        "SELECT 1 FROM ride_sources
+         WHERE activity_id = ?1 AND kind = ?2 AND (?3 IS NULL OR upstream_ref <> ?3)",
+    )?
+    .exists(params![key, kind, own])
 }
 
-/// Whether the row `key` already holds a reference of the exclusive `kind`
-/// other than `upstream_ref`, so it is another ride than the arrival's.
+/// The reference of `kind` that is the row's own copy, as the phone's upload
+/// of a lift is, none for any other kind.
+fn own_copy(conn: &Connection, key: &str, kind: SourceKind) -> SqlResult<Option<String>> {
+    if kind != SourceKind::Intervals {
+        return Ok(None);
+    }
+    super::lift_pairing::own_lift_upload(conn, key)
+}
+
+/// Whether the row `key` already holds a live reference of the exclusive
+/// `kind` other than `upstream_ref`, so it is another ride than the arrival's.
+/// A reference that has departed, or that sits under an account the source no
+/// longer names, no longer makes the row another ride, and neither does the
+/// phone's own upload of a lift: the watch's copy of that lift is the same
+/// workout, held by intervals.icu a second time.
 fn holds_another(
     conn: &Connection,
     key: &str,
     kind: SourceKind,
     upstream_ref: &str,
 ) -> SqlResult<bool> {
+    let own = own_copy(conn, key, kind)?;
     let other_source = conn
-        .prepare_cached(
-            "SELECT 1 FROM ride_sources
-             WHERE activity_id = ?1 AND kind = ?2 AND upstream_ref <> ?3",
-        )?
-        .exists(params![key, kind, upstream_ref])?;
+        .prepare_cached(concat!(
+            "SELECT 1 FROM ride_sources rs
+                 WHERE rs.activity_id = ?1 AND rs.kind = ?2 AND rs.upstream_ref <> ?3
+                   AND (?4 IS NULL OR rs.upstream_ref <> ?4) AND ",
+            live_holder_sql!("rs")
+        ))?
+        .exists(params![key, kind, upstream_ref, own])?;
     if other_source {
         return Ok(true);
     }
@@ -248,7 +274,15 @@ fn same_by_identity(
     }
     Ok(match candidates.len() {
         1 => Placed::Same(candidates.remove(0)),
-        0 => Placed::New { rivals: Vec::new() },
+        0 => {
+            let mut rivals = legs_within(conn, identity)?;
+            for key in zoned_rivals(conn, identity)? {
+                if !rivals.contains(&key) {
+                    rivals.push(key);
+                }
+            }
+            Placed::New { rivals }
+        }
         _ => Placed::New { rivals: candidates },
     })
 }
@@ -418,6 +452,7 @@ pub fn find(conn: &Connection, reference: &RideRef) -> SqlResult<Placed> {
             .clone()
             .unwrap_or_else(|| "Other".to_string()),
         elapsed_secs: None,
+        multisport: false,
     });
     let Some(first) = reference.holders.first() else {
         return place_by_identity(conn, identity.as_ref());

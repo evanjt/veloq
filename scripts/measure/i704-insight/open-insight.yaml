@@ -1,0 +1,21 @@
+# Opens a demo insight sheet at its half stop and leaves it there for a TalkBack pass.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: ../.maestro/helpers/setup-demo-mode.yaml
+- runFlow:
+    file: ../.maestro/helpers/open-link.yaml
+    env:
+      LINK: "veloq://insights"
+      TARGET: "routes-screen"
+- extendedWaitUntil:
+    visible:
+      id: "insights-panel"
+    timeout: 15000
+- tapOn:
+    id: "insight-line"
+    index: ${INSIGHT_INDEX}
+- extendedWaitUntil:
+    visible:
+      id: "insight-detail-title"
+    timeout: 5000

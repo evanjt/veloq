@@ -152,6 +152,7 @@ const StalePrChart = React.memo(function StalePrChart({
               formatValue={format(entry.efforts)}
               invert
               pointColor={dotColor}
+              joined={false}
               marker={effortAt >= 0 ? { index: effortAt, kind: 'record' } : null}
               band={entry.gap}
               xRange={entry.range}

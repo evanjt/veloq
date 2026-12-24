@@ -7,7 +7,7 @@ import { remote } from 'veloqrs';
  * private key for linked computers. The engine keeps the key sealed under it
  * and the library file holds nothing that opens it.
  */
-export const DEVICE_SECRET_STORAGE_KEY = 'veloq_device_secret';
+const DEVICE_SECRET_STORAGE_KEY = 'veloq_device_secret';
 
 /** Readable after the first unlock and tied to this device, never synced. */
 const DEVICE_SECRET_OPTIONS: SecureStore.SecureStoreOptions = {

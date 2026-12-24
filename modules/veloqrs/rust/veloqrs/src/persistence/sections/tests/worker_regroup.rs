@@ -389,6 +389,16 @@ fn test_clear_resets_the_group_generation() {
 /// applies commits `t` under `r_2`, as when the cutover gives up waiting on
 /// its detect. Returns the database path, with the engine still on `r_1`.
 fn commit_nobody_adopts(dir: &tempfile::TempDir, t_track: f64) -> std::path::PathBuf {
+    commit_nobody_adopts_with(dir, t_track, &[])
+}
+
+/// `commit_nobody_adopts` with more activities riding `t`'s track, stored
+/// beside it before the commit.
+fn commit_nobody_adopts_with(
+    dir: &tempfile::TempDir,
+    t_track: f64,
+    also: &[&str],
+) -> std::path::PathBuf {
     let path = dir.path().join("regroup.db");
     let (install, prior) = with_persistent_engine(|engine| {
         engine
@@ -405,6 +415,11 @@ fn commit_nobody_adopts(dir: &tempfile::TempDir, t_track: f64) -> std::path::Pat
         engine
             .add_activity("t".into(), coords(t_track), "Ride".into())
             .unwrap();
+        for id in also {
+            engine
+                .add_activity((*id).into(), coords(t_track), "Ride".into())
+                .unwrap();
+        }
         (crate::persistence::engine_install(), prior)
     })
     .expect("engine");
@@ -609,8 +624,8 @@ fn test_excluded_performances_follow_a_commit_behind_the_engine() {
     crate::persistence::clear_persistent_engine();
 }
 
-/// `t` rides `m`'s track faster, so the commit puts it in `r_1` as that
-/// route's record.
+/// `t` rides `m`'s track faster than `m` and a third attempt, so the commit
+/// puts it in `r_1` as that route's record. A record needs three attempts.
 #[test]
 fn test_widget_snapshot_follows_a_commit_behind_the_engine() {
     let _serial = serial_global_state();
@@ -620,12 +635,16 @@ fn test_widget_snapshot_follows_a_commit_behind_the_engine() {
             moving_time: 1_000,
             ..timed("t", 2_000)
         };
+        let slower = crate::ActivityMetrics {
+            moving_time: 1_400,
+            ..timed("u", 1_500)
+        };
         engine
-            .set_activity_metrics(vec![timed("m", 1_000), faster])
+            .set_activity_metrics(vec![timed("m", 1_000), faster, slower])
             .unwrap();
     })
     .expect("engine");
-    commit_nobody_adopts(&dir, 40.0);
+    commit_nobody_adopts_with(&dir, 40.0, &["u"]);
 
     let snapshot = with_persistent_engine(|engine| engine.widget_snapshot_data(0, 1, 0, 1, 7, 10))
         .expect("engine");

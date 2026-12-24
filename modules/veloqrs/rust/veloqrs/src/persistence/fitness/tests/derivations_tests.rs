@@ -119,6 +119,7 @@ fn calendar(records: Vec<crate::SectionPerformanceRecord>) -> Option<crate::Cale
         best_reverse_is_pr: false,
         forward_stats: None,
         reverse_stats: None,
+        outing_copies: Vec::new(),
     })
 }
 
@@ -390,6 +391,73 @@ fn the_efficiency_trend_is_taken_per_sport() {
             "{sport} did not change"
         );
     }
+}
+
+/// Scenario: a 1 km section run by eight activities, ten days apart, the
+/// last of them lapping it three times, read as of the day after the last.
+///
+/// Expected behaviour: the claim reads one effort per activity, so the lapped
+/// activity is one of eight, and its three laps one point.
+#[test]
+fn the_heart_rate_claim_reads_one_effort_per_activity() {
+    const START: i64 = 1_700_000_000;
+    let engine = engine_with(
+        (0..8)
+            .map(|i| ActivityMetrics {
+                date: START + i as i64 * 10 * 86_400,
+                ..metric(&format!("e{i}"), "Run", None)
+            })
+            .collect(),
+    );
+    engine
+        .db
+        .execute_batch("PRAGMA foreign_keys = OFF")
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
+                distance_meters, is_user_defined, version, created_at)
+             VALUES ('s1', 'auto', 'Hill', 'Run', '[]', 1000.0, 0, 1,
+                '2026-01-01T00:00:00Z')",
+            [],
+        )
+        .unwrap();
+    for i in 0..8 {
+        let id = format!("e{i}");
+        engine
+            .db
+            .execute(
+                "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng)
+                 VALUES (?1, 'Run', 0, 0, 0, 0)",
+                rusqlite::params![id],
+            )
+            .unwrap();
+        let laps = if i == 7 { 3 } else { 1 };
+        for lap in 0..laps {
+            engine
+                .db
+                .execute(
+                    "INSERT INTO section_activities (section_id, activity_id, direction,
+                        start_index, end_index, distance_meters, lap_time, lap_pace,
+                        avg_hr, coverage)
+                     VALUES ('s1', ?1, 'same', ?2, ?2 + 10, 1000.0, 300.0, 1000.0 / 300.0,
+                        ?3, 1.0)",
+                    rusqlite::params![id, lap * 20, 150.0 + f64::from(i % 2)],
+                )
+                .unwrap();
+        }
+    }
+
+    let today = START + 71 * 86_400;
+    let trend =
+        super::pooled::section_efficiency_claim(&engine.db, "s1", "Run", "Hill", 1000.0, today)
+            .expect("eight activities make a claim");
+
+    assert_eq!(trend.effort_count, 8);
+    assert_eq!(trend.points.len(), 8);
+    let comparison = trend.comparison.expect("the claim carries its blocks");
+    assert_eq!((comparison.recent_count, comparison.baseline_count), (3, 5));
 }
 
 /// A metric on a given UTC day, with the three fields the season chart sums.
@@ -1287,12 +1355,13 @@ fn test_route_highlights_excluded_attempt_cannot_hold_record() {
     let mut engine = PersistentEngine::in_memory().unwrap();
     engine
         .set_activity_metrics(vec![
+            ride("a0", 1_699_913_600, 360),
             ride("a1", 1_700_000_000, 340),
             ride("a2", 1_700_086_400, 300),
             ride("a3", 1_700_172_800, 320),
         ])
         .unwrap();
-    seed_group(&engine, "g1", &["a1", "a2", "a3"]);
+    seed_group(&engine, "g1", &["a0", "a1", "a2", "a3"]);
     engine.load_groups().unwrap();
     engine.load_activity_matches().unwrap();
     let ids = vec!["a2".to_string(), "a3".to_string()];
@@ -1490,6 +1559,8 @@ fn test_route_highlights_usual_gap_is_the_gain_over_the_previous_median() {
 #[test]
 fn test_route_highlights_compares_efforts_within_one_sport() {
     let mut engine = PersistentEngine::in_memory().unwrap();
+    let mut earlier_run = ride("run0", 1_700_043_200, 1600);
+    earlier_run.sport_type = "Run".to_string();
     let mut first_run = ride("run1", 1_700_086_400, 1500);
     first_run.sport_type = "Run".to_string();
     let mut second_run = ride("run2", 1_700_172_800, 1470);
@@ -1497,11 +1568,12 @@ fn test_route_highlights_compares_efforts_within_one_sport() {
     engine
         .set_activity_metrics(vec![
             ride("ride", 1_700_000_000, 720),
+            earlier_run,
             first_run,
             second_run,
         ])
         .unwrap();
-    seed_group(&engine, "g1", &["ride", "run1", "run2"]);
+    seed_group(&engine, "g1", &["ride", "run0", "run1", "run2"]);
     engine.load_groups().unwrap();
     engine.load_activity_matches().unwrap();
     let ids = vec!["run1".to_string(), "run2".to_string()];
@@ -1697,16 +1769,37 @@ fn an_effort_beating_the_standing_record_is_a_record_and_an_equal_one_is_not() {
     use super::pooled::judge_encounter;
 
     let history = [("old-a", 100.0, false), ("old-b", 110.0, false)];
-    let faster = judge_encounter("now", 95.0, true, false, &history);
+    let faster = judge_encounter(
+        "now",
+        95.0,
+        true,
+        false,
+        &history,
+        &crate::persistence::records::Outings::none(),
+    );
     assert!(faster.is_pr);
     assert_eq!(faster.rank, Some(1));
     assert_eq!(faster.best_time, Some(100.0));
 
-    let equal = judge_encounter("now", 100.0, true, false, &history);
+    let equal = judge_encounter(
+        "now",
+        100.0,
+        true,
+        false,
+        &history,
+        &crate::persistence::records::Outings::none(),
+    );
     assert!(!equal.is_pr);
     assert_eq!(equal.rank, None);
 
-    let slower = judge_encounter("now", 105.0, true, false, &history);
+    let slower = judge_encounter(
+        "now",
+        105.0,
+        true,
+        false,
+        &history,
+        &crate::persistence::records::Outings::none(),
+    );
     assert!(!slower.is_pr);
     assert_eq!(slower.rank, Some(2));
 }
@@ -1715,7 +1808,14 @@ fn an_effort_beating_the_standing_record_is_a_record_and_an_equal_one_is_not() {
 fn an_effort_with_no_history_in_its_sport_has_no_record_or_rank() {
     use super::pooled::judge_encounter;
 
-    let alone = judge_encounter("now", 90.0, true, false, &[]);
+    let alone = judge_encounter(
+        "now",
+        90.0,
+        true,
+        false,
+        &[],
+        &crate::persistence::records::Outings::none(),
+    );
     assert!(!alone.is_pr);
     assert_eq!(alone.rank, None);
     assert_eq!(alone.best_time, None);
@@ -1730,8 +1830,28 @@ fn the_activitys_own_laps_are_not_its_rivals() {
         ("now", 120.0, false),
         ("old", 100.0, false),
     ];
-    assert!(judge_encounter("now", 90.0, true, false, &history).is_pr);
-    assert!(!judge_encounter("now", 120.0, true, false, &history).is_pr);
+    assert!(
+        judge_encounter(
+            "now",
+            90.0,
+            true,
+            false,
+            &history,
+            &crate::persistence::records::Outings::none()
+        )
+        .is_pr
+    );
+    assert!(
+        !judge_encounter(
+            "now",
+            120.0,
+            true,
+            false,
+            &history,
+            &crate::persistence::records::Outings::none()
+        )
+        .is_pr
+    );
 }
 
 #[test]
@@ -1740,14 +1860,52 @@ fn estimated_laps_stand_only_where_nothing_was_timed_on_the_ground() {
 
     let timed = [("old", 100.0, false), ("est", 80.0, true)];
     assert_eq!(
-        judge_encounter("now", 90.0, true, false, &timed).best_time,
+        judge_encounter(
+            "now",
+            90.0,
+            true,
+            false,
+            &timed,
+            &crate::persistence::records::Outings::none()
+        )
+        .best_time,
         Some(100.0)
     );
-    assert!(judge_encounter("now", 90.0, true, false, &timed).is_pr);
-    assert!(!judge_encounter("now", 90.0, true, true, &timed).is_pr);
+    assert!(
+        judge_encounter(
+            "now",
+            90.0,
+            true,
+            false,
+            &timed,
+            &crate::persistence::records::Outings::none()
+        )
+        .is_pr
+    );
+    assert!(
+        !judge_encounter(
+            "now",
+            90.0,
+            true,
+            true,
+            &timed,
+            &crate::persistence::records::Outings::none()
+        )
+        .is_pr
+    );
 
     let only_estimates = [("est", 80.0, true)];
-    assert!(judge_encounter("now", 70.0, true, true, &only_estimates).is_pr);
+    assert!(
+        judge_encounter(
+            "now",
+            70.0,
+            true,
+            true,
+            &only_estimates,
+            &crate::persistence::records::Outings::none()
+        )
+        .is_pr
+    );
 }
 
 #[test]
@@ -1755,7 +1913,116 @@ fn an_incomplete_traversal_holds_no_record() {
     use super::pooled::judge_encounter;
 
     let history = [("old", 100.0, false)];
-    let partial = judge_encounter("now", 50.0, false, false, &history);
+    let partial = judge_encounter(
+        "now",
+        50.0,
+        false,
+        false,
+        &history,
+        &crate::persistence::records::Outings::none(),
+    );
     assert!(!partial.is_pr);
     assert_eq!(partial.rank, None);
+}
+
+fn day_before(today: &str, days: i64) -> String {
+    (chrono::NaiveDate::parse_from_str(today, "%Y-%m-%d").unwrap() - chrono::Duration::days(days))
+        .to_string()
+}
+
+const INSIGHT_TODAY: &str = "2026-09-05";
+
+/// Scenario: the only earlier eFTP reading is over a year old.
+/// Expected behaviour: the Insights read has no baseline, so no step.
+#[test]
+fn an_insights_eftp_baseline_older_than_112_days_is_no_baseline() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .upsert_wellness(&[
+            wellness_day(&day_before(INSIGHT_TODAY, 400), Some(200.0)),
+            wellness_day(INSIGHT_TODAY, Some(260.0)),
+        ])
+        .unwrap();
+
+    let shared = super::pooled::ftp_trend_to(&engine.db, INSIGHT_TODAY);
+    let insights = super::pooled::ftp_trend_for_insights(&engine.db, INSIGHT_TODAY);
+
+    assert_eq!(shared.previous_ftp, Some(200));
+    assert_eq!(insights.latest_ftp, Some(260));
+    assert_eq!(insights.previous_ftp, None);
+    assert_eq!(insights.delta_watts, None);
+}
+
+/// Scenario: daily readings, flat for two months, then a rise ten days ago.
+/// Expected behaviour: the step is dated the day the rise began, and its
+/// baseline is the reading a month before the newest.
+#[test]
+fn an_insights_eftp_step_is_dated_the_day_it_cleared_the_threshold() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    let days: Vec<_> = (0..=60)
+        .rev()
+        .map(|back| {
+            let eftp = if back > 10 { 250.0 } else { 262.0 };
+            wellness_day(&day_before(INSIGHT_TODAY, back), Some(eftp))
+        })
+        .collect();
+    engine.upsert_wellness(&days).unwrap();
+
+    let trend = super::pooled::ftp_trend_for_insights(&engine.db, INSIGHT_TODAY);
+
+    assert_eq!(trend.previous_ftp, Some(250));
+    assert_eq!(trend.delta_watts, Some(12));
+    assert_eq!(
+        trend.latest_date.map(|d| super::utc_day(d)),
+        Some(day_before(INSIGHT_TODAY, 10)),
+    );
+}
+
+/// Scenario: the step happened 29 days ago and every reading since is level.
+/// Expected behaviour: the card has expired, so there is no baseline.
+#[test]
+fn an_insights_eftp_step_expires_after_28_days() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    let days: Vec<_> = (0..=90)
+        .rev()
+        .map(|back| {
+            let eftp = if back > 29 { 250.0 } else { 262.0 };
+            wellness_day(&day_before(INSIGHT_TODAY, back), Some(eftp))
+        })
+        .collect();
+    engine.upsert_wellness(&days).unwrap();
+
+    let trend = super::pooled::ftp_trend_for_insights(&engine.db, INSIGHT_TODAY);
+
+    assert_eq!(trend.previous_ftp, None);
+}
+
+/// Scenario: critical speed stepped 60 days ago, then weekly snapshots at the
+/// same value.
+/// Expected behaviour: the Insights read dates the step 60 days back, which is
+/// past a card's life, so it carries no step. A step 10 days back is dated so.
+#[test]
+fn an_insights_pace_step_is_dated_by_the_snapshot_it_began_at() {
+    let now = 1_800_000_000_i64;
+    let day = 86_400;
+    let weekly = |step_days_ago: i64| {
+        let engine = PersistentEngine::in_memory().unwrap();
+        for weeks_ago in (0..=12).rev() {
+            let at = now - weeks_ago * 7 * day;
+            let speed = if (now - at) / day > step_days_ago {
+                3.2
+            } else {
+                3.5
+            };
+            engine.save_pace_snapshot("Run", speed, None, None, at, 42);
+        }
+        super::pooled::pace_trend_for_insights(&engine.db, "Run", now)
+    };
+
+    let old = weekly(60);
+    assert_eq!(old.previous_pace, None);
+
+    let fresh = weekly(10);
+    assert_eq!(fresh.previous_pace, Some(3.2));
+    assert_eq!(fresh.latest_date, Some((now - 7 * day) as f64));
 }

@@ -6,7 +6,9 @@
 // whatever its key, so a title added later is held to the same shape.
 //
 // A sentence or a question is not a label and passes: the string must be at
-// most six words and end without punctuation.
+// most six words and end without punctuation. A title is capitalised, so a
+// string opening in lower case ("how you felt", "when Veloq opens") is a clause
+// inside a sentence and is not read as a heading.
 //
 // `--root` points the lint at another tree, so the rule itself can be tested.
 
@@ -17,7 +19,7 @@ import { flatten } from './lib/localeBundles.mjs';
 const ROOT = guardRoot(import.meta.url);
 
 const LOCALES = /^src\/i18n\/locales\/en(-[A-Za-z]+)?\.json$/;
-const QUESTION_WORD = /^(what|how|why|where|which|who|when)\b/i;
+const QUESTION_WORD = /^(What|How|Why|Where|Which|Who|When)\b/;
 const MAX_WORDS = 6;
 
 const failures = [];

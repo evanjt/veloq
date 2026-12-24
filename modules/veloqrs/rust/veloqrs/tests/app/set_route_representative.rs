@@ -404,3 +404,29 @@ fn test_representative_recreates_missing_match_rows() {
         .unwrap();
     assert_eq!(rows as usize, group.activity_ids.len());
 }
+
+#[test]
+fn route_detail_reports_whether_the_representative_was_chosen() {
+    let (mut engine, _dir) = setup_engine(5);
+    let group = engine.get_groups()[0].clone();
+    let chosen = group
+        .activity_ids
+        .iter()
+        .find(|id| **id != group.representative_id)
+        .unwrap()
+        .clone();
+
+    let automatic = engine.route_detail_data(&group.group_id).group.unwrap();
+    assert!(!automatic.representative_chosen);
+
+    engine
+        .set_route_representative(&group.group_id, &chosen)
+        .unwrap();
+    let picked = engine.route_detail_data(&group.group_id).group.unwrap();
+    assert!(picked.representative_chosen);
+    assert_eq!(picked.representative_id, chosen);
+
+    engine.reset_route_representative(&group.group_id).unwrap();
+    let restored = engine.route_detail_data(&group.group_id).group.unwrap();
+    assert!(!restored.representative_chosen);
+}

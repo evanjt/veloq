@@ -33,7 +33,8 @@ interface LiveActivityAttributes {
   stoppedLabel: string;
 }
 
-let cardRunning = false;
+/** The session holding the one card on screen. A second would take its updates. */
+let cardOwner: 'recording' | 'strength' | null = null;
 /** A stopped ride's card, ended on its final figures and still on screen. */
 let cardEndedOnScreen = false;
 
@@ -69,9 +70,12 @@ function activityLabel(type: string): string {
   return translated(`activityTypes.${type}`, type);
 }
 
-/** Start the card for the session in flight. A second call is a no-op, not a second card. */
+/**
+ * Start the card for the session in flight. A second call is a no-op, not a second card.
+ * A strength card on screen is replaced: the native start ends it before it requests this one.
+ */
 export function beginLiveActivity(): void {
-  if (cardRunning || !isLiveActivitySupported()) return;
+  if (cardOwner === 'recording' || !isLiveActivitySupported()) return;
   const state = composeState(Date.now());
   if (!state) return;
 
@@ -86,11 +90,11 @@ export function beginLiveActivity(): void {
     ),
   };
   startNativeLiveActivity(JSON.stringify(attributes), JSON.stringify(state));
-  cardRunning = true;
+  cardOwner = 'recording';
 }
 
 export function refreshLiveActivity(): void {
-  if (!cardRunning) return;
+  if (cardOwner !== 'recording') return;
   const state = composeState(Date.now());
   if (!state) return;
   updateNativeLiveActivity(JSON.stringify(state));
@@ -102,8 +106,8 @@ export function refreshLiveActivity(): void {
  * ride ended and was kept. A ride dropped without a stop has nothing to show.
  */
 export function finishLiveActivity(): void {
-  if (!cardRunning) return;
-  cardRunning = false;
+  if (cardOwner !== 'recording') return;
+  cardOwner = null;
   const final = composeState(
     Date.now(),
     translated('recording.endedCard', 'Stopped. Open Veloq to save.')
@@ -144,7 +148,7 @@ export function installLiveActivityControls(): () => void {
  * new one.
  */
 export function reapOrphanedLiveActivities(): void {
-  cardRunning = false;
+  cardOwner = null;
   cardEndedOnScreen = false;
   if (!isLiveActivitySupported()) return;
   endAllNativeLiveActivities();
@@ -153,18 +157,16 @@ export function reapOrphanedLiveActivities(): void {
 /**
  * The strength session's card. It is separate from the recording's: a strength
  * session has no store of its own to compose from, so the screen that follows the
- * plan pushes each state. A second begin replaces nothing, like `beginLiveActivity`.
+ * plan pushes each state. A second push updates it rather than starting another.
  */
-let strengthCardRunning = false;
-
 export function pushStrengthLiveActivity(
   state: StrengthLiveActivityState,
   activityType: ActivityType
 ): void {
   if (!isLiveActivitySupported()) return;
-  // One card at a time: a strength card beside the recording's would take its updates.
-  if (cardRunning) return;
-  if (strengthCardRunning) {
+  // A recording's card takes the screen, and a strength push must not update it.
+  if (cardOwner === 'recording') return;
+  if (cardOwner === 'strength') {
     updateNativeLiveActivity(JSON.stringify(state));
     return;
   }
@@ -178,11 +180,11 @@ export function pushStrengthLiveActivity(
     ),
   };
   startNativeLiveActivity(JSON.stringify(attributes), JSON.stringify(state));
-  strengthCardRunning = true;
+  cardOwner = 'strength';
 }
 
 export function endStrengthLiveActivity(): void {
-  if (!strengthCardRunning) return;
-  strengthCardRunning = false;
+  if (cardOwner !== 'strength') return;
+  cardOwner = null;
   endNativeLiveActivity(null);
 }

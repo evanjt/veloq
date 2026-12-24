@@ -20,6 +20,7 @@
 import { debug } from '@/shared/debug/debug';
 import { excludeExistingFromBackup } from '@/shared/native/backupExclusion';
 import { provideDeviceSecret } from '@/shared/native/deviceSecret';
+import { useEngineStatus } from '@/shared/native/engineStatus';
 
 /**
  * The main file first: it is the one whose presence says where the data is.
@@ -93,7 +94,13 @@ export function libraryOpenCount(): number {
 
 /**
  * Open the library at `dbPath` and keep what the open created, and the panic
- * log beside it, out of the iOS device backup, which is the one place the engine's database is opened.
+ * log beside it, out of the iOS device backup. The launch, sign-in, identity
+ * wipe and snapshot rollback paths all open through here.
+ *
+ * A library with an upgrade to run opens on a Rust thread, so the JavaScript
+ * thread stays free until it ends; a library already on the current schema
+ * opens in one blocking call inside `openWithPath`. Callers await it. While the
+ * upgrade runs the library-opening status is raised, so every screen can say so.
  *
  * The open is what creates the database and its journal files, and SQLite
  * recreates a sidecar it deleted, so the attribute is put on after every open
@@ -102,28 +109,23 @@ export function libraryOpenCount(): number {
  * the next cold start. A file that did not take the mark is warned about and
  * the open's result is returned regardless.
  */
-export function openLibrary(
-  engine: { initWithPath(path: string): boolean },
-  dbPath: string
-): boolean {
-  const opened = engine.initWithPath(dbPath);
-  if (!opened) return false;
-  libraryOpenings += 1;
-  markLibraryFiles(dbPath);
-  void provideDeviceSecret();
-  return true;
-}
-
-/**
- * `openLibrary` for the launch, which has the splash up and can wait: a library
- * with an upgrade to run opens on a Rust thread and the JavaScript thread stays
- * free until it ends. Everything after the open is `openLibrary`'s.
- */
 export async function openLibraryAsync(
-  engine: { openWithPath(path: string): Promise<boolean> },
+  engine: { openWithPath(path: string, onOffThread?: () => void): Promise<boolean> },
   dbPath: string
 ): Promise<boolean> {
-  const opened = await engine.openWithPath(dbPath);
+  // Raised only once the engine says the open went to a Rust thread, so an
+  // ordinary open says nothing, and cleared whichever way the open ends. Every
+  // path that opens the library shares it, the login screen's read included.
+  let raised = false;
+  let opened: boolean;
+  try {
+    opened = await engine.openWithPath(dbPath, () => {
+      raised = true;
+      useEngineStatus.getState().setLibraryOpening(true);
+    });
+  } finally {
+    if (raised) useEngineStatus.getState().setLibraryOpening(false);
+  }
   if (!opened) return false;
   libraryOpenings += 1;
   markLibraryFiles(dbPath);

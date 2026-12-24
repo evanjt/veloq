@@ -1,6 +1,5 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import type { SharedValue } from 'react-native-reanimated';
 
@@ -8,15 +7,7 @@ import { useTheme } from '@/shared/app';
 import { useSource } from '@/shared/app/source/useSource';
 import { PERIOD_LABEL_KEYS } from '@/shared/app/period';
 import type { TimeRange } from '@/shared/app/timeRange';
-import {
-  chartHeight,
-  spacing,
-  opacity,
-  stroke,
-  typography,
-  themedStyles,
-  type Palette,
-} from '@/theme';
+import { chartHeight, spacing, opacity, stroke } from '@/theme';
 import { ChartCard } from '@/shared/ui/ChartCard';
 import { InfoButton } from '@/shared/ui/InfoButton';
 import { useChartColors } from '@/shared/charts';
@@ -33,15 +24,8 @@ interface FitnessChartCardProps {
   timeRange: TimeRange;
   /** Whether wellness was downloaded for the range drawn. */
   wellnessCoverage: RangeCoverage;
-  /** The imported rides the server does not serve whose load, worked out on this phone, fitness holds. */
-  countedImports?: number;
-  /** The rides of the screen's window that Veloq scored. */
-  veloqScoredRides?: number;
+  /** The rides of the screen's window intervals.icu served the figures of. */
   servedRides?: number;
-  /** The imported rides no figures cover, left out of fitness and the curves. */
-  uncountedImports?: number;
-  /** The figures switch is off in a library with no intervals.icu figures, which empties the plot. */
-  figuresWithheld?: boolean;
   /** The activities that moved the accepted eFTP, marked on the fitness plot. */
   eftpChanges: EftpChange[];
   selectedDate: string | null;
@@ -61,11 +45,7 @@ interface FitnessChartCardProps {
 export const FitnessChartCard = React.memo(function FitnessChartCard({
   wellness,
   wellnessCoverage,
-  countedImports = 0,
-  uncountedImports = 0,
-  veloqScoredRides = 0,
   servedRides = 0,
-  figuresWithheld = false,
   eftpChanges,
   selectedDate,
   sharedSelectedIdx,
@@ -90,20 +70,12 @@ export const FitnessChartCard = React.memo(function FitnessChartCard({
       explanation={fitnessExplanation(t, {
         fitnessDays,
         fatigueDays,
-        veloqScoredRides,
         servedRides,
         links: source?.links ?? null,
         colors: chartColors,
       })}
     />
   );
-  const provenanceStyle = themedStyles(makeProvenanceStyle, isDark).provenance;
-  const importsLine = [
-    countedImports > 0 ? t('fitnessScreen.importsCounted', { count: countedImports }) : null,
-    uncountedImports > 0 ? t('fitnessScreen.importsNotCounted', { count: uncountedImports }) : null,
-  ]
-    .filter((clause) => clause != null)
-    .join(' ');
 
   if (readError != null && onRetry) {
     return (
@@ -131,20 +103,9 @@ export const FitnessChartCard = React.memo(function FitnessChartCard({
         title={t('fitnessScreen.fitnessAndFatigue')}
         accessory={about}
       >
-        {veloqScoredRides > 0 ? (
-          <Text testID="fitness-provenance" style={provenanceStyle}>
-            {t('fitnessScreen.provenanceVeloq')}
-          </Text>
-        ) : null}
-        {importsLine ? (
-          <Text testID="fitness-imports" style={provenanceStyle}>
-            {importsLine}
-          </Text>
-        ) : null}
         <FitnessChart
           data={wellness}
           coverage={wellnessCoverage}
-          figuresWithheld={figuresWithheld}
           markers={eftpChanges}
           plotHeight={chartHeight.trend}
           selectedDate={selectedDate}
@@ -180,8 +141,8 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   formSection: {
-    marginTop: spacing.sm,
-    paddingTop: spacing.sm,
+    marginTop: spacing.xs,
+    paddingTop: spacing.xs,
     borderTopWidth: stroke.hairline,
     borderTopColor: opacity.overlay.medium,
   },
@@ -189,12 +150,3 @@ const styles = StyleSheet.create({
     borderTopColor: opacity.overlayDark.medium,
   },
 });
-
-const makeProvenanceStyle = (palette: Palette) =>
-  StyleSheet.create({
-    provenance: {
-      ...typography.caption,
-      color: palette.textSecondary,
-      marginBottom: spacing.xs,
-    },
-  });

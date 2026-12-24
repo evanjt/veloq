@@ -4,6 +4,9 @@
 // the tree has beaten the record and the baseline should be lowered, so that fails too and names
 // the entries to lower with the `--write` command.
 //
+// In a landing or a job's own check a beaten count passes, because the lander lowers the baseline
+// over the batch (`--lower`). The commit hook and the daily run stay strict.
+//
 // A per-file count ratchet is the same judgement over a map of file to count. `fileCountRatchet`
 // owns the baseline file, the `--write` rewrite, the over and under split and the exit code, so a
 // lint only computes its counts.
@@ -11,6 +14,16 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 
 import { baselineText } from './indexedSources.mjs';
+
+/**
+ * True when the run is a landing or a job's check, where a beaten baseline is lowered by the
+ * lander and so is not a failure. The commit hook and the daily run set none of these.
+ *
+ * @param {Record<string, string | undefined>} [env]
+ */
+export function landingMode(env = process.env) {
+  return Boolean(env.VELOQ_JOB_GATE || env.VELOQ_LAND_BASE || env.VELOQ_MERGE_BASE);
+}
 
 /** The baseline is the count map itself. */
 const FLAT_SHAPE = {
@@ -27,12 +40,48 @@ function storedOrNull(file) {
 }
 
 /**
+ * The baseline with every beaten count written down and every row the tree no longer holds
+ * dropped. A count above its row is kept at the row, so lowering never hides a fault from the
+ * judge that runs after it.
+ *
+ * @param {Record<string, number>} baseline
+ * @param {Record<string, number>} counts
+ */
+export function lowerCountMap(baseline, counts) {
+  const lowered = {};
+  for (const [file, allowed] of Object.entries(baseline)) {
+    const n = counts[file] ?? 0;
+    if (n > 0) lowered[file] = Math.min(n, allowed);
+  }
+  return lowered;
+}
+
+/**
+ * Lowers a flat count baseline file in place and names it on stdout for the lander when it changed.
+ * Returns 0 either way.
+ *
+ * @param {{ baselineFile: string, counts: Record<string, number>, label: string }} args
+ */
+export function lowerFlatBaseline({ baselineFile, counts, label }) {
+  const baseline = JSON.parse(baselineText(baselineFile));
+  const lowered = lowerCountMap(baseline, counts);
+  if (JSON.stringify(lowered) === JSON.stringify(baseline)) return 0;
+  writeFileSync(baselineFile, JSON.stringify(lowered, null, 2) + '\n');
+  console.log(`${baselineFile}\t${label}`);
+  return 0;
+}
+
+/**
  * Prints the entries that sit below their baseline and returns the exit code for the ratchet.
  * `over` is judged by the caller, which has already printed it.
  *
- * @param {{ over: unknown[], under: unknown[], line: (row: any) => string, writeCommand: string }} args
+ * @param {{ over: unknown[], under: unknown[], line: (row: any) => string, writeCommand: string, landing?: boolean }} args
  */
-export function settleRatchet({ over, under, line, writeCommand }) {
+export function settleRatchet({ over, under, line, writeCommand, landing = landingMode() }) {
+  if (under.length > 0 && landing) {
+    console.log(`${under.length} baseline entries beaten, to be lowered at landing.`);
+    return over.length === 0 ? 0 : 1;
+  }
   if (under.length > 0) {
     console.error('\nThe tree has beaten its baseline. Lower it, so the ground stays taken:');
     for (const row of under) console.error(line(row));
@@ -45,6 +94,10 @@ export function settleRatchet({ over, under, line, writeCommand }) {
  * Judges a map of file to count against the baseline file beside it, and returns the exit code.
  * With `write`, rewrites the baseline from `counts` and returns 0.
  *
+ * With `lower`, a count the tree has beaten is written down and a row the tree no longer holds is
+ * dropped. A count above its baseline is left for the judge, so lowering never hides a fault. Each
+ * baseline written prints `<baseline file>\t<label>` for the lander to stage.
+ *
  * `header` lines print above the over list, and `detail(file)` is appended to each over row.
  * `shape` maps the stored file to its count map and writes the counts back, for a baseline that
  * keeps more than the counts.
@@ -56,6 +109,7 @@ export function settleRatchet({ over, under, line, writeCommand }) {
  *   header?: string[],
  *   writeCommand: string,
  *   write?: boolean,
+ *   lower?: boolean,
  *   shape?: { read: (stored: any) => Record<string, number>, write: (sorted: Record<string, number>, stored: any) => unknown },
  *   detail?: (file: string) => string,
  * }} args
@@ -67,6 +121,7 @@ export function fileCountRatchet({
   header = [],
   writeCommand,
   write = process.argv.includes('--write'),
+  lower = process.argv.includes('--lower'),
   shape = FLAT_SHAPE,
   detail = () => '',
 }) {
@@ -84,6 +139,16 @@ export function fileCountRatchet({
   }
 
   const baseline = shape.read(JSON.parse(baselineText(baselineFile)));
+  if (lower) {
+    const lowered = lowerCountMap(baseline, sorted);
+    if (JSON.stringify(lowered) === JSON.stringify(baseline)) return 0;
+    writeFileSync(
+      baselineFile,
+      JSON.stringify(shape.write(lowered, storedOrNull(baselineFile)), null, 2) + '\n'
+    );
+    console.log(`${baselineFile}\t${label}`);
+    return 0;
+  }
   const over = [];
   const under = [];
   for (const [file, n] of Object.entries(sorted)) {

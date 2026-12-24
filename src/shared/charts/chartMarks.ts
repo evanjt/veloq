@@ -39,7 +39,7 @@ export function dotDisks(): { ring: number; fill: number } {
 }
 
 /** A bar is never wider than this, however sparse the series. */
-export const BAR_MAX_WIDTH = 24;
+const BAR_MAX_WIDTH = 24;
 /** The surface gap left between neighbouring bars. */
 export const BAR_GAP = stroke.two;
 /** The radius of a bar's rounded ends, on every bar chart. */
@@ -91,7 +91,7 @@ export function barRadiusFor(width: number): number {
 export const RECORD_RING_RADIUS = DOT_RADIUS + DOT_RING + chartStroke.ring / 2;
 
 /** Where the reticle's ticks start and how long each is, clear of a record ring. */
-export const RETICLE_INNER = RECORD_RING_RADIUS + chartStroke.ring + 1;
+const RETICLE_INNER = RECORD_RING_RADIUS + chartStroke.ring + 1;
 const RETICLE_TICK = 4;
 
 /** How far the reticle reaches from its point, which a plot pads its edges by. */

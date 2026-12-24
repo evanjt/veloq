@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -6,6 +6,7 @@ import { goBack, navigateTo } from '@/shared/app/navigation';
 import { layoutBlockPage, layoutOpensPages } from '@/shared/app/layoutBlockLabels';
 import { resetScreenLayout, saveScreenLayout } from '@/shared/app/layoutSheet';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
+import { useDiscardGuard } from '@/shared/app/useDiscardGuard';
 import {
   BlockListEditor,
   Button,
@@ -15,6 +16,7 @@ import {
 } from '@/shared/ui';
 import { SheetScrollView } from '@/shared/ui/SheetScrollView';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
+import { runSettingCommand } from '@/shared/storage/settingsStorage';
 import { spacing } from '@/theme';
 
 /**
@@ -26,6 +28,12 @@ function EditLayoutSheetContent() {
   const { t } = useTranslation();
   const { input, resolve } = useSheetRequest<'sheets/edit-layout'>();
   const [draft, setDraft] = useState<BlockListChoice[] | null>(null);
+  // Done and Reset store and then leave. The hold comes off first, because leaving is a go-back.
+  const [stored, setStored] = useState(false);
+  useDiscardGuard(draft !== null && !stored);
+  useEffect(() => {
+    if (stored) resolve(true);
+  }, [stored, resolve]);
   if (!input) return null;
 
   const current: BlockListChoice[] = draft ?? input.blocks.map(({ id, shown }) => ({ id, shown }));
@@ -38,12 +46,12 @@ function EditLayoutSheetContent() {
   }));
 
   const save = () => {
-    if (draft) saveScreenLayout(input.screen, draft);
-    resolve(true);
+    if (draft && !runSettingCommand(() => saveScreenLayout(input.screen, draft))) return;
+    setStored(true);
   };
   const reset = () => {
-    resetScreenLayout(input.screen);
-    resolve(true);
+    if (!runSettingCommand(() => resetScreenLayout(input.screen))) return;
+    setStored(true);
   };
 
   const actions = {

@@ -25,6 +25,8 @@ const ACRONYMS = new Map([
   ['GPS', 'the satellite positioning system'],
   ['FTP', 'functional threshold power'],
   ['HRV', 'heart rate variability'],
+  ['RMSSD', 'root mean square of successive differences, the HRV method the fitness page names'],
+  ['PIN', 'personal identification number, the app lock code beside the device passcode'],
   [
     'SDNN',
     'standard deviation of normal-to-normal intervals, the HRV method a health platform stores',

@@ -51,7 +51,11 @@ export const RankingFactorsGroup = React.memo(function RankingFactorsGroup({
 
   const explanationOf = (factor: RankingFactor): string | null => {
     if (factor.kind !== 'improvement') return t(EXPLANATIONS[factor.kind]);
-    return factor.basis ? t(BASIS_EXPLANATIONS[factor.basis]) : null;
+    if (!factor.basis) return null;
+    const basis = t(BASIS_EXPLANATIONS[factor.basis]);
+    return factor.since
+      ? t('insights.ranking.improvement.since', { basis, month: factor.since })
+      : basis;
   };
 
   return (

@@ -77,6 +77,7 @@ jest.mock('@/features/settings/lib/garmin/garminConnector', () => ({
 
 const hooks = {
   restoreGarminKey: () => mockRestoreGarminKey(),
+  garminSourceEnabled: () => false,
   scheduleWidgetSnapshot: () => scheduleWidgetSnapshot(),
 };
 

@@ -95,7 +95,7 @@ export async function withEngineForWake<T>(
   const expired = new Promise<null>((resolve) => {
     expire = () => resolve(null);
   });
-  const task = beginBackgroundTask('veloq-link-wake', () => expire());
+  const task = beginBackgroundTask('veloq-engine-wake', () => expire());
   if (task === null) return null;
   if (!resumeEngineForWake()) {
     endBackgroundTask(task);

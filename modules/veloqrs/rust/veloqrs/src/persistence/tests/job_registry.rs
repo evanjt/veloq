@@ -1075,6 +1075,33 @@ mod detail {
     }
 
     #[test]
+    fn the_library_check_page_names_each_kept_rebuild_and_what_it_lost() {
+        use crate::persistence::library_rebuild::{FfiRebuildCause, RebuildFacts, record};
+        use crate::persistence::sections::SalvageCounts;
+
+        let engine = PersistentEngine::in_memory().unwrap();
+        let live = LiveJobs::resting();
+        let none = job_detail_data_under(&engine.db, BackgroundJob::LibraryCheck, &live).unwrap();
+        assert!(none.rebuilds.is_empty());
+
+        let mut salvaged = SalvageCounts::default();
+        salvaged.unread.sections = 2;
+        record(
+            &engine.db,
+            &RebuildFacts::bare(FfiRebuildCause::DamageFound),
+            "/nonexistent/library.quarantined",
+            &salvaged,
+        );
+        let page = job_detail_data_under(&engine.db, BackgroundJob::LibraryCheck, &live).unwrap();
+        assert_eq!(page.rebuilds.len(), 1);
+        assert_eq!(page.rebuilds[0].salvaged.sections_unread, 2);
+
+        let other =
+            job_detail_data_under(&engine.db, BackgroundJob::StreamBackfill, &live).unwrap();
+        assert!(other.rebuilds.is_empty());
+    }
+
+    #[test]
     fn the_elevation_page_says_route_matching_is_off_when_detection_is() {
         let engine = PersistentEngine::in_memory().unwrap();
         let live = LiveJobs::resting();
@@ -1301,6 +1328,7 @@ const THREAD_NAMES: &[(&str, Option<BackgroundJob>)] = &[
     ("veloq-ret-pairs", None), // a map read
     ("veloq-sweep", None),     // the sweep after an activity leaves
     ("veloq-spools", None),    // launch sweep of spools a killed process left
+    ("veloq-carry", None),     // the catalogue copy after a rebuild, owed in schema_info
 ];
 
 fn spawned_thread_names(dir: &std::path::Path, found: &mut std::collections::BTreeSet<String>) {

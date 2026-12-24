@@ -21,6 +21,13 @@ const mockIndexNewActivity = jest.fn((_id: string) => ({
   insertedPortions: 0,
 }));
 
+jest.mock('@/shared/native/appGroup', () => ({
+  ...jest.requireActual('@/shared/native/appGroup'),
+  beginBackgroundTask: jest.fn(() => 1),
+  endBackgroundTask: jest.fn(),
+  resumeEngineForWake: jest.fn(() => true),
+  prepareEngineForSuspension: jest.fn(async () => true),
+}));
 jest.mock('@/features/insights/lib/taskRunLog', () => ({
   appendTaskRun: jest.fn(async () => undefined),
 }));

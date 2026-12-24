@@ -13,6 +13,7 @@ import type {
   FfiActivityBody,
   FfiActivityDetailData,
   FfiActivityEdit,
+  FfiActivityEditField,
   FfiActivityIndicator,
   FfiActivityNewGround,
   FfiActivitySectionCounts,
@@ -28,6 +29,7 @@ import type {
   FfiFeedFilterBounds,
   FfiSportFamily,
   FfiFeedFilters,
+  FfiHealthSessionOutcome,
   FfiLabelChange,
   FfiLibraryLabel,
   FfiPreviewTrack,
@@ -207,17 +209,21 @@ export function removeActivity(host: DelegateHost, activityId: string): RemoveAc
 
 /**
  * Set the athlete's name, sport, description and effort on one activity, each undefined for the
- * source's value. Whether the edit was stored.
+ * source's value. Only the fields in `changed` are written, over what the activity holds now.
+ * Whether the edit was stored.
  */
 export function setActivityEdit(
   host: DelegateHost,
   activityId: string,
-  edit: FfiActivityEdit
+  edit: FfiActivityEdit,
+  changed: FfiActivityEditField[]
 ): boolean {
   if (!host.ready) return false;
   try {
     validateId(activityId, 'activityId');
-    host.timed('setActivityEdit', () => host.engine.activities().setActivityEdit(activityId, edit));
+    host.timed('setActivityEdit', () =>
+      host.engine.activities().setActivityEdit(activityId, edit, changed)
+    );
     host.notifyAll('activities');
     return true;
   } catch (e) {
@@ -227,35 +233,72 @@ export function setActivityEdit(
 }
 
 /** A pairing or parting's answer: the key the activity is held under, or why it was refused. */
-export type LiftPairingWrite = { ok: true; key: string } | { ok: false; reason: string };
+export type LiftPairingWrite =
+  { ok: true; key: string } | { ok: false; reason: LiftPairingRefusal; detail: string };
+
+/** Why the engine refused a pairing or a parting, as a code the app words in the athlete's language. */
+export type LiftPairingRefusal =
+  'notPhoneLift' | 'notPartner' | 'notPaired' | 'noFile' | 'notReady' | 'other';
+
+/** The code of the engine's sentence for a refusal, `other` for one it does not know. */
+export function liftPairingRefusalOf(sentence: string): LiftPairingRefusal {
+  if (sentence.includes('is not a lift this phone recorded')) return 'notPhoneLift';
+  if (sentence.includes('cannot be paired with that activity')) return 'notPartner';
+  if (sentence.includes('is not a pair')) return 'notPaired';
+  if (sentence.includes('has no file of its own')) return 'noFile';
+  return 'other';
+}
+
+function refused(e: unknown): LiftPairingWrite {
+  const detail = refusalOf(e);
+  return { ok: false, reason: liftPairingRefusalOf(detail), detail };
+}
+
+/**
+ * Announce a pairing or a parting. The set table of each key it touched and the
+ * strength totals read the parsed sets, so each key is announced as parsed, and
+ * the lists that hold the rows hear of the store.
+ */
+function announceLiftChange(host: DelegateHost, keys: string[]): void {
+  for (const key of new Set(keys)) host.announce('fitParsed', key);
+  host.announce('activitiesStored');
+}
 
 /**
  * Pair the lift this phone recorded with a recording of the same workout from elsewhere on its
  * day. The pair is held under the partner's key, which the answer names.
  */
-export function pairLift(host: DelegateHost, phoneId: string, partnerId: string): LiftPairingWrite {
-  if (!host.ready) return { ok: false, reason: 'engine not ready' };
+export async function pairLift(
+  host: DelegateHost,
+  phoneId: string,
+  partnerId: string
+): Promise<LiftPairingWrite> {
+  if (!host.ready) return { ok: false, reason: 'notReady', detail: 'engine not ready' };
   try {
     validateId(phoneId, 'phoneId');
     validateId(partnerId, 'partnerId');
-    const key = host.timed('pairLift', () => host.engine.activities().pairLift(phoneId, partnerId));
-    host.notifyAll('activities');
+    const key = await host.timedAsync('pairLift', () =>
+      host.engine.activities().pairLift(phoneId, partnerId)
+    );
+    announceLiftChange(host, [phoneId, partnerId, key]);
     return { ok: true, key };
   } catch (e) {
-    return { ok: false, reason: refusalOf(e) };
+    return refused(e);
   }
 }
 
 /** Part a paired lift. The answer names the key the recording that left is stored under. */
-export function partLift(host: DelegateHost, activityId: string): LiftPairingWrite {
-  if (!host.ready) return { ok: false, reason: 'engine not ready' };
+export async function partLift(host: DelegateHost, activityId: string): Promise<LiftPairingWrite> {
+  if (!host.ready) return { ok: false, reason: 'notReady', detail: 'engine not ready' };
   try {
     validateId(activityId, 'activityId');
-    const key = host.timed('partLift', () => host.engine.activities().partLift(activityId));
-    host.notifyAll('activities');
+    const key = await host.timedAsync('partLift', () =>
+      host.engine.activities().partLift(activityId)
+    );
+    announceLiftChange(host, [activityId, key]);
     return { ok: true, key };
   } catch (e) {
-    return { ok: false, reason: refusalOf(e) };
+    return refused(e);
   }
 }
 
@@ -333,6 +376,29 @@ export function storeHealthSession(
   return changed;
 }
 
+/**
+ * Hand the engine a page of exercise sessions from a health platform's store,
+ * stored on a worker thread with the page's curves and fitness worked out
+ * once. Rejects while the engine is not open or when a session is refused, so
+ * a read never moves its token past a page that was not stored. Resolves to
+ * the outcome of each session, in the page's order.
+ */
+export async function storeHealthSessions(
+  host: DelegateHost,
+  source: FfiSourceKind,
+  sessionJsons: string[]
+): Promise<FfiHealthSessionOutcome[]> {
+  if (!host.ready) throw new Error('engine not ready');
+  if (sessionJsons.length === 0) return [];
+  const outcomes = await host.timedAsync('storeHealthSessions', () =>
+    host.engine.activities().storeHealthSessions(source, sessionJsons)
+  );
+  if (outcomes.some((outcome) => outcome.tag !== FfiHealthSessionOutcome_Tags.AlreadyHeld)) {
+    host.notifyAll('activities', 'groups', 'sections');
+  }
+  return outcomes;
+}
+
 /** Take a deleted platform session off the library. Throws while the engine is not open. */
 export function removeHealthSession(
   host: DelegateHost,
@@ -361,6 +427,31 @@ export function recentHealthSessions(
   return host.timed('recentHealthSessions', () =>
     host.engine.activities().recentHealthSessions(source, nowUnix)
   );
+}
+
+/**
+ * Settle the source's held sessions that a full read of the range did not
+ * deliver. Returns how many rides were removed.
+ */
+export async function settleUnseenHealthSessions(
+  host: DelegateHost,
+  source: FfiSourceKind,
+  seenIds: string[],
+  fromUnix: number,
+  toUnix: number
+): Promise<number> {
+  if (!host.ready) throw new Error('engine not ready');
+  const removed = await host.timedAsync('settleUnseenHealthSessions', () =>
+    host.engine.activities().settleUnseenHealthSessions(source, seenIds, fromUnix, toUnix)
+  );
+  // A removed row leaves the feed, the groups it sat in and the sections it was
+  // detected on, so each of those is announced as the engine announces a removal.
+  if (removed > 0) {
+    host.announce('activitiesStored');
+    host.announce('groupsChanged');
+    host.announce('detectionApplied');
+  }
+  return removed;
 }
 
 export function debugCloneActivity(host: DelegateHost, sourceId: string, count: number): number {

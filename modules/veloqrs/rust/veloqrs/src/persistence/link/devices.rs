@@ -78,6 +78,16 @@ pub struct LinkedDevice {
     pub only_direct: bool,
 }
 
+/// When a link ends as a list reads it: a one-sitting link at its fixed end, or the
+/// earlier close of its grace once its connection has closed, and any other link a
+/// lifetime after its last renewal.
+fn link_end(renewed_at: i64, ends_at: Option<i64>, grace_until: Option<i64>) -> f64 {
+    match ends_at {
+        Some(end) => grace_until.map_or(end, |grace| grace.min(end)) as f64,
+        None => (renewed_at + LINK_TTL_SECS) as f64,
+    }
+}
+
 /// Link a browser holding every right a linked browser had before scopes, or
 /// rename it when its fingerprint is already linked. See [`add_with_scope`].
 pub fn add(
@@ -243,6 +253,9 @@ pub struct Accepted<'a> {
     /// Whether the athlete linked it for one sitting: it renews no link, adds
     /// its own row and ends by itself.
     pub once: bool,
+    /// Whether the athlete chose to link it beside the device it would renew:
+    /// it renews no link and adds its own row, which lasts like any link.
+    pub as_new: bool,
 }
 
 /// Store a pairing the athlete accepted at `now`: renew the device it is the
@@ -261,9 +274,14 @@ pub fn pair(conn: &Connection, accepted: &Accepted<'_>, now: i64) -> SqlResult<P
         previous,
         connections,
         once,
+        as_new,
     } = *accepted;
     remove_lapsed(conn, now)?;
-    let renewal = if once {
+    conn.execute(
+        "DELETE FROM settings WHERE key = ?1",
+        params![NEEDS_RELINK_KEY],
+    )?;
+    let renewal = if once || as_new {
         None
     } else {
         renewal_for(conn, fingerprint, name, kind, previous, connections, now)?
@@ -396,7 +414,7 @@ pub fn list(
     let mut devices = conn
         .prepare_cached(concat!(
             "SELECT id, fingerprint, name, created_at, last_seen_at, kind, scope,
-                    COALESCE(renewed_at, created_at), only_direct FROM linked_devices WHERE ",
+                    COALESCE(renewed_at, created_at), only_direct, ends_at, grace_until FROM linked_devices WHERE ",
             live!(),
             " ORDER BY created_at DESC, id DESC"
         ))?
@@ -410,7 +428,11 @@ pub fn list(
                     name: row.get(2)?,
                     created_at: row.get::<_, i64>(3)? as f64,
                     last_seen_at: row.get::<_, Option<i64>>(4)?.map(|at| at as f64),
-                    expires_at: Some((row.get::<_, i64>(7)? + LINK_TTL_SECS) as f64),
+                    expires_at: Some(link_end(
+                        row.get(7)?,
+                        row.get(9)?,
+                        row.get(10)?,
+                    )),
                     kind: row.get(5)?,
                     scope: scopes_of_column(&row.get::<_, String>(6)?).words_owned(),
                     only_direct: row.get(8)?,
@@ -665,9 +687,9 @@ pub struct RemovedLink {
     pub name: String,
     pub kind: String,
     /// Unix seconds.
-    pub linked_at: i64,
+    pub linked_at: f64,
     /// Unix seconds.
-    pub removed_at: i64,
+    pub removed_at: f64,
     /// `phone`, `itself` or `lapsed`.
     pub removed_by: String,
     /// Newest first.
@@ -737,6 +759,21 @@ pub fn is_pinned(conn: &Connection, fingerprint: &str, now: i64) -> SqlResult<bo
     )
     .optional()
     .map(|found| found.is_some())
+}
+
+/// How the live link at `fingerprint` ends: `Some(true)` when it was made for
+/// one sitting, `Some(false)` when it is an ordinary link, `None` when no live
+/// link holds that certificate at `now`.
+pub fn is_once(conn: &Connection, fingerprint: &str, now: i64) -> SqlResult<Option<bool>> {
+    conn.prepare_cached(concat!(
+        "SELECT ends_at IS NOT NULL FROM linked_devices WHERE fingerprint = :fingerprint AND ",
+        live!()
+    ))?
+    .query_row(
+        named_params! { ":fingerprint": fingerprint, ":cutoff": lapse_cutoff(now), ":now": now },
+        |row| row.get(0),
+    )
+    .optional()
 }
 
 /// Note that the connection of the link at `fingerprint` closed at `now`: a
@@ -1212,6 +1249,9 @@ pub struct LinkedDevicesScreen {
     /// Computers no longer linked, newest first, each with what it changed.
     /// Kept for a limited time unless cleared.
     pub removed: Vec<RemovedLink>,
+    /// Whether the phone lost the secret its links were made under and dropped
+    /// them all, so each computer has to be linked again. Cleared by the next link.
+    pub needs_relink: bool,
 }
 
 /// The linked-devices screen: each browser with its recent changes,
@@ -1253,6 +1293,7 @@ pub fn screen(
         stun: endpoints.stun,
         helper_server: crate::persistence::link_endpoints::helper_server(conn)?,
         removed: removed_links(conn)?,
+        needs_relink: needs_relink(conn)?,
     })
 }
 
@@ -1273,8 +1314,31 @@ pub fn store_identity_if_absent(conn: &Connection, certificate: &[u8]) -> SqlRes
 
 /// Forget the phone's identity and every link made under it, which the
 /// identity's certificate gave their rooms and wake keys.
-pub fn reset_identity(conn: &Connection) -> SqlResult<()> {
-    conn.execute_batch("DELETE FROM linked_devices; DELETE FROM remote_identity;")
+///
+/// Answers whether any link was dropped, and keeps that fact so Linked devices
+/// can say the phone needs linking again until the next link is made.
+pub fn reset_identity(conn: &Connection) -> SqlResult<bool> {
+    let dropped = conn.execute("DELETE FROM linked_devices", [])? > 0;
+    conn.execute("DELETE FROM remote_identity", [])?;
+    if dropped {
+        conn.execute(
+            "INSERT INTO settings (key, value, updated_at)
+             VALUES (?1, '1', strftime('%s', 'now'))
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value,
+                 updated_at = excluded.updated_at",
+            params![NEEDS_RELINK_KEY],
+        )?;
+    }
+    Ok(dropped)
+}
+
+/// The settings key that holds that the phone's links were dropped with its identity.
+/// Device-only: a record from another phone never places it.
+pub(crate) const NEEDS_RELINK_KEY: &str = "link-needs-relink";
+
+/// Whether the phone's links were dropped and none has been made since.
+fn needs_relink(conn: &Connection) -> SqlResult<bool> {
+    Ok(crate::persistence::settings::setting_from(conn, NEEDS_RELINK_KEY)?.is_some())
 }
 
 /// Record a spent pairing secret, by the key it is recorded under (a digest,
@@ -1727,7 +1791,7 @@ mod tests {
             assert_eq!(removed.len(), 1);
             assert_eq!(removed[0].name, "Old");
             assert_eq!(removed[0].removed_by, "lapsed");
-            assert_eq!(removed[0].removed_at, now);
+            assert_eq!(removed[0].removed_at, now as f64);
             assert_eq!(removed[0].writes.len(), 1);
             assert_eq!(removed[0].writes[0].summary, "one");
         }
@@ -1985,7 +2049,7 @@ mod tests {
         use crate::persistence::PersistentEngine;
         use crate::remote::scope::Scopes;
         use std::net::IpAddr;
-        use veloq_link::pairing::{ONCE_GRACE_SECS, ONCE_LIFETIME_SECS};
+        use veloq_link::pairing::{LINK_TTL_SECS, ONCE_GRACE_SECS, ONCE_LIFETIME_SECS};
 
         const FIRST: &str = "sha-256 0A:01";
         const SECOND: &str = "sha-256 0A:02";
@@ -2006,6 +2070,7 @@ mod tests {
                 previous: None,
                 connections: &[],
                 once: false,
+                as_new: false,
             }
         }
 
@@ -2019,6 +2084,49 @@ mod tests {
 
         fn address() -> IpAddr {
             IpAddr::from([203, 0, 113, 9])
+        }
+
+        #[test]
+        fn pairing_as_new_beside_a_lost_same_name_link_adds_a_row_and_keeps_the_first() {
+            let engine = PersistentEngine::in_memory().expect("engine");
+            let first = pair(
+                &engine.db,
+                &Accepted {
+                    room_secret: Some(&b"one"[..]),
+                    ..browser("Kite on Plinth", FIRST)
+                },
+                10,
+            )
+            .unwrap();
+
+            let second = pair(
+                &engine.db,
+                &Accepted {
+                    room_secret: Some(&b"two"[..]),
+                    as_new: true,
+                    ..browser("Kite on Plinth", SECOND)
+                },
+                50,
+            )
+            .unwrap();
+
+            assert_eq!(second.replaced, None, "nothing is replaced");
+            assert_ne!(second.id, first.id);
+            assert_eq!(list(&engine.db, &[], 100).unwrap().len(), 2);
+            assert_eq!(
+                fingerprint_of(&engine.db, &first.id).unwrap().as_deref(),
+                Some(FIRST)
+            );
+            assert!(
+                room_keys(&engine.db, 60)
+                    .unwrap()
+                    .contains(&(FIRST.to_owned(), Some(b"one".to_vec()))),
+                "the first link keeps its secret"
+            );
+            assert_eq!(
+                fingerprint_of(&engine.db, &second.id).unwrap().as_deref(),
+                Some(SECOND)
+            );
         }
 
         #[test]
@@ -2211,6 +2319,22 @@ mod tests {
             assert!(list(&engine.db, &[], last).unwrap().is_empty());
             assert!(room_keys(&engine.db, last).unwrap().is_empty());
             assert!(live_secrets(&engine.db, last).unwrap().is_empty());
+        }
+
+        #[test]
+        fn a_one_sitting_link_lists_its_own_end_and_not_a_month() {
+            let engine = PersistentEngine::in_memory().expect("engine");
+            pair(&engine.db, &once("Kite", FIRST), 100).unwrap();
+            pair(&engine.db, &browser("Home", SECOND), 100).unwrap();
+            let held = list(&engine.db, &[], 101).unwrap();
+            let expiry = |name: &str| held.iter().find(|d| d.name == name).unwrap().expires_at;
+            assert_eq!(expiry("Kite"), Some((100 + ONCE_LIFETIME_SECS) as f64));
+            assert_eq!(expiry("Home"), Some((100 + LINK_TTL_SECS) as f64));
+            touch(&engine.db, FIRST, 200).unwrap();
+            close_once(&engine.db, FIRST, 300).unwrap();
+            let closed = list(&engine.db, &[], 301).unwrap();
+            let kite = closed.iter().find(|d| d.name == "Kite").unwrap();
+            assert_eq!(kite.expires_at, Some((300 + ONCE_GRACE_SECS) as f64));
         }
 
         #[test]

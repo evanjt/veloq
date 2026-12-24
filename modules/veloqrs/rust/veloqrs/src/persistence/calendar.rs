@@ -190,8 +190,6 @@ struct PlanReferences {
 /// the event's sport, and the thresholds the plan carries.
 struct ZoneBasis<'a> {
     settings: &'a SportSettings,
-    /// The bpm edges the athlete set by hand for the sport, empty when none.
-    athlete_hr: &'a [f64],
     /// The max HR the thresholds hold for the sport on the event's day.
     max_hr: Option<f64>,
     sport: &'a str,
@@ -345,13 +343,7 @@ fn step_zone(step: &Value, basis: &ZoneBasis) -> Option<u32> {
             let bpm = midpoint(step.get("_hr"))
                 .filter(|b| *b > 0.0)
                 .or_else(|| absolute_reading(hr, &["bpm"], ("%lthr", lthr)))?;
-            super::screens::hr_zone_in(
-                basis.settings,
-                basis.athlete_hr,
-                basis.max_hr,
-                basis.sport,
-                bpm,
-            )
+            super::screens::hr_zone_in(basis.settings, basis.max_hr, basis.sport, bpm)
         })
         .map(|zone| zone.min(TOP_ZONE))
 }
@@ -427,10 +419,6 @@ fn walk(
     }
 }
 
-/// The athlete's hand-set bpm zone edges and the max HR the thresholds hold,
-/// for a sport on a day.
-type AthleteHr = (Vec<f64>, Option<f64>);
-
 /// A workout's steps as the flat list the athlete follows and the step bar
 /// beside it. Repeats expand in order, a repeat with no count runs once, and
 /// a step with no text, duration, distance or target is no line. A rest line
@@ -439,7 +427,6 @@ type AthleteHr = (Vec<f64>, Option<f64>);
 fn expand_plan(
     doc: &Value,
     settings: &SportSettings,
-    athlete_hr: &[f64],
     max_hr: Option<f64>,
     sport: &str,
 ) -> (Vec<FfiPlanLine>, Vec<FfiStepBlock>) {
@@ -449,7 +436,6 @@ fn expand_plan(
     };
     let basis = ZoneBasis {
         settings,
-        athlete_hr,
         max_hr,
         sport,
         refs: PlanReferences {
@@ -461,7 +447,7 @@ fn expand_plan(
     (lines, bar)
 }
 
-fn category(raw: Option<&str>) -> FfiPlannedCategory {
+pub(crate) fn category(raw: Option<&str>) -> FfiPlannedCategory {
     match raw.unwrap_or("") {
         "WORKOUT" => FfiPlannedCategory::Workout,
         "RACE" | "RACE_A" | "RACE_B" | "RACE_C" => FfiPlannedCategory::Race,
@@ -486,7 +472,7 @@ fn plan_target(raw: Option<&str>) -> Option<FfiPlanTarget> {
 fn planned_event(
     raw: &str,
     settings: &SportSettings,
-    athlete_hr: &dyn Fn(&str, &str) -> AthleteHr,
+    max_hr_on: &dyn Fn(&str, &str) -> Option<f64>,
 ) -> Option<FfiPlannedEvent> {
     let event: Value = serde_json::from_str(raw).ok()?;
     let id = event.get("id").and_then(|id| {
@@ -503,8 +489,7 @@ fn planned_event(
     let category = category(text("category"));
     let (lines, bar) = match (category, event.get("workout_doc")) {
         (FfiPlannedCategory::Workout, Some(doc)) => {
-            let (bounds, max_hr) = athlete_hr(&sport, &day);
-            expand_plan(doc, settings, &bounds, max_hr, &sport)
+            expand_plan(doc, settings, max_hr_on(&sport, &day), &sport)
         }
         _ => (Vec::new(), Vec::new()),
     };
@@ -648,7 +633,7 @@ pub(crate) mod pooled {
         let bodies =
             crate::persistence::bodies::pooled::calendar_event_bodies(conn, oldest_ts, newest_ts)?;
         let settings = SportSettings::read(conn);
-        Ok(bodies
+        let mut events: Vec<FfiPlannedEvent> = bodies
             .iter()
             .filter_map(|raw| {
                 planned_event(raw, &settings, &|sport, day| {
@@ -659,13 +644,27 @@ pub(crate) mod pooled {
                             || chrono::Utc::now().timestamp(),
                             |d| d.and_utc().timestamp(),
                         );
-                    (
-                        crate::persistence::fitness::zone_settings::athlete_hr_bounds(conn, sport),
-                        crate::persistence::screens::threshold_max_hr(conn, sport, at),
-                    )
+                    crate::persistence::screens::threshold_max_hr(conn, sport, at)
                 })
             })
-            .collect())
+            .collect();
+        // The source names its activity by the intervals.icu id. The library keys the
+        // ride by the key that holds that id, so each id is translated here, once. An
+        // id no key holds stays as the source sent it.
+        let refs: Vec<&str> = events
+            .iter()
+            .filter_map(|event| event.paired_activity_id.as_deref())
+            .collect();
+        let holders = crate::persistence::ride_sources::intervals_holders(conn, &refs)?;
+        for event in &mut events {
+            let Some(id) = event.paired_activity_id.as_mut() else {
+                continue;
+            };
+            if let Some(key) = holders.get(id.as_str()) {
+                id.clone_from(key);
+            }
+        }
+        Ok(events)
     }
 }
 
@@ -810,10 +809,7 @@ mod tests {
         let mut body = body;
         body["id"] = json!(9100);
         body["start_date_local"] = json!("2026-01-02T00:00:00");
-        planned_event(&body.to_string(), &SportSettings::default(), &|_, _| {
-            (Vec::new(), None)
-        })
-        .unwrap()
+        planned_event(&body.to_string(), &SportSettings::default(), &|_, _| None).unwrap()
     }
 
     #[test]
@@ -864,18 +860,11 @@ mod tests {
     }
 
     fn expand(doc: Value) -> Vec<FfiPlanLine> {
-        expand_plan(&doc, &SportSettings::default(), &[], None, "Ride").0
+        expand_plan(&doc, &SportSettings::default(), None, "Ride").0
     }
 
     fn bar(doc: Value, settings: &str, sport: &str) -> Vec<FfiStepBlock> {
-        expand_plan(
-            &doc,
-            &SportSettings::parse(Some(settings)),
-            &[],
-            None,
-            sport,
-        )
-        .1
+        expand_plan(&doc, &SportSettings::parse(Some(settings)), None, sport).1
     }
 
     fn zones(blocks: &[FfiStepBlock]) -> Vec<Option<u32>> {
@@ -992,7 +981,6 @@ mod tests {
         let lookup = |bpm| {
             super::super::screens::hr_zone_in(
                 &SportSettings::parse(Some(RIDE_ZONES)),
-                &[],
                 None,
                 "Ride",
                 bpm,
@@ -1013,13 +1001,7 @@ mod tests {
             {"duration":600,"hr":{"start":90,"end":100,"units":"%lthr"}},
             {"duration":600,"pace":{"start":300,"end":310,"units":"secs/km"}}]});
         let settings = r#"[{"types":["Run"],"lthr":160,"hr_zones":[120,140,150,160,170,180,190]}]"#;
-        let (lines, blocks) = expand_plan(
-            &doc,
-            &SportSettings::parse(Some(settings)),
-            &[],
-            None,
-            "Run",
-        );
+        let (lines, blocks) = expand_plan(&doc, &SportSettings::parse(Some(settings)), None, "Run");
         // 95 % of 160 bpm is 152 bpm, zone 4.
         assert_eq!(zones(&blocks), vec![Some(4), None]);
         assert_eq!(

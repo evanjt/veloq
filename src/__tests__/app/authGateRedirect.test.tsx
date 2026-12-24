@@ -35,6 +35,7 @@ import { FfiCallKind, validateCredentials } from 'veloqrs';
 
 import { AuthGate } from '@/app/_layout';
 import { useAuthStore } from '@/shared/app/AuthStore';
+import { useEngineStatus } from '@/shared/native/engineStatus';
 import { handleAppBackground } from '@/composition/appBackground';
 import * as storage from '@/shared/storage';
 import { rememberStoredActivityCount } from '@/shared/storage';
@@ -125,8 +126,13 @@ jest.mock('@/features/settings/lib/autobackup', () => ({
   initWebdavConfig: jest.fn(async () => undefined),
 }));
 
+/**
+ * The engine handle the layout opens the library on. `openWithPath` is the
+ * client's open: with nothing to upgrade it ends in the blocking `initWithPath`,
+ * so the default delegates to it.
+ */
 function engine(overrides: Partial<MockEngine> = {}): MockEngine {
-  return {
+  const made: MockEngine = {
     initWithPath: jest.fn(() => true),
     initOutcome: jest.fn(() => 1),
     getSetting: jest.fn(() => 'i1'),
@@ -137,11 +143,14 @@ function engine(overrides: Partial<MockEngine> = {}): MockEngine {
     launchData: jest.fn(() => ({ activityCount: 5, libraryCount: 5 })),
     setSyncCredentials: jest.fn(),
     clearSyncCredentials: jest.fn(),
+    subscribe: jest.fn(() => jest.fn()),
     clear: jest.fn(async () => undefined),
     sealedKeyId: jest.fn(async () => undefined),
     checkRecordZip: jest.fn(async () => ({})),
     ...overrides,
   };
+  made.openWithPath ??= jest.fn(async (path: string) => made.initWithPath(path));
+  return made;
 }
 
 function signedIn() {
@@ -189,6 +198,110 @@ it('redirects once the identity is settled, with no athlete stamp', async () => 
 
   await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith('/'));
   expect(stamped(mockEngineHolder.engine)).toBe(false);
+});
+
+/**
+ * Scenario: an athlete signed out at the update signs in, and the library they
+ * open is one from an older build with a migration chain to run.
+ *
+ * Expected behaviour: the open is awaited on a Rust thread, so the blocking
+ * open is never called while the upgrade runs, and the identity settles only
+ * once the open has resolved. A run the athlete ends while the upgrade runs
+ * (signing out) takes nothing further from the open.
+ */
+describe('a library that has an upgrade to run at sign-in', () => {
+  let finishOpen: (opened: boolean) => void = () => {};
+
+  beforeEach(() => {
+    mockEngineHolder.engine = engine({
+      openWithPath: jest.fn(
+        () =>
+          new Promise<boolean>((resolve) => {
+            finishOpen = resolve;
+          })
+      ),
+    });
+  });
+
+  it('opens it off the JavaScript thread and settles the identity once it is open', async () => {
+    useAuthStore.setState({ isAuthenticated: false });
+    await render(<AuthGate>{null}</AuthGate>);
+    act(() => signedIn());
+
+    await waitFor(() =>
+      expect(mockEngineHolder.engine?.openWithPath).toHaveBeenCalledWith(
+        '/data/routes.db',
+        expect.any(Function)
+      )
+    );
+    expect(mockEngineHolder.engine?.initWithPath).not.toHaveBeenCalled();
+    expect(mockDismissTo).not.toHaveBeenCalled();
+
+    await act(async () => finishOpen(true));
+
+    await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith('/'));
+    expect(mockEngineHolder.engine?.initWithPath).not.toHaveBeenCalled();
+  });
+
+  it('marks the library as opening until the open resolves', async () => {
+    useAuthStore.setState({ isAuthenticated: false });
+    await render(<AuthGate>{null}</AuthGate>);
+    expect(useEngineStatus.getState().libraryOpening).toBe(false);
+    act(() => signedIn());
+    await waitFor(() => expect(mockEngineHolder.engine?.openWithPath).toHaveBeenCalled());
+    expect(useEngineStatus.getState().libraryOpening).toBe(true);
+
+    await act(async () => finishOpen(true));
+
+    await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith('/'));
+    expect(useEngineStatus.getState().libraryOpening).toBe(false);
+  });
+
+  it('clears the opening mark when the open fails', async () => {
+    mockEngineHolder.engine = engine({
+      openWithPath: jest.fn(
+        () =>
+          new Promise<boolean>((resolve) => {
+            finishOpen = resolve;
+          })
+      ),
+      initOutcome: jest.fn(() => 6),
+      initStorageShortfall: jest.fn(() => null),
+    });
+    useAuthStore.setState({ isAuthenticated: false });
+    await render(<AuthGate>{null}</AuthGate>);
+    act(() => signedIn());
+    await waitFor(() => expect(mockEngineHolder.engine?.openWithPath).toHaveBeenCalled());
+    expect(useEngineStatus.getState().libraryOpening).toBe(true);
+
+    await act(async () => finishOpen(false));
+
+    await waitFor(() => expect(useEngineStatus.getState().libraryOpening).toBe(false));
+  });
+
+  it('clears the opening mark when the athlete signs out while it runs', async () => {
+    useAuthStore.setState({ isAuthenticated: false });
+    await render(<AuthGate>{null}</AuthGate>);
+    act(() => signedIn());
+    await waitFor(() => expect(useEngineStatus.getState().libraryOpening).toBe(true));
+
+    act(() => useAuthStore.setState({ isAuthenticated: false }));
+
+    expect(useEngineStatus.getState().libraryOpening).toBe(false);
+    await act(async () => finishOpen(true));
+  });
+
+  it('takes nothing further from the open when the athlete signs out while it runs', async () => {
+    useAuthStore.setState({ isAuthenticated: false });
+    await render(<AuthGate>{null}</AuthGate>);
+    act(() => signedIn());
+    await waitFor(() => expect(mockEngineHolder.engine?.openWithPath).toHaveBeenCalled());
+
+    act(() => useAuthStore.setState({ isAuthenticated: false }));
+    await act(async () => finishOpen(true));
+
+    expect(mockAdoptOwnerless).not.toHaveBeenCalled();
+  });
 });
 
 it("redirects over another athlete's library without wiping or asking", async () => {

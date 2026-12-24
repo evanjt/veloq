@@ -97,14 +97,15 @@ pub fn backup_screen_data_with(
             crate::persistence::wellness_unprotected::wellness_unprotected(
                 conn,
                 chrono::Local::now().date_naive(),
+                cfg!(target_os = "ios"),
             )
             .map_err(|error| VeloqError::database(error.to_string()))?
         },
         wellness_written_at: wellness_written_at.map(|seconds| seconds as f64 * 1000.0),
-        rides_not_on_intervals: crate::persistence::origin::count_rides_intervals_does_not_hold(
-            conn,
-        )
-        .map_err(|error| VeloqError::database(error.to_string()))?,
+        wellness_held: crate::persistence::seal::wellness::wellness_held(conn)
+            .map_err(VeloqError::database)?,
+        rides_no_source_returns: crate::persistence::origin::count_rides_no_source_returns(conn)
+            .map_err(|error| VeloqError::database(error.to_string()))?,
         home_lat,
         home_lng,
         radius_m,
@@ -427,6 +428,7 @@ pub fn library_status(
         by_source: by_source.into_values().collect(),
         total,
         check: crate::persistence::library_check::last_check(conn).map_err(database)?,
+        rebuilds: crate::persistence::library_rebuild::rebuilds(conn).map_err(database)?,
     })
 }
 
@@ -468,11 +470,8 @@ const SWIM_FIELDS: [(crate::FfiThresholdField, ThresholdField); 3] = [
     RIDE_FIELDS[2],
 ];
 
-/// The figures a sport's card offers, the ones the screen lists and the link
-/// will set for it.
-pub(crate) fn offered_figures(
-    sport: &str,
-) -> &'static [(crate::FfiThresholdField, ThresholdField)] {
+/// The figures a sport's card offers, the ones the screen lists for it.
+fn offered_figures(sport: &str) -> &'static [(crate::FfiThresholdField, ThresholdField)] {
     match sport {
         "Swim" => &SWIM_FIELDS,
         "Run" => &RUN_FIELDS,
@@ -482,7 +481,7 @@ pub(crate) fn offered_figures(
 
 /// Whether a sport is measured in power, so its card carries an FTP and power
 /// zones. Swimming is not.
-pub(crate) fn offers_power(sport: &str) -> bool {
+fn offers_power(sport: &str) -> bool {
     !crate::sport::is_swimming(sport)
 }
 
@@ -496,7 +495,7 @@ pub(crate) fn thresholds_screen_at(
     conn: &rusqlite::Connection,
     at: i64,
 ) -> crate::FfiThresholdsScreenData {
-    use crate::persistence::fitness::sport_settings::thresholds_for;
+    use crate::persistence::fitness::sport_settings::SourceReads;
     use crate::persistence::fitness::zone_settings::{ZoneKind, default_bounds, zone_bounds};
     let profile_fields = [
         (
@@ -505,7 +504,8 @@ pub(crate) fn thresholds_screen_at(
         ),
         (crate::FfiThresholdField::WeightKg, ThresholdField::WeightKg),
     ];
-    let figures = |found: &crate::persistence::fitness::sport_settings::AthleteThresholds,
+    let figures = |reads: &SourceReads,
+                   found: &crate::persistence::fitness::sport_settings::AthleteThresholds,
                    list: &[(crate::FfiThresholdField, ThresholdField)]| {
         list.iter()
             .map(|(ffi, field)| {
@@ -514,10 +514,7 @@ pub(crate) fn thresholds_screen_at(
                     field: *ffi,
                     value: sourced.map(|s| s.value),
                     source: sourced.map(|s| s.source.into()),
-                    effective_from: sourced
-                        .and_then(|s| s.from)
-                        .and_then(|from| chrono::DateTime::from_timestamp(from, 0))
-                        .map(|from| from.date_naive().to_string()),
+                    others: other_sources(reads, *field, sourced.map(|s| s.source)),
                 }
             })
             .collect::<Vec<_>>()
@@ -526,14 +523,15 @@ pub(crate) fn thresholds_screen_at(
     let sports = THRESHOLD_SPORTS
         .iter()
         .map(|sport| {
-            let found = thresholds_for(conn, sport, at);
-            let power = zone_bounds(conn, &settings, sport, ZoneKind::Power);
+            let reads = SourceReads::new(conn, sport, at);
+            let found = reads.thresholds();
+            let power = zone_bounds(&settings, sport, ZoneKind::Power);
             let ftp = found
                 .get(ThresholdField::Ftp)
                 .map(|s| s.value)
                 .filter(|ftp| *ftp > 0.0)
                 .filter(|_| offers_power(sport));
-            let hr_zones = zone_bounds(conn, &settings, sport, ZoneKind::HeartRate);
+            let hr_zones = zone_bounds(&settings, sport, ZoneKind::HeartRate);
             let max_hr = found.get(ThresholdField::MaxHr).map(|s| s.value);
             crate::FfiSportThresholds {
                 power_zone_watts: power_zone_watts(&power.upper, ftp),
@@ -541,7 +539,7 @@ pub(crate) fn thresholds_screen_at(
                 hr_zones,
                 pace_zones: PACE_THRESHOLD_SPORTS
                     .contains(sport)
-                    .then(|| zone_bounds(conn, &settings, sport, ZoneKind::Pace)),
+                    .then(|| zone_bounds(&settings, sport, ZoneKind::Pace)),
                 power_zones: if offers_power(sport) {
                     power.upper
                 } else {
@@ -549,14 +547,12 @@ pub(crate) fn thresholds_screen_at(
                 },
                 power_zone_source: power.source,
                 sport: (*sport).to_string(),
-                figures: figures(&found, offered_figures(sport)),
+                figures: figures(&reads, &found, offered_figures(sport)),
             }
         })
         .collect();
-    let mut profile = figures(
-        &thresholds_for(conn, THRESHOLD_SPORTS[0], at),
-        &profile_fields,
-    );
+    let profile_reads = SourceReads::new(conn, THRESHOLD_SPORTS[0], at);
+    let mut profile = figures(&profile_reads, &profile_reads.thresholds(), &profile_fields);
     profile.extend(fitness_days_figures(conn, at));
     crate::FfiThresholdsScreenData {
         sports,
@@ -565,49 +561,59 @@ pub(crate) fn thresholds_screen_at(
     }
 }
 
+/// Each source's value for `field` of `sport` at `at` other than the one the
+/// figure in force is read from. When the figure is a fallback no source in
+/// the list gave, every source is listed.
+fn other_sources(
+    reads: &crate::persistence::fitness::sport_settings::SourceReads,
+    field: ThresholdField,
+    in_force: Option<crate::persistence::fitness::sport_settings::ThresholdSource>,
+) -> Vec<crate::FfiThresholdOther> {
+    let mut listed = reads.source_figures(field);
+    if listed
+        .first()
+        .is_some_and(|first| Some(first.source) == in_force)
+    {
+        listed.remove(0);
+    }
+    listed
+        .into_iter()
+        .map(|s| crate::FfiThresholdOther {
+            value: s.value,
+            source: s.source.into(),
+        })
+        .collect()
+}
+
 /// The fitness and fatigue days in force at `at` with their source: the
-/// athlete's where intervals.icu is not among the library's sources, else the
-/// fitness model events it served, else the defaults. Only the athlete's can be
-/// set here.
+/// fitness model events intervals.icu served, else the defaults.
 fn fitness_days_figures(conn: &rusqlite::Connection, at: i64) -> [crate::FfiThresholdFigure; 2] {
-    use crate::persistence::fitness::sport_settings::{ThresholdField, thresholds_for};
     let day =
         chrono::DateTime::from_timestamp(at, 0).map_or(chrono::NaiveDate::MIN, |t| t.date_naive());
     let (fitness, fatigue) = super::stored_fitness_days_on(conn, day);
     let served =
         crate::persistence::fitness::curves_local::intervals_connected(conn).unwrap_or(true);
-    let athlete = thresholds_for(conn, THRESHOLD_SPORTS[0], at);
     let figure =
-        |field: ThresholdField, ffi: crate::FfiThresholdField, value: u32, default: u32| {
-            let hand = athlete.get(field).filter(|_| !served);
-            crate::FfiThresholdFigure {
-                field: ffi,
-                value: Some(f64::from(value)),
-                source: Some(if hand.is_some() {
-                    crate::FfiThresholdSource::Athlete
-                } else if served || value != default {
-                    crate::FfiThresholdSource::IntervalsIcu
-                } else {
-                    crate::FfiThresholdSource::Default
-                }),
-                effective_from: hand
-                    .and_then(|s| s.from)
-                    .and_then(|from| chrono::DateTime::from_timestamp(from, 0))
-                    .map(|from| from.date_naive().to_string()),
-            }
+        |field: crate::FfiThresholdField, value: u32, default: u32| crate::FfiThresholdFigure {
+            field,
+            value: Some(f64::from(value)),
+            source: Some(if served || value != default {
+                crate::FfiThresholdSource::IntervalsIcu
+            } else {
+                crate::FfiThresholdSource::Default
+            }),
+            others: Vec::new(),
         };
     [
         figure(
-            ThresholdField::FitnessDays,
             crate::FfiThresholdField::FitnessDays,
             fitness,
-            42,
+            super::DEFAULT_FITNESS_DAYS.0,
         ),
         figure(
-            ThresholdField::FatigueDays,
             crate::FfiThresholdField::FatigueDays,
             fatigue,
-            7,
+            super::DEFAULT_FITNESS_DAYS.1,
         ),
     ]
 }
@@ -624,15 +630,14 @@ pub(super) fn power_zone_watts(percents: &[f64], ftp: Option<f64>) -> Vec<Option
         .collect()
 }
 
-/// Each heart rate zone's upper edge in bpm: the athlete's or the sport's own
-/// edges as listed, else the default percents of `max_hr`, empty when none is
+/// Each heart rate zone's upper edge in bpm: the sport's own edges as listed, else the default percents of `max_hr`, empty when none is
 /// known.
 pub(super) fn hr_zone_bpm(
     zones: &crate::persistence::fitness::zone_settings::ZoneBounds,
     max_hr: Option<f64>,
 ) -> Vec<f64> {
     match zones.source {
-        crate::FfiZoneSource::Athlete | crate::FfiZoneSource::SportSettings => zones.upper.clone(),
+        crate::FfiZoneSource::SportSettings => zones.upper.clone(),
         crate::FfiZoneSource::Default => match max_hr.filter(|m| *m > 0.0) {
             Some(max) => zones
                 .upper

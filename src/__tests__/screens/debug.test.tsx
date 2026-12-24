@@ -230,3 +230,57 @@ describe('the download every original button', () => {
     expect(screen.getByTestId('debug-backfill-cap-error')).toBeTruthy();
   });
 });
+
+async function openBackgroundNotifications() {
+  const screen = await render(<DebugScreen />);
+  await act(async () => {});
+  await fireEvent.press(screen.getByTestId('debug-section-background-notifications'));
+  await act(async () => {});
+  return screen;
+}
+
+const pushRun = (activityId: string, times: Record<string, number | undefined>) => ({
+  ts: 1_758_000_002,
+  activityId,
+  outcome: 'posted',
+  detail: undefined,
+  postedTitle: undefined,
+  postedBody: undefined,
+  claim: undefined,
+  started: undefined,
+  fetchMs: undefined,
+  indexMs: undefined,
+  regroupMs: undefined,
+  sectionsMs: undefined,
+  ladderMs: undefined,
+  ...times,
+});
+
+/**
+ * Scenario: the native push worker recorded one run timed through every phase
+ * but its section detection, and one from before runs were timed.
+ *
+ * Expected behaviour: the timed run shows each phase it reached in milliseconds,
+ * in the order the push runs them, and the untimed run shows no phase line.
+ */
+describe('the push run phase times', () => {
+  it('shows how long each phase took and leaves out the ones never reached', async () => {
+    mockPushRuns.mockImplementation(() => [
+      pushRun('i12347', {
+        started: 1_758_000_000.25,
+        fetchMs: 120.4,
+        indexMs: 840,
+        regroupMs: 62.25,
+        ladderMs: 18.75,
+      }),
+      pushRun('i12348', {}),
+    ]);
+
+    const screen = await openBackgroundNotifications();
+
+    expect(
+      screen.getByText('fetch 120 ms · index 840 ms · regroup 62 ms · ladder 19 ms')
+    ).toBeTruthy();
+    expect(screen.queryAllByText(/^fetch |^index |^regroup |^ladder /)).toHaveLength(1);
+  });
+});

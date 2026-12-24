@@ -26,6 +26,18 @@ claims:
     proof: src/features/recording/lib/strengthWatch.ts
   - says: A workout is finished with a name, a rating and an option to save it as a workout, and one line per exercise can be written into the activity's description.
     proof: modules/veloqrs/rust/veloqrs/src/strength/summary.rs
+  - says: On a lift this phone recorded, the page lists the recordings of that day from elsewhere to pair with, and offers to unpair a pair.
+    proof: src/features/activity/components/LiftPairingControl.tsx#LiftPairingControl
+  - says: Pairing puts the phone's session, sets and sources onto the watch's recording, keeps the phone's file beside the watch's, and the phone's own row goes.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/lift_pairing.rs#pair_lift
+  - says: The watch's sets are set aside when the phone's sets replace them, so parting gives them back.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/lift_pairing.rs#set_aside_partner_sets
+  - says: Unpairing stores the phone's side again from its own file, and the row keeps the rest.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/lift_pairing.rs#part_lift
+  - says: A pair made or parted by hand is kept through later syncs, and a recording parted from its pair is not paired again by Veloq.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/lift_pairing.rs#holds_parted
+  - says: When intervals.icu already holds the watch's copy, the phone's lift upload is closed as landed and nothing is sent; otherwise it is owed under the paired workout.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/ride_uploads.rs#settle_on_join
 ---
 
 A strength session is recorded set by set, not as a clock and a map. Veloq keeps the weight, the reps and the rest for every set, and a heart rate if a sensor is paired.
@@ -59,7 +71,7 @@ When you end a set, its sheet shows the count you did and counts down in its con
 
 {{gallery strength-live-workout resting}}
 
-**{{label strength.focus.open}}** shows one set at a time in large type, with the rest countdown and the muscles worked.
+**{{label strength.focus.open}}** shows one set at a time in large type, with the rest countdown and the muscles worked. Its collapse button in the bottom corner, or Back, returns to the full workout with the same set in hand.
 
 {{gallery strength-focus set}}
 
@@ -80,6 +92,18 @@ Under **{{label recording.settings}}**, the **{{label strength.equipment.title}}
 {{walk recording-equipment}}
 
 With them listed, the focus view shows which plates go on each side. It uses the fewest plates, then the heaviest first. A weight it cannot make is reported with the nearest one below and above. A barbell lift is offered the barbell before an EZ bar. **{{label strength.equipment.share}}** and **{{label strength.equipment.import}}** move the setup between phones.
+
+## Recording with a watch
+
+A lift can be recorded on this phone and on a watch at the same time. The phone's recording is the session you ran here, with its sets, reps and rest. The watch's recording is the watch's own file, with the readings the watch took, and it reaches Veloq from whichever connected source it came by.
+
+When the two run at once for at least half of the shorter one, Veloq makes them one workout, as [which figure wins](../../sources/advanced/which-figure-wins/) describes. When it does not, pair them yourself. Open the lift on this phone, choose **{{label strength.pairWithWatch}}**, and pick the recording of that day. The phone's sets then replace the watch's sets on the one workout, and the phone's file is kept beside the watch's.
+
+**{{label strength.unpair}}** on the same page gives both back as they were: the phone's lift is stored again from its own file, and the watch's sets come back.
+
+A pair made by hand stays paired through later syncs, and a parting stays parted. Veloq does not pair a parted recording again by itself.
+
+The phone's lift is sent to intervals.icu as any recording is. If intervals.icu already holds the watch's copy, nothing more is sent for the phone's lift. Otherwise the lift is sent under the paired workout.
 
 ## Finishing
 

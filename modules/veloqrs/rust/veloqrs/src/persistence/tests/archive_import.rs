@@ -116,6 +116,55 @@ fn a_decrypted_export_restores_each_ride_under_its_packed_key_with_its_census_ro
     assert_eq!(count(&target.db, "SELECT COUNT(*) FROM ride_originals"), 1);
 }
 
+/// Scenario: an athlete imports their own library export on a phone whose
+/// database cannot grow.
+///
+/// Expected behaviour: the import ends naming the phone's storage, and does
+/// not answer Ok with the rides counted as refused.
+#[test]
+fn an_import_on_a_full_phone_ends_naming_storage_and_refuses_no_ride() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = seeded();
+    crate::persistence::originals::keep_fuller(
+        &source.db,
+        "i-1001",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &(0..600_000u32)
+            .map(|n| (n.wrapping_mul(2_654_435_761) >> 13) as u8)
+            .collect::<Vec<u8>>(),
+        1,
+    )
+    .unwrap();
+    let path = export(&source, dir.path(), "all.zip", all());
+    let mut target = fresh();
+    let prepared = prepare(&path, ArchiveKey::None).unwrap();
+    if let Some(record) = &prepared.record {
+        target
+            .restore_record_payload(record.payload.clone())
+            .unwrap();
+    }
+    let pages = count(&target.db, "PRAGMA page_count");
+    target
+        .db
+        .execute_batch(&format!("PRAGMA max_page_count = {}", pages + 2))
+        .unwrap();
+    target
+        .db
+        .execute_batch("CREATE TABLE filler (b BLOB)")
+        .unwrap();
+    while target
+        .db
+        .execute("INSERT INTO filler VALUES (zeroblob(512))", [])
+        .is_ok()
+    {}
+
+    let outcome = import_rides(&target.db, &path, &prepared, &mut no_fit);
+
+    let error = outcome.expect_err("a full database is not a count of refused rides");
+    assert!(error.contains("storage"), "{error}");
+}
+
 #[test]
 fn an_import_the_library_moved_under_stores_no_further_ride() {
     let dir = tempfile::tempdir().unwrap();

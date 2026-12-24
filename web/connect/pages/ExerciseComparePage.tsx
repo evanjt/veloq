@@ -23,6 +23,7 @@ import {
   type ExerciseHistory,
 } from '../exerciseCompare';
 import { queryValue, replaceRoute, withQuery, write } from '../router';
+import { exerciseId, exerciseOf } from '../strengthView';
 import type { Methods } from '../schema';
 import { useSheet } from '../sheets';
 import { ReadNotice } from '../shell/StatePanes';
@@ -54,10 +55,13 @@ export function ExerciseComparePage({ route }: PageProps) {
   const styled = useSheet('strength');
   const ids = readExerciseIds(queryValue(route, 'ids'));
   const dropped = droppedPast(queryValue(route, 'ids'), MAX_EXERCISES);
-  const asks = ids.map((id) => ({
-    method: 'strength.exercise',
-    args: { exerciseCategory: Number(id) },
-  }));
+  const asks = ids.map((id) => {
+    const exercise = exerciseOf(id);
+    return {
+      method: 'strength.exercise',
+      args: { exerciseCategory: exercise?.category ?? 0, exerciseNameId: exercise?.name ?? null },
+    };
+  });
   const reads = useReads(asks);
   const retry = useRetryFailed(asks, reads);
 
@@ -73,7 +77,7 @@ export function ExerciseComparePage({ route }: PageProps) {
   });
   const seen = new Set<string>(ids);
   const candidates = (matches.data?.rows ?? []).flatMap((row) => {
-    const id = String(row.category);
+    const id = exerciseId({ category: row.category, name: row.name });
     if (row.lastDoneDays === null || seen.has(id)) return [];
     seen.add(id);
     return [{ id, label: row.displayName }];
@@ -158,7 +162,7 @@ export function ExerciseComparePage({ route }: PageProps) {
         <EmptyState title={t('connectPage.strength.unknownExercise')} />
       ) : (
         <Chart
-          kind="line"
+          kind="scatter"
           categories={data.dates.map((date) => dayText(date))}
           series={data.series.map((line) => ({
             name: line.name ?? line.id,

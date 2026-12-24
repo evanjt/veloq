@@ -22,11 +22,11 @@ import {
   isPaceSport,
   isSwimmingActivity,
 } from '@/shared/activity/activityUtils';
-import { confidenceFrom, INSIGHTS_CONFIG, minAgeDaysFor } from '../lib/config';
+import { confidenceFrom, INSIGHTS_CONFIG } from '../lib/config';
+import insightsAsk from '../lib/insightsAsk.json';
 import { sectionWithSport } from '../lib/cardSport';
 import { markedActivity, sparkline } from '../lib/sparkline';
 import { sectionPairKey } from '../lib/sectionIdentity';
-import { TIME } from '@/shared/app/time';
 import { localWallClockToEpochSeconds, wallClockSecondsToLocalDate } from '@/shared/time/startDate';
 import { formatDecimal, formatPercent, formatSignedPercentage } from '@/shared/format';
 import { printedValue } from '../lib/printedValue';
@@ -281,6 +281,7 @@ function sheetSection(
       metric,
       previous: fitnessText(opportunity, 'previous', isMetric),
       gain: gainText(opportunity.gainPercent),
+      window: insightsAsk.limits.staleCrossingWindowDays,
     }),
     effort: effortText(opportunity, t, isMetric),
     fitness: fitnessSeries,
@@ -297,10 +298,12 @@ function sheetSection(
 }
 
 /** The rules the engine applied, with the thresholds it applied them at. */
-function methodologyText(t: TFunc, intervalsServed: boolean): string {
-  return t(intervalsServed ? 'insights.stalePr.methodology' : 'insights.stalePr.methodologyVeloq', {
+function methodologyText(t: TFunc): string {
+  return t('insights.stalePr.methodology', {
     visits: INSIGHTS_CONFIG.repetition.stale_pr_min_lifetime,
-    days: minAgeDaysFor('stale_pr'),
+    days: insightsAsk.limits.staleThresholdDays,
+    window: insightsAsk.limits.staleCrossingWindowDays,
+    age: insightsAsk.limits.staleRecordMaxAgeDays,
     gain: formatPercent(INSIGHTS_CONFIG.thresholds.staleMinGainPercent, 0),
     max: INSIGHTS_CONFIG.thresholds.staleMaxOpportunities,
   });
@@ -314,8 +317,7 @@ export function stalePROpportunityToInsight(
   opportunity: StalePROpportunity,
   t: TFunc,
   now?: number,
-  isMetric = true,
-  intervalsServed = true
+  isMetric = true
 ): Insight {
   const timestamp = now ?? Date.now();
   const prTime = formatDuration(opportunity.bestTimeSecs);
@@ -382,9 +384,9 @@ export function stalePROpportunityToInsight(
     meta: {
       comparisonKind: 'self',
       repetitionCount: opportunity.traversalCount,
-      // The age of the last traversal, not of the card. The recency gate reads
-      // this, and stamping it with `now` would age every card at zero days.
-      sourceTimestamp: timestamp - opportunity.daysSinceLast * TIME.DAY,
+      // The engine offers a record only for a crossing made inside its window,
+      // so the card is as old as that window allows and the gate reads it so.
+      sourceTimestamp: timestamp,
       placeName: opportunity.sectionName,
       sectionId: opportunity.sectionId,
       fitnessMetric: isPower ? 'power' : isSwimPace ? 'swim' : 'run',
@@ -411,10 +413,10 @@ export function stalePROpportunityToInsight(
       ],
       // The gain in the unit the engine compared, watts or metres a second.
       formula: gainFormula(metricLabel, opportunity, isPower ? 0 : 2, t),
-      algorithmDescription: methodologyText(t, intervalsServed),
+      algorithmDescription: methodologyText(t),
     },
     methodology: {
-      description: methodologyText(t, intervalsServed),
+      description: methodologyText(t),
     },
   };
 }
@@ -439,8 +441,7 @@ export function generateStalePRInsights(
   opportunities: readonly EngineStalePrOpportunity[] | undefined,
   t: TFunc,
   now: number,
-  isMetric = true,
-  intervalsServed = true
+  isMetric = true
 ): Insight[] {
   // The row is taken whole and only the metric narrowed, so a field the engine
   // adds to the record reaches the card without a copy here to forget it.
@@ -452,7 +453,7 @@ export function generateStalePRInsights(
   const firstOpportunity = filtered[0];
   if (!firstOpportunity) return [];
   if (filtered.length === 1)
-    return [stalePROpportunityToInsight(firstOpportunity, t, now, isMetric, intervalsServed)];
+    return [stalePROpportunityToInsight(firstOpportunity, t, now, isMetric)];
 
   // The group names each metric's value now, once. The value on a record's
   // day is that section's own, so no one section's speaks for the group.
@@ -502,10 +503,10 @@ export function generateStalePRInsights(
       isNew: false,
       meta: {
         comparisonKind: 'self',
-        // The freshest member, so the group is only as stale as its least stale
-        // section. The same for repetitions: one thin member should not let a
+        // Every member crossed inside the engine's window, so the group is
+        // dated by that crossing. Repetitions: one thin member should not let a
         // group through a gate that member would fail alone.
-        sourceTimestamp: now - Math.min(...filtered.map((o) => o.daysSinceLast)) * TIME.DAY,
+        sourceTimestamp: now,
         repetitionCount: Math.min(...filtered.map((o) => o.traversalCount)),
       },
       supportingData: {
@@ -513,10 +514,10 @@ export function generateStalePRInsights(
         sections: filtered.map(supportingSection),
         stalePrSections: filtered.map((o) => sheetSection(o, t, now, isMetric)),
         formula,
-        algorithmDescription: methodologyText(t, intervalsServed),
+        algorithmDescription: methodologyText(t),
       },
       methodology: {
-        description: methodologyText(t, intervalsServed),
+        description: methodologyText(t),
       },
     },
   ];

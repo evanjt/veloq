@@ -9,6 +9,10 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::Connection;
 use tracematch::Direction;
 
+/// A route record needs this many counted attempts. Two make a pair, and the
+/// faster of a pair is not a record the athlete would call one.
+pub(crate) const MIN_RECORD_ATTEMPTS: u32 = 3;
+
 /// One route group, as this computation needs it.
 pub(crate) struct GroupView<'a> {
     pub group_id: &'a str,
@@ -41,6 +45,17 @@ pub(crate) struct BucketMember<'a> {
     pub moving_time: u32,
     pub date: i64,
     pub counted: bool,
+}
+
+impl BucketMember<'_> {
+    /// The attempt as a dated moving time, the series a route's trend and
+    /// usual are judged on.
+    fn dated(&self) -> crate::stats::trend::DatedTime {
+        crate::stats::trend::DatedTime {
+            date: self.date,
+            time: f64::from(self.moving_time),
+        }
+    }
 }
 
 fn bucket_direction(directions: Option<&HashMap<&str, Direction>>, id: &str) -> Option<bool> {
@@ -112,6 +127,25 @@ where
         .collect()
 }
 
+/// What a route highlight is judged by besides the attempts: how much quicker
+/// a trend has to be, and which activities are copies of one outing.
+pub(crate) struct HighlightJudging<'a> {
+    pub trend_deadband: f64,
+    pub outings: &'a crate::persistence::records::Outings,
+}
+
+/// How many outings the counted attempts are: copies of one outing are one.
+fn outing_count(
+    counted: &[&BucketMember<'_>],
+    outings: &crate::persistence::records::Outings,
+) -> u32 {
+    counted
+        .iter()
+        .map(|m| outings.key(m.id))
+        .collect::<HashSet<_>>()
+        .len() as u32
+}
+
 /// What one attempt was judged against on its route, as a claim about it
 /// records it: its bucket's counted attempts, the best of the others, and the
 /// two medians the trend compares, over the attempts up to and including it.
@@ -149,6 +183,7 @@ pub(crate) fn route_comparison<F>(
     excluded: Option<&HashSet<String>>,
     activity_id: &str,
     effort_of: &F,
+    outings: &crate::persistence::records::Outings,
 ) -> Option<RouteComparison>
 where
     F: Fn(&str) -> Option<Effort>,
@@ -174,11 +209,12 @@ where
             .map(|m| (m.moving_time, m.id.to_string()))
     };
     let best = fastest(&mut counted.iter());
-    let rival = fastest(&mut counted.iter().filter(|m| m.id != activity_id));
-    let upto: Vec<f64> = members[..=at]
+    let own = outings.key(activity_id);
+    let rival = fastest(&mut counted.iter().filter(|m| outings.key(m.id) != own));
+    let upto: Vec<crate::stats::trend::DatedTime> = members[..=at]
         .iter()
         .filter(|m| m.counted)
-        .map(|m| f64::from(m.moving_time))
+        .map(BucketMember::dated)
         .collect();
     let medians = me
         .counted
@@ -189,13 +225,13 @@ where
         reverse: !forward,
         moving_time: me.moving_time,
         counted: me.counted,
-        attempts: counted.len() as u32,
+        attempts: outing_count(&counted, outings),
         best_time: best.as_ref().map(|(t, _)| *t),
         best_activity_id: best.map(|(_, id)| id),
         rival_time: rival.as_ref().map(|(t, _)| *t),
         rival_activity_id: rival.map(|(_, id)| id),
-        previous_median: medians.map(|(previous, _)| previous),
-        recent_median: medians.map(|(_, recent)| recent),
+        previous_median: medians.map(|m| m.previous),
+        recent_median: medians.map(|m| m.recent),
     })
 }
 
@@ -216,16 +252,37 @@ pub(crate) struct RouteInsightWindow {
 /// One member's trend: direction, seconds, gap to usual, moving time, counted.
 type MemberTrend = (i8, Option<f64>, Option<f64>, u32, bool);
 
-/// A route's trend over counted moving times, oldest to newest: the sign and
-/// the size (recent median minus previous median, in seconds) from the same
-/// two medians. Every reader of a route's trend, the insights read and the
-/// highlight a notification is judged by, takes it from here.
-fn route_trend(times: &[f64], deadband: f64) -> (i8, Option<f64>) {
-    let Some((previous, recent)) = crate::stats::trend::median_window_medians(times) else {
-        return (0, None);
+/// A route's trend, with what it compared when it is not stable.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct RouteTrend {
+    /// -1 slower, 0 stable, 1 faster.
+    verdict: i8,
+    /// The recent median minus the previous one, in seconds.
+    seconds: Option<f64>,
+    /// The date of the oldest attempt compared, in epoch seconds.
+    since: Option<i64>,
+}
+
+/// A route's trend over counted dated moving times, oldest to newest: the
+/// sign, the size and how far back it reached, from the same two medians.
+/// Every reader of a route's trend, the insights read and the highlight a
+/// notification is judged by, takes it from here.
+fn route_trend(efforts: &[crate::stats::trend::DatedTime], deadband: f64) -> RouteTrend {
+    let Some(medians) = crate::stats::trend::median_window_medians(efforts) else {
+        return RouteTrend {
+            verdict: 0,
+            seconds: None,
+            since: None,
+        };
     };
-    let trend = crate::stats::trend::classify_time(previous, recent, deadband).unwrap_or(0);
-    (trend, (trend != 0).then_some(recent - previous))
+    let verdict =
+        crate::stats::trend::classify_time(medians.previous, medians.recent, deadband).unwrap_or(0);
+    let moved = verdict != 0;
+    RouteTrend {
+        verdict,
+        seconds: moved.then_some(medians.recent - medians.previous),
+        since: moved.then_some(medians.since),
+    }
 }
 
 /// Every route bucket (route, sport, direction) holding a recent record or
@@ -243,6 +300,7 @@ pub(crate) fn route_insights<'a, F>(
     route_names: &HashMap<String, String>,
     effort_of: F,
     window: &RouteInsightWindow,
+    outings: &crate::persistence::records::Outings,
 ) -> Vec<crate::FfiRouteInsight>
 where
     F: Fn(&str) -> Option<Effort>,
@@ -268,36 +326,36 @@ where
         for (sport, forward) in buckets {
             let members = bucket_members(group, dir_map, skipped, &sport, forward, &effort_of);
             let counted: Vec<&BucketMember<'_>> = members.iter().filter(|m| m.counted).collect();
-            let (Some(newest), Some((best_at, best))) = (
-                counted.last(),
-                counted
-                    .iter()
-                    .enumerate()
-                    .min_by_key(|(_, m)| m.moving_time),
-            ) else {
+            let (Some(newest), Some(best)) =
+                (counted.last(), counted.iter().min_by_key(|m| m.moving_time))
+            else {
                 continue;
             };
+            let best_outing = outings.key(best.id);
             let rival = counted
                 .iter()
-                .enumerate()
-                .filter(|(at, _)| *at != best_at)
-                .map(|(_, m)| f64::from(m.moving_time))
+                .filter(|m| outings.key(m.id) != best_outing)
+                .map(|m| f64::from(m.moving_time))
                 .reduce(f64::min);
+            let attempts = outing_count(&counted, outings);
             let is_recent_record = best.date >= window.recent_since
+                && attempts >= MIN_RECORD_ATTEMPTS
                 && crate::persistence::records::is_personal_record(
                     f64::from(best.moving_time),
                     rival,
                 );
             let days_since_last = crate::calendar_days_between(newest.date, window.now);
-            let times: Vec<f64> = counted.iter().map(|m| f64::from(m.moving_time)).collect();
-            let (verdict, size) = route_trend(&times, window.trend_deadband);
+            let efforts: Vec<crate::stats::trend::DatedTime> =
+                counted.iter().map(|m| m.dated()).collect();
+            let judged = route_trend(&efforts, window.trend_deadband);
             let trend = crate::persistence::sections::ranking::eligible_trend(
-                verdict,
+                judged.verdict,
                 days_since_last,
                 window.active_window_days,
             )
             .unwrap_or(0);
-            let trend_seconds = size.filter(|_| trend != 0);
+            let trend_seconds = judged.seconds.filter(|_| trend != 0);
+            let trend_since = judged.since.filter(|_| trend != 0).map(|date| date as f64);
             if !is_recent_record && trend == 0 {
                 continue;
             }
@@ -310,9 +368,10 @@ where
                     is_recent_record,
                     trend,
                     trend_seconds,
+                    trend_since,
                     best_time: f64::from(best.moving_time),
                     days_since_last,
-                    attempt_count: counted.len() as u32,
+                    attempt_count: attempts,
                     recent_efforts: crate::persistence::screens::series_tail(
                         counted.iter(),
                         window.history_limit,
@@ -374,11 +433,15 @@ pub(crate) fn route_highlights<'a, F>(
     route_names: &HashMap<String, String>,
     effort_of: F,
     activity_ids: &[String],
-    trend_deadband: f64,
+    judging: &HighlightJudging<'_>,
 ) -> Vec<(crate::FfiActivityRouteHighlight, u32)>
 where
     F: Fn(&str) -> Option<Effort>,
 {
+    let HighlightJudging {
+        trend_deadband,
+        outings,
+    } = *judging;
     let requested: std::collections::HashSet<&str> =
         activity_ids.iter().map(|s| s.as_str()).collect();
 
@@ -449,35 +512,32 @@ where
             if members.is_empty() {
                 e.insert((0u32, u32::MAX, 0u32, HashMap::new()));
             } else {
-                let mut best_moving_time: u32 = u32::MAX;
-                let mut second_best_moving_time: u32 = u32::MAX;
+                let mut counted_outings: Vec<(u32, &str)> = Vec::new();
                 let mut trends: HashMap<&str, MemberTrend> = HashMap::new();
-                let mut counted_times: Vec<f64> = Vec::new();
-                for (
-                    n,
-                    BucketMember {
+                let mut counted_times: Vec<crate::stats::trend::DatedTime> = Vec::new();
+                for (n, member) in members.iter().enumerate() {
+                    let BucketMember {
                         id: mid,
                         moving_time,
                         ..
-                    },
-                ) in members.iter().enumerate()
-                {
+                    } = member;
                     let usual_gap = if counts[n] {
                         crate::stats::trend::gap_to_usual(
                             &counted_times,
-                            f64::from(*moving_time),
+                            member.dated(),
                             trend_deadband,
                         )
                     } else {
                         None
                     };
                     if counts[n] {
-                        counted_times.push(f64::from(*moving_time));
+                        counted_times.push(member.dated());
                     }
                     // The verdict the route insights give, over the counted
                     // attempts up to and including this one.
                     let (trend, trend_seconds) = if counts[n] {
-                        route_trend(&counted_times, trend_deadband)
+                        let judged = route_trend(&counted_times, trend_deadband);
+                        (judged.verdict, judged.seconds)
                     } else {
                         (0, None)
                     };
@@ -485,26 +545,29 @@ where
                         mid,
                         (trend, trend_seconds, usual_gap, *moving_time, counts[n]),
                     );
-                    if !counts[n] {
-                        continue;
-                    }
-                    if *moving_time < best_moving_time {
-                        second_best_moving_time = best_moving_time;
-                        best_moving_time = *moving_time;
-                    } else if *moving_time < second_best_moving_time {
-                        second_best_moving_time = *moving_time;
+                    if counts[n] {
+                        counted_outings.push((*moving_time, outings.key(mid)));
                     }
                 }
 
-                if best_moving_time == u32::MAX {
-                    best_moving_time = 0;
-                }
-                e.insert((
-                    best_moving_time,
-                    second_best_moving_time,
-                    counts.iter().filter(|c| **c).count() as u32,
-                    trends,
-                ));
+                // The second best is the best of the other outings, so a
+                // copy of the fastest outing is never its rival.
+                let best = counted_outings.iter().min_by_key(|(time, _)| *time);
+                let best_moving_time = best.map_or(0, |(time, _)| *time);
+                let second_best_moving_time = best.map_or(u32::MAX, |(_, best_key)| {
+                    counted_outings
+                        .iter()
+                        .filter(|(_, key)| key != best_key)
+                        .map(|(time, _)| *time)
+                        .min()
+                        .unwrap_or(u32::MAX)
+                });
+                let attempts = counted_outings
+                    .iter()
+                    .map(|(_, key)| *key)
+                    .collect::<HashSet<_>>()
+                    .len() as u32;
+                e.insert((best_moving_time, second_best_moving_time, attempts, trends));
             }
         }
 
@@ -526,7 +589,7 @@ where
                 (*second_best_moving_time != u32::MAX).then_some(*second_best_moving_time as f64),
             );
             let is_pr = crate::persistence::records::is_personal_record(moving_time as f64, rival);
-            let is_pr = is_pr && counted;
+            let is_pr = is_pr && counted && *attempts >= MIN_RECORD_ATTEMPTS;
             // An attempt outside the distance band is no attempt at the record, so
             // it has no gap to it.
             let time_delta_seconds = if counted && moving_time > 0 && *best_moving_time > 0 {

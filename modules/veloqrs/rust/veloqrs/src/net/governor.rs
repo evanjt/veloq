@@ -238,6 +238,11 @@ pub enum Intent {
     /// the backfill's share and also against its own, a tenth of the day's
     /// figure, so the files cannot spend the share the other downloads draw on.
     OriginalFile,
+    /// A track download of the sync's own pass over the window. Counted
+    /// against the backfill's day count, but held by the install's own share:
+    /// an upgrade's catch-up pace never applies to it, so the maps of new
+    /// activities do not wait on the trickle.
+    Track,
 }
 
 /// How a request asks for a slot: the lane it is paced in and what it is for.
@@ -775,12 +780,19 @@ impl Budget {
     /// `Retry-After`, the low budget figure on a response or the sync's
     /// window. The upstream's own refusal still holds the lane.
     fn backfill_allowance_today(&self) -> Allowance {
+        self.backfill_allowance_for(true)
+    }
+
+    /// The backfill's allowance for a request that is `catch_up` work or not.
+    /// Only catch-up work (elevation, series, originals) draws at the upgrade
+    /// pace; a track download draws on the install's own share.
+    fn backfill_allowance_for(&self, catch_up: bool) -> Allowance {
         if self.backfill_cap_is_lifted() {
             Allowance {
                 per_fifteen_minutes: Some(LIFTED_BACKFILL_PER_FIFTEEN_MINUTES),
                 per_day: None,
             }
-        } else if self.upgrade_day.is_some() && !self.catch_up_faster {
+        } else if catch_up && self.upgrade_day.is_some() && !self.catch_up_faster {
             Allowance {
                 per_day: self
                     .backfill_allowance
@@ -803,9 +815,19 @@ impl Budget {
         }
     }
 
+    /// End the upgrade share: the catch-up it paced has drained, or the day
+    /// was stored by an earlier release and nothing is owed.
+    pub fn clear_upgrade_day(&mut self) {
+        self.upgrade_day = None;
+    }
+
     /// The backfill's day figure on the budget day `now` falls in.
     fn backfill_day_share(&self, now: DateTime<Utc>) -> Option<u32> {
-        let per_day = self.backfill_allowance_today().per_day?;
+        self.backfill_day_share_for(now, true)
+    }
+
+    fn backfill_day_share_for(&self, now: DateTime<Utc>, catch_up: bool) -> Option<u32> {
+        let per_day = self.backfill_allowance_for(catch_up).per_day?;
         if self.upgrade_day == Some(self.budget_day(now)) {
             Some(per_day.max(UPGRADE_DAY_BACKFILL_SHARE))
         } else {
@@ -864,6 +886,7 @@ impl Budget {
             Intent::User => None,
             Intent::Sync => window_full(&self.sync_recent, self.sync_allowance),
             Intent::Backfill => self.backfill_held_until(now),
+            Intent::Track => self.backfill_held_until_for(now, false),
             Intent::OriginalFile => self.original_files_held_until(now),
         }
     }
@@ -889,13 +912,17 @@ impl Budget {
     /// figure, the day's count, or a full fifteen-minute window where the
     /// allowance has one.
     fn backfill_held_until(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        self.backfill_held_until_for(now, true)
+    }
+
+    fn backfill_held_until_for(&self, now: DateTime<Utc>, catch_up: bool) -> Option<DateTime<Utc>> {
         let low_figure = self.pool_hold_until(now);
         [
             low_figure,
-            self.backfill_day_share(now)
+            self.backfill_day_share_for(now, catch_up)
                 .filter(|share| self.today.backfill >= *share)
                 .map(|_| self.next_reset(now)),
-            window_full(&self.backfill_recent, self.backfill_allowance_today()),
+            window_full(&self.backfill_recent, self.backfill_allowance_for(catch_up)),
         ]
         .into_iter()
         .flatten()
@@ -947,7 +974,7 @@ impl Budget {
                         Admission::Probe
                     }
                 },
-                Intent::Sync | Intent::Backfill | Intent::OriginalFile => {
+                Intent::Sync | Intent::Backfill | Intent::Track | Intent::OriginalFile => {
                     Admission::Deferred { until }
                 }
             };
@@ -965,8 +992,9 @@ impl Budget {
                 self.today.sync = self.today.sync.saturating_add(1);
                 Admission::Admitted
             }
-            Intent::Backfill => {
-                if let Some(until) = self.backfill_held_until(now) {
+            Intent::Backfill | Intent::Track => {
+                let catch_up = intent == Intent::Backfill;
+                if let Some(until) = self.backfill_held_until_for(now, catch_up) {
                     return Admission::Deferred { until };
                 }
                 self.backfill_recent.push_back(now);
@@ -1713,6 +1741,11 @@ impl Governor {
         self.with_budget_state(now, |budget| budget.mark_upgrade_day(now));
     }
 
+    /// End the upgrade share, as every process sees it.
+    pub fn clear_upgrade_day(&self, now: DateTime<Utc>) {
+        self.with_budget_state(now, |budget| budget.clear_upgrade_day());
+    }
+
     /// Record a 429 and say what the request that drew it does next. `probe`
     /// is whether the budget admitted it as a cooldown's probe.
     ///
@@ -2004,6 +2037,49 @@ mod tests {
             Some(800),
             "a first sign-in's download is not an upgrade's catch-up"
         );
+    }
+
+    /// Scenario: the catch-up's hundred are spent on a day after the upgrade.
+    ///
+    /// Expected behaviour: a track request is still admitted against the
+    /// install's own share, while the catch-up's elevation and series
+    /// requests wait for the next day.
+    #[test]
+    fn a_track_request_is_admitted_after_the_catch_up_hundred_are_spent() {
+        let next = at("2026-03-05T10:00:00Z");
+        let mut budget = Budget::new(0);
+        budget.mark_upgrade_day(at("2026-03-04T10:00:00Z"));
+        admit_n(&mut budget, Intent::Backfill, 100, next);
+        assert!(matches!(
+            budget.admit(Intent::Backfill, next),
+            Admission::Deferred { .. }
+        ));
+        assert_eq!(budget.admit(Intent::Track, next), Admission::Admitted);
+        assert_eq!(budget.admit(Intent::Track, next), Admission::Admitted);
+
+        let mut plain = Budget::new(0);
+        admit_n(&mut plain, Intent::Track, 800, next);
+        assert!(matches!(
+            plain.admit(Intent::Track, next),
+            Admission::Deferred { .. }
+        ));
+    }
+
+    /// Scenario: the upgrade's catch-up has drained, or the stored day came
+    /// from an earlier release and nothing is owed.
+    ///
+    /// Expected behaviour: clearing the day returns the install's own 800, and
+    /// the day is not marked again by a later read.
+    #[test]
+    fn clearing_the_upgrade_day_returns_the_install_share() {
+        let next = at("2026-03-05T10:00:00Z");
+        let mut budget = Budget::new(0);
+        budget.mark_upgrade_day(at("2026-03-04T10:00:00Z"));
+        assert!(budget.catch_up_pace_holds());
+        budget.clear_upgrade_day();
+        assert!(!budget.catch_up_pace_holds());
+        assert_eq!(budget.snapshot(next).backfill.per_day, Some(800));
+        assert_eq!(budget.stored(next).upgrade_day, None);
     }
 
     /// Expected behaviour: a personal key's lifted cap still wins over the

@@ -23,6 +23,7 @@ class WidgetSizesTest {
     assertEquals(WidgetSize(420, 160), phone.landscape)
     assertEquals(
       SummarySize.MEDIUM, SummaryWidget.sizeFor(phone.landscape.widthDp, phone.landscape.heightDp))
+    assertEquals(SummarySize.SMALL, SummaryWidget.sizeFor(250, 160))
     assertEquals(listOf(WidgetSize(250, 220), WidgetSize(420, 160)), phone.all)
   }
 
@@ -98,16 +99,24 @@ class WidgetSizesTest {
     assertEquals(listOf(WidgetSize(0, 0) to SummarySize.SMALL), drawn)
   }
 
+  private val words = SummaryWords(value = "36", change = "+6", period = "30 days", name = "Fitness")
+
   @Test
-  fun twoLargeSizesWhoseFormStripsDifferAreDrawnOnceEach() {
+  fun twoLargeSizesWhoseFormChartsDifferAreDrawnOnceEach() {
     val sizes = listOf(WidgetSize(250, 340), WidgetSize(250, 440), WidgetSize(420, 160), WidgetSize(420, 180))
-    val drawn = WidgetSizes.oneEach(sizes) { SummaryWidget.layoutFor(it.widthDp, it.heightDp, 1f) }
+    val drawn = WidgetSizes.oneEach(sizes) { SummaryWidget.geometry(it.widthDp, it.heightDp, SummaryAsk(), words) }
+    assertEquals(sizes, drawn.map { it.first })
     assertEquals(
-      listOf(WidgetSize(250, 340), WidgetSize(250, 440), WidgetSize(420, 160)),
-      drawn.map { it.first })
-    assertEquals(
-      listOf(SummarySize.LARGE, SummarySize.LARGE, SummarySize.MEDIUM), drawn.map { it.second.size })
-    assertEquals(
-      drawn[0].second.formStripDp + 100, drawn[1].second.formStripDp)
+      listOf(SummarySize.LARGE, SummarySize.LARGE, SummarySize.MEDIUM, SummarySize.MEDIUM),
+      drawn.map { it.second.size })
+    assertEquals(drawn[0].second.plotDp + drawn[0].second.formChartDp + 100,
+      drawn[1].second.plotDp + drawn[1].second.formChartDp)
+  }
+
+  @Test
+  fun twoBoxesWithOneGeometryAreDrawnOnce() {
+    val sizes = listOf(WidgetSize(437, 184), WidgetSize(437, 184), WidgetSize(141, 158))
+    val drawn = WidgetSizes.oneEach(sizes) { SummaryWidget.geometry(it.widthDp, it.heightDp, SummaryAsk(), words) }
+    assertEquals(listOf(WidgetSize(437, 184), WidgetSize(141, 158)), drawn.map { it.first })
   }
 }

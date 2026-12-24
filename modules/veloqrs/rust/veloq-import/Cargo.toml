@@ -26,8 +26,6 @@ veloq-link = { path = "../veloq-link" }
 # engine measures every track by.
 tracematch = { path = "../tracematch", version = "2.2.0" }
 chrono = "0.4"
-# The free space on the volume temporary files go to, read as the engine reads it.
-libc = "0.2"
 fitparser = "0.12"
 flate2 = "1"
 quick-xml = "0.42"
@@ -43,7 +41,20 @@ lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "x
 ruzstd = { version = "0.9", default-features = false, features = ["std", "hash"] }
 sevenz-rust2 = { version = "=0.28.0", default-features = false, features = ["aes256", "bzip2", "deflate", "ppmd"] }
 
+# The free space on the volume temporary files go to, read as the engine reads it.
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["fs", "std"] }
+
 [dev-dependencies]
 crc32fast = "1"
 lzma-rust2 = { version = "0.26", features = ["encoder"] }
 sevenz-rust2 = { version = "=0.28.0", default-features = false, features = ["compress"] }
+
+# These two build whole-account exports from the testkit, so they need its feature.
+[[test]]
+name = "hostile"
+required-features = ["testkit"]
+
+[[test]]
+name = "decode_memory"
+required-features = ["testkit"]

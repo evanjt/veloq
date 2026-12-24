@@ -9,6 +9,8 @@ fn answer_of(status: &str, account: Option<&str>) -> FfiLinkGarminAnswer {
         status: status.to_owned(),
         account: account.map(str::to_owned),
         pull: None,
+        removal: None,
+        replaced: None,
     }
 }
 
@@ -69,6 +71,7 @@ fn a_state_answer_carries_the_pull_its_phase_and_counts() {
         shown.id,
         FfiLinkGarminAnswer {
             pull: Some(pull),
+            removal: None,
             ..answer_of("connected", Some("Sam R"))
         },
     ));
@@ -123,7 +126,7 @@ fn a_phone_that_never_answers_ends_the_request_and_drops_the_key() {
         Some(KEY.to_owned()),
         Duration::from_millis(40),
     );
-    assert_eq!(outcome, Err("the phone did not answer".to_owned()));
+    assert_eq!(outcome, Err(NO_ANSWER.to_owned()));
     assert_eq!(request(), None);
 }
 
@@ -151,4 +154,28 @@ fn an_unknown_status_or_an_ended_request_is_not_answered() {
         !answer(shown.id, answer_of("off", None)),
         "the request has ended"
     );
+}
+
+#[test]
+fn a_request_is_open_until_it_is_answered_or_its_wait_passes() {
+    let _turn = crate::test_globals::serial_global_state();
+    assert!(!is_open(u32::MAX), "an id nobody holds is not open");
+    let browser = asked(Kind::State, None, CONSENT_WAIT);
+    let shown = next_request();
+    assert!(is_open(shown.id));
+    answer(shown.id, answer_of("off", None));
+    assert!(!is_open(shown.id), "an answered request is no longer open");
+    browser.join().expect("the ask ends").expect("an answer");
+
+    let lapsing = asked(Kind::ConnectKey, Some(KEY), Duration::from_millis(150));
+    let shown = next_request();
+    assert!(is_open(shown.id));
+    let _ = lapsing.join().expect("the ask ends");
+    assert!(!is_open(shown.id), "a lapsed request is no longer open");
+}
+
+#[test]
+fn the_consent_wait_outlasts_the_quick_wait_and_ends_before_the_pages_sixty_seconds() {
+    assert_eq!(CONSENT_WAIT, Duration::from_secs(58));
+    assert!(CONSENT_WAIT > QUICK_WAIT);
 }

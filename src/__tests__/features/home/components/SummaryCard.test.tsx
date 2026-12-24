@@ -2,19 +2,21 @@ import { act, fireEvent, render, renderHook, screen } from '@testing-library/rea
 import { StyleSheet } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { router } from 'expo-router';
-import { settings } from 'veloqrs';
+import { fitness, settings } from 'veloqrs';
 import {
   SummaryCard,
   SummaryCardSkeleton,
   type SummaryCardProps,
 } from '@/features/home/components/SummaryCard';
 import { SummaryCardSparkline } from '@/features/home/components/SummaryCardSparkline';
+import { dotDisks } from '@/shared/charts';
 import { useSummaryCardData } from '@/features/home/hooks/useSummaryCardData';
 import { formatSignedChange } from '@/features/home/lib/fitnessChange';
 import { summaryCardTarget } from '@/features/home/lib/summaryCardTargets';
 import { SummaryCardSection } from '@/features/settings/components/SummaryCardSection';
 import {
   initialiseDashboardPreferences,
+  stepSummaryCardPeriod,
   useDashboardPreferences,
   type MetricId,
 } from '@/features/settings/stores/summaryCardPreferences';
@@ -203,6 +205,83 @@ describe('SummaryCard', () => {
           const tree = await renderCardWithSeries({ fitnessDelta: 9 });
           expect(tree.getByTestId('summary-card-fitness-change').props.children).toContain('+9');
         });
+
+        it("says a whole period in the period's words", async () => {
+          const quarter = Array.from({ length: 90 }, (_, i) => 40 + i / 10);
+          const tree = await renderCardWithSeries({
+            fitnessDelta: 9,
+            fitnessData: quarter,
+            fatigueData: quarter,
+            formData: quarter.map(() => 0),
+            period: '3m',
+          });
+          expect(tree.getByTestId('summary-card-fitness-change').props.children).toBe(
+            'summaryCardChange.period.3m {"change":"+9"}'
+          );
+        });
+
+        it('says the days it has where the library is shorter than the period', async () => {
+          const tree = await renderCardWithSeries({ fitnessDelta: 9, period: '3m' });
+          expect(tree.getByTestId('summary-card-fitness-change').props.children).toBe(
+            'summaryCardChange.window {"change":"+9","count":3}'
+          );
+        });
+      });
+    });
+
+    describe('the period button', () => {
+      const PERIOD_BUTTON = 'summary-card-period-button';
+
+      beforeEach(() => {
+        (settings.setSummaryCardChoice as jest.Mock).mockClear();
+      });
+
+      it('steps the stored period from 1M to 3M and from 1Y back to 1W', async () => {
+        const tree = await renderCardWithSeries({ onPeriodPress: stepSummaryCardPeriod });
+        await fireEvent.press(tree.getByTestId(PERIOD_BUTTON));
+        expect(useDashboardPreferences.getState().summaryCard.period).toBe('3m');
+        expect(settings.setSummaryCardChoice).toHaveBeenLastCalledWith(
+          expect.objectContaining({ period: '3m' })
+        );
+
+        useDashboardPreferences.setState({ summaryCard: { ...DEFAULTS, period: '1y' } });
+        await fireEvent.press(tree.getByTestId(PERIOD_BUTTON));
+        expect(useDashboardPreferences.getState().summaryCard.period).toBe('7d');
+      });
+
+      it('reads 90 days at 3M and names the period alone on the button', async () => {
+        useDashboardPreferences.setState({ summaryCard: { ...DEFAULTS, period: '3m' } });
+        (fitness.getWellnessSparklines as jest.Mock).mockClear();
+        const { result } = await renderHook(() => useSummaryCardData());
+        expect(fitness.getWellnessSparklines).toHaveBeenCalledWith(90);
+        expect(result.current.period).toBe('3m');
+
+        const tree = await renderCardWithSeries({
+          period: '3m',
+          fitnessScale: { low: 40, high: 61 },
+          onPeriodPress: jest.fn(),
+        });
+        expect(tree.getByTestId(PERIOD_BUTTON)).toHaveTextContent(/^period\.short\.3m$/);
+        expect(tree.getByTestId(PERIOD_BUTTON).props.accessibilityLabel).toBe('period.long.3m');
+        expect(tree.getByTestId(PERIOD_BUTTON).props.accessibilityRole).toBe('button');
+      });
+
+      it('does not fire the hero press', async () => {
+        const onHeroPress = jest.fn();
+        const onPeriodPress = jest.fn();
+        const tree = await renderCardWithSeries({ onHeroPress, onPeriodPress });
+        await fireEvent.press(tree.getByTestId(PERIOD_BUTTON));
+        expect(onPeriodPress).toHaveBeenCalledTimes(1);
+        expect(onHeroPress).not.toHaveBeenCalled();
+      });
+
+      it('is a label and not a button in the settings preview', async () => {
+        const tree = await renderCardWithSeries({
+          settingsPreview: true,
+          onPeriodPress: jest.fn(),
+        });
+        expect(tree.queryByTestId(PERIOD_BUTTON)).toBeNull();
+        expect(tree.getByTestId('summary-card-fitness-period')).toBeTruthy();
       });
     });
 
@@ -471,7 +550,11 @@ describe('SummaryCard', () => {
             />
           );
 
-          expect(mockFormBar).toHaveBeenLastCalledWith(['optimal', 'greyZone'], 300);
+          expect(mockFormBar).toHaveBeenLastCalledWith(
+            ['optimal', 'greyZone'],
+            300 - 2 * dotDisks().ring,
+            { joined: false }
+          );
         });
       });
 

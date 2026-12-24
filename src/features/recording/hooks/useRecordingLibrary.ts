@@ -14,7 +14,7 @@ import { uploadRecordingNow } from '@/features/recording/lib/upload/intervalsUpl
 import { useEngineOpening, useEngineReady } from '@/shared/native/useEngineReady';
 import type { RecordingLibraryEntry } from '../types';
 
-export interface UseRecordingLibrary {
+interface UseRecordingLibrary {
   entries: RecordingLibraryEntry[];
   isLoading: boolean;
   /** What the last list read threw, or null when it answered. */
@@ -111,7 +111,7 @@ export function useRecordingLibrary(): UseRecordingLibrary {
   };
 }
 
-export interface VisibleRecording {
+interface VisibleRecording {
   /** The recording, or null when the library holds none with the id. */
   entry: RecordingLibraryEntry | null;
   coordinates: [number, number][];

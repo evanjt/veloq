@@ -43,12 +43,12 @@
     "symbol": "KEEP_WEEKS"
   },
   "cli.veloq": {
-    "value": "Reach the Veloq library on your phone from this computer\n\nUsage: veloq [OPTIONS] <COMMAND>\n\nCommands:\n  pair     Pair this computer with the phone: scan the code shown with Veloq\n  phones   List the phones announcing the link on this network, and the paired one\n  import   Import ride files: scan them here, send what the phone lacks, show its preview\n  export   Export the library into a folder\n  get      Ask the phone any read by its method name, with JSON params. A write is refused: use call\n  call     Call any method of the phone, reads and writes, with JSON params\n  dash     Watch the library in the terminal: twelve tabs over one held link, reads only. What was opened is kept on this computer, sealed, and shown while the phone is away\n  agent    Serve the library to an agent: a Model Context Protocol server on stdio, reads only. Pair first with `veloq pair`\n  methods  List every method, the right it needs and what it does\n  connect  Serve the Connect page on this computer and open it in the browser\n  relay    Run a relay that a phone and a computer meet through, when they cannot reach each other directly. The flags are `veloq relay --help`\n  help     Print this message or the help of the given subcommand(s)\n\nOptions:\n      --json                  Print one JSON object a line, for scripts\n      --phone <ADDR:PORT>     The phone's direct address, as Linked devices shows it, tried before the relay [env: VELOQ_LINK_PHONE]\n      --relay <URL>           A relay of your own, in place of the default\n      --stun <HOST:PORT>      A STUN server of your own, in place of the default\n      --direct-only           Never use the relay\n      --state <PATH>          The file the pairing is kept in\n      --wait-limit <SECONDS>  The longest to wait for the phone to come back, in seconds. Waits for ever when absent\n  -h, --help                  Print help\n  -V, --version               Print version\n",
+    "value": "Reach the Veloq library on your phone from this computer\n\nUsage: veloq [OPTIONS] <COMMAND>\n\nCommands:\n  pair     Pair this computer with the phone: scan the code shown with Veloq\n  phones   List the phones announcing the link on this network, and the paired one\n  import   Import ride files: scan them here, send what the phone lacks, show its preview\n  export   Export the library into a folder\n  get      Ask the phone any read by its method name, with JSON params. A write is refused: use call\n  call     Call any method of the phone, reads and writes, with JSON params\n  dash     Watch the library in the terminal: twelve tabs over one held link, reads only. What was opened is kept on this computer, sealed, and shown while the phone is away\n  agent    Serve the library to an agent: a Model Context Protocol server on stdio, reads only. Pair the agent first with `veloq agent --pair`, which keeps its pairing apart from the command's\n  methods  List every method, the right it needs and what it does\n  connect  Serve the Connect page on this computer and open it in the browser\n  relay    Run a relay that a phone and a computer meet through, when they cannot reach each other directly. The flags are `veloq relay --help`\n  help     Print this message or the help of the given subcommand(s)\n\nOptions:\n      --json                  Print one JSON object a line, for scripts\n      --phone <ADDR:PORT>     The phone's direct address, as Linked devices shows it, tried before the relay [env: VELOQ_LINK_PHONE]\n      --relay <URL>           A relay of your own, in place of the default\n      --stun <HOST:PORT>      A STUN server of your own, in place of the default\n      --direct-only           Never use the relay\n      --state <PATH>          The file the pairing is kept in\n      --wait-limit <SECONDS>  The longest to wait for the phone to come back, in seconds. Waits for ever when absent\n  -h, --help                  Print help\n  -V, --version               Print version\n",
     "from": "modules/veloqrs/rust/veloq-cli/src/args.rs",
     "symbol": "Cli"
   },
   "cli.veloq.agent": {
-    "value": "Serve the library to an agent: a Model Context Protocol server on stdio, reads only. Pair first with `veloq pair`\n\nUsage: veloq agent [OPTIONS]\n\nOptions:\n      --json                  Print one JSON object a line, for scripts\n      --phone <ADDR:PORT>     The phone's direct address, as Linked devices shows it, tried before the relay [env: VELOQ_LINK_PHONE]\n      --relay <URL>           A relay of your own, in place of the default\n      --stun <HOST:PORT>      A STUN server of your own, in place of the default\n      --direct-only           Never use the relay\n      --state <PATH>          The file the pairing is kept in\n      --wait-limit <SECONDS>  The longest to wait for the phone to come back, in seconds. Waits for ever when absent\n  -h, --help                  Print help\n",
+    "value": "Serve the library to an agent: a Model Context Protocol server on stdio, reads only. Pair the agent first with `veloq agent --pair`, which keeps its pairing apart from the command's\n\nUsage: veloq agent [OPTIONS]\n\nOptions:\n      --json                  Print one JSON object a line, for scripts\n      --pair                  Link the agent to the phone for reading alone, then stop, instead of serving\n      --phone <ADDR:PORT>     The phone's direct address, as Linked devices shows it, tried before the relay [env: VELOQ_LINK_PHONE]\n      --relay <URL>           A relay of your own, in place of the default\n      --stun <HOST:PORT>      A STUN server of your own, in place of the default\n      --direct-only           Never use the relay\n      --state <PATH>          The file the pairing is kept in\n      --wait-limit <SECONDS>  The longest to wait for the phone to come back, in seconds. Waits for ever when absent\n  -h, --help                  Print help\n",
     "from": "modules/veloqrs/rust/veloq-cli/src/args.rs",
     "symbol": "Cli"
   },
@@ -98,7 +98,7 @@
     "symbol": "Cli"
   },
   "cli.veloq.relay": {
-    "value": "Run a relay that a phone and a computer meet through.\n\nUsage: veloq relay [OPTIONS]\n\nOptions:\n      --json                Print one JSON object a line, for scripts\n      --listen <ADDR:PORT>  The address and port to listen on. 0.0.0.0 takes every network address of this computer [default: 0.0.0.0:8787]\n  -h, --help                Print help\n",
+    "value": "Run a relay that a phone and a computer meet through.\n\nUsage: veloq relay [OPTIONS]\n\nOptions:\n      --json                Print one JSON object a line, for scripts\n      --listen <ADDR:PORT>  The address and port to listen on. 0.0.0.0 takes every network address of this computer [default: 0.0.0.0:8787]\n      --cert <FILE>         A PEM certificate chain. With --key, the relay serves wss:// and not ws://\n      --key <FILE>          The PEM private key for --cert\n  -h, --help                Print help\n",
     "from": "modules/veloqrs/rust/veloq-cli/src/args.rs",
     "symbol": "Cli"
   },
@@ -200,26 +200,6 @@
     "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs",
     "symbol": "POWER_DURATIONS"
   },
-  "curves.eftpFallbackPercent": {
-    "value": 95,
-    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs",
-    "symbol": "EFTP_FRACTION"
-  },
-  "curves.eftpWindowDays": {
-    "value": 90,
-    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs",
-    "symbol": "EFTP_WINDOW_DAYS"
-  },
-  "curves.fitFromSeconds": {
-    "value": 180,
-    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs",
-    "symbol": "FIT_FROM_S"
-  },
-  "curves.fitToSeconds": {
-    "value": 1200,
-    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs",
-    "symbol": "FIT_TO_S"
-  },
   "curves.maxRideHours": {
     "value": 24,
     "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs",
@@ -287,16 +267,6 @@
     },
     "from": "modules/veloqrs/rust/veloqrs/src/persistence/screens/zones.rs",
     "symbol": "DEFAULT_FITNESS_DAYS"
-  },
-  "fitness.mostDays": {
-    "value": 365,
-    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/sport_settings.rs",
-    "symbol": "MAX_DAYS"
-  },
-  "fitness.rampDays": {
-    "value": 7,
-    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/fitness_series.rs",
-    "symbol": "RAMP_DAYS"
   },
   "form.edges": {
     "value": {
@@ -370,6 +340,8 @@
       "hrvWindowDays": 7,
       "sectionChangeWindowDays": 14,
       "staleThresholdDays": 30,
+      "staleRecordMaxAgeDays": 760,
+      "staleCrossingWindowDays": 28,
       "staleMinGainPercent": 3,
       "staleMaxOpportunities": 3,
       "staleMinTraversals": 2,
@@ -384,15 +356,45 @@
     "from": "src/features/insights/lib/config.ts",
     "symbol": "confidenceWeight"
   },
+  "insights.efficiencyBaselineBlock": {
+    "value": 10,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs",
+    "symbol": "EFFICIENCY_BASELINE_BLOCK"
+  },
   "insights.efficiencyChangePercent": {
     "value": 2,
     "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs",
     "symbol": "MIN_EFFICIENCY_CHANGE"
   },
+  "insights.efficiencyComparisonActivities": {
+    "value": 8,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs",
+    "symbol": "EFFICIENCY_COMPARISON_MIN"
+  },
   "insights.efficiencyDirectionEfforts": {
     "value": 8,
     "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs",
     "symbol": "MIN_EFFICIENCY_DIRECTION_EFFORTS"
+  },
+  "insights.efficiencyMargins": {
+    "value": 1.25,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs",
+    "symbol": "EFFICIENCY_COMPARISON_MARGINS"
+  },
+  "insights.efficiencyNewClaimDays": {
+    "value": 28,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs",
+    "symbol": "EFFICIENCY_NEW_CLAIM_DAYS"
+  },
+  "insights.efficiencyOldestDays": {
+    "value": 760,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs",
+    "symbol": "EFFICIENCY_COMPARISON_OLDEST_DAYS"
+  },
+  "insights.efficiencyRecentBlock": {
+    "value": 5,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs",
+    "symbol": "EFFICIENCY_RECENT_BLOCK"
   },
   "insights.ftpFallWatts": {
     "value": 10,
@@ -485,7 +487,7 @@
     "symbol": "LINK_TTL_SECS"
   },
   "link.methodCount": {
-    "value": 196,
+    "value": 194,
     "from": "web/connect/methods.json",
     "symbol": "methods"
   },
@@ -836,11 +838,6 @@
     "from": "modules/veloqrs/rust/veloqrs/src/persistence/ride_identity.rs",
     "symbol": "START_TOLERANCE_SECS"
   },
-  "rideScore.heartRateSteepness": {
-    "value": 1.92,
-    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/ride_metrics.rs",
-    "symbol": "HR_LOAD_STEEPNESS"
-  },
   "rideScore.holdSeconds": {
     "value": 10,
     "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/ride_metrics.rs",
@@ -895,6 +892,11 @@
     "value": 30,
     "from": "modules/veloqrs/rust/veloqrs/src/persistence/routes/follower.rs",
     "symbol": "RETURN_M"
+  },
+  "routes.trendReachDays": {
+    "value": 760,
+    "from": "modules/veloqrs/rust/veloqrs/src/stats/trend.rs",
+    "symbol": "TREND_REACH_DAYS"
   },
   "routes.turnDegrees": {
     "value": 45,
@@ -1087,26 +1089,6 @@
     "from": "modules/veloqrs/rust/veloqrs/src/persistence/screens/zones.rs",
     "symbol": "DEFAULT_MAX_HR"
   },
-  "thresholds.assumedRestingHr": {
-    "value": 60,
-    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/sport_settings.rs",
-    "symbol": "ASSUMED_RESTING_HR"
-  },
-  "thresholds.implausiblePeakHr": {
-    "value": 230,
-    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/sport_settings.rs",
-    "symbol": "MAX_PLAUSIBLE_PEAK_HR"
-  },
-  "thresholds.paceEstimateDays": {
-    "value": 90,
-    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local/daily.rs",
-    "symbol": "PACE_ESTIMATE_DAYS"
-  },
-  "thresholds.thresholdHrPercentOfMax": {
-    "value": 87,
-    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/sport_settings.rs",
-    "symbol": "THRESHOLD_HR_SHARE_OF_MAX"
-  },
   "uploads.automaticRetries": {
     "value": 5,
     "from": "modules/veloqrs/rust/veloqrs/src/persistence/ride_uploads.rs",
@@ -1137,11 +1119,6 @@
     ],
     "from": "modules/veloqrs/rust/veloqrs/src/persistence/screens/zones.rs",
     "symbol": "DEFAULT_HR_ZONE_UPPER_FRACTIONS"
-  },
-  "zones.mostEdges": {
-    "value": 10,
-    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/zone_settings.rs",
-    "symbol": "MOST_ZONES"
   },
   "zones.pace": {
     "value": [

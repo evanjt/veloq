@@ -499,6 +499,34 @@ describe('WebdavConfigForm', () => {
         );
         expect(mockSave).not.toHaveBeenCalled();
       });
+
+      /**
+       * Scenario: a draft is tested against a server whose certificate the phone does
+       * not trust, and against one that cannot be reached at all.
+       *
+       * Expected behaviour: the untrusted certificate shows the guide to trusting a home server's
+       * certificate under the error, and the unreachable server does not.
+       */
+      it('links the certificate guide under an untrusted certificate', async () => {
+        mockTest.mockResolvedValue({ kind: 'certificate' });
+        render(<WebdavConfigForm onConfigChange={jest.fn()} onRemoved={jest.fn()} />);
+        typeDraft();
+        fireEvent.press(screen.getByText('backup.testConnection'));
+
+        await waitFor(() =>
+          expect(screen.getByTestId('backup-webdav-certificate-guide')).toBeTruthy()
+        );
+      });
+
+      it('does not link the certificate guide for an unreachable server', async () => {
+        mockTest.mockResolvedValue({ kind: 'transport' });
+        render(<WebdavConfigForm onConfigChange={jest.fn()} onRemoved={jest.fn()} />);
+        typeDraft();
+        fireEvent.press(screen.getByText('backup.testConnection'));
+
+        await waitFor(() => expect(screen.getByText('backup.connectionFailed')).toBeTruthy());
+        expect(screen.queryByTestId('backup-webdav-certificate-guide')).toBeNull();
+      });
     });
 
     describe('webdavPlainHttpWarning', () => {

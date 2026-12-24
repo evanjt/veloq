@@ -227,6 +227,24 @@ def test_a_first_pairing_by_code_prints_the_code_and_names_where_it_is_kept(
     assert opened["address"] is None and opened["direct_only"] is False
 
 
+def test_a_repairing_asks_again_over_a_kept_pairing_and_keeps_the_new_one(
+    fake_native, tmp_path, monkeypatch, capsys
+):
+    state = tmp_path / "state.json"
+    state.write_text("{}")
+    monkeypatch.setenv("VELOQ_LINK_STATE", str(state))
+    monkeypatch.delenv("VELOQ_LINK_PHONE", raising=False)
+    monkeypatch.delenv("VELOQ_LINK_DIRECT_ONLY", raising=False)
+
+    run(connect_module.connect(by="code", pair=True))
+    run(connect_module.connect(by="code"))
+
+    err = capsys.readouterr().err
+    assert "ABCD-EFGH-JKLM" in err
+    assert f"Paired. The pairing is kept in {state}." in err
+    assert [opened["pair"] for opened in fake_native.opened] == [True, False]
+
+
 def test_the_environment_names_the_address_and_direct_only_unless_given(
     fake_native, tmp_path, monkeypatch
 ):

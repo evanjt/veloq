@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -60,4 +60,9 @@ export function runScript(
   options: RunOptions = {}
 ): ScriptResult {
   return runCommand('node', [script, ...args], options);
+}
+
+/** The text of a file a script wrote into a fixture, or of a repository file copied into one. */
+export function fileText(path: string): string {
+  return readFileSync(path, 'utf8');
 }

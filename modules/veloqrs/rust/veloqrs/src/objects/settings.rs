@@ -31,6 +31,14 @@ fn with_settings_writer_checked<T>(
     crate::persistence::settings_conn::with_settings_conn(write).ok_or_else(engine_refused)?
 }
 
+/// Tell the screens the wellness days they hold may have changed.
+fn notify_wellness_changed() {
+    crate::observer::notify(crate::observer::Announcement::BodyStored {
+        kind: "wellness".to_string(),
+        activity_id: String::new(),
+    });
+}
+
 fn write_setting_and_start(
     key: &str,
     value: &str,
@@ -64,35 +72,12 @@ impl SettingsManager {
         with_reader(crate::persistence::profile::athlete_profile)
     }
 
-    /// Each profile field with what the athlete set and the sourced value
-    /// that answers without it, for the profile editor.
+    /// Each profile field with the value its sources give, its source and the
+    /// other sources' values, for the profile page.
     fn profile_fields(
         &self,
     ) -> Result<Vec<crate::persistence::profile::FfiProfileFieldEntry>, VeloqError> {
         with_reader(crate::persistence::profile::profile_fields)
-    }
-
-    /// Set the athlete's own value of a profile field, or clear it with
-    /// `None` so the sourced value answers again. Sex takes `M` or `F`, a
-    /// birth date `YYYY-MM-DD` no later than today; anything else, or a blank
-    /// value, is refused and nothing is written.
-    fn set_profile_field(
-        &self,
-        field: crate::persistence::profile::FfiProfileField,
-        value: Option<String>,
-    ) -> Result<(), VeloqError> {
-        let today = chrono::Local::now().date_naive();
-        let now = chrono::Utc::now().timestamp();
-        with_settings_writer(|conn| {
-            Ok(crate::persistence::profile::set_profile_field(
-                conn,
-                field,
-                value.as_deref(),
-                today,
-                now,
-            ))
-        })?
-        .map_err(|msg| VeloqError::ParseError { msg })
     }
 
     fn set_athlete_profile(&self, json: String) -> Result<(), VeloqError> {
@@ -234,7 +219,16 @@ impl SettingsManager {
         use crate::persistence::library_sources::{library_state_in, ride_fates};
         let sources = sources_with_runs()?;
         let mut state = with_reader_try(|conn| library_state_in(conn, &sources))?;
-        state.rides = with_reader_try(ride_fates)?;
+        let fates = with_reader_try(ride_fates)?;
+        let intervals_held = sources.iter().all(|source| {
+            source.kind != FfiSourceKind::Intervals
+                || source.state != crate::persistence::library_sources::FfiSourceState::SignInNeeded
+        });
+        state.rides = if intervals_held {
+            fates
+        } else {
+            fates.without_refill()
+        };
         Ok(state)
     }
 
@@ -256,8 +250,9 @@ impl SettingsManager {
         scheme: Option<crate::persistence::library_sources::FfiSourceScheme>,
         account_ref: Option<String>,
     ) -> Result<crate::persistence::library_sources::FfiSourceAdd, VeloqError> {
+        use crate::persistence::library_sources::FfiSourceAdd;
         let now = chrono::Utc::now().timestamp();
-        with_settings_writer(|conn| {
+        let added = with_settings_writer(|conn| {
             crate::persistence::library_sources::add(
                 conn,
                 kind,
@@ -265,7 +260,13 @@ impl SettingsManager {
                 account_ref.as_deref(),
                 now,
             )
-        })
+        })?;
+        // A replaced intervals.icu account's days were resolved again under
+        // the new one, so the wellness screens read again.
+        if kind == FfiSourceKind::Intervals && matches!(added, FfiSourceAdd::Replaced { .. }) {
+            notify_wellness_changed();
+        }
+        Ok(added)
     }
 
     /// Say that the app started reading a phone health store, so the library
@@ -301,21 +302,44 @@ impl SettingsManager {
     /// and day it brought stays; the profile values and dated thresholds it
     /// supplied go with it. Answers whether a connected source was removed,
     /// how many rides it left with no connected holder and which kinds are
-    /// still connected.
-    fn remove_library_source(
+    /// still connected. Removing the connector wellness came from alone
+    /// resolves every wellness day again, which reads every day the library
+    /// holds, so the write runs on a blocking thread and the days that changed
+    /// are announced once it ends.
+    async fn remove_library_source(
         &self,
         kind: crate::persistence::library_sources::FfiSourceKind,
     ) -> Result<crate::persistence::library_sources::FfiSourceRemoval, VeloqError> {
-        use crate::persistence::library_sources::FfiSourceKind;
         let now = chrono::Utc::now().timestamp();
         match kind {
             FfiSourceKind::Intervals => crate::net::sync::clear_credentials_from_native(),
             FfiSourceKind::Garmin => crate::net::garmin_key::clear_garmin_key(),
             _ => {}
         }
-        with_settings_writer(|conn| {
-            crate::persistence::library_sources::remove_source(conn, kind, now)
-        })
+        let (removal, changed) = crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || {
+                with_settings_writer(|conn| {
+                    crate::persistence::library_sources::remove_source_days(conn, kind, now)
+                })
+            })
+            .await
+            .unwrap_or_else(|e| {
+                log::warn!("veloqrs: [SettingsManager] the source removal thread died: {e}");
+                Err(VeloqError::NotInitialized)
+            })?;
+        if !changed.is_empty() {
+            notify_wellness_changed();
+        }
+        Ok(removal)
+    }
+
+    /// End the athlete's link between intervals.icu and Veloq with the OAuth
+    /// token the session holds, which ends every token Veloq holds for them.
+    /// A session with no OAuth token sends nothing and answers so. It does not
+    /// remove the source or forget the credential: call `remove_library_source`
+    /// next, whatever this answered.
+    async fn disconnect_intervals_app(&self) -> crate::net::sync::FfiDisconnectApp {
+        crate::net::sync::disconnect_held_app().await
     }
 
     /// The connected connectors that serve wellness in the athlete's order,
@@ -336,7 +360,7 @@ impl SettingsManager {
         order: Vec<FfiSourceKind>,
         exclusive: Option<FfiSourceKind>,
     ) -> Result<(), VeloqError> {
-        crate::runtime::ASYNC_RUNTIME
+        let changed = crate::runtime::ASYNC_RUNTIME
             .spawn_blocking(move || {
                 with_settings_writer(|conn| {
                     crate::persistence::wellness_order::set_connectors(conn, &order, exclusive)
@@ -346,69 +370,17 @@ impl SettingsManager {
             .unwrap_or_else(|e| {
                 log::warn!("veloqrs: [SettingsManager] the wellness resolve thread died: {e}");
                 Err(VeloqError::NotInitialized)
-            })
+            })?;
+        if !changed.is_empty() {
+            notify_wellness_changed();
+        }
+        Ok(())
     }
 
     /// The threshold figures of each offered sport, each with its source, and
     /// the default heart rate zone percentages.
     fn thresholds_screen_data(&self) -> Result<crate::FfiThresholdsScreenData, VeloqError> {
         with_reader(crate::persistence::screens::thresholds_screen_data)
-    }
-
-    /// Set one threshold figure for a sport's family by hand from the day
-    /// `effective_from` (`YYYY-MM-DD`), or from the start of history when it is
-    /// `None`, so rides before that day keep the figure in force on their own
-    /// date. A `value` of `None` clears the figure set from that day, and the
-    /// one before it answers again. A value that is not a positive number, or
-    /// a day that is not a date, is refused.
-    fn set_threshold_override(
-        &self,
-        sport: String,
-        field: crate::FfiThresholdField,
-        value: Option<f64>,
-        effective_from: Option<String>,
-    ) -> Result<(), VeloqError> {
-        let from = crate::persistence::fitness::sport_settings::parse_effective_from(
-            effective_from.as_deref(),
-        )
-        .map_err(|msg| VeloqError::ParseError { msg })?;
-        with_settings_writer(|conn| {
-            Ok(
-                crate::persistence::fitness::sport_settings::set_threshold_override(
-                    conn,
-                    &sport,
-                    field.into(),
-                    value,
-                    from,
-                ),
-            )
-        })?
-        .map_err(|msg| VeloqError::ParseError { msg })?;
-        crate::persistence::fitness::ride_metrics::start_backfill();
-        Ok(())
-    }
-
-    /// Set a sport family's zone bounds of one kind by hand, each the upper
-    /// edge of a zone in ascending order: percents of FTP for power, with 999
-    /// for an open top zone, and bpm for heart rate. `None` clears them, and
-    /// the sport settings or the defaults answer again. A list that is empty,
-    /// holds more than ten bounds, a bound that is not a positive number, or
-    /// bounds out of order is refused.
-    fn set_zones(
-        &self,
-        sport: String,
-        kind: crate::FfiZoneKind,
-        upper: Option<Vec<f64>>,
-    ) -> Result<(), VeloqError> {
-        with_settings_writer(|conn| {
-            Ok(crate::persistence::fitness::zone_settings::set_zones(
-                conn,
-                &sport,
-                kind.into(),
-                upper.as_deref(),
-            ))
-        })?
-        .map_err(|msg| VeloqError::ParseError { msg })
     }
 
     /// The bars, plates and fixed-weight pieces the athlete owns, in kilograms.
@@ -668,14 +640,6 @@ impl SettingsManager {
     fn set_setting(&self, key: String, value: String) -> Result<(), VeloqError> {
         write_setting_and_start(&key, &value, || {
             crate::net::elevation_backfill::start_elevation_backfill();
-        })
-    }
-
-    /// Clear the fitness change the fitness read carries, once the athlete has
-    /// seen it. A change recorded later is carried again.
-    fn acknowledge_fitness_source_change(&self) -> Result<(), VeloqError> {
-        with_settings_writer(|conn| {
-            crate::persistence::fitness::fitness_series::acknowledge_source_change(conn)
         })
     }
 
@@ -985,6 +949,105 @@ mod tests {
             settings.get_setting("language".into()).unwrap().as_deref(),
             Some("fr")
         );
+    }
+
+    /// Scenario: wellness comes from Health Connect alone, and a day Garmin
+    /// and Health Connect both hold shows Health Connect's steps. The athlete
+    /// removes a source that was not the choice, then the one that was.
+    ///
+    /// Expected behaviour: removing the other source changes no day and says
+    /// nothing; removing the chosen one resolves every day again, so the day
+    /// shows Garmin's steps, and the wellness screens are told once.
+    #[test]
+    fn removing_the_only_chosen_wellness_source_resolves_the_days_and_announces_them() {
+        use crate::observer::recorder::Recorder;
+        use crate::persistence::library_sources::FfiSourceScheme;
+        use crate::persistence::wellness_resolve::Source;
+        use crate::persistence::wellness_store::{UpstreamDay, write_upstream_days};
+
+        let _guard = serial_global_state();
+        let _tmp = init_global_engine("remove_chosen_source.db");
+        let recorder = Recorder::new();
+        crate::observer::set_observer(Some(recorder.clone()));
+        let settings = SettingsManager::new();
+        settings
+            .add_library_source(
+                FfiSourceKind::Garmin,
+                Some(FfiSourceScheme::PersonalKey),
+                None,
+            )
+            .unwrap();
+        settings
+            .add_library_source(FfiSourceKind::HealthConnect, None, None)
+            .unwrap();
+        settings
+            .add_library_source(FfiSourceKind::Files, None, None)
+            .unwrap();
+        let steps = |source: Source, steps: f64| {
+            crate::with_persistent_engine(|engine| {
+                write_upstream_days(
+                    &engine.db,
+                    source,
+                    &[UpstreamDay {
+                        date: "2026-03-01".to_string(),
+                        steps: Some(steps),
+                        ..UpstreamDay::default()
+                    }],
+                )
+                .expect("write the day")
+            })
+            .expect("engine")
+        };
+        steps(Source::GARMIN, 2.0);
+        steps(Source::HEALTH_CONNECT, 3.0);
+        crate::runtime::block_on(settings.set_wellness_connectors(
+            vec![FfiSourceKind::Garmin, FfiSourceKind::HealthConnect],
+            Some(FfiSourceKind::HealthConnect),
+        ))
+        .unwrap();
+        let shown = || -> Option<f64> {
+            crate::with_persistent_engine(|engine| {
+                engine
+                    .db
+                    .query_row(
+                        "SELECT steps FROM wellness WHERE date = '2026-03-01'",
+                        [],
+                        |row| row.get(0),
+                    )
+                    .expect("the day")
+            })
+            .expect("engine")
+        };
+        assert_eq!(shown(), Some(3.0));
+        let announced = || recorder.count("body_stored:wellness:");
+        let before = announced();
+
+        let other =
+            crate::runtime::block_on(settings.remove_library_source(FfiSourceKind::Files)).unwrap();
+        assert!(other.removed);
+        assert_eq!(shown(), Some(3.0));
+        assert_eq!(
+            announced(),
+            before,
+            "no day changed, so nothing is announced"
+        );
+
+        let chosen =
+            crate::runtime::block_on(settings.remove_library_source(FfiSourceKind::HealthConnect))
+                .unwrap();
+        assert!(chosen.removed);
+        assert_eq!(
+            shown(),
+            Some(2.0),
+            "the days its removal leaves show the others"
+        );
+        assert_eq!(
+            announced(),
+            before + 1,
+            "one notice for the days that moved"
+        );
+
+        crate::observer::set_observer(None);
     }
 
     /// The two blobs are stored apart from the settings rows, and nothing

@@ -4,7 +4,7 @@ import type { ActivityStreamBuffers } from 'veloqrs';
 import { timeAppWork } from '@/shared/debug/renderTimer';
 
 /** The metrics row for turning stream buffers into chart arrays. */
-export const DECODE_STREAMS = 'decode.streams';
+const DECODE_STREAMS = 'decode.streams';
 
 /**
  * One series as a view over its little-endian float buffer, or undefined when
@@ -53,6 +53,7 @@ function decodeStreams(buffers: ActivityStreamBuffers): ActivityStreams {
     if (values) streams[key] = values;
   }
   if (buffers.noElevation) streams.noElevation = true;
+  if (buffers.elevationOwed) streams.elevationOwed = true;
   return streams;
 }
 

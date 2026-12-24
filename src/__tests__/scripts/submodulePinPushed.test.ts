@@ -66,7 +66,11 @@ function fixture(): Fixture & { one: string } {
   mkdirSync(join(superproject, '.husky'), { recursive: true });
   mkdirSync(join(superproject, 'scripts'), { recursive: true });
   copyFileSync(join(ROOT, '.husky/pre-push'), join(superproject, '.husky/pre-push'));
-  for (const script of ['check-no-private-data.sh', 'check-submodule-pin-pushed.sh']) {
+  for (const script of [
+    'check-no-private-data.sh',
+    'check-submodule-pin-pushed.sh',
+    'check-push-gate.sh',
+  ]) {
     copyFileSync(join(ROOT, 'scripts', script), join(superproject, 'scripts', script));
   }
   writeFileSync(
@@ -95,7 +99,8 @@ function push(
   try {
     execFileSync('sh', ['.husky/pre-push', remoteName, url], {
       cwd: superproject,
-      env: gitFreeEnv(),
+      // The push gate has its own suite, so a push of main here must not run it.
+      env: { ...gitFreeEnv(), VELOQ_PUSH_GATE_BRANCH: 'no-such-branch' },
       input: `${ref} ${local} ${ref} ${remote}\n`,
       stdio: 'pipe',
     });

@@ -31,6 +31,7 @@ fn ride(start: i64, sport: &str) -> RideIdentity {
         start_utc: None,
         sport: sport.to_string(),
         elapsed_secs: None,
+        multisport: false,
     }
 }
 
@@ -574,5 +575,287 @@ fn an_endurance_ride_keeps_the_start_rule() {
     assert_eq!(
         overlapping_lift_for(&engine.db, &lift(at(18, 0), at(18, 51), "Ride"), true).unwrap(),
         Existing::Nothing
+    );
+}
+
+#[test]
+fn rows_running_at_once_in_one_sport_family_are_one_outing() {
+    let engine = engine();
+    for key in ["copy_a", "copy_b", "later"] {
+        body(&engine, key, 0, "Run");
+    }
+    let span = |key: &str, start: i64, elapsed: i64| {
+        engine
+            .db
+            .execute(
+                "UPDATE ride_identity SET start_local = ?2, start_utc = NULL, elapsed_secs = ?3
+                 WHERE activity_id = ?1",
+                rusqlite::params![key, start, elapsed],
+            )
+            .unwrap();
+    };
+    span("copy_a", 100_000, 3000);
+    span("copy_b", 100_000, 3000);
+    span("later", 200_000, 3000);
+    let outings = super::outings_among(&engine.db, ["copy_a", "copy_b", "later", "unknown"]);
+    assert_eq!(outings.key("copy_b"), outings.key("copy_a"));
+    assert_ne!(outings.key("later"), outings.key("copy_a"));
+    assert_eq!(outings.key("unknown"), "unknown");
+}
+
+fn multisport(mut identity: RideIdentity) -> RideIdentity {
+    identity.multisport = true;
+    identity
+}
+
+/// Scenario: a triathlon file typed `Other` arrives where a swim leg starts at
+/// the same second, and then where another multisport row does.
+///
+/// Expected behaviour: it never matches the single-sport row, whatever that
+/// row's sport, and a single-sport arrival never matches the multisport row.
+/// It matches a multisport row at the same start.
+#[test]
+fn a_multisport_identity_matches_only_a_multisport_row() {
+    let engine = engine();
+    body(&engine, "swim", START, "Swim");
+    body(&engine, "unnamed", START, "Other");
+
+    for sport in ["Other", "Swim"] {
+        assert_eq!(
+            existing_ride_for(&engine.db, &multisport(ride(START, sport))).unwrap(),
+            Existing::Nothing,
+            "{sport}"
+        );
+    }
+
+    body(&engine, "race", START + 5, "Other");
+    record(&engine.db, "race", &multisport(ride(START + 5, "Other"))).unwrap();
+    assert_eq!(
+        existing_ride_for(&engine.db, &multisport(ride(START, "Other"))).unwrap(),
+        Existing::One("race".into())
+    );
+    assert_eq!(
+        existing_ride_for(&engine.db, &ride(START + 5, "Other")).unwrap(),
+        Existing::One("unnamed".into()),
+        "a file that names no sport keeps the unnamed rule and skips the race row"
+    );
+    assert_eq!(
+        existing_ride_for(&engine.db, &ride(START + 5, "Swim")).unwrap(),
+        Existing::One("swim".into())
+    );
+}
+
+/// Scenario: a multisport file whose legs are stored singly.
+///
+/// Expected behaviour: the single-sport rows that start inside its span are
+/// its legs; a row after the span, and a multisport row, are not.
+#[test]
+fn the_legs_of_a_multisport_ride_are_the_single_sport_rows_inside_its_span() {
+    let engine = engine();
+    body(&engine, "swim", START, "Swim");
+    body(&engine, "run", START + 5_600, "Run");
+    body(&engine, "later", START + 9_000, "Run");
+    body(&engine, "race", START, "Other");
+    record(&engine.db, "race", &multisport(ride(START, "Other"))).unwrap();
+    let mut arrival = multisport(ride(START, "Other"));
+    arrival.elapsed_secs = Some(7_000);
+
+    assert_eq!(
+        super::legs_within(&engine.db, &arrival).unwrap(),
+        vec!["run".to_string(), "swim".to_string()]
+    );
+    arrival.multisport = false;
+    assert!(super::legs_within(&engine.db, &arrival).unwrap().is_empty());
+}
+
+/// Scenario: a library stored before the mark existed holds a triathlon file
+/// and a plain ride file, each kept as an original and typed `Other` and `Ride`.
+///
+/// Expected behaviour: the pass marks the triathlon only, reads each row once,
+/// and the marked row then matches a multisport arrival and no other.
+#[test]
+fn a_stored_multisport_original_is_marked_once() {
+    use crate::fit::synthetic::{Leg, outdoor_ride};
+    use crate::persistence::{SourceKind, originals::keep_original};
+
+    let engine = engine();
+    let mut race = outdoor_ride();
+    race.legs.push(Leg {
+        sport: 1,
+        sub_sport: 0,
+        totals: race.totals.clone(),
+    });
+    body(&engine, "race", START, "Other");
+    body(&engine, "plain", START + 3_600, "Other");
+    for (key, fit) in [("race", race.to_fit()), ("plain", outdoor_ride().to_fit())] {
+        keep_original(&engine.db, key, SourceKind::Files, "fit", &fit, 5).unwrap();
+    }
+
+    assert_eq!(super::mark_multisport_originals(&engine.db).unwrap(), 1);
+    assert_eq!(super::mark_multisport_originals(&engine.db).unwrap(), 0);
+    assert_eq!(
+        existing_ride_for(&engine.db, &multisport(ride(START, "Other"))).unwrap(),
+        Existing::One("race".into())
+    );
+    assert_eq!(
+        existing_ride_for(&engine.db, &ride(START + 3_600, "Other")).unwrap(),
+        Existing::One("plain".into())
+    );
+}
+
+/// Scenario: a restore wrote the rows of a triathlon file, a plain ride file and
+/// a ride with no file, each with no mark, and put the files back.
+///
+/// Expected behaviour: settling marks the triathlon and unmarks the other two,
+/// and a row already marked keeps its mark.
+#[test]
+fn a_restored_row_is_marked_from_its_original_or_unmarked() {
+    use crate::fit::synthetic::{Leg, outdoor_ride};
+    use crate::persistence::{SourceKind, originals::keep_original};
+
+    let engine = engine();
+    let mut race = outdoor_ride();
+    race.legs.push(Leg {
+        sport: 1,
+        sub_sport: 0,
+        totals: race.totals.clone(),
+    });
+    body(&engine, "race", START, "Other");
+    body(&engine, "plain", START + 3_600, "Other");
+    body(&engine, "bare", START + 7_200, "Ride");
+    body(&engine, "set", START + 10_800, "Other");
+    keep_original(
+        &engine.db,
+        "race",
+        SourceKind::Files,
+        "fit",
+        &race.to_fit(),
+        5,
+    )
+    .unwrap();
+    keep_original(
+        &engine.db,
+        "plain",
+        SourceKind::Files,
+        "fit",
+        &outdoor_ride().to_fit(),
+        5,
+    )
+    .unwrap();
+    keep_original(
+        &engine.db,
+        "set",
+        SourceKind::Files,
+        "fit",
+        &race.to_fit(),
+        5,
+    )
+    .unwrap();
+    engine
+        .db
+        .execute(
+            "UPDATE ride_identity SET multisport = 0 WHERE activity_id = 'set'",
+            [],
+        )
+        .unwrap();
+
+    for key in ["race", "plain", "bare", "set"] {
+        super::settle_multisport(&engine.db, key).unwrap();
+    }
+    let marks: Vec<(String, Option<i64>)> = engine
+        .db
+        .prepare("SELECT activity_id, multisport FROM ride_identity ORDER BY activity_id")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        marks,
+        vec![
+            ("bare".into(), Some(0)),
+            ("plain".into(), Some(0)),
+            ("race".into(), Some(1)),
+            ("set".into(), Some(0)),
+        ]
+    );
+}
+
+fn recorded(engine: &PersistentEngine, id: &str, engine_key: Option<&str>, start_ms: i64) {
+    engine
+        .db
+        .execute(
+            "INSERT INTO recordings (id, fit_path, activity_type, name, start_time,
+                 duration_seconds, distance_meters, created_at, engine_activity_id)
+             VALUES (?1, '', 'Ride', 'r', ?2, 3600, 20000.0, ?2, ?3)",
+            rusqlite::params![id, start_ms, engine_key],
+        )
+        .unwrap();
+}
+
+fn utc_of(engine: &PersistentEngine, key: &str) -> Option<i64> {
+    engine
+        .db
+        .query_row(
+            "SELECT start_utc FROM ride_identity WHERE activity_id = ?1",
+            [key],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+/// Scenario: a library holds phone recordings saved before the body carried a
+/// `start_date`, one under its provisional key and one under an engine key,
+/// beside a synced row, a row no recording names and a recording whose row
+/// already has a UTC start.
+///
+/// Expected behaviour: the pass gives each recorded row the recording's start
+/// as a UTC instant, leaves every other row as it was, and a second pass
+/// changes nothing.
+#[test]
+fn a_phone_recorded_row_takes_its_utc_start_from_its_recording() {
+    let engine = engine();
+    body(&engine, "local-recording-r1", START + 7_200, "Ride");
+    body(&engine, "i77", START + 7_200, "Ride");
+    body(&engine, "other", START, "Ride");
+    synced(&engine, "dated", START, 3_600, "Ride");
+    recorded(&engine, "r1", None, START * 1_000);
+    recorded(&engine, "r2", Some("i77"), (START + 5) * 1_000);
+    recorded(&engine, "r3", Some("dated"), (START + 99) * 1_000);
+
+    assert_eq!(super::backfill_recording_starts(&engine.db).unwrap(), 2);
+    assert_eq!(utc_of(&engine, "local-recording-r1"), Some(START));
+    assert_eq!(utc_of(&engine, "i77"), Some(START + 5));
+    assert_eq!(utc_of(&engine, "other"), None);
+    assert_eq!(utc_of(&engine, "dated"), Some(START));
+    assert_eq!(super::backfill_recording_starts(&engine.db).unwrap(), 0);
+}
+
+/// Scenario: a row with no UTC start holds a 45 minute ride at 07:00, and an arrival
+/// of the same length whose zone is known starts eleven hours later on its own clock.
+///
+/// Expected behaviour: the arrival names no rival, since its own wall clock is the one
+/// to compare. An arrival stamped in UTC, whose zone is open, still names the row
+/// when the gap is a whole number of hours.
+#[test]
+fn an_arrival_with_a_known_zone_has_no_zoned_rivals() {
+    let engine = engine();
+    timed(&engine, "held", START, "Ride", 2_700);
+    let utc_arrival = lasting(
+        at_utc(ride(START + 11 * 3_600, "Ride"), START + 11 * 3_600),
+        2_700,
+    );
+    assert_eq!(
+        super::zoned_rivals(&engine.db, &utc_arrival).unwrap(),
+        vec!["held".to_string()]
+    );
+    let zoned_arrival = lasting(
+        at_utc(ride(START + 18 * 3_600, "Ride"), START + 11 * 3_600),
+        2_700,
+    );
+    assert!(
+        super::zoned_rivals(&engine.db, &zoned_arrival)
+            .unwrap()
+            .is_empty()
     );
 }

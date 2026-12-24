@@ -7,9 +7,11 @@
     try {
       window[name].getItem('veloq-probe');
       return;
-    } catch (refused) {}
-    var held = {};
-    var standIn = {
+    } catch {
+      // Storage is refused here, so a stand-in below takes its place.
+    }
+    const held = {};
+    const standIn = {
       getItem: function (key) {
         return Object.prototype.hasOwnProperty.call(held, key) ? held[key] : null;
       },

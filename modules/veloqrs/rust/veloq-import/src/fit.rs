@@ -15,6 +15,10 @@ pub enum FitParseError {
     Empty,
     #[error("FIT decode failed: {0}")]
     Decode(String),
+    /// The file decodes but holds no session and no start: a monitoring,
+    /// metrics or settings file rather than a recording.
+    #[error("the file holds no activity")]
+    NoActivity,
 }
 
 /// Decode a FIT file with every enum field left as its number.
@@ -98,44 +102,87 @@ pub fn for_each_record(
 /// The `file_id` type of a file that is not an activity: 4 is an activity.
 pub const FILE_TYPE_ACTIVITY: u8 = 4;
 
-/// The type the first message of a FIT file, its `file_id`, gives the file:
-/// 4 an activity, 6 a course, 2 settings, 32 monitoring. `None` when the file
-/// does not open with a `file_id` that carries a type, and then the file is
+/// The most messages read looking for the `file_id`. A watch writes a few
+/// messages of another kind ahead of it in its monitoring and metrics files,
+/// and a file with none is not walked to its end.
+const FILE_ID_SEARCH: usize = 64;
+
+/// What a definition message says the data messages of its slot hold.
+#[derive(Clone, Copy)]
+struct Slot {
+    global: u16,
+    /// The bytes after a data message's header byte.
+    size: usize,
+    /// Where field 0, the `file_id` type, sits in those bytes.
+    type_at: Option<usize>,
+}
+
+/// The type the `file_id` of a FIT file gives the file: 4 an activity, 6 a
+/// course, 2 settings, 32 monitoring. The messages ahead of it are stepped
+/// over by the sizes their definitions declare. `None` when no `file_id` that
+/// carries a type is found among the first messages, and then the file is
 /// read as before.
 pub fn file_type(data: &[u8]) -> Option<u8> {
-    let header_len = usize::from(*data.first()?);
-    let definition = *data.get(header_len)?;
-    // Only a definition message with no developer fields opens a file.
-    if definition & 0xE0 != 0x40 {
-        return None;
+    let mut at = usize::from(*data.first()?);
+    let mut slots: [Option<Slot>; 16] = [None; 16];
+    for _ in 0..FILE_ID_SEARCH {
+        let header = *data.get(at)?;
+        let local = if header & 0x80 != 0 {
+            (header >> 5) & 0x03
+        } else if header & 0x40 != 0 {
+            let (slot, next) = definition_at(data, at)?;
+            slots[usize::from(header & 0x0F)] = Some(slot);
+            at = next;
+            continue;
+        } else {
+            header & 0x0F
+        };
+        let slot = slots[usize::from(local)]?;
+        if slot.global == 0 {
+            let value = *data.get(at + 1 + slot.type_at?)?;
+            return (value != 0xFF).then_some(value);
+        }
+        at += 1 + slot.size;
     }
-    let little_endian = *data.get(header_len + 2)? == 0;
-    let global = [*data.get(header_len + 3)?, *data.get(header_len + 4)?];
+    None
+}
+
+/// The definition message at `at` and the offset after it.
+fn definition_at(data: &[u8], at: usize) -> Option<(Slot, usize)> {
+    let little_endian = *data.get(at + 2)? == 0;
+    let global = [*data.get(at + 3)?, *data.get(at + 4)?];
     let global = if little_endian {
         u16::from_le_bytes(global)
     } else {
         u16::from_be_bytes(global)
     };
-    if global != 0 {
-        return None;
-    }
-    let count = usize::from(*data.get(header_len + 5)?);
-    let mut offset = 1; // past the data message's header byte
+    let count = usize::from(*data.get(at + 5)?);
+    let mut size = 0;
     let mut type_at = None;
     for i in 0..count {
-        let at = header_len + 6 + 3 * i;
-        let (number, size) = (*data.get(at)?, usize::from(*data.get(at + 1)?));
-        if number == 0 && size == 1 {
-            type_at = Some(offset);
+        let field = at + 6 + 3 * i;
+        let (number, field_size) = (*data.get(field)?, usize::from(*data.get(field + 1)?));
+        if number == 0 && field_size == 1 {
+            type_at = Some(size);
         }
-        offset += size;
+        size += field_size;
     }
-    let data_start = header_len + 6 + 3 * count;
-    if *data.get(data_start)? != definition & 0x0F {
-        return None;
+    let mut next = at + 6 + 3 * count;
+    if data[at] & 0x20 != 0 {
+        let developer = usize::from(*data.get(next)?);
+        for i in 0..developer {
+            size += usize::from(*data.get(next + 2 + 3 * i)?);
+        }
+        next += 1 + 3 * developer;
     }
-    let value = *data.get(data_start + type_at?)?;
-    (value != 0xFF).then_some(value)
+    Some((
+        Slot {
+            global,
+            size,
+            type_at,
+        },
+        next,
+    ))
 }
 
 #[cfg(feature = "decode-count")]
@@ -181,6 +228,9 @@ pub struct FitPeek {
     /// The sport every session shares, as [`FitActivity::sport`].
     pub sport: Option<u8>,
     pub sub_sport: Option<u8>,
+    /// Whether the sessions name more than one sport, as
+    /// [`FitActivity::multisport`].
+    pub multisport: bool,
     pub serial_number: Option<u64>,
     pub time_created: Option<i64>,
     /// `record` messages in the file.
@@ -202,7 +252,9 @@ const TIMESTAMP_FIELD: u8 = 253;
 /// Read what a FIT file says about its ride from its messages as they stream
 /// past: the `file_id`, `session` and `activity` messages are decoded, and a
 /// `record` is only counted and timed from its raw fields. The file's checksum
-/// is checked as a decode checks it, so a damaged file is an error here too.
+/// is checked as a decode checks it, so a damaged file is an error here too,
+/// and one with no session and no start is [`FitParseError::NoActivity`], as
+/// its decode is.
 pub fn peek(data: &[u8]) -> Result<FitPeek, FitParseError> {
     note_decode();
     if data.is_empty() {
@@ -290,7 +342,11 @@ fn peek_stream(mut input: &[u8]) -> Result<FitPeek, FitParseError> {
         }
     }
     out.start_unix = sessions.first().and_then(|s| s.start).or(first_record);
+    if out.start_unix.is_none() && sessions.is_empty() {
+        return Err(FitParseError::NoActivity);
+    }
     out.sport = common_sport(&sessions);
+    out.multisport = names_several_sports(&sessions);
     let totals = combine_totals(&sessions);
     out.elapsed_secs = totals.elapsed_secs;
     out.distance = totals.distance;
@@ -474,6 +530,9 @@ pub struct FitActivity {
     /// The profile's Sport and SubSport numbers.
     pub sport: Option<u8>,
     pub sub_sport: Option<u8>,
+    /// Whether the sessions name more than one sport. A file that names no
+    /// sport at all is not, though its `sport` is `None` too.
+    pub multisport: bool,
     pub samples: Vec<FitSample>,
     pub totals: FitTotals,
     /// The recording device, from the file's `file_id` message: its product
@@ -560,7 +619,8 @@ const MAX_UTC_OFFSET_SECS: i64 = 18 * 3600;
 /// are the first session's. A sensor the device had no
 /// reading from at a second leaves that sample's field unset. A file with no
 /// start time, on its session or on any record, is an error: an activity with
-/// no date has no place in a library.
+/// no date has no place in a library. With no session either, the file holds
+/// no activity at all, [`FitParseError::NoActivity`].
 pub fn parse_fit_activity(data: &[u8]) -> Result<FitActivity, FitParseError> {
     if data.is_empty() {
         return Err(FitParseError::Empty);
@@ -605,6 +665,7 @@ pub fn parse_fit_activity(data: &[u8]) -> Result<FitActivity, FitParseError> {
     activity.thresholds = (!thresholds.is_empty()).then_some(thresholds);
     let session_start = sessions.first().and_then(|session| session.start);
     activity.sport = common_sport(&sessions);
+    activity.multisport = names_several_sports(&sessions);
     activity.sub_sport = sessions.first().and_then(|session| session.sub_sport);
     activity.totals = combine_totals(&sessions);
     if activity.totals.avg_temperature.is_none() {
@@ -613,11 +674,81 @@ pub fn parse_fit_activity(data: &[u8]) -> Result<FitActivity, FitParseError> {
     }
     activity.start_unix = session_start
         .or_else(|| activity.samples.first().map(|s| s.timestamp))
-        .ok_or_else(|| FitParseError::Decode("the file holds no start time".to_string()))?;
+        .ok_or_else(|| {
+            if sessions.is_empty() {
+                FitParseError::NoActivity
+            } else {
+                FitParseError::Decode("the file holds no start time".to_string())
+            }
+        })?;
     if let (Some(utc), Some(local)) = clock {
         activity.utc_offset_secs = utc_offset_of(utc.timestamp(), &local);
     }
     Ok(activity)
+}
+
+/// The positions of a FIT file's samples and nothing else, one per `record`
+/// message that has a timestamp, `None` where the device had no fix. They are
+/// the positions [`parse_fit_activity`] keeps in `FitSample::position`, in the
+/// same order, and the same refusals apply, but only the file's `record`
+/// and `session` messages are read and no other field of a record is kept.
+pub fn read_positions(data: &[u8]) -> Result<Vec<Option<(f64, f64)>>, FitParseError> {
+    if data.is_empty() {
+        return Err(FitParseError::Empty);
+    }
+    let mut positions = Vec::new();
+    let mut session_start = None;
+    let mut sessions = false;
+    for_each_record(data, |record| {
+        match record.kind() {
+            fitparser::profile::MesgNum::Record => {
+                if let Some(position) = position_of(record) {
+                    if positions.len() >= MAX_SAMPLES {
+                        return Err(FitParseError::Decode(format!(
+                            "the file holds more than {MAX_SAMPLES} samples"
+                        )));
+                    }
+                    positions.push(position);
+                }
+            }
+            fitparser::profile::MesgNum::Session => {
+                if !sessions {
+                    sessions = true;
+                    session_start = record
+                        .fields()
+                        .iter()
+                        .find(|field| field.name() == "start_time")
+                        .and_then(|field| timestamp_of(field.value()));
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    })?;
+    if session_start.is_none() && positions.is_empty() {
+        return Err(if sessions {
+            FitParseError::Decode("the file holds no start time".to_string())
+        } else {
+            FitParseError::NoActivity
+        });
+    }
+    Ok(positions)
+}
+
+/// One record message's position: `None` for a record with no timestamp, which
+/// is no sample, and `Some(None)` for a sample with no fix.
+fn position_of(record: &fitparser::FitDataRecord) -> Option<Option<(f64, f64)>> {
+    let (mut timestamp, mut lat, mut lng) = (None, None, None);
+    for field in record.fields() {
+        match field.name() {
+            "timestamp" => timestamp = timestamp_of(field.value()),
+            "position_lat" => lat = semicircles_to_degrees(field.value()),
+            "position_long" => lng = semicircles_to_degrees(field.value()),
+            _ => {}
+        }
+    }
+    timestamp?;
+    Some(lat.zip(lng))
 }
 
 /// What the first `file_id` message says about the device and the file. A
@@ -832,6 +963,14 @@ fn common_sport(sessions: &[SessionReading]) -> Option<u8> {
         .all(|session| session.sport == first)
         .then_some(first)
         .flatten()
+}
+
+/// Whether the sessions name more than one sport between them.
+fn names_several_sports(sessions: &[SessionReading]) -> bool {
+    let mut named = sessions.iter().filter_map(|session| session.sport);
+    named
+        .next()
+        .is_some_and(|first| named.any(|sport| sport != first))
 }
 
 /// The sum of two readings, unset only when neither exists.

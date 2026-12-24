@@ -21,9 +21,10 @@ import { queryKeys } from '@/shared/query/queryKeys';
  * that missed a push pays the reload. On Android the handler shares the process
  * and the same engine, so it notes its own write and this answers false.
  *
- * The queries are invalidated only when the tiers actually moved. The set is
- * what a push can change: the activity it stored, the sections it matched
- * against and the athlete totals that count both.
+ * The query cache is invalidated only when the tiers actually moved. The
+ * engine announces the sections, groups and activities channels when it takes
+ * the writes, and the screens that read them re-read on those, so this only
+ * covers the activity list the query cache holds.
  */
 export function usePushedWritesOnForeground(): void {
   const queryClient = useQueryClient();
@@ -32,7 +33,6 @@ export function usePushedWritesOnForeground(): void {
     if (getEngine()?.takeExternalWrites?.() !== true) return;
 
     queryClient.invalidateQueries({ queryKey: queryKeys.activities.infinite.all });
-    queryClient.invalidateQueries({ queryKey: queryKeys.sections.all });
   }, [queryClient]);
 
   useForeground(take);

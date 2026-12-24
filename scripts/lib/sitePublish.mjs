@@ -45,6 +45,12 @@ export function joinSite({ docsDir, connectDir, manifest, out }) {
     );
   }
 
+  if (!existsSync(join(docsDir, '.well-known', 'security.txt'))) {
+    throw new Error(
+      'the docs output holds no .well-known/security.txt, which the artifact upload drops unless it keeps hidden files'
+    );
+  }
+
   const expected = Object.keys(manifest);
   if (expected.length === 0) throw new Error('the connect manifest is empty');
   const actual = hashTree(connectDir);

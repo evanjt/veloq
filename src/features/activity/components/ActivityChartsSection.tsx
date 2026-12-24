@@ -16,7 +16,7 @@ import { ActivityStreams } from './ActivityStreams';
 import { ChartTypeSelector } from './ChartTypeSelector';
 import { ChartXAxisSwitch, type ChartXAxisMode } from './ChartXAxisSwitch';
 import { IntervalsTable } from './IntervalsTable';
-import { ActivityProvenanceLine } from './ActivityProvenance';
+import { ActivityProvenanceLine, type SuppliedPart } from './ActivityProvenance';
 import { ActivityNotificationClaim } from './ActivityNotificationClaim';
 import { InsightfulStats } from './stats';
 import type { StatStream } from './stats/types';
@@ -108,8 +108,8 @@ const STAT_LANES: ReadonlySet<string> = new Set(['power', 'heartrate', 'speed', 
 const NO_STAT_LANES: readonly StatStream[] = [];
 
 /** The control row's leading inset, and the gap between its items. */
-export const CONTROL_ROW_INSET = layout.screenPadding;
-export const CONTROL_ROW_GAP = spacing.xs;
+const CONTROL_ROW_INSET = layout.screenPadding;
+const CONTROL_ROW_GAP = spacing.xs;
 
 /**
  * Whether the Distance / Time switch sits on a line of its own under the chips. Past the dense
@@ -118,7 +118,7 @@ export const CONTROL_ROW_GAP = spacing.xs;
  * row. Until the row, the switch, the full-screen button and a chip are measured it stays on the
  * row too.
  */
-export function axisSwitchOnOwnLine({
+function axisSwitchOnOwnLine({
   largeText,
   rowWidth,
   switchWidth,
@@ -183,14 +183,14 @@ interface ActivityChartsSectionProps {
   /** The engine-resolved power zone bands in watts and time in each, from the detail screen read */
   powerZones?: PowerZoneBand[] | undefined;
   provenance?: FfiSourceKind | null | undefined;
+  provenanceWriter?: string | null | undefined;
+  suppliedParts?: readonly SuppliedPart[] | null | undefined;
   /** What the activity's notification claimed, from the detail screen read */
   notificationClaim?: NotificationClaim | null | undefined;
   /** The hold on the ride, from the detail screen read: its laps are not shared */
   heldBack?: FfiActivityHeldBack | null | undefined;
-  /** Who worked the ride's figures out, from the detail screen read */
-  origins?: { figuresComputedHere: boolean; serverFigures: boolean } | null | undefined;
-  /** The FTP Veloq estimated when that judged the ride's load, from the detail screen read */
-  estimatedFtp?: number | undefined;
+  /** Whether intervals.icu has served the ride's figures, from the detail screen read */
+  origins?: { serverFigures: boolean } | null | undefined;
   /** The cards and lanes in the athlete's order, from the detail screen read; hidden ones included */
   blocks?: readonly FfiLayoutBlock[] | undefined;
   /** The layout was changed in the editor, so the detail screen reads it again */
@@ -234,10 +234,11 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
   hrZones,
   powerZones,
   provenance,
+  provenanceWriter,
+  suppliedParts,
   notificationClaim,
   heldBack,
   origins,
-  estimatedFtp,
   blocks = NO_BLOCKS,
   onLayoutChanged,
   transitionSettled,
@@ -404,8 +405,9 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
   // Anything the Chart section draws, which a divider then separates from the Intervals section.
   const chartSlot = useOfferedSlot();
   const noElevation = streams?.noElevation === true;
+  const elevationOwed = streams?.elevationOwed === true;
   const chartAboveIntervals =
-    !streamsDownloaded || availableCharts.length > 0 || lanesShown || noElevation;
+    !streamsDownloaded || availableCharts.length > 0 || lanesShown || noElevation || elevationOwed;
   const showZones = activityCardShown(layoutBlocks, 'zones');
   const zonesPreview = useMemo(() => {
     const power = measuresPower(sport) && hasPowerZones;
@@ -527,6 +529,17 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                       style={styles.chartBody}
                     >
                       {t('activityDetail.noElevation')}
+                    </Txt>
+                  ) : null}
+
+                  {elevationOwed ? (
+                    <Txt
+                      testID="activity-elevation-owed"
+                      role="caption"
+                      tone="secondary"
+                      style={styles.chartBody}
+                    >
+                      {t('activityDetail.elevationOwed')}
                     </Txt>
                   ) : null}
 
@@ -682,7 +695,6 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                     summary={summary}
                     heldBack={heldBack}
                     origins={origins}
-                    estimatedFtp={estimatedFtp}
                     shownLanes={statLanesShown}
                   />
                 </ComponentErrorBoundary>
@@ -697,7 +709,11 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                     <DeviceAttribution deviceName={activity.deviceName} />
                   </View>
                 ) : null}
-                <ActivityProvenanceLine provenance={provenance} />
+                <ActivityProvenanceLine
+                  provenance={provenance}
+                  provenanceWriter={provenanceWriter}
+                  suppliedParts={suppliedParts}
+                />
 
                 <ActivityGarminSwap activityId={activityId} />
               </>

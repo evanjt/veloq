@@ -87,32 +87,59 @@ export function parseDetectionValue(
   return { ok: true, value };
 }
 
+/** One record write and the fields it carries, with what each was typed as. */
+export type FieldWrite = { write: Write; typed: Record<string, string> };
+
 /**
- * The write for one edited field, or why none is made: `error` is the key of
- * the phone's words for a value the engine refuses, and null when the value is
- * the one the phone already holds.
+ * The writes for every typed field, built on `base`, the newest record the phone is known to hold.
+ * A field left at its held value is `unchanged`. The first value the engine would refuse comes back
+ * as `error` with the field it belongs to. Fields of one record go as one write.
  */
-export function detectionWrite(
-  held: DetectionSettings,
-  key: DetectionField['key'],
-  raw: string
-): Write | { ok: false; error: ParseKeys | null } {
-  const field = DETECTION_FIELDS.find((candidate) => candidate.key === key);
-  if (!field) return { ok: false, error: null };
-  const parsed = parseDetectionValue(field, raw);
-  if (!parsed.ok) return parsed;
-  const value = parsed.value;
-  if (value === field.read(held)) return { ok: false, error: null };
-  if (field.group === 'strictness') {
-    return {
-      ok: true,
-      method: 'detection.setStrictness',
-      params: { ...held.strictness, [key]: value },
-    };
-  }
-  return {
-    ok: true,
-    method: 'detection.setSectionConfig',
-    params: { ...held.sectionConfig, [key]: value },
+export function detectionWrites(
+  base: DetectionSettings,
+  drafts: Record<string, string>
+):
+  | { ok: true; writes: FieldWrite[]; unchanged: string[] }
+  | { ok: false; key: string; error: ParseKeys } {
+  const strictness: Record<string, number> = { ...base.strictness };
+  const sectionConfig: Record<string, number> = { ...base.sectionConfig };
+  const groups = {
+    strictness: { record: strictness, typed: {} as Record<string, string> },
+    sectionConfig: { record: sectionConfig, typed: {} as Record<string, string> },
   };
+  const unchanged: string[] = [];
+  for (const field of DETECTION_FIELDS) {
+    const raw = drafts[field.key];
+    if (raw === undefined) continue;
+    const parsed = parseDetectionValue(field, raw);
+    if (!parsed.ok) return { ok: false, key: field.key, error: parsed.error };
+    if (parsed.value === field.read(base)) {
+      unchanged.push(field.key);
+      continue;
+    }
+    groups[field.group].record[field.key] = parsed.value;
+    groups[field.group].typed[field.key] = raw;
+  }
+  const writes: FieldWrite[] = [];
+  if (Object.keys(groups.strictness.typed).length > 0) {
+    writes.push({
+      write: {
+        ok: true,
+        method: 'detection.setStrictness',
+        params: strictness as Strictness,
+      },
+      typed: groups.strictness.typed,
+    });
+  }
+  if (Object.keys(groups.sectionConfig.typed).length > 0) {
+    writes.push({
+      write: {
+        ok: true,
+        method: 'detection.setSectionConfig',
+        params: sectionConfig as SectionConfig,
+      },
+      typed: groups.sectionConfig.typed,
+    });
+  }
+  return { ok: true, writes, unchanged };
 }

@@ -24,7 +24,6 @@ import {
 import { formZoneLabel } from '@/features/fitness';
 import { ABSENT } from '@/shared/format/absent';
 import { METRIC_PRESENTATION } from '@/shared/format/metricPresentation';
-import { figuresWorkedOutHere } from './figureOrigin';
 import { cadenceUnitLabel } from '@/features/activity/lib/cadenceUnit';
 import { loadStatGroups, needsIntervalsRow } from '@/features/activity/lib/loadStatDetails';
 import { toActivityType, type WellnessData } from '@/types';
@@ -39,7 +38,6 @@ import {
 import type { StatDetail } from './types';
 import type { ActivityNewGround } from '../../hooks/useActivitySectionHighlights';
 import { FEELS_LIKE_THRESHOLD } from '../../lib/weather';
-import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 import { formatDecimal, formatPercent } from '@/shared/format';
 
 // Explanation keys for each metric - educational, not interpretive
@@ -93,17 +91,12 @@ interface UseActivityStatsOptions {
    */
   heldBack?: FfiActivityHeldBack | null | undefined;
   /**
-   * Who worked the ride's figures out, from the detail screen read; undefined until it
-   * answers. A ride Veloq scored says so. Strain, heart rate recovery and weather come
-   * only from intervals.icu, so a ride it has served nothing for is named as missing
-   * them, whichever source is signed in.
+   * Whether intervals.icu has served the ride's figures, from the detail screen read;
+   * undefined until it answers. Strain, heart rate recovery and weather come only from
+   * intervals.icu, so a ride it has served nothing for is named as missing them, whichever
+   * source is signed in.
    */
-  origins?: { figuresComputedHere: boolean; serverFigures: boolean } | null | undefined;
-  /**
-   * The FTP Veloq estimated, when that estimate judged the ride's load. The load
-   * explanation names it; a ride a set figure judged carries none.
-   */
-  estimatedFtp?: number | undefined;
+  origins?: { serverFigures: boolean } | null | undefined;
 }
 
 interface UseActivityStatsResult {
@@ -127,14 +120,8 @@ export function useActivityStats({
   summary,
   heldBack,
   origins,
-  estimatedFtp,
 }: UseActivityStatsOptions): UseActivityStatsResult {
   const { t } = useTranslation();
-  const workedOutHere = figuresWorkedOutHere(origins);
-  // The load explanation follows who scored the ride. A ride with no server figures
-  // that Veloq did not score is intervals.icu's only in a library connected to it.
-  const intervalsConnected = useLibraryOrigin().intervals;
-  const loadFromIntervals = !workedOutHere && (origins?.serverFigures || intervalsConnected);
   const unserved = origins?.serverFigures === false;
 
   // Build insightful stats (memoized to prevent rebuild on every render)
@@ -160,21 +147,7 @@ export function useActivityStats({
           intensity == null
             ? undefined
             : t('activity.stats.intensityContext', { percent: formatPercent(intensity, 0) }),
-        explanation: [
-          t(
-            (loadFromIntervals
-              ? METRIC_EXPLANATION_KEYS['Training Load']
-              : 'activity.explanations.trainingLoadVeloq') as never
-          ),
-          ...(estimatedFtp == null
-            ? []
-            : [
-                t('activity.explanations.loadJudgedByEstimate', {
-                  ftp: formatDecimal(estimatedFtp, 0),
-                }),
-              ]),
-        ].join('\n\n'),
-        provenance: workedOutHere ? t('activity.provenance.veloqNumbers') : undefined,
+        explanation: t(METRIC_EXPLANATION_KEYS['Training Load'] as never),
         groups: loadStatGroups(
           {
             wellness,
@@ -276,7 +249,6 @@ export function useActivityStats({
       const hrPercent = maxHR ? Math.round((avgHRValue / maxHR) * 100) : null;
       const ownMax =
         maxHrSource === FfiMaxHrSource.ActivityZones ||
-        maxHrSource === FfiMaxHrSource.AthleteSet ||
         maxHrSource === FfiMaxHrSource.SportSettings ||
         maxHrSource === FfiMaxHrSource.File ||
         maxHrSource === FfiMaxHrSource.Connector;
@@ -547,9 +519,6 @@ export function useActivityStats({
     maxHR,
     maxHrSource,
     unserved,
-    workedOutHere,
-    loadFromIntervals,
-    estimatedFtp,
   ]);
 
   return { stats };

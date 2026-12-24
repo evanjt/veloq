@@ -21,7 +21,7 @@ import {
   writeSelection,
   type Compared,
 } from '../compare';
-import { attemptGap, attemptTime, dayText, km, kmh, signedDuration } from '../format';
+import { attemptGap, attemptTime, dayText, km, kmh, signedDuration, climb } from '../format';
 import {
   ATTEMPT_COLUMNS,
   attemptsOf,
@@ -440,7 +440,7 @@ function AttemptsTable({
       t('connectPage.panels.power'),
       (row) => (row.avgPower === null ? '–' : String(Math.round(row.avgPower))),
     ],
-    climb: [t('connectPage.panels.climb'), (row) => `${Math.round(row.elevationGain)} m`],
+    climb: [t('connectPage.panels.climb'), (row) => climb(row.elevationGain)],
   };
   for (const extra of extras) {
     columns.push({
@@ -821,7 +821,7 @@ function RouteBody({ route, id }: { route: Route; id: string }) {
             meta={[
               t('maps.activitiesCount', { count: detail.group?.activityIds.length ?? 0 }),
               km(detail.distanceMeters),
-              `${t('connectPage.facts.climbing')}: ${Math.round(detail.elevationGainMeters)} m`,
+              `${t('connectPage.facts.climbing')}: ${climb(detail.elevationGainMeters)}`,
             ]
               .filter(Boolean)
               .join(' · ')}

@@ -34,7 +34,7 @@ interface ShimmerProps {
   testID?: string;
 }
 
-export function shimmerColours(isDark: boolean): { base: string; highlight: string } {
+function shimmerColours(isDark: boolean): { base: string; highlight: string } {
   const palette = isDark ? darkColors : colors;
   return { base: palette.fillNeutral, highlight: palette.borderStrong };
 }

@@ -8,12 +8,13 @@ import { useTheme } from '@/shared/app';
 import { Button, ProgressRow, textStyle } from '@/shared/ui';
 import { objectFailureId, type BackupFailure } from '@/features/settings/lib/autobackup';
 import { formatFullDate } from '@/shared/format/format';
+import { SOURCE_NAME_KEY, sourceKindOfWord } from '@/shared/format/syncErrorReason';
 import { carrierName } from '@/features/settings/lib/backup/restorePoints';
 import { OWED_NOTICE_AFTER_MS } from '@/features/settings/lib/autobackup/backends/errors';
 import { settingsStyles } from './settingsStyles';
 
 /** The fields of the engine's backup screen read that the status line prints. */
-export type BackupStatus = Pick<
+type BackupStatus = Pick<
   FfiBackupScreenData,
   | 'lastBackupAt'
   | 'destinations'
@@ -110,12 +111,6 @@ function monthsProgress(
   };
 }
 
-const WELLNESS_SOURCE_NAMES: Record<string, string> = {
-  garmin: 'Garmin',
-  health_connect: 'Health Connect',
-  apple_health: 'Apple Health',
-};
-
 /**
  * The wellness days no source could give back, which the engine reads while
  * the backup holds no wellness. Null when the engine names none.
@@ -124,7 +119,10 @@ function wellnessUnprotectedText(t: TFunction, status: BackupStatus | undefined)
   const held = status?.wellnessUnprotected ?? [];
   if (held.length === 0) return null;
   const sources = held
-    .map((entry) => WELLNESS_SOURCE_NAMES[entry.source] ?? t('backup.wellnessSourceFiles'))
+    .map((entry) => {
+      const kind = sourceKindOfWord(entry.source);
+      return kind === undefined ? t('backup.wellnessSourceFiles') : t(SOURCE_NAME_KEY[kind]);
+    })
     .join(', ');
   const oldest = held.map((entry) => entry.oldestDate).sort()[0];
   return t('backup.wellnessUnprotected', {
@@ -142,7 +140,9 @@ function fullDestinations(failures: Record<string, BackupFailure>, status: Backu
   const ids = (status.destinations ?? []).map((destination) => destination.id);
   return Object.keys(failures)
     .filter((key) => key.endsWith(':objects') && failures[key].kind === 'quota')
-    .map((key) => ids.find((id) => objectFailureId(id) === key) ?? key.slice(0, -':objects'.length));
+    .map(
+      (key) => ids.find((id) => objectFailureId(id) === key) ?? key.slice(0, -':objects'.length)
+    );
 }
 
 interface BackupStatusLineProps {
@@ -153,10 +153,19 @@ interface BackupStatusLineProps {
   onTryAgain?: () => void;
   /** A backup run is in progress. */
   running: boolean;
+  /** Whether the months still to send are shown. Off where no destination is sending them. */
+  monthsShown?: boolean;
   testID?: string;
 }
 
-export function BackupStatusLine({ status, failures, onTryAgain, running, testID }: BackupStatusLineProps) {
+export function BackupStatusLine({
+  status,
+  failures,
+  onTryAgain,
+  running,
+  monthsShown = true,
+  testID,
+}: BackupStatusLineProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   // Each place's age is read when the line mounts, so the line is not re-dated while it stays on screen.
@@ -165,7 +174,7 @@ export function BackupStatusLine({ status, failures, onTryAgain, running, testID
   if (text === null) return null;
   const behind = behindDestinations(status?.destinations ?? [], mountedAt);
   const wellness = wellnessUnprotectedText(t, status);
-  const months = monthsProgress(t, status, running);
+  const months = monthsShown ? monthsProgress(t, status, running) : null;
   const style = [textStyle('body', 'primary', isDark), settingsStyles.actionRowFill];
   const full = status && failures ? fullDestinations(failures, status) : [];
   const sent = Math.max(0, (status?.monthsTotal ?? 0) - (status?.monthsPending ?? 0));

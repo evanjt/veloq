@@ -128,6 +128,7 @@ fn weekly_session(template: Template, weeks_ago: u32) -> Vec<FitExerciseSet> {
                 duration_secs: lift.hold_secs,
                 start_time: None,
                 corrected_from: None,
+                side: None,
             });
         }
     }
@@ -150,6 +151,7 @@ fn stable_session() -> Vec<FitExerciseSet> {
                 duration_secs: None,
                 start_time: None,
                 corrected_from: None,
+                side: None,
             });
         }
     };
@@ -249,7 +251,8 @@ mod tests {
         assert_eq!(bench[0].weight_kg, Some(67.5));
 
         let history =
-            crate::persistence::screens::exercise_detail_data(&engine.db, BENCH_CATEGORY).unwrap();
+            crate::persistence::screens::exercise_detail_data(&engine.db, BENCH_CATEGORY, Some(1))
+                .unwrap();
         assert_eq!(history.sessions.len(), WEEKLY_EXERCISES);
     }
 

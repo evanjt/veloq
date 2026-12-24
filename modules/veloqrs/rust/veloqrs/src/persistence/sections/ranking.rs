@@ -223,7 +223,8 @@ impl PersistentEngine {
     ///
     /// Both paths answer alike: the trend is `median_window_trend` at
     /// `TREND_DEADBAND` (the median of the last three efforts against the three
-    /// before, so six are needed), the last time is the newest effort, days
+    /// before, among those within its reach of the newest, so six are needed),
+    /// the last time is the newest effort, days
     /// since is zero for today, and a missing name is the localised section
     /// word.
     pub fn get_workout_sections_for_sport(
@@ -278,7 +279,11 @@ fn enrich_from_ranked(
 
     let mut sorted: Vec<_> = perf.records.clone();
     sorted.sort_by_key(|b| std::cmp::Reverse(b.activity_date));
-    let last_time_secs = sorted.first().map(|r| r.best_time);
+    // A visit with no counted lap has no time to show, not a zero one.
+    let last_time_secs = sorted
+        .iter()
+        .find(|r| r.best_time > 0.0)
+        .map(|r| r.best_time);
     let days_since_last = sorted
         .first()
         .map(|r| crate::calendar_days_between(r.activity_date.0, now) as i32);
@@ -308,22 +313,32 @@ fn enrich_from_summary(
 
     let mut sorted = perf.records.clone();
     sorted.sort_by_key(|b| std::cmp::Reverse(b.activity_date));
-    let last_time_secs = sorted.first().map(|r| r.best_time);
+    // A visit with no counted lap has no time to show, not a zero one.
+    let last_time_secs = sorted
+        .iter()
+        .find(|r| r.best_time > 0.0)
+        .map(|r| r.best_time);
     let days_since_last = sorted
         .first()
         .map(|r| crate::calendar_days_between(r.activity_date.0, now) as i32);
 
     // The trend describes the effort last made, so it reads the laps in the
     // newest record's own direction, as the ranked read does.
-    let latest_direction = sorted.first().map(|r| r.direction.as_str());
-    let times: Vec<f64> = sorted
+    let latest_direction = sorted
+        .iter()
+        .find(|r| r.best_time > 0.0)
+        .map(|r| r.direction.as_str());
+    let efforts: Vec<crate::stats::trend::DatedTime> = sorted
         .iter()
         .rev()
         .filter(|r| Some(r.direction.as_str()) == latest_direction)
-        .map(|r| r.best_time)
+        .map(|r| crate::stats::trend::DatedTime {
+            date: r.activity_date.0,
+            time: r.best_time,
+        })
         .collect();
     let trend = Some(crate::stats::trend::median_window_trend(
-        &times,
+        &efforts,
         TREND_DEADBAND,
     ));
 
@@ -665,6 +680,7 @@ mod workout_trend_encoding_tests {
             improvement_score: 0.0,
             improvement_change: None,
             improvement_basis: None,
+            improvement_since: None,
             anomaly_score: 0.0,
             engagement_score: 0.0,
             traversal_count: 9,
@@ -686,6 +702,7 @@ mod workout_trend_encoding_tests {
             best_reverse_is_pr: false,
             forward_stats: None,
             reverse_stats: None,
+            outing_copies: Vec::new(),
         }
     }
 
@@ -976,8 +993,15 @@ mod workout_trend_encoding_tests {
         unnamed.name = None;
         let fallback = enrich_from_summary(unnamed, perf(), NOW);
 
+        let dated: Vec<_> = records
+            .iter()
+            .map(|r| crate::stats::trend::DatedTime {
+                date: r.activity_date.0,
+                time: r.best_time,
+            })
+            .collect();
         let mut rs = ranked(crate::stats::trend::median_window_trend(
-            &times,
+            &dated,
             super::TREND_DEADBAND,
         ));
         rs.section_name = String::new();
@@ -1073,6 +1097,7 @@ mod workout_trend_encoding_tests {
                 best_reverse_is_pr: false,
                 forward_stats: None,
                 reverse_stats: None,
+                outing_copies: Vec::new(),
             }
         }
 
@@ -1218,6 +1243,7 @@ pub(crate) mod pooled {
         improvement_score: f64,
         improvement_change: Option<f64>,
         improvement_basis: Option<crate::FfiImprovementBasis>,
+        improvement_since: Option<f64>,
         anomaly_score: f64,
         best_time_secs: f64,
         best_date: Option<f64>,
@@ -1247,13 +1273,23 @@ pub(crate) mod pooled {
     /// own direction. The count and the last date keep counting every lap.
     fn inputs_of(rows: &[&TraversalRow]) -> RankInputs {
         let latest_direction = rows.last().map(|r| r.direction.as_str());
-        let dir_times: Vec<f64> = rows
+        let dir_efforts: Vec<crate::stats::trend::DatedTime> = rows
             .iter()
             .filter(|r| Some(r.direction.as_str()) == latest_direction)
-            .map(|r| r.lap_time)
+            .map(|r| crate::stats::trend::DatedTime {
+                date: r.activity_date,
+                time: r.lap_time,
+            })
             .collect();
+        let dir_times: Vec<f64> = dir_efforts.iter().map(|e| e.time).collect();
 
-        let improvement = improvement_signal(&dir_times);
+        // The improvement and the trend count back from the newest effort and
+        // stop at the reach, so a section ridden a lot years ago is not judged
+        // against those years.
+        let improvement = improvement_signal(&crate::stats::trend::within_reach(
+            &dir_efforts,
+            dir_efforts.last().map_or(0, |e| e.date),
+        ));
 
         // Z-score of the most recent effort against the efforts in its direction
         let anomaly_score = if dir_times.len() >= 3 {
@@ -1315,6 +1351,7 @@ pub(crate) mod pooled {
             improvement_score: improvement.score,
             improvement_change: improvement.change,
             improvement_basis: improvement.basis,
+            improvement_since: improvement.since.map(|date| date as f64),
             anomaly_score,
             best_time_secs: if best_time_secs.is_finite() {
                 best_time_secs
@@ -1323,7 +1360,7 @@ pub(crate) mod pooled {
             },
             best_date,
             median_recent_secs,
-            trend: crate::stats::trend::median_window_trend(&dir_times, TREND_DEADBAND),
+            trend: crate::stats::trend::median_window_trend(&dir_efforts, TREND_DEADBAND),
         }
     }
 
@@ -1361,6 +1398,7 @@ pub(crate) mod pooled {
             improvement_score: inputs.improvement_score,
             improvement_change: inputs.improvement_change,
             improvement_basis: inputs.improvement_basis,
+            improvement_since: inputs.improvement_since,
             anomaly_score: inputs.anomaly_score,
             engagement_score,
             traversal_count: inputs.traversal_count,
@@ -1475,9 +1513,9 @@ pub(crate) mod pooled {
             let mut insert = conn.prepare(
                 "INSERT OR REPLACE INTO section_rank_inputs
                     (section_id, sport_type, traversal_count, last_date, improvement_score,
-                     improvement_change, improvement_basis, anomaly_score, best_time_secs,
-                     best_date, median_recent_secs, trend)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     improvement_change, improvement_basis, improvement_since, anomaly_score,
+                     best_time_secs, best_date, median_recent_secs, trend)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )?;
             for (sport, i) in &fresh {
                 insert.execute(rusqlite::params![
@@ -1488,6 +1526,7 @@ pub(crate) mod pooled {
                     i.improvement_score,
                     i.improvement_change,
                     i.improvement_basis.map(basis_to_i64),
+                    i.improvement_since,
                     i.anomaly_score,
                     i.best_time_secs,
                     i.best_date,
@@ -1547,7 +1586,7 @@ pub(crate) mod pooled {
             "SELECT i.sport_type, i.section_id, s.name, i.traversal_count, i.last_date,
                     i.improvement_score, i.improvement_change, i.improvement_basis,
                     i.anomaly_score, i.best_time_secs, i.best_date, i.median_recent_secs,
-                    i.trend
+                    i.trend, i.improvement_since
              FROM section_rank_inputs i
              JOIN sections s ON s.id = i.section_id
              WHERE s.disabled = 0 AND s.superseded_by IS NULL
@@ -1571,6 +1610,7 @@ pub(crate) mod pooled {
                             best_date: row.get(10)?,
                             median_recent_secs: row.get(11)?,
                             trend: row.get(12)?,
+                            improvement_since: row.get(13)?,
                         },
                     ))
                 });
@@ -1603,70 +1643,28 @@ pub(crate) mod pooled {
     /// read a direction off a strip, and far short of a library of laps.
     const SECTION_HISTORY_POINTS: u32 = 20;
 
-    /// The tail of each kept section's laps in one sport, every direction,
-    /// oldest first: the only part of the history a read takes, and only for
-    /// the sections it returns.
+    /// The tail of each kept section's record chart, oldest first: one point
+    /// per outing, the best counted lap in the direction the record was set
+    /// in, as `record_direction_series` reads it. Only the sections a read
+    /// keeps are read.
     fn recent_efforts(
         conn: &Connection,
         sport: &str,
         section_ids: &[&str],
     ) -> HashMap<String, Vec<crate::FfiSeriesPoint>> {
-        let mut out: HashMap<String, Vec<(f64, f64, String)>> = HashMap::new();
-        for chunk in section_ids.chunks(400) {
-            let marks = crate::persistence::sql::question_marks(chunk.len());
-            let sql = format!(
-                "SELECT section_id, lap_time, date, activity_id FROM (
-                     SELECT s.id AS section_id, sa.lap_time AS lap_time, am.date AS date,
-                            sa.activity_id AS activity_id, sa.start_index AS start_index,
-                            ROW_NUMBER() OVER (
-                                PARTITION BY s.id
-                                ORDER BY am.date DESC, sa.activity_id DESC,
-                                         sa.start_index DESC) AS rn
-                     FROM sections s
-                     JOIN section_activities sa ON s.id = sa.section_id
-                     JOIN activity_metrics am ON sa.activity_id = am.activity_id
-                     WHERE am.sport_type = ? AND sa.excluded = 0 AND sa.lap_time IS NOT NULL
-                       AND s.id IN ({marks}){}
-                 ) WHERE rn <= {SECTION_HISTORY_POINTS}
-                 ORDER BY section_id, date ASC, activity_id ASC, start_index ASC",
-                complete_traversal_clause("sa", "s")
-            );
-            let mut params: Vec<&str> = vec![sport];
-            params.extend(chunk.iter().copied());
-            let mut stmt = match conn.prepare(&sql) {
-                Ok(s) => s,
-                Err(e) => {
-                    log::error!("veloqrs: [RankedSections] Failed to prepare query: {}", e);
-                    continue;
+        section_ids
+            .iter()
+            .filter_map(|id| {
+                let series = crate::persistence::records::record_direction_series(conn, id, sport);
+                if series.is_empty() {
+                    return None;
                 }
-            };
-            let rows = stmt.query_map(rusqlite::params_from_iter(params), |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, f64>(1)?,
-                    row.get::<_, i64>(2)?,
-                    row.get::<_, String>(3)?,
-                ))
-            });
-            match rows {
-                Ok(iter) => {
-                    for (id, time, date, activity) in iter.filter_map(|r| r.ok()) {
-                        out.entry(id)
-                            .or_default()
-                            .push((time, date as f64, activity));
-                    }
-                }
-                Err(e) => log::error!("veloqrs: [RankedSections] Query failed: {}", e),
-            }
-        }
-        out.into_iter()
-            .map(|(id, points)| {
                 let tail = crate::persistence::screens::activity_series_tail(
-                    points.iter(),
+                    series.iter(),
                     SECTION_HISTORY_POINTS,
-                    |(time, date, activity)| (*time, *date, Some(activity.clone())),
+                    |pass| (pass.time, pass.date as f64, Some(pass.activity_id.clone())),
                 );
-                (id, tail)
+                Some((id.to_string(), tail))
             })
             .collect()
     }
@@ -2115,6 +2113,35 @@ pub(crate) mod pooled {
         limit: u32,
         names: &BTreeMap<String, String>,
     ) -> Vec<crate::FfiRankedSection> {
+        score_traversals_with(rows, limit, names, |_| None)
+    }
+
+    /// `score_traversals` with each section's chart tail taken from the stored
+    /// record series, the way a read does, rather than from every traversal.
+    #[cfg(test)]
+    pub(super) fn score_traversals_charting_the_record(
+        conn: &Connection,
+        sport: &str,
+        rows: Vec<TraversalRow>,
+        limit: u32,
+        names: &BTreeMap<String, String>,
+    ) -> Vec<crate::FfiRankedSection> {
+        score_traversals_with(rows, limit, names, |id| {
+            Some(
+                recent_efforts(conn, sport, &[id])
+                    .remove(id)
+                    .unwrap_or_default(),
+            )
+        })
+    }
+
+    #[cfg(test)]
+    fn score_traversals_with(
+        rows: Vec<TraversalRow>,
+        limit: u32,
+        names: &BTreeMap<String, String>,
+        record_tail: impl Fn(&str) -> Option<Vec<crate::FfiSeriesPoint>>,
+    ) -> Vec<crate::FfiRankedSection> {
         let mut rows = rows;
         for row in &mut rows {
             if let Some(name) = names.get(&row.section_id) {
@@ -2140,17 +2167,19 @@ pub(crate) mod pooled {
             .iter()
             .map(|i| {
                 let rows = &by_section[&i.section_id];
-                let efforts = crate::persistence::screens::activity_series_tail(
-                    rows.iter(),
-                    SECTION_HISTORY_POINTS,
-                    |r| {
-                        (
-                            r.lap_time,
-                            r.activity_date as f64,
-                            Some(r.activity_id.clone()),
-                        )
-                    },
-                );
+                let efforts = record_tail(&i.section_id).unwrap_or_else(|| {
+                    crate::persistence::screens::activity_series_tail(
+                        rows.iter(),
+                        SECTION_HISTORY_POINTS,
+                        |r| {
+                            (
+                                r.lap_time,
+                                r.activity_date as f64,
+                                Some(r.activity_id.clone()),
+                            )
+                        },
+                    )
+                });
                 let mut section = compose(i, max_traversal_count, now_secs, efforts);
                 section.best_activity_id = i.best_date.and_then(|date| {
                     rows.iter()
@@ -2184,7 +2213,3 @@ mod rank_inputs_tests;
 #[cfg(test)]
 #[path = "tests/latest_direction.rs"]
 mod latest_direction_tests;
-
-#[cfg(test)]
-#[path = "tests/lap_order.rs"]
-mod lap_order_tests;

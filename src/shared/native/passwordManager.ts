@@ -4,7 +4,7 @@ import { veloqPasswordSave } from './modules';
 import type { PasswordSaveResult } from './modules';
 
 /** The account name the recovery key is saved under in the athlete's password manager. */
-export const RECOVERY_KEY_USERNAME = 'Veloq recovery key';
+const RECOVERY_KEY_USERNAME = 'Veloq recovery key';
 
 /**
  * The account name for a key made on `madeOn`, a local date. A password manager

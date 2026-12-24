@@ -114,7 +114,8 @@ class InsightsWidgetTest {
   @Test
   fun the_size_follows_the_cells_the_host_reports_as_the_summary_does() {
     assertEquals(SummarySize.SMALL, InsightsWidget.sizeFor(110, 110))
-    assertEquals(SummarySize.MEDIUM, InsightsWidget.sizeFor(250, 110))
+    assertEquals(SummarySize.SMALL, InsightsWidget.sizeFor(250, 110))
+    assertEquals(SummarySize.MEDIUM, InsightsWidget.sizeFor(300, 110))
     assertEquals(SummarySize.LARGE, InsightsWidget.sizeFor(250, 200))
   }
 

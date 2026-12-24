@@ -1,6 +1,6 @@
 import React from 'react';
 
-import { IntervalsAddsSheet } from '@/features/activity/components/stats/IntervalsAddsSheet';
+import { IntervalsAddsSheet } from '@/features/activity';
 import { useTheme } from '@/shared/app';
 import { goBack } from '@/shared/app/navigation';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';

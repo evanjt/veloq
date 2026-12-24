@@ -1,17 +1,27 @@
-import { area, curveLinear, curveMonotoneX, curveNatural, line } from 'd3-shape';
+import { area, curveLinear, curveMonotoneX, line } from 'd3-shape';
 
 import type { XY } from './svgPath';
 
-export type CurveKind = 'natural' | 'monotone' | 'linear';
+/**
+ * How a series is drawn between its samples. Monotone passes through every
+ * sample and never overshoots the two a piece joins, and it never runs back in
+ * x on unevenly spaced samples. Linear joins the samples with straight pieces.
+ */
+export type CurveKind = 'monotone' | 'linear';
+
+/** The curve a chart draws when it names none. */
+export const DEFAULT_CURVE: CurveKind = 'monotone';
 
 const CURVES = {
-  natural: curveNatural,
   monotone: curveMonotoneX,
   linear: curveLinear,
 } as const;
 
 /** Open curve through pixel points as an SVG path, null when there is nothing to draw. */
-export function curveLineSvg(points: readonly XY[], curve: CurveKind = 'natural'): string | null {
+export function curveLineSvg(
+  points: readonly XY[],
+  curve: CurveKind = DEFAULT_CURVE
+): string | null {
   if (points.length < 2) return null;
   return (
     line<XY>()
@@ -25,7 +35,7 @@ export function curveLineSvg(points: readonly XY[], curve: CurveKind = 'natural'
 export function curveAreaSvg(
   points: readonly XY[],
   y0: number,
-  curve: CurveKind = 'natural'
+  curve: CurveKind = DEFAULT_CURVE
 ): string | null {
   if (points.length < 2) return null;
   return (

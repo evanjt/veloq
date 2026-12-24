@@ -79,6 +79,10 @@ pub(crate) fn job_detail(
         BackgroundJob::GarminPull => live.garmin.clone(),
         _ => None,
     };
+    let rebuilds = match job {
+        BackgroundJob::LibraryCheck => super::library_rebuild::rebuilds(conn)?,
+        _ => Vec::new(),
+    };
     let route_matching_off = job == BackgroundJob::ElevationBackfill
         && !crate::persistence::settings::detection_enabled_from(conn);
     Ok(FfiJobDetail {
@@ -89,6 +93,7 @@ pub(crate) fn job_detail(
         failures,
         owed_bytes,
         garmin_pull,
+        rebuilds,
         route_matching_off,
     })
 }

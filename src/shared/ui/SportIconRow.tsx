@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
@@ -11,9 +11,11 @@ import { DENSE_TEXT_SCALE } from './DenseText';
 import * as haptics from './haptics';
 import { Icon } from './Icon';
 import { PressTarget } from './PressTarget';
-import { Txt } from './Txt';
+import { FitText } from './FitText';
+import { Stack } from './Stack';
+import { textStyle } from './Txt';
 
-export interface SportIconCell {
+interface SportIconCell {
   /** The sport family whose glyph and colour the cell draws, and the key it hands back. */
   family: string;
   /** The family's name, as a translation key. */
@@ -40,7 +42,7 @@ export function SportIconRow({ cells, selected, onToggle }: SportIconRowProps) {
   const palette = isDark ? darkColors : colors;
   const paint = selectedChipPaint(isDark);
   return (
-    <View style={styles.row}>
+    <Stack row align="stretch" gap="xs">
       {cells.map(({ family, label, count, testID }) => {
         const chosen = selected.has(family);
         const name = t(label, family);
@@ -67,26 +69,25 @@ export function SportIconRow({ cells, selected, onToggle }: SportIconRowProps) {
           >
             <Icon name={sportFamilyIcon(family)} size={iconSize.md} color={ink} />
             {count !== undefined ? (
-              <Txt
+              <FitText
                 testID={testID ? `${testID}-count` : undefined}
-                role="caption"
-                tone="secondary"
                 maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-                numberOfLines={1}
-                style={chosen ? { color: paint.ink } : undefined}
+                style={[
+                  textStyle('caption', 'secondary', isDark),
+                  chosen ? { color: paint.ink } : undefined,
+                ]}
               >
                 {count}
-              </Txt>
+              </FitText>
             ) : null}
           </PressTarget>
         );
       })}
-    </View>
+    </Stack>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'stretch', gap: spacing.xs },
   cell: {
     flexGrow: 1,
     flexShrink: 1,

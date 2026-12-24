@@ -212,3 +212,28 @@ fn a_pause_holds_the_pass_until_the_athlete_lifts_it_and_the_series_stop_is_sepa
         SeriesPermission::Granted
     );
 }
+
+/// Scenario: the originals' tenth of the day is spent while files are owed,
+/// and an earlier wake has already fired so none is pending.
+///
+/// Expected behaviour: an automatic start leaves a wake at the daily reset, so
+/// the download restarts without waiting for the next sync or launch.
+#[test]
+fn a_spent_tenth_with_files_owed_asks_for_a_wake_at_the_reset() {
+    use crate::net::governor::{GOVERNOR, Intent};
+    let _serial = crate::test_globals::serial_global_state();
+    let _tmp = crate::test_globals::init_global_engine("originals_wake.db");
+    let _live = GOVERNOR.live_budget();
+    crate::persistence::with_persistent_engine(|engine| add(engine, "a1", "i1", 1_000)).unwrap();
+    let now = chrono::Utc::now();
+    for _ in 0..200 {
+        let _ = GOVERNOR.admit(Intent::OriginalFile, now);
+    }
+    let reset = crate::net::resume::original_files_hold()
+        .expect("the tenth is spent")
+        .until;
+    crate::net::resume::clear_pending_wake();
+
+    assert!(!autostart_original_backfill());
+    assert_eq!(crate::net::resume::pending_wake(), Some(reset));
+}

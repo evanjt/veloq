@@ -454,6 +454,14 @@ This register lists every direct app and engine dependency. The in-app Third-par
 | oslog | MIT | https://github.com/steven-joruk/oslog |
 | geo | MIT OR Apache-2.0 | https://github.com/georust/geo |
 | web-time | MIT OR Apache-2.0 | https://github.com/daxpedda/web-time |
+| tokio-rustls | MIT OR Apache-2.0 | https://github.com/rustls/tokio-rustls |
+| hyper | MIT | https://github.com/hyperium/hyper |
+| hyper-util | MIT | https://github.com/hyperium/hyper-util |
+| http-body-util | MIT | https://github.com/hyperium/http-body |
+| bytes | MIT | https://github.com/tokio-rs/bytes |
+| rcgen | MIT OR Apache-2.0 | https://github.com/rustls/rcgen |
+| socket2 | MIT OR Apache-2.0 | https://github.com/rust-lang/socket2 |
+| rustix | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/bytecodealliance/rustix |
 
 ### Released binary direct dependencies
 
@@ -484,12 +492,15 @@ The released binaries (`veloq-cli`, `veloq-unseal`, the `veloq-python` wheel) an
 | ratatui | MIT | https://github.com/ratatui/ratatui |
 | rayon | MIT OR Apache-2.0 | https://github.com/rayon-rs/rayon |
 | rstar | MIT OR Apache-2.0 | https://github.com/georust/rstar |
+| rustix | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/bytecodealliance/rustix |
 | rustls | Apache-2.0 OR ISC OR MIT | https://github.com/rustls/rustls |
+| rustls-pki-types | MIT OR Apache-2.0 | https://github.com/rustls/pki-types |
 | ruzstd | MIT | https://github.com/KillingSpark/zstd-rs |
 | serde | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
 | serde_json | MIT OR Apache-2.0 | https://github.com/serde-rs/json |
 | sevenz-rust2 | Apache-2.0 | https://github.com/hasenbanck/sevenz-rust |
 | sha2 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
+| socket2 | MIT OR Apache-2.0 | https://github.com/rust-lang/socket2 |
 | str0m | MIT OR Apache-2.0 | https://github.com/algesten/str0m |
 | subtle | BSD-3-Clause | https://github.com/dalek-cryptography/subtle |
 | tempfile | MIT OR Apache-2.0 | https://github.com/Stebalien/tempfile |

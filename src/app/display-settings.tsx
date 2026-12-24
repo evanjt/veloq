@@ -9,7 +9,7 @@ import {
 } from '@/shared/app/ThemeProvider';
 import { useUnitPreference, type UnitPreference } from '@/shared/app/UnitPreferenceStore';
 import { DisplaySettings, PurposeChooser, SettingsScreen } from '@/features/settings';
-import { useComputedFigures, useFormDisplay, type FormDisplay } from '@/features/settings/light';
+import { useFormDisplay, type FormDisplay } from '@/features/settings/light';
 import { useAthlete } from '@/shared/app/useAthlete';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
@@ -22,7 +22,6 @@ function DisplaySettingsScreenContent() {
   const setUnitPreference = useUnitPreference((s) => s.setUnitPreference);
   const resolvedUnitSystem = useUnitPreference((s) => s.resolvedUnitSystem);
   const [formDisplay, setFormDisplay] = useFormDisplay();
-  const [computedFigures, setComputedFigures] = useComputedFigures();
   const { data: athlete } = useAthlete();
 
   return (
@@ -35,8 +34,6 @@ function DisplaySettingsScreenContent() {
           onUnitChange={(v) => setUnitPreference(v as UnitPreference)}
           formDisplay={formDisplay}
           onFormDisplayChange={(v) => void setFormDisplay(v as FormDisplay)}
-          computedFigures={computedFigures}
-          onComputedFiguresChange={(v) => void setComputedFigures(v)}
           profileFormAsPercent={athlete?.formAsPercent ?? null}
           resolvedUnitSystem={resolvedUnitSystem}
           primarySport={primarySport}

@@ -259,7 +259,7 @@ pub struct SectionGeometryVersion {
 /// read-only alone would have made salvage return nothing on exactly the
 /// files it exists for. The fallback opens read-write, which lets SQLite
 /// create the sidecar; nothing here writes to the file.
-fn open_quarantined(path: &str) -> Option<rusqlite::Connection> {
+pub(crate) fn open_quarantined(path: &str) -> Option<rusqlite::Connection> {
     rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
         .or_else(|_| rusqlite::Connection::open(path))
         .ok()
@@ -287,6 +287,20 @@ pub struct SalvageCounts {
     /// The quarantined file's settings could not be read, so a choice in it,
     /// the export home radius among them, may be missing.
     pub settings_unread: bool,
+    /// Keys the damaged-table reader could not read, per owned kind.
+    pub unread: UnreadCounts,
+}
+
+/// Keys of the quarantined file that could not be read, per owned kind.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct UnreadCounts {
+    pub history: usize,
+    pub geometry: usize,
+    pub pins: usize,
+    pub sections: usize,
+    pub intents: usize,
+    pub recordings: usize,
+    pub route_names: usize,
 }
 
 /// One section lifecycle event.
@@ -645,6 +659,12 @@ pub(super) fn current_prs_on(conn: &rusqlite::Connection, section_id: &str) -> S
                 .push((activity_id, lap_time, estimated));
         }
     }
+    let outings = crate::persistence::ride_identity::outings_among(
+        conn,
+        laps.values()
+            .flatten()
+            .map(|(activity_id, _, _)| activity_id.as_str()),
+    );
     for (key, laps) in laps {
         let laps: Vec<(String, f64)> =
             crate::persistence::records::standing_tier(laps, |(_, _, estimated)| *estimated)
@@ -658,6 +678,7 @@ pub(super) fn current_prs_on(conn: &rusqlite::Connection, section_id: &str) -> S
             *time,
             activity_id,
             laps.iter().map(|(a, t)| (a.as_str(), *t)),
+            &outings,
         );
         if held {
             records.insert(key, (activity_id.clone(), *time));
@@ -1570,6 +1591,16 @@ impl PersistentEngine {
     /// the ingest attach tier (`attach_stored_activity`) matches each re-synced
     /// activity against the whole catalogue, custom sections included, so the
     /// members come back as the library does.
+    ///
+    /// A file at this build's version owes the rest of its readable rows, the
+    /// catalogue and the derived tables with the kept rides among them, to a
+    /// copy that runs once the engine is open (`library::carry`), so the
+    /// rebuild downloads only what could not be read and the open does not
+    /// wait for it. The originals and recordings come inside the open, so a
+    /// kept ride the copy cannot bring is still rebuilt from them, and every
+    /// source stays until that copy ends. An older file's catalogue rows have
+    /// not had the data steps of the migrations between, so it keeps the
+    /// salvage above alone.
     pub fn salvage_ledger_from(&self, corrupt_path: &str) -> SalvageCounts {
         // Taken before the quarantined file opens so it drops after the
         // connection closes: every read below runs under it, and the
@@ -1581,66 +1612,24 @@ impl PersistentEngine {
         let Some(src) = open_quarantined(corrupt_path) else {
             return SalvageCounts::default();
         };
-        // Guarded on the source's own shape: an older file may lack a column,
-        // and one missing name would fail the whole statement.
-        let geometry_columns = shared_columns(&src, &self.db, "section_geometry");
-        let geometry = if geometry_columns.is_empty() {
-            0
-        } else {
-            let names = geometry_columns.join(", ");
-            let marks = question_marks(geometry_columns.len());
-            salvage_rows(
-                &src,
-                &self.db,
-                &format!("SELECT {names} FROM section_geometry ORDER BY section_id, version"),
-                &format!("INSERT OR IGNORE INTO section_geometry ({names}) VALUES ({marks})"),
-                geometry_columns.len(),
-            )
+        let version_of = |conn: &rusqlite::Connection| -> i32 {
+            schema_info::get_integer(conn, "schema_version")
+                .ok()
+                .flatten()
+                .and_then(|v| i32::try_from(v).ok())
+                .unwrap_or(0)
         };
-        let records = salvage_declared_records(&src, &self.db);
-        let (settings, settings_unread) = salvage_settings(&src, &self.db);
-        let needs_name_promotion = schema_info::get(&src, "named_backfill_done")
-            .ok()
-            .flatten()
-            .is_none();
-        let promoted_names = if needs_name_promotion {
-            PersistentEngine::promote_legacy_named_rows(&src, &self.db, false).unwrap_or(0)
-        } else {
-            0
-        };
-        // Ownership is any of the three marks a promotion leaves, the backed-up
-        // line counting in either of its columns, matching the predicate the
-        // detection wipe spares and `durable_intent_rows` reads.
-        // Guarded on the source's own shape: an older file may lack a column,
-        // and one missing name would fail the whole statement.
-        let owned = [
-            "section_type = 'custom'",
-            "is_user_defined = 1",
-            "original_polyline_blob IS NOT NULL",
-            "original_polyline_json IS NOT NULL",
-        ];
-        let present = shared_columns(&src, &self.db, "sections");
-        let predicate: Vec<&str> = owned
-            .iter()
-            .copied()
-            .filter(|clause| present.iter().any(|c| clause.starts_with(c.as_str())))
-            .collect();
-        let sections = if predicate.is_empty() {
-            0
-        } else {
-            salvage_table(
-                &src,
-                &self.db,
-                "sections",
-                &format!("WHERE {}", predicate.join(" OR ")),
-            )
-        };
-        let rides = salvage_kept_rides(&src, &self.db);
-        let schema_from: i32 = schema_info::get_integer(&src, "schema_version")
-            .ok()
-            .flatten()
-            .and_then(|v| i32::try_from(v).ok())
-            .unwrap_or(0);
+        let schema_from = version_of(&src);
+        let same_version = schema_from > 0 && schema_from == version_of(&self.db);
+        let copy_owed = same_version
+            && match crate::persistence::library::carry::owe(&self.db, corrupt_path) {
+                Ok(()) => true,
+                Err(error) => {
+                    log::warn!("veloqrs: [salvage] could not owe the catalogue copy: {error}");
+                    false
+                }
+            };
+        let counts = self.salvage_by_class(&src, copy_owed);
         if let Ok(rows) = pending_baselines_on(&self.db) {
             for row in rows {
                 if let Err(error) = seed_one_baseline_on(&self.db, row, schema_from, None) {
@@ -1656,18 +1645,80 @@ impl PersistentEngine {
         {
             log::warn!("veloqrs: could not salvage the cutover archive: {error}");
         }
+        counts
+    }
+
+    /// The salvage of a file at any version: the tables no source serves
+    /// again, class by class, and the rides a derived clear keeps. With a
+    /// catalogue copy owed the rides are left to it, sources and all.
+    fn salvage_by_class(&self, src: &rusqlite::Connection, copy_owed: bool) -> SalvageCounts {
+        // Guarded on the source's own shape: an older file may lack a column,
+        // and one missing name would fail the whole statement.
+        let geometry_columns = shared_columns(src, &self.db, "section_geometry");
+        let (geometry, geometry_unread) = if geometry_columns.is_empty() {
+            (0, 0)
+        } else {
+            let names = geometry_columns.join(", ");
+            let marks = question_marks(geometry_columns.len());
+            let (written, reading) = salvage_rows(
+                src,
+                &self.db,
+                "section_geometry",
+                &names,
+                "",
+                &format!("INSERT OR IGNORE INTO section_geometry ({names}) VALUES ({marks})"),
+                geometry_columns.len(),
+            );
+            (written, reading.unread)
+        };
+        let records = salvage_declared_records(src, &self.db);
+        let unread_of = |table: &str| records[table].1.unread;
+        let (settings, settings_unread) = salvage_settings(src, &self.db);
+        let needs_name_promotion = schema_info::get(src, "named_backfill_done")
+            .ok()
+            .flatten()
+            .is_none();
+        let promoted_names = if needs_name_promotion {
+            PersistentEngine::promote_legacy_named_rows(src, &self.db, false).unwrap_or(0)
+        } else {
+            0
+        };
+        let predicate = owned_section_predicate(src, &self.db);
+        let (sections, sections_unread) = if predicate.is_empty() {
+            (0, 0)
+        } else {
+            let (written, reading) = salvage_table_read(src, &self.db, "sections", &predicate);
+            (written, reading.unread)
+        };
+        let rides = if copy_owed {
+            RideSalvage {
+                carried: originals_owed_a_rebuild(&self.db),
+                lost: 0,
+            }
+        } else {
+            salvage_kept_rides(src, &self.db)
+        };
         SalvageCounts {
-            history: records["section_history"],
+            history: records["section_history"].0,
             geometry,
-            pins: records["section_pins"],
+            pins: records["section_pins"].0,
             sections,
-            intents: records["section_intents"] + promoted_names,
-            recordings: records["recordings"],
-            route_names: records["route_names"],
+            intents: records["section_intents"].0 + promoted_names,
+            recordings: records["recordings"].0,
+            route_names: records["route_names"].0,
             rides_carried: rides.carried,
             rides_lost: rides.lost,
             settings,
             settings_unread,
+            unread: UnreadCounts {
+                history: unread_of("section_history"),
+                geometry: geometry_unread,
+                pins: unread_of("section_pins"),
+                sections: sections_unread,
+                intents: unread_of("section_intents"),
+                recordings: unread_of("recordings"),
+                route_names: unread_of("route_names"),
+            },
         }
     }
 
@@ -1722,6 +1773,18 @@ pub(crate) mod pooled {
         ENCODING_QUANTISED, RetiredSection, SectionGeometryVersion, SectionHistoryEvent,
         SectionLineage, SliceReference, codec, geometry,
     };
+
+    /// The newest stored geometry version of the section's line, 0 when none
+    /// is stored. Every write of the line stores the next version, so a
+    /// change of this number is a change of the line.
+    pub(crate) fn current_geometry_version(conn: &Connection, section_id: &str) -> i64 {
+        conn.query_row(
+            "SELECT COALESCE(MAX(version), 0) FROM section_geometry WHERE section_id = ?",
+            params![section_id],
+            |row| row.get(0),
+        )
+        .unwrap_or(0)
+    }
 
     /// One stored geometry version with the reference it was sliced from.
     pub(crate) fn section_geometry_version(
@@ -2649,7 +2712,7 @@ mod tests {
             crate::persistence::tables::TableClass::Device,
         ] {
             for table in crate::persistence::tables::tables_of(class) {
-                assert_eq!(counts[table], 1, "{table} must be copied");
+                assert_eq!(counts[table].0, 1, "{table} must be copied");
                 let count: i64 = dst
                     .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
                         row.get(0)

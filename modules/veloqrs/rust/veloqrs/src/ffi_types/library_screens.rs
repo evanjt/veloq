@@ -56,11 +56,15 @@ pub struct FfiBackupScreenData {
     /// milliseconds since the epoch, or nothing while none holds one.
     /// Unit: epoch_millisecond.
     pub wellness_written_at: Option<f64>,
-    /// Rides intervals.icu does not hold: imported from a file, read from a
-    /// Garmin original, or recorded here and never uploaded. A backup that
-    /// carries no ride does not give them back.
+    /// Whether the wellness object would hold a row: a source's days, file days
+    /// or a profile value from a file. The wellness switch is listed while it
+    /// does, whichever source is connected.
+    pub wellness_held: bool,
+    /// Rides no connected intervals.icu or Garmin source holds: imported from
+    /// a file, recorded here and never uploaded, or held by a source since
+    /// disconnected. A backup that carries no ride does not give them back.
     /// Unit: count.
-    pub rides_not_on_intervals: u32,
+    pub rides_no_source_returns: u32,
     /// Wellness days no source could give back, by source, while the backup
     /// does not hold wellness: the scope is off, or no wellness object has
     /// been written yet. Empty otherwise.
@@ -195,6 +199,9 @@ pub struct FfiLibraryStatus {
     /// The last check of the library file for damaged pages. `None` when it
     /// has never run.
     pub check: Option<crate::persistence::library_check::LibraryCheck>,
+    /// Why the library file was rebuilt, the last five, newest first. Empty
+    /// when it never was.
+    pub rebuilds: Vec<crate::persistence::library_rebuild::FfiLibraryRebuild>,
     /// Every source the library has had, each with its own last failure and
     /// run state.
     pub sources: Vec<crate::persistence::library_sources::FfiLibrarySourceEntry>,

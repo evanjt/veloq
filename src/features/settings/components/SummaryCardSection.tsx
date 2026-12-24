@@ -56,6 +56,12 @@ export function SummaryCardSection() {
             fitnessDelta={summaryCardData.fitnessDelta}
             fitnessRiseDays={summaryCardData.fitnessRiseDays}
             fatigueData={summaryCardData.fatigueData}
+            fitnessLine={summaryCardData.fitnessLine}
+            fatigueLine={summaryCardData.fatigueLine}
+            fitnessScale={summaryCardData.fitnessScale}
+            fatigueScale={summaryCardData.fatigueScale}
+            showFatigueLine={summaryCardData.showFatigueLine}
+            period={summaryCardData.period}
             formData={summaryCardData.formData}
             formZoneData={summaryCardData.formZoneData}
             formTextData={summaryCardData.formTextData}
@@ -106,6 +112,14 @@ export function SummaryCardSection() {
             value={summaryCard.showSparkline}
             onValueChange={(value) => setSummaryCardPreferences({ showSparkline: value })}
             testID="settings-summary-card-sparkline-toggle"
+          />
+          <SwitchRow
+            inset="none"
+            title={t('settings.showFatigueLine')}
+            value={summaryCard.showFatigueLine}
+            disabled={!summaryCard.showSparkline}
+            onValueChange={(value) => setSummaryCardPreferences({ showFatigueLine: value })}
+            testID="settings-summary-card-fatigue-line-toggle"
           />
           <Txt style={styles.summaryCardLabel}>{t('settings.heroMetric')}</Txt>
           <ToggleButtonRow

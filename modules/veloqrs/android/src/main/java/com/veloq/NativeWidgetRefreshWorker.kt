@@ -10,7 +10,8 @@ import androidx.work.WorkerParameters
 /** A widget tap's native refresh, scheduled once while a run is active. */
 class NativeWidgetRefreshWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
   override fun doWork(): Result {
-    NativeWidgetSnapshot.run(applicationContext)
+    val app = applicationContext
+    NativeWidgetSnapshot.run(app, GarminCheckWorker.checkFromWidget(app))
     return Result.success()
   }
 

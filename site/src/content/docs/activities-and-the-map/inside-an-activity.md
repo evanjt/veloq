@@ -70,7 +70,6 @@ Under the charts sit cards for training load, power, heart rate, cadence, speed 
 A few of them say where they came from:
 
 - **Needs intervals.icu** stands where heart rate recovery, strain or weather would be, for an activity intervals.icu has not served.
-- **Worked out by Veloq on this phone** marks a load Veloq scored itself. A load judged against an estimated threshold says so and gives the watts.
 - **New ground** is the share of the map squares you touched that no earlier activity had. See [new ground](../../maps-and-charts/advanced/new-ground/).
 
 ## Where it came from

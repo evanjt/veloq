@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-use super::super::pack::{ManifestPack, manifest_name, pack_name};
+use super::super::pack::{ManifestPack, RideEntry, manifest_name, pack_name};
 use super::super::ride_bytes::tests::{census_owed, engine, seed_imported_ride, seed_synced_ride};
 use super::super::tests::{Counter, cheap_sealing};
 use super::super::{Dek, Sealing, pack_run::run_pack_backup};
@@ -367,6 +367,127 @@ fn a_file_held_beside_the_original_survives_a_pack_and_its_restore() {
     );
 }
 
+/// Scenario: a ride keeps the phone's file beside a watch's original, is
+/// sealed, and a fresh library restores it from its pack.
+///
+/// Expected behaviour: each file comes back under the source it was kept from,
+/// so a pair can be parted by source. A pack entry that names no source is read
+/// by the file's own content: a file the phone wrote is the phone's, any other
+/// is the ride's source.
+#[test]
+fn each_file_of_a_ride_keeps_its_source_through_a_pack() {
+    use crate::persistence::originals::{extra_files_by_source_of, keep_original, set_aside};
+    let dir = tempfile::tempdir().unwrap();
+    let source = engine();
+    seed_imported_ride(&source, "src-file-aa");
+    let mut watch_ride = crate::fit::synthetic::outdoor_ride();
+    watch_ride.device = Some((1, 3000));
+    let watch = watch_ride.to_fit();
+    let mut phone_ride = crate::fit::synthetic::indoor_ride();
+    phone_ride.device = Some((255, 1));
+    let phone = phone_ride.to_fit();
+    keep_original(
+        &source.db,
+        "src-file-aa",
+        crate::persistence::SourceKind::Garmin,
+        "fit",
+        &watch,
+        1,
+    )
+    .unwrap();
+    set_aside(
+        &source.db,
+        "src-file-aa",
+        crate::persistence::SourceKind::Phone,
+        "fit",
+        &phone,
+        2,
+    )
+    .unwrap();
+    let sealing = cheap_sealing(b"1234");
+    run_pack_backup(
+        &source.db,
+        dir.path(),
+        &sealing,
+        &mut Counter(40),
+        &|| None,
+        &[],
+    )
+    .unwrap();
+    let target = engine();
+
+    import_pack(
+        &target.db,
+        &pack_bytes(dir.path(), &sealing, "2023-11"),
+        &sealing.dek,
+    )
+    .unwrap();
+
+    let kept: Vec<(String, Vec<u8>)> = extra_files_by_source_of(&target.db, "src-file-aa")
+        .unwrap()
+        .into_iter()
+        .map(|(source, _, bytes)| (source, bytes))
+        .collect();
+    assert_eq!(kept, vec![("phone".to_string(), phone)]);
+}
+
+/// Scenario: a pack written before its entries named a source holds a file
+/// beside the original that the phone wrote and one a watch wrote.
+///
+/// Expected behaviour: the phone's file is kept as the phone's and the other
+/// as the ride's own source.
+#[test]
+fn an_entry_with_no_source_is_read_by_the_file_it_holds() {
+    use crate::persistence::originals::{extra_files_by_source_of, keep_original};
+    let source = engine();
+    seed_imported_ride(&source, "src-file-aa");
+    let watch = crate::fit::synthetic::outdoor_ride().to_fit();
+    let mut phone_ride = crate::fit::synthetic::indoor_ride();
+    phone_ride.device = Some((255, 1));
+    let phone = phone_ride.to_fit();
+    let mut own = crate::fit::synthetic::outdoor_ride();
+    own.device = Some((1, 3000));
+    keep_original(
+        &source.db,
+        "src-file-aa",
+        crate::persistence::SourceKind::Garmin,
+        "fit",
+        &own.to_fit(),
+        1,
+    )
+    .unwrap();
+    let mut entries = super::super::ride_bytes::packed_entries(&source.db, "src-file-aa").unwrap();
+    for (n, bytes) in [(1, &phone), (2, &watch)] {
+        entries.push((EntryKind::ExtraOriginalFit(n), bytes.clone()));
+    }
+    let ride = PackRide {
+        key: "src-file-aa".to_string(),
+        source: "garmin".to_string(),
+        start: "2023-11-14T10:00:00".to_string(),
+        kept_at: Some(1),
+        entries: entries
+            .into_iter()
+            .map(|(kind, bytes)| RideEntry {
+                kind,
+                bytes,
+                source: None,
+            })
+            .collect(),
+    };
+    let target = engine();
+
+    store_ride(&target.db, &ride).unwrap();
+
+    let held: Vec<String> = extra_files_by_source_of(&target.db, "src-file-aa")
+        .unwrap()
+        .into_iter()
+        .map(|(source, _, _)| source)
+        .collect();
+    assert_eq!(held.len(), 2);
+    assert!(held.contains(&"phone".to_string()), "{held:?}");
+    assert!(held.contains(&"garmin".to_string()), "{held:?}");
+}
+
 /// Scenario: a library holds a ride's rows but lost its original, and the
 /// pack carries that original.
 ///
@@ -519,7 +640,7 @@ fn an_hour_at_250_watts() -> Vec<crate::net::types::StreamDto> {
 }
 
 #[test]
-fn a_restored_library_with_no_account_gets_its_curves_and_fitness_back() {
+fn a_restored_library_with_no_account_gets_its_curves_back_and_no_fitness() {
     let dir = tempfile::tempdir().unwrap();
     let source = engine();
     seed_imported_ride(&source, "src-file-aa");
@@ -565,12 +686,15 @@ fn a_restored_library_with_no_account_gets_its_curves_and_fitness_back() {
     let fitted_days: i64 = target
         .db
         .query_row(
-            "SELECT COUNT(*) FROM wellness WHERE source = 'veloq' AND ctl > 0",
+            "SELECT COUNT(*) FROM wellness WHERE ctl IS NOT NULL OR atl IS NOT NULL",
             [],
             |row| row.get(0),
         )
         .unwrap();
-    assert!(fitted_days > 0, "the fitness the ride's load builds");
+    assert_eq!(
+        fitted_days, 0,
+        "no fitness is worked out from the ride's load"
+    );
 
     let curves = count(&target, "activity_curves");
     import_pack(&target.db, &bytes, &sealing.dek).unwrap();
@@ -708,6 +832,60 @@ fn a_ride_removed_then_held_again_is_neither_gone_nor_held_back() {
     let holds = ride_holds(&library.db, &["i100".to_string()]).unwrap();
 
     assert!(holds.gone.is_empty() && holds.held_back.is_empty());
+}
+
+/// Scenario: a ride is removed here, stored again, and then lost without a
+/// removal.
+///
+/// Expected behaviour: the earlier removal no longer stands for it, so a set
+/// holding it is held back.
+#[test]
+fn a_ride_removed_stored_again_and_lost_is_held_back() {
+    let mut library = engine();
+    seed_synced_ride(&library, "i100", SYNC_A);
+    library.remove_activity("i100").unwrap();
+    library
+        .db
+        .execute(
+            "DELETE FROM activity_census WHERE intervals_id = 'i100'",
+            [],
+        )
+        .unwrap();
+    seed_synced_ride(&library, "i100", SYNC_A);
+    library
+        .db
+        .execute("DELETE FROM activities WHERE id = 'i100'", [])
+        .unwrap();
+    library
+        .db
+        .execute("DELETE FROM activity_bodies WHERE activity_id = 'i100'", [])
+        .unwrap();
+
+    let holds = ride_holds(&library.db, &["i100".to_string()]).unwrap();
+
+    assert!(holds.gone.is_empty());
+    assert_eq!(holds.held_back, ["i100"]);
+}
+
+/// Scenario: a ride joined another and the key that went is asked about.
+///
+/// Expected behaviour: it counts as held under the key it joined, and as gone
+/// only when that key is removed on purpose.
+#[test]
+fn a_merged_key_is_held_under_the_key_it_joined() {
+    let mut library = engine();
+    seed_synced_ride(&library, "i100", SYNC_A);
+    seed_synced_ride(&library, "i101", SYNC_A);
+    crate::persistence::ride_sources::record_merge(&library.db, "i100", "i101").unwrap();
+    library.remove_activity("i100").unwrap();
+    let keys = vec!["i100".to_string()];
+
+    let holds = ride_holds(&library.db, &keys).unwrap();
+    assert!(holds.gone.is_empty() && holds.held_back.is_empty());
+
+    library.remove_activity("i101").unwrap();
+    let holds = ride_holds(&library.db, &keys).unwrap();
+    assert_eq!(holds.gone, ["i100"]);
 }
 
 /// The manifest a library's own sealing wrote, read back as the listing a

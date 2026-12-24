@@ -8,6 +8,7 @@ import { requestFitFile } from '@/shared/native/requestFitFile';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { queryKeys } from '@/shared/query/queryKeys';
 import { useReconnect } from '@/shared/app/useRetryTriggers';
+import { useEngineChannel } from '@/shared/native/useEngineChannel';
 
 import { isDemoStrengthActivity } from '../lib/demoStrength';
 import type { StrengthCardData } from '../components/StrengthActivityCard';
@@ -51,6 +52,8 @@ const EMPTY_SESSION: FfiExerciseSession = {
   totalVolumeKg: 0,
   totalDurationSecs: 0,
   phoneRecorded: false,
+  uploaded: false,
+  replacementOwed: false,
 };
 const unsettled: ExerciseSetsRead = { session: EMPTY_SESSION, settled: false };
 
@@ -134,6 +137,16 @@ export function useStrengthReconnect(): void {
   useReconnect(() => {
     queryClient.invalidateQueries({ queryKey: queryKeys.strength.all });
   });
+}
+
+/**
+ * Re-read the strength reads when a linked browser changes a workout. The engine announces that
+ * write on the `strength` channel, and every cached set, muscle group and tab read stays as it
+ * was until it is asked again. Mounted for the life of the app, like the reconnect edge, so a
+ * write made while no strength screen is open is still read when one opens.
+ */
+export function useStrengthRemoteWrites(): void {
+  useEngineChannel('strength', queryKeys.strength.all);
 }
 
 /**

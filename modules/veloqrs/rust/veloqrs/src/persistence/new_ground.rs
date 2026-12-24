@@ -533,19 +533,23 @@ pub fn start_pass() {
     // Before the claim: a running pass reads it after clearing its own claim,
     // so a request refused the claim is never missed.
     AGAIN.store(true, Ordering::SeqCst);
-    if !claim() {
+    let Some(mut slot) = claim() else {
         return;
-    }
-    crate::threads::spawn_named("veloq-ground", || {
+    };
+    crate::threads::spawn_named("veloq-ground", move || {
         loop {
             AGAIN.store(false, Ordering::SeqCst);
             if owed() {
                 run_pass(super::engine_install());
             }
-            RUNNING.store(false, Ordering::SeqCst);
-            if !AGAIN.load(Ordering::SeqCst) || !claim() {
+            drop(slot);
+            if !AGAIN.load(Ordering::SeqCst) {
                 return;
             }
+            let Some(next) = claim() else {
+                return;
+            };
+            slot = next;
         }
     });
 }
@@ -559,10 +563,8 @@ fn owed() -> bool {
     matches!(crate::error::with_reader(owed_count), Ok(Ok(count)) if count > 0)
 }
 
-fn claim() -> bool {
-    RUNNING
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_ok()
+fn claim() -> Option<crate::threads::JobSlot> {
+    crate::threads::JobSlot::claim(&RUNNING)
 }
 
 #[cfg(test)]

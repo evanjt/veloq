@@ -115,8 +115,9 @@ impl crate::persistence::PersistentEngine {
     pub fn exercise_detail_data(
         &self,
         exercise_category: u16,
+        exercise_name: Option<u16>,
     ) -> Result<crate::FfiExerciseDetailData, crate::error::VeloqError> {
-        super::exercise_detail_data(self.cold_connection(), exercise_category)
+        super::exercise_detail_data(self.cold_connection(), exercise_category, exercise_name)
     }
 
     /// The exercise index read, on this engine's own connection, for the gate

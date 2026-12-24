@@ -9,6 +9,11 @@
 //!
 //! Run: `cargo test --test heatmap -p veloqrs -- tile_scheme_handler::`
 
+#![allow(
+    unsafe_code,
+    reason = "calls the C entries the iOS scheme handler links and passes a Rust callback to them"
+)]
+
 use std::ffi::{CString, c_void};
 use std::io::{Read, Write};
 use std::net::TcpListener;

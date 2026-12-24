@@ -268,6 +268,11 @@ pub trait Gate: Send + Sync + 'static {
     /// is the certificate the peer's connection presented, `local` the
     /// phone's own.
     fn answer(&self, presented: &str, local: &str, request: &str) -> String;
+    /// Whether answering this request waits on the phone's app, for as long as
+    /// the athlete takes. Such an ask runs on a thread of its own, so it holds
+    /// no worker the other reads need. A wrapper must forward it, so it has
+    /// no default.
+    fn waits_on_phone(&self, request: &str) -> bool;
     /// [`Gate::answer`] for a method whose answer may be raw bytes. The default
     /// answers with the text.
     fn answer_bytes(&self, presented: &str, local: &str, request: &str) -> Answer {

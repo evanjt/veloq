@@ -18,6 +18,7 @@ import {
   wellnessLanes,
   thresholdLanes,
   type FitnessChoices,
+  type HrvDayNote,
 } from '../dashboard';
 import { Chart, type XValues } from '../charts/Chart';
 import { fitnessColours, formZoneColour, wellnessColour } from '../charts/colours';
@@ -48,6 +49,8 @@ import {
   metricUnits,
   paceText,
   plainNumber,
+  weightUnit,
+  weightValue,
 } from '../format';
 import { widerPeriod } from '../fitness';
 import { trailingDays } from '../period';
@@ -267,6 +270,23 @@ export function WellnessPanel({
   );
 }
 
+/**
+ * The HRV lane's name at each day, and its name while nothing is under the pointer: the
+ * latest day that holds a reading, so the source of the figure on show is never left out.
+ */
+function hrvLabels(
+  days: readonly HrvDayNote[],
+  values: readonly number[],
+  t: (key: ParseKeys) => string
+): { labels: (string | null)[]; name?: string } {
+  const labels = days.map((day) =>
+    day.method ? [t(day.method), day.source ? t(day.source) : null].filter(Boolean).join(' ') : null
+  );
+  const latest = values.reduce((found, value, n) => (Number.isFinite(value) ? n : found), -1);
+  const name = latest >= 0 ? labels[latest] : null;
+  return name ? { labels, name } : { labels };
+}
+
 /** HRV, resting heart rate, sleep and weight as lanes over the same days as the fitness chart. */
 function WellnessLanes({ data, at, onAt, wider }: { data: Wellness } & Crosshair & Widen) {
   const { t } = useTranslation();
@@ -295,7 +315,7 @@ function WellnessLanes({ data, at, onAt, wider }: { data: Wellness } & Crosshair
     },
     weight: {
       name: t('connectPage.fitness.weight'),
-      unit: 'kg',
+      unit: weightUnit(),
       colour: 'var(--colour-chart-series)',
     },
   } as const;
@@ -305,7 +325,12 @@ function WellnessLanes({ data, at, onAt, wider }: { data: Wellness } & Crosshair
       xKind="time"
       xFormat={(time) => dayText(time / 1000)}
       xTitle={t('connectPage.fitness.axisDate')}
-      lanes={lanes.map((lane) => ({ key: lane.key, ...meta[lane.key], values: lane.values }))}
+      lanes={lanes.map((lane) => ({
+        key: lane.key,
+        ...meta[lane.key],
+        values: lane.key === 'weight' ? lane.values.map(weightValue) : lane.values,
+        ...(lane.days ? hrvLabels(lane.days, lane.values, t) : {}),
+      }))}
       at={at}
       onAt={onAt}
       label={t('connectPage.fitness.wellnessLanes')}

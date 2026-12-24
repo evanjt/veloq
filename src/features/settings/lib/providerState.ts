@@ -32,11 +32,18 @@ export function providerStateText(
   }
 }
 
-/** Whether the provider is held up: it waits for the athlete or for its pause to end. */
-export function providerNeedsAttention({ state }: Pick<FfiProvider, 'state'>): boolean {
+/**
+ * Whether the provider's row warns: it waits for a credential or a permission the athlete
+ * gives again. A pause is held up too, but it warns nothing.
+ */
+export function providerWarns({ state }: Pick<FfiProvider, 'state'>): boolean {
   return (
     state.tag === FfiProviderState_Tags.KeyNeeded ||
-    state.tag === FfiProviderState_Tags.AccessNeeded ||
-    state.tag === FfiProviderState_Tags.Paused
+    state.tag === FfiProviderState_Tags.AccessNeeded
   );
+}
+
+/** Whether the provider is held up: it waits for the athlete or for its pause to end. */
+export function providerNeedsAttention(provider: Pick<FfiProvider, 'state'>): boolean {
+  return providerWarns(provider) || provider.state.tag === FfiProviderState_Tags.Paused;
 }

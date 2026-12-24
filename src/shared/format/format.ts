@@ -17,17 +17,15 @@ import { addLocalDays, parseDay } from '@/shared/time/localDay';
 import { ABSENT } from './absent';
 import { getIntlLocale } from './locale';
 import { formatDecimal, formatDecimalTrimmed } from './number';
+import { KM_TO_MI, YARDS_100_IN_METRES, paceUnitLabel, swimPaceUnitLabel } from './paceUnits';
 
 export { getIntlLocale };
+export { KM_TO_MI, YARDS_100_IN_METRES, paceUnitLabel, swimPaceUnitLabel };
 
 // Unit conversion constants
-export const KM_TO_MI = 0.621371;
 export const M_TO_FT = 3.28084;
 export const MPS_TO_KPH = 3.6;
 export const MPS_TO_MPH = MPS_TO_KPH * KM_TO_MI;
-
-/** 100 yards in metres, the imperial swim pace distance. */
-export const YARDS_100_IN_METRES = 91.44;
 
 // Sanity ceiling. A huge finite duration slips past the Infinity guard and
 // renders in scientific notation (e.g. "1.66e+301:08"). The bound is far beyond
@@ -302,16 +300,6 @@ export function longDistanceUnitLabel(isMetric: boolean): string {
   return isMetric ? 'km' : 'mi';
 }
 
-/** The suffix of a running or cycling pace: `/km`, or `/mi` when imperial. */
-export function paceUnitLabel(isMetric: boolean): string {
-  return isMetric ? '/km' : '/mi';
-}
-
-/** The suffix of a swim pace: `/100m`, or `/100yd` when imperial. */
-export function swimPaceUnitLabel(isMetric: boolean): string {
-  return isMetric ? '/100m' : '/100yd';
-}
-
 /**
  * A pace or a change in pace held in seconds per kilometre (run) or per 100 m
  * (swim), restated in the unit the athlete reads pace in.
@@ -535,6 +523,39 @@ function formatDateIn(date: Date, options: Intl.DateTimeFormatOptions, locale: s
 }
 
 /**
+ * A day in the given locale, with a short year when its year is not the
+ * reference year. English reads `22 Dec '24` or `Dec 22 '24`, other languages
+ * keep `Intl`'s own two-digit form, and a runtime without `formatToParts`
+ * writes four digits.
+ */
+function formatDay(
+  date: Date,
+  options: Intl.DateTimeFormatOptions,
+  locale: string,
+  reference: Date = new Date(),
+  utc = false
+): string {
+  if (Number.isNaN(date.getTime())) return 'Invalid Date';
+  const year = utc ? date.getUTCFullYear() : date.getFullYear();
+  if (year === reference.getFullYear()) return formatDateIn(date, options, locale);
+  const format = dateFormat(locale, { ...options, year: '2-digit' });
+  if (typeof format.formatToParts !== 'function') {
+    return formatDateIn(date, { ...options, year: 'numeric' }, locale);
+  }
+  const english = locale.toLowerCase().startsWith('en');
+  const parts = format.formatToParts(date);
+  return parts
+    .map((part, i) => {
+      if (!english) return part.value;
+      if (part.type === 'year') return `'${part.value}`;
+      const next = parts[i + 1];
+      if (part.type === 'literal' && next?.type === 'year') return ' ';
+      return part.value;
+    })
+    .join('');
+}
+
+/**
  * Format date as relative time or localized date.
  *
  * Returns human-readable relative dates:
@@ -703,7 +724,7 @@ export function formatClockOrDate(epochMs: number, now: Date = new Date()): stri
   const locale = getIntlLocale();
   if (date.toDateString() === now.toDateString()) return formatClockAt(date, locale);
   // A date sits inside a sentence, so its spaces are non-breaking and it wraps as one piece.
-  return formatDateIn(date, { month: 'short', day: 'numeric' }, locale).replace(/ /g, '\u00a0');
+  return formatDay(date, { month: 'short', day: 'numeric' }, locale, now).replace(/ /g, '\u00a0');
 }
 
 /**
@@ -730,23 +751,32 @@ function asDay(date: Date | string): Date {
   return typeof date === 'string' ? parseDayString(date) : date;
 }
 
+function formatEpochDayWith(seconds: number, reference: Date | null): string {
+  const date = new Date(seconds * 1000);
+  const options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', timeZone: 'UTC' };
+  if (reference === null) {
+    return formatDateIn(date, { ...options, year: 'numeric' }, getIntlLocale());
+  }
+  return formatDay(date, options, getIntlLocale(), reference, true);
+}
+
 /**
  * A wall-clock day stored as epoch seconds, rendered as that day.
  *
  * `activity_metrics.date` holds the athlete's own day as though it were UTC,
  * so reading it in local time is the same off-by-one in the other direction:
  * east of Greenwich every set is dated a day late.
+ *
+ * A day outside the year of `reference` carries a short year, because a day and
+ * month alone reads as its latest occurrence. A day in that year stays bare.
  */
-export function formatEpochDayUtc(seconds: number): string {
-  return formatDateIn(
-    new Date(seconds * 1000),
-    {
-      month: 'short',
-      day: 'numeric',
-      timeZone: 'UTC',
-    },
-    getIntlLocale()
-  );
+export function formatEpochDayUtc(seconds: number, reference: Date = new Date()): string {
+  return formatEpochDayWith(seconds, reference);
+}
+
+/** A wall-clock day with its year, for a list whose rows must tell years apart. */
+export function formatEpochDayUtcWithYear(seconds: number): string {
+  return formatEpochDayWith(seconds, null);
 }
 
 /**
@@ -761,31 +791,33 @@ export function epochDayKeyUtc(seconds: number): string {
  * Format date as short date (e.g., "Jan 2") in the given locale. A caller that memoises
  * its labels passes the locale, so the memo has the language as a dependency it reads.
  */
-export function formatShortDateIn(date: Date | string, locale: string): string {
-  return formatDateIn(asDay(date), { month: 'short', day: 'numeric' }, locale);
+export function formatShortDateIn(
+  date: Date | string,
+  locale: string,
+  reference: Date = new Date()
+): string {
+  return formatDay(asDay(date), { month: 'short', day: 'numeric' }, locale, reference);
 }
 
 /**
  * Format date as short date (e.g., "Jan 2")
  */
-export function formatShortDate(date: Date | string): string {
-  return formatShortDateIn(date, getIntlLocale());
+export function formatShortDate(date: Date | string, reference: Date = new Date()): string {
+  return formatShortDateIn(date, getIntlLocale(), reference);
 }
 
 /**
  * Format date with weekday (e.g., "Fri, Jan 2")
  */
-export function formatShortDateWithWeekday(date: Date | string): string {
-  const d = asDay(date);
-  const locale = getIntlLocale();
-  return formatDateIn(
-    d,
-    {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-    },
-    locale
+export function formatShortDateWithWeekday(
+  date: Date | string,
+  reference: Date = new Date()
+): string {
+  return formatDay(
+    asDay(date),
+    { weekday: 'short', month: 'short', day: 'numeric' },
+    getIntlLocale(),
+    reference
   );
 }
 

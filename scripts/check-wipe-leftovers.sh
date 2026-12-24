@@ -14,6 +14,12 @@ export LANG=en_AU.UTF-8
 set -eu
 
 cd "$(dirname "$0")/.."
+
+# One thing at a time against one handset: the install and the launch kill whatever another
+# session is measuring on it.
+if [ -z "${VELOQ_DEVICE_LOCK_HELD:-}" ]; then
+  exec "$PWD/scripts/with-device-lock.sh" "$PWD/scripts/check-wipe-leftovers.sh" "$@"
+fi
 pkg=${1:-$(APP_VARIANT=dev node scripts/lib/app-identity.js appId)}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

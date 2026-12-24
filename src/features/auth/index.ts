@@ -19,7 +19,14 @@ export { confirmAccountChange, getLibraryId } from './lib/accountChange';
 
 export { recordGrantedScope } from './lib/grantedScope';
 
-export { endSession, switchToApiKeySignIn } from './lib/signOut';
+export {
+  endSession,
+  switchToApiKeySignIn,
+  SessionEndError,
+  type SessionEndStage,
+} from './lib/signOut';
+
+export { replaceApiKey, busyTime } from './lib/replaceApiKey';
 
 export { demoEntryAction } from './lib/storedActivityCount';
 

@@ -28,6 +28,13 @@ describe('the Apple Health anchor', () => {
     expect(await appleHealthAnchorStore.load()).toBe('YnBsaXN0');
   });
 
+  it('forgets the oldest workout with the anchor', async () => {
+    await appleHealthAnchorStore.saveOldest?.(1000);
+    expect(await appleHealthAnchorStore.loadOldest?.()).toBe(1000);
+    await appleHealthAnchorStore.clear();
+    expect(await appleHealthAnchorStore.loadOldest?.()).toBeNull();
+  });
+
   it('reads nothing once cleared', async () => {
     await appleHealthAnchorStore.save('YnBsaXN0');
     await appleHealthAnchorStore.clear();

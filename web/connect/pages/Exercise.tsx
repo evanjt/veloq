@@ -22,6 +22,7 @@ import {
 import { exerciseChartSeries, exerciseRecordMarks, sessionSets } from '../exerciseView';
 import {
   exerciseMuscles,
+  exerciseId,
   exerciseOf,
   SESSION_COLUMNS,
   SESSION_DEFAULT,
@@ -70,7 +71,7 @@ function ExercisePane({
   category,
 }: {
   route: Route;
-  category: number | null;
+  category: string | null;
   known: boolean;
   detail: Methods['strength.exercise']['result'] | undefined;
   muscles: { slug: string; primary: boolean }[];
@@ -163,7 +164,7 @@ function ExercisePane({
     sessions.length === 0 ? null : `${t('connectPage.strength.colSessions')}: ${sessions.length}`,
     sessions[0] ? dayText(sessions[0].date) : null,
   ];
-  const compareIds = writeSelection(category === null ? [] : [String(category)]);
+  const compareIds = writeSelection(category === null ? [] : [category]);
   return (
     <section id="exercise">
       {known && category !== null && sessions.length > 0 ? (
@@ -219,7 +220,7 @@ function ExercisePane({
             />
             <div id="exercise-chart">
               <Chart
-                kind="line"
+                kind="scatter"
                 categories={series.dates.map((date) => dayText(date))}
                 series={[
                   {
@@ -309,10 +310,13 @@ function ExercisePane({
 }
 
 export function ExercisePage({ route }: PageProps) {
-  const category = exerciseOf(route.id);
+  const exercise = exerciseOf(route.id);
+  const category = exercise === null ? null : exerciseId(exercise);
   const read = useRead(
     'strength.exercise',
-    category === null ? null : { exerciseCategory: category }
+    exercise === null
+      ? null
+      : { exerciseCategory: exercise.category, exerciseNameId: exercise.name }
   );
   usePageName(read.data?.exerciseName);
   // The muscles an exercise works are the engine's own lists on the strength screen, read over the
@@ -320,9 +324,9 @@ export function ExercisePage({ route }: PageProps) {
   const nowWallSeconds = useMemo(() => wallSeconds(settledNow()), []);
   const screen = useRead(
     'strength.screen',
-    category === null ? null : { nowWallSeconds, periodDays: strengthPeriodDays('1y') }
+    exercise === null ? null : { nowWallSeconds, periodDays: strengthPeriodDays('1y') }
   );
-  const muscles = category === null ? [] : exerciseMuscles(screen.data?.exercises ?? [], category);
+  const muscles = exercise === null ? [] : exerciseMuscles(screen.data?.exercises ?? [], exercise);
   if (category === null)
     return (
       <ExercisePane

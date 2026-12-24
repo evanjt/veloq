@@ -17,6 +17,7 @@ import {
 } from '../lib/curveChartSeries';
 import type { FfiPaceText } from 'veloqrs';
 import { usePaceCurve } from '../hooks/usePaceCurve';
+import { phoneWorkedNote } from '../lib/curveRecords';
 import {
   formatDistance,
   formatMinSec,
@@ -112,6 +113,7 @@ export function PaceCurveChart({
     days,
     gap: isRunning && showGap,
   });
+  const phoneNote = phoneWorkedNote(curve);
 
   const reading = useMemo(
     () => ({
@@ -299,9 +301,11 @@ export function PaceCurveChart({
         </Row>
       ) : null}
 
-      {curve?.source === 'veloq' ? (
+      {phoneNote ? (
         <Text testID={`${testIDPrefix}-source`} style={styles.sourceNote}>
-          {t('stats.curveWorkedOutOnPhone')}
+          {t(
+            phoneNote === 'whole' ? 'stats.curveWorkedOutOnPhone' : 'stats.curveSomePointsOnPhone'
+          )}
         </Text>
       ) : null}
 

@@ -16,7 +16,11 @@ android {
 }
 
 dependencies {
+  // The stop gate a foreground service shares with the recording module's indoor service, so a
+  // stop asked before the foreground is reached is held the same way in both.
+  implementation project(':veloq-recording-notification')
   implementation 'androidx.core:core-ktx:1.13.1'
   implementation 'com.garmin.connectiq:ciq-companion-app-sdk:2.2.0@aar'
   testImplementation "junit:junit:4.13.2"
+  testImplementation "com.google.code.gson:gson:2.10.1"
 }

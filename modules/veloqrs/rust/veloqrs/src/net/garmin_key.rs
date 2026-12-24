@@ -205,10 +205,70 @@ pub(crate) async fn connect_garmin(pasted: String) -> GarminKeyStatus {
         let status = check.await;
         if status == GarminKeyStatus::Connected {
             forget_refusal();
+            record_connected_account().await;
         }
         let _ = tx.send(status);
     });
     rx.await.unwrap_or(GarminKeyStatus::Unreachable)
+}
+
+/// What the last accepted key did to the library's Garmin source, until the
+/// app reads it. Only a replaced account is kept: any other outcome needs no
+/// notice.
+static LAST_CONNECT: Mutex<Option<crate::persistence::library_sources::FfiSourceAdd>> =
+    Mutex::new(None);
+
+fn remember_connect(added: crate::persistence::library_sources::FfiSourceAdd) {
+    use crate::persistence::library_sources::FfiSourceAdd;
+    *LAST_CONNECT.lock_recover() = matches!(added, FfiSourceAdd::Replaced { .. }).then_some(added);
+}
+
+/// The replacement the last connect made, once. `None` when that key joined
+/// the account the source already named, or no connect has replaced one.
+pub(crate) fn take_garmin_replacement() -> Option<crate::persistence::library_sources::FfiSourceAdd>
+{
+    LAST_CONNECT.lock_recover().take()
+}
+
+/// Name the account the key just accepted belongs to on the library's Garmin
+/// source, so another account's checkpoints are not read as this one's. A pass
+/// still running on the key it replaced is stopped, and waited for, first, or
+/// its checkpoints would land on the new account's row; one that was running
+/// starts again on the new key once the row is written. An account Garmin does not name
+/// leaves a row that names one as it is.
+async fn record_connected_account() {
+    use crate::persistence::library_sources::{FfiSourceKind, FfiSourceScheme, connect_account};
+    let Some(client) = GARMIN_KEY.client() else {
+        return;
+    };
+    let account = client
+        .account_id(crate::net::garmin::dispatch())
+        .await
+        .ok()
+        .flatten();
+    let stopped = crate::net::garmin::pull::stop_and_wait().await;
+    let now = chrono::Utc::now().timestamp();
+    let written = crate::persistence::settings_conn::with_settings_conn(|conn| {
+        connect_account(
+            conn,
+            FfiSourceKind::Garmin,
+            FfiSourceScheme::PersonalKey,
+            account.as_deref(),
+            now,
+        )
+    });
+    match written {
+        Some(Ok(added)) => remember_connect(added),
+        Some(Err(error)) => {
+            log::warn!("veloqrs: [garmin_key] the connected account was not recorded: {error}");
+        }
+        None => {}
+    }
+    if stopped {
+        // The pass this stopped was on the key just replaced: its walk goes on
+        // from the new account's own checkpoints now the row names it.
+        let _ = crate::net::garmin::pull::start(crate::persistence::engine_install());
+    }
 }
 
 /// Clear the refusal the last key left on the Garmin source, so the key just
@@ -229,7 +289,53 @@ pub(crate) fn hold_garmin_key(key: &str) {
     let key = key.trim();
     if !key.is_empty() {
         GARMIN_KEY.hold(GarminClient::new(key));
+        name_account_of_kept_key();
     }
+}
+
+/// An upgraded library's Garmin row names no account, so a key of another
+/// account connecting first would read the row's checkpoints as its own. Ask
+/// Garmin whose key the kept one is and write that on the row, unless the
+/// row already names an account. Nothing is asked when it does, and a key
+/// that was replaced or cleared while Garmin answered names nothing.
+fn name_account_of_kept_key() {
+    use crate::persistence::library_sources::{
+        FfiSourceKind, name_blank_account, names_no_account,
+    };
+    let blank = crate::persistence::settings_conn::with_settings_conn(|conn| {
+        names_no_account(conn, FfiSourceKind::Garmin)
+    });
+    if !matches!(blank, Some(Ok(true))) {
+        return;
+    }
+    let Some(client) = GARMIN_KEY.client() else {
+        return;
+    };
+    crate::runtime::spawn(async move {
+        let account = client
+            .account_id(crate::net::garmin::dispatch())
+            .await
+            .ok()
+            .flatten();
+        if account.is_none()
+            || !GARMIN_KEY
+                .client()
+                .is_some_and(|held| Arc::ptr_eq(&held, &client))
+        {
+            return;
+        }
+        let stopped = crate::net::garmin::pull::stop_and_wait().await;
+        let now = chrono::Utc::now().timestamp();
+        let written = crate::persistence::settings_conn::with_settings_conn(|conn| {
+            name_blank_account(conn, FfiSourceKind::Garmin, account.as_deref(), now)
+        });
+        if let Some(Err(error)) = written {
+            log::warn!("veloqrs: [garmin_key] the kept key's account was not recorded: {error}");
+        }
+        if stopped {
+            let _ = crate::net::garmin::pull::start(crate::persistence::engine_install());
+        }
+    });
 }
 
 /// Hold a key a native handler read from the keychain, unless the process
@@ -258,6 +364,29 @@ mod tests {
 
     const TOKEN_PATH: &str = "/personalapitoken-service/personal-api/personal-api-key/token";
     const LIST_PATH: &str = "/activitylist-service/activities/search/activities";
+
+    #[test]
+    fn a_replaced_account_is_read_once_and_the_same_account_reads_none() {
+        use crate::persistence::library_sources::FfiSourceAdd;
+        remember_connect(FfiSourceAdd::Replaced {
+            previous_account: "first".into(),
+            rides_kept: 4,
+        });
+        assert_eq!(
+            take_garmin_replacement(),
+            Some(FfiSourceAdd::Replaced {
+                previous_account: "first".into(),
+                rides_kept: 4
+            })
+        );
+        assert_eq!(take_garmin_replacement(), None);
+        remember_connect(FfiSourceAdd::Replaced {
+            previous_account: "first".into(),
+            rides_kept: 4,
+        });
+        remember_connect(FfiSourceAdd::Unchanged);
+        assert_eq!(take_garmin_replacement(), None);
+    }
 
     fn mock_list(server: &MockServer, status: u16) -> httpmock::Mock<'_> {
         server.mock(|when, then| {

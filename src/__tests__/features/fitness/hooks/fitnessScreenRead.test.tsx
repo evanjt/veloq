@@ -91,9 +91,6 @@ function screenRead(
     fatigueDays: 5,
     decouplingSources: [] as unknown[],
     loadDots: [] as unknown[],
-    countedImports: 0,
-    uncountedImports: 0,
-    figuresWithheld: false,
     ...noCalendarParts(),
   };
 }
@@ -345,28 +342,6 @@ const change = (day: string, activityId: string, hour = 12) => ({
   eftp: 406,
   delta: 20,
   activityName: 'Ride',
-});
-
-describe('the imports the figures hold and leave out', () => {
-  it("hands the screen the engine's counts, and none from a read that throws", async () => {
-    engine.getFitnessScreenData.mockImplementation(() => ({
-      ...screenRead(),
-      countedImports: 2,
-      uncountedImports: 3,
-      figuresWithheld: true,
-    }));
-    const { result } = await renderHook(useFitnessScreenRead);
-    expect(result.current.countedImports).toBe(2);
-    expect(result.current.uncountedImports).toBe(3);
-    expect(result.current.figuresWithheld).toBe(true);
-
-    engine.getFitnessScreenData.mockImplementation(() => {
-      throw new Error('engine closed');
-    });
-    await emit('activities');
-    expect(result.current.countedImports).toBe(0);
-    expect(result.current.uncountedImports).toBe(0);
-  });
 });
 
 describe('the eFTP markers', () => {

@@ -1,8 +1,8 @@
 //! What the account page reads: the library's providers and the kinds to add.
 
 use crate::net::sync::FfiSyncErrorReason;
-use crate::persistence::library::capabilities::{FfiDataKind, FfiSourceSet};
-use crate::persistence::library_sources::{FfiSourceKind, FfiSourceScheme};
+use crate::persistence::library::capabilities::{FfiDataKind, FfiSourceSet, FfiUpdateTiming};
+use crate::persistence::library_sources::{FfiSourceKind, FfiSourceScheme, SourceOverlap};
 
 /// The account page's providers, read in one go.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
@@ -16,6 +16,9 @@ pub struct FfiAccountScreenData {
     pub addable: Vec<FfiAddableProvider>,
     /// What the connected sources bring now and what each addable one would add.
     pub compare: FfiSourceComparison,
+    /// Set once both intervals.icu and Garmin have answered in full, when they
+    /// hold rides on the same days and share almost none of them.
+    pub overlap: Option<SourceOverlap>,
 }
 
 /// What the library's sources bring, beside what adding each addable kind brings.
@@ -47,6 +50,10 @@ pub struct FfiProvider {
     pub label_key: String,
     /// How the provider signs in. `None` for one with no credential.
     pub scheme: Option<FfiSourceScheme>,
+    /// The account the provider reads, named only while another kind is
+    /// connected too, since one source alone has nothing to be told from.
+    /// `None` when it is alone or its account is not known.
+    pub account: Option<String>,
     pub state: FfiProviderState,
     /// When the provider last answered in full. `None` before it has.
     /// Unit: epoch_second.
@@ -58,6 +65,10 @@ pub struct FfiProvider {
     pub actions: Vec<FfiProviderAction>,
     /// What removing the provider leaves and deletes, read before it is asked.
     pub removal: FfiProviderRemoval,
+    /// The data kinds the provider supplies, in kind order, once connected.
+    pub brings: Vec<FfiDataKind>,
+    /// When the provider's new data reaches the library.
+    pub updates: FfiUpdateTiming,
 }
 
 /// What removing a connected provider would do. Every ride it brought stays in
@@ -75,6 +86,19 @@ pub struct FfiProviderRemoval {
     /// Whether the removal deletes profile details or thresholds the provider
     /// supplied.
     pub forgets_profile: bool,
+    /// What the library stops supplying once the provider is gone, which no
+    /// other connected provider supplies. Rides and wellness already stored
+    /// stay and are not listed.
+    pub stops: Vec<crate::persistence::library::capabilities::FfiDataKind>,
+    /// Stored planned workouts from today on that stay hidden until a
+    /// provider that supplies the calendar is connected again. Zero unless
+    /// the calendar stops.
+    /// Unit: count.
+    pub hidden_planned: u32,
+    /// Recordings not yet confirmed by the provider, which are refused once it
+    /// is removed. Zero unless writing back stops.
+    /// Unit: count.
+    pub waiting_uploads: u32,
 }
 
 /// Rides of one provider that another connected provider holds too.

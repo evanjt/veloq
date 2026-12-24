@@ -146,6 +146,19 @@ describe('ActivityGarminSwap', () => {
     expect(screen.getByTestId('activity-i1-garmin-swap-button')).toBeTruthy();
   });
 
+  it('says a swap in doubt may have gone through, never that nothing changed, and offers the undo', async () => {
+    state.mockResolvedValueOnce(FfiSwapState.Available).mockResolvedValue(FfiSwapState.Undoable);
+    replace.mockResolvedValue({ outcome: FfiSwapOutcome.InDoubt });
+    render(<ActivityGarminSwap activityId="i1" />);
+    await screen.findByTestId('activity-i1-garmin-swap-button');
+    fireEvent.press(screen.getByTestId('activity-i1-garmin-swap-button'));
+    confirm.mock.calls[0][0].onConfirm();
+
+    expect(await screen.findByText('activity.garminSwap.inDoubt')).toBeTruthy();
+    expect(screen.queryByText('activity.garminSwap.failed')).toBeNull();
+    expect(await screen.findByTestId('activity-i1-garmin-swap-undo')).toBeTruthy();
+  });
+
   it('undoes a swap and goes back to nothing offered when the files match again', async () => {
     state.mockResolvedValueOnce(FfiSwapState.Undoable).mockResolvedValue(FfiSwapState.Available);
     undo.mockResolvedValue({ outcome: FfiSwapOutcome.Restored });

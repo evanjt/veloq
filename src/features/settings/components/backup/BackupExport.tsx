@@ -6,7 +6,6 @@ import { RowDivider } from '@/shared/ui/RowGroup';
 import { useExportRecordBackup } from '@/features/settings/hooks/exportIndex';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { backupLeadAction } from '@/features/settings/lib/backup/backupLeadAction';
-import { openRecoverySetupStep } from '@/features/settings/lib/backup/recoverySetup';
 import { SettingsCard } from '../SettingsCard';
 import { HomePrivacyRow } from '../ExportPrivacyRow';
 import { ExportUnreadableOriginals } from '../ExportUnreadableOriginals';
@@ -27,13 +26,14 @@ export function BackupExport() {
     unreadableOriginals,
   } = useExportRecordBackup(exportAnchor);
   const openSheet = useSheetOpener();
+  const keySaved = keyStatus?.saved ?? true;
   const chooseExportForm = useCallback(async () => {
-    const chosen = await openSheet('sheets/export-form', null);
+    const chosen = await openSheet('sheets/export-form', { keySaved });
     if (chosen.kind === 'selected') void exportRecordBackup(chosen.value);
-  }, [openSheet, exportRecordBackup]);
+  }, [openSheet, exportRecordBackup, keySaved]);
 
   const exportLead = backupLeadAction({
-    keySaved: keyStatus?.saved ?? true,
+    keySaved,
     running: dbExporting,
     kind: 'export',
   });
@@ -52,19 +52,11 @@ export function BackupExport() {
           <Button
             ref={exportAnchor}
             testID="backup-export-button"
-            label={
-              exportLead === 'exporting'
-                ? t('backup.exporting')
-                : exportLead === 'saveKey'
-                  ? t('backup.exportSaveKeyFirst')
-                  : t('backup.exportBackup')
-            }
+            label={exportLead === 'exporting' ? t('backup.exporting') : t('backup.exportBackup')}
             variant="primary"
             loading={exportLead === 'exporting'}
             disabled={exportLead === 'exporting'}
-            onPress={() =>
-              exportLead === 'saveKey' ? void openRecoverySetupStep() : void chooseExportForm()
-            }
+            onPress={() => void chooseExportForm()}
           />
         </View>
       </Row>

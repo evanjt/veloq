@@ -5,13 +5,12 @@ export {
   buildReleaseSnapshotMapScript,
   buildSnapshotWorkerHtml,
 } from './snapshotWorker';
-export { buildSettleInsetScript, mapLibreHead } from './shared';
+export { buildSettleInsetScript, isMapPageUrl, mapLibreHead } from './shared';
 export { resolveStyleForWebView } from './styleResolution';
 export { buildMapSurfaceHtml, buildApplyScript, buildSetStyleScript } from './mapSurface';
 export type {
   MapCameraSpec,
   MapGeoJSONData,
-  MapGeoJSONSourceSpec,
   MapImageSpec,
   MapLayerSpec,
   MapPadding,

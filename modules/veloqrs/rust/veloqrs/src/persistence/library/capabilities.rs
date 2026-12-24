@@ -27,8 +27,7 @@ pub enum FfiDataKind {
     Originals,
     /// Daily wellness values.
     Wellness,
-    /// Fitness, fatigue and form. A source gives its own figures; the phone
-    /// folds them from the activities when none does.
+    /// Fitness, fatigue and form, which only a source gives.
     Fitness,
     /// The athlete's profile.
     Profile,
@@ -41,11 +40,12 @@ pub enum FfiDataKind {
     Curves,
     /// Search over activities the source holds and the library does not.
     Search,
-    /// Scoring of a recorded ride, always computed on the phone.
+    /// Load scoring of a recorded ride, which only a source gives.
     RideScoring,
     /// The heart rate curve, always computed on the phone.
     HrCurve,
-    /// Writing an edit back to the source.
+    /// Uploading a recording to the source, with the effort set after it and
+    /// the read-back that follows.
     WriteBack,
     /// The source telling the phone something changed, without a pull.
     RemotePush,
@@ -130,12 +130,11 @@ pub struct Declaration {
 use FfiDataKind as K;
 
 /// What the phone computes itself, and the module that owns each: the
-/// fitness fold, ride scoring, the local curves and the heart rate curve.
+/// local curves and the heart rate curve. Load, fitness, fatigue and form
+/// are never computed here: only a source that supplies them has them.
 const VELOQ: &[FfiDataKind] = &[
-    K::Fitness,     // stats::fitness
-    K::RideScoring, // metrics
-    K::Curves,      // stats
-    K::HrCurve,     // stats
+    K::Curves,  // stats
+    K::HrCurve, // stats
 ];
 
 /// What a source kind supplies. A kind absent from `supplies` is not offered.
@@ -334,6 +333,42 @@ pub fn source_set(sources: &[FfiLibrarySourceEntry]) -> FfiSourceSet {
     FfiSourceSet { rows, notify }
 }
 
+/// When a source's new data reaches the library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiUpdateTiming {
+    /// The source pushes a change as it happens.
+    Push,
+    /// The phone reads its health store when the app opens or wakes.
+    Open,
+    /// The engine pulls the source on a refresh, when the app opens, or when it wakes.
+    Pull,
+    /// Nothing reads it: it arrives by an import or a recording.
+    None,
+}
+
+/// The data kinds `source` supplies once connected, in kind order. What its
+/// kind declares, narrowed by how it signs in, as [`library_capabilities`] reads it.
+pub fn brings(source: &FfiLibrarySourceEntry) -> Vec<FfiDataKind> {
+    FfiDataKind::ALL
+        .into_iter()
+        .filter(|&kind| supplies(source, kind))
+        .collect()
+}
+
+/// When `source`'s new data reaches the library. A source that pushes tells the
+/// phone as it changes; otherwise the way its kind is read decides it.
+pub fn update_timing(source: &FfiLibrarySourceEntry) -> FfiUpdateTiming {
+    if supplies(source, FfiDataKind::RemotePush) {
+        return FfiUpdateTiming::Push;
+    }
+    match declared(source.kind).pull {
+        Pull::Engine => FfiUpdateTiming::Pull,
+        Pull::Platform => FfiUpdateTiming::Open,
+        Pull::None => FfiUpdateTiming::None,
+    }
+}
+
 /// A source of `kind` signed in by `scheme`, as it would stand once added.
 pub fn hypothetical_source(
     kind: FfiSourceKind,
@@ -419,4 +454,74 @@ pub fn compare_starts(platform_store: Option<FfiSourceKind>) -> Vec<FfiStartSet>
         .zip(compared)
         .map(|((start, _), set)| FfiStartSet { start: *start, set })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn availability(set: &FfiSourceSet, kind: FfiDataKind) -> FfiAvailability {
+        set.rows
+            .iter()
+            .find(|row| row.kind == kind)
+            .expect("every kind is answered")
+            .availability
+    }
+
+    #[test]
+    fn sources_without_intervals_name_no_load_or_fitness() {
+        let sets = compare_sources(&[
+            &[(FfiSourceKind::Garmin, None)],
+            &[(FfiSourceKind::Files, None)],
+            &[(FfiSourceKind::Phone, None)],
+            &[(FfiSourceKind::HealthConnect, None)],
+        ]);
+        for set in &sets {
+            for kind in [FfiDataKind::Fitness, FfiDataKind::RideScoring] {
+                assert_eq!(availability(set, kind), FfiAvailability::Absent, "{kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn update_timing_follows_how_each_source_arrives() {
+        let cases = [
+            (
+                (FfiSourceKind::Intervals, Some(FfiSourceScheme::Oauth)),
+                FfiUpdateTiming::Push,
+            ),
+            (
+                (FfiSourceKind::Intervals, Some(FfiSourceScheme::ApiKey)),
+                FfiUpdateTiming::Pull,
+            ),
+            (
+                (FfiSourceKind::Garmin, Some(FfiSourceScheme::PersonalKey)),
+                FfiUpdateTiming::Pull,
+            ),
+            ((FfiSourceKind::HealthConnect, None), FfiUpdateTiming::Open),
+            ((FfiSourceKind::Files, None), FfiUpdateTiming::None),
+        ];
+        for ((kind, scheme), timing) in cases {
+            let source = hypothetical_source(kind, scheme);
+            assert_eq!(update_timing(&source), timing, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn only_oauth_intervals_brings_pushed_changes() {
+        let oauth = hypothetical_source(FfiSourceKind::Intervals, Some(FfiSourceScheme::Oauth));
+        let key = hypothetical_source(FfiSourceKind::Intervals, Some(FfiSourceScheme::ApiKey));
+        assert!(brings(&oauth).contains(&FfiDataKind::RemotePush));
+        assert!(!brings(&key).contains(&FfiDataKind::RemotePush));
+        assert!(brings(&key).contains(&FfiDataKind::Activities));
+    }
+
+    #[test]
+    fn intervals_supplies_fitness() {
+        let sets = compare_sources(&[&[(FfiSourceKind::Intervals, Some(FfiSourceScheme::Oauth))]]);
+        assert_eq!(
+            availability(&sets[0], FfiDataKind::Fitness),
+            FfiAvailability::Supplied
+        );
+    }
 }

@@ -16,7 +16,7 @@ import { withAwakeDeadline } from '@/shared/async/awakeDeadline';
  * How long a foreground fix may take before the caller stops waiting. It is the
  * same figure as the recording screen's readiness wait, so the two read alike.
  */
-export const FOREGROUND_FIX_DEADLINE_MS = 15_000;
+const FOREGROUND_FIX_DEADLINE_MS = 15_000;
 
 /**
  * The coords of a fix taken inside the ceiling, or null when the ceiling arrived

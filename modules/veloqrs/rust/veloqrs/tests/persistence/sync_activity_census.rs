@@ -610,3 +610,150 @@ fn an_imported_row_with_a_track_is_never_a_candidate() {
         "an imported key is not its own upstream id"
     );
 }
+
+/// Scenario: a ride synced from intervals.icu keeps its original file. The
+/// athlete deletes the ride upstream. An original intervals.icu gave is a copy
+/// only intervals.icu held, so the census removes the ride. An original another
+/// source gave is a copy that source still holds, and an original of a source
+/// this build does not know counts as another's.
+///
+/// Expected behaviour: the ride is removed only when its one kept original
+/// came from intervals.icu.
+#[test]
+fn a_kept_original_holds_the_ride_only_when_another_source_gave_it() {
+    for (source, removed) in [
+        ("intervals", true),
+        ("files", false),
+        ("phone", false),
+        ("garmin", false),
+        ("mystery", false),
+    ] {
+        let dir = TempDir::new().expect("tempdir");
+        let mut engine = engine_with(&dir, &["kept", "gone"]);
+        conn(&dir)
+            .execute(
+                "INSERT INTO ride_originals
+                     (activity_id, source, format, raw_len, sha256, body, kept_at)
+                 VALUES ('gone', ?1, 'fit', 0, x'00', x'00', 0)",
+                params![source],
+            )
+            .expect("keep the original");
+
+        let dropped = engine.reconcile_against_census(&census(&["kept"]), "9999-12-31");
+
+        if removed {
+            assert_eq!(dropped, vec!["gone".to_string()], "source {source}");
+            assert_eq!(stored(&engine), vec!["kept".to_string()], "source {source}");
+        } else {
+            assert!(dropped.is_empty(), "source {source} removed {dropped:?}");
+            assert_eq!(
+                stored(&engine),
+                vec!["gone".to_string(), "kept".to_string()],
+                "source {source}"
+            );
+        }
+    }
+}
+
+fn keep_original_from(dir: &TempDir, id: &str, source: &str) {
+    conn(dir)
+        .execute(
+            "INSERT INTO ride_originals
+                 (activity_id, source, format, raw_len, sha256, body, kept_at)
+             VALUES (?1, ?2, 'fit', 0, x'00', x'00', 0)",
+            params![id, source],
+        )
+        .expect("keep the original");
+}
+
+fn depart_intervals_holder(dir: &TempDir, id: &str) {
+    conn(dir)
+        .execute(
+            "UPDATE ride_sources SET gone_at = 1 WHERE activity_id = ?1 AND kind = 'intervals'",
+            params![id],
+        )
+        .expect("depart the holder");
+}
+
+/// Scenario: a ride was kept after intervals.icu deleted it, so its only
+/// holder is a departed intervals.icu one and its only original is the one
+/// intervals.icu gave. Another ride in the same state anchors a section, and a
+/// third has a kept original another source gave.
+///
+/// Expected behaviour: the next reconcile removes the first, keeps the other
+/// two, and a second reconcile changes nothing.
+#[test]
+fn a_ride_kept_after_a_departure_is_removed_by_the_next_reconcile() {
+    let dir = TempDir::new().expect("tempdir");
+    let mut engine = engine_with(&dir, &["live", "stale", "anchored", "owned", "other"]);
+    seed_section(&dir, &engine, "anchored", &["anchored", "other"]);
+    for id in ["stale", "anchored", "owned"] {
+        depart_intervals_holder(&dir, id);
+    }
+    keep_original_from(&dir, "stale", "intervals");
+    keep_original_from(&dir, "anchored", "intervals");
+    keep_original_from(&dir, "owned", "files");
+
+    let removed =
+        engine.reconcile_against_census(&census(&["live", "anchored", "other"]), "9999-12-31");
+
+    assert!(
+        removed.contains(&"stale".to_string()),
+        "removed {removed:?}"
+    );
+    assert!(
+        !removed.contains(&"owned".to_string()),
+        "removed {removed:?}"
+    );
+    assert!(stored(&engine).contains(&"owned".to_string()));
+    assert!(stored(&engine).contains(&"anchored".to_string()));
+
+    let again =
+        engine.reconcile_against_census(&census(&["live", "anchored", "other"]), "9999-12-31");
+    assert!(again.is_empty(), "removed {again:?}");
+}
+
+/// Scenario: an account's rides were stamped gone because another intervals.icu
+/// account replaced it, and each kept the original intervals.icu gave. One ride
+/// was instead departed by the census under the account now connected.
+///
+/// Expected behaviour: the next reconcile, with a census that names only the
+/// connected account's rides, removes the ride the connected account's census
+/// dropped and keeps every ride held under the replaced account.
+#[test]
+fn rides_under_a_replaced_account_survive_the_next_reconcile() {
+    let dir = TempDir::new().expect("tempdir");
+    let mut engine = engine_with(&dir, &["live", "old", "dropped"]);
+    {
+        let c = conn(&dir);
+        c.execute(
+            "UPDATE ride_sources SET account_ref = 'acct-a' WHERE activity_id = 'old'",
+            [],
+        )
+        .expect("name the old account");
+        c.execute(
+            "UPDATE ride_sources SET account_ref = 'acct-b' WHERE activity_id IN ('live', 'dropped')",
+            [],
+        )
+        .expect("name the new account");
+        c.execute(
+            "INSERT OR REPLACE INTO library_sources (kind, account_ref, enabled, added_at)
+             VALUES ('intervals', 'acct-b', 1, 0)",
+            [],
+        )
+        .expect("connect the new account");
+    }
+    for id in ["old", "dropped"] {
+        depart_intervals_holder(&dir, id);
+        keep_original_from(&dir, id, "intervals");
+    }
+
+    let removed = engine.reconcile_against_census(&census(&["live"]), "9999-12-31");
+
+    assert!(!removed.contains(&"old".to_string()), "removed {removed:?}");
+    assert!(stored(&engine).contains(&"old".to_string()));
+    assert!(
+        removed.contains(&"dropped".to_string()),
+        "removed {removed:?}"
+    );
+}

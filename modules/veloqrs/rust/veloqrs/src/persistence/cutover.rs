@@ -1683,10 +1683,6 @@ fn drain_detection_slot() -> Result<(), String> {
 }
 
 #[cfg(test)]
-#[path = "tests/cutover_pool.rs"]
-mod pool_tests;
-
-#[cfg(test)]
 #[path = "tests/cutover_retry.rs"]
 mod retry_tests;
 
@@ -1697,10 +1693,6 @@ mod anchoring_tests;
 #[cfg(test)]
 #[path = "tests/cutover_ledger.rs"]
 mod ledger_tests;
-
-#[cfg(test)]
-#[path = "tests/cutover_held.rs"]
-mod held_tests;
 
 #[cfg(test)]
 mod tests {

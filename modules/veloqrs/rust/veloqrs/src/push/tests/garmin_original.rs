@@ -8,22 +8,20 @@
 //! intervals.icu serves.
 
 use super::*;
+use crate::garmin_fake::{FakeGarmin, token_expiring};
 use crate::net::garmin::GarminClient;
 use crate::net::garmin_key::GARMIN_KEY;
 use crate::net::governor::{Governor, NoopPolicy};
 use crate::persistence::origin::garmin_source_key;
 use crate::test_globals::serial_global_state;
-use base64::Engine;
 use httpmock::prelude::*;
 use serde_json::json;
-use std::io::Write;
 use std::sync::Arc;
 use std::time::Duration;
 
 const ATHLETE: &str = "i1";
 const TOKEN_SIGNATURE: &str = "c2lnLTlkMWU3YzQ";
 const KEY_TEXT: &str = "pasted-garmin-key-4f9c";
-const TOKEN_PATH: &str = "/personalapitoken-service/personal-api/personal-api-key/token";
 const GARMIN_RIDE: i64 = 24_686_966_034;
 
 /// The process-wide state a test here changes, put back when it ends.
@@ -63,23 +61,7 @@ fn library() -> Held {
 /// A token that expires in 2100, so the same string is issued every time and
 /// a test can look for it.
 fn token() -> String {
-    let b64 = |v: serde_json::Value| {
-        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v.to_string())
-    };
-    format!(
-        "{}.{}.{TOKEN_SIGNATURE}",
-        b64(json!({"alg": "RS256"})),
-        b64(json!({"exp": 4_102_444_800_i64}))
-    )
-}
-
-fn zip_of(fit: &[u8]) -> Vec<u8> {
-    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    writer
-        .start_file("ride.fit", zip::write::SimpleFileOptions::default())
-        .expect("entry");
-    writer.write_all(fit).expect("bytes");
-    writer.finish().expect("zip").into_inner()
+    token_expiring(4_102_444_800, TOKEN_SIGNATURE)
 }
 
 /// The activity as intervals.icu answers for one it holds and will not serve.
@@ -131,33 +113,29 @@ fn serve_nothing_else(server: &MockServer) {
 }
 
 struct GarminServer {
-    server: MockServer,
+    fake: FakeGarmin,
+}
+
+impl std::ops::Deref for GarminServer {
+    type Target = FakeGarmin;
+    fn deref(&self) -> &FakeGarmin {
+        &self.fake
+    }
 }
 
 impl GarminServer {
     fn start() -> Self {
         Self {
-            server: MockServer::start(),
+            fake: FakeGarmin::start(),
         }
     }
 
     fn token(&self) -> httpmock::Mock<'_> {
-        let token = token();
-        self.server.mock(move |when, then| {
-            when.method(POST)
-                .path(TOKEN_PATH)
-                .header("authorization", format!("ApiKey {KEY_TEXT}"));
-            then.status(200).body(token);
-        })
+        self.exchanges_key(KEY_TEXT, token())
     }
 
     fn original(&self, garmin_id: i64) -> httpmock::Mock<'_> {
-        let zipped = zip_of(&crate::fit::synthetic::outdoor_ride().to_fit());
-        self.server.mock(move |when, then| {
-            when.method(GET)
-                .path(format!("/download-service/files/activity/{garmin_id}"));
-            then.status(200).body(zipped);
-        })
+        self.serves_fit(garmin_id, &crate::fit::synthetic::outdoor_ride().to_fit())
     }
 
     /// Hold a client on this server, as the handler's session setup holds the
@@ -188,6 +166,7 @@ fn push(id: &str) -> Result<Entry, Quiet> {
         ATHLETE,
         &test_gate(false, false),
         garmin_now(),
+        &mut runs::RunTimes::default(),
     )
     .expect("the push ran")
     .expect("the library was not the one the push started in")
@@ -295,6 +274,7 @@ fn a_push_leaves_neither_the_key_nor_the_token_on_disk() {
         "i900",
         PushRunOutcome::Posted,
         None,
+        &runs::RunTimes::default(),
     );
 
     let mut scanned = 0;
@@ -445,6 +425,95 @@ fn a_webhook_after_the_announced_original_posts_nothing() {
     drop(held);
 }
 
+/// Scenario: the webhook announced the ride under its intervals.icu id, and the
+/// Garmin original later absorbs that row.
+///
+/// Expected behaviour: the announcement, its claims and its runs follow the ride
+/// to the key that stays, the earliest post time is kept, and the ride reads as
+/// announced under the new key, so no second alert is posted for it.
+#[test]
+fn an_announcement_follows_the_ride_to_the_key_that_stays() {
+    let engine = crate::persistence::PersistentEngine::in_memory().expect("an engine");
+    let key = garmin_source_key(GARMIN_RIDE);
+    for (id, at) in [("i900", 1_000), (key.as_str(), 2_000)] {
+        engine
+            .db
+            .execute(
+                "INSERT INTO push_runs (ts, activity_id, outcome, posted_title, posted_body)
+                 VALUES (?2, ?1, 'posted', 'Title', 'Body')",
+                rusqlite::params![id, at],
+            )
+            .expect("a run");
+        engine
+            .db
+            .execute(
+                "INSERT INTO push_claims (ts, activity_id, path, outcome, placement, rung, title, body)
+                 VALUES (?2, ?1, 'webhook', 'posted', 'post', 'none', 'Title', 'Body')",
+                rusqlite::params![id, at],
+            )
+            .expect("a claim");
+    }
+    engine
+        .db
+        .execute(
+            "INSERT INTO push_announced (activity_id, first_posted_at, title, body, outcome)
+             VALUES ('i900', 1000, 'Title', 'Body', 'posted'), (?1, 2000, 'Later', 'Body', 'posted')",
+            [&key],
+        )
+        .expect("the announcements");
+
+    crate::persistence::ride_rows::move_record_rows(&engine.db, "i900", &key).expect("the move");
+
+    let count = |table: &str, id: &str| -> i64 {
+        engine
+            .db
+            .query_row(
+                &format!("SELECT COUNT(*) FROM {table} WHERE activity_id = ?1"),
+                [id],
+                |row| row.get(0),
+            )
+            .expect("a count")
+    };
+    for table in ["push_announced", "push_claims", "push_runs"] {
+        assert_eq!(count(table, "i900"), 0, "{table} left under the old key");
+    }
+    assert_eq!(count("push_claims", &key), 2);
+    assert_eq!(count("push_runs", &key), 2);
+    let (first, title): (i64, String) = engine
+        .db
+        .query_row(
+            "SELECT first_posted_at, title FROM push_announced WHERE activity_id = ?1",
+            [&key],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("the announcement");
+    assert_eq!(first, 1000, "the earliest post time is kept");
+    assert_eq!(title, "Later", "the staying row's entry stands");
+}
+
+/// Scenario: only the old key was announced when the original absorbs it.
+///
+/// Expected behaviour: the announcement is found under the key that stays.
+#[test]
+fn a_lone_announcement_is_found_under_the_key_that_stays() {
+    let engine = crate::persistence::PersistentEngine::in_memory().expect("an engine");
+    let key = garmin_source_key(GARMIN_RIDE);
+    engine
+        .db
+        .execute(
+            "INSERT INTO push_announced (activity_id, first_posted_at, title, body, outcome)
+             VALUES ('i900', 1000, 'Title', 'Body', 'posted')",
+            [],
+        )
+        .expect("the announcement");
+
+    crate::persistence::ride_rows::move_record_rows(&engine.db, "i900", &key).expect("the move");
+
+    let held = engine.last_posted_push(&key).expect("a read");
+    assert_eq!(held.map(|h| h.1), Some("Title".to_string()));
+    assert_eq!(engine.last_posted_push("i900").expect("a read"), None);
+}
+
 /// Scenario: a stub of a Garmin ride from March is completed from its original
 /// on a push that runs in September, when the ride is no longer news.
 ///
@@ -469,6 +538,7 @@ fn a_stub_of_an_old_garmin_ride_is_linked_and_not_announced() {
         ATHLETE,
         &test_gate(false, false),
         test_now(),
+        &mut runs::RunTimes::default(),
     )
     .expect("the push ran")
     .expect("the library it started in");

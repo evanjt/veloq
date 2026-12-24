@@ -26,6 +26,13 @@ import {
   requestAppleHealthAccess,
 } from './appleHealthNative';
 import { syncAppleHealth, type AppleNativePlatform } from './appleHealthSync';
+import {
+  cancelHealthReads,
+  guarded,
+  HealthReadCancelled,
+  runHealthRead,
+  type HealthReadTicket,
+} from './healthReadGate';
 import type { HealthConnectEngine } from './healthConnectSync';
 import {
   HealthPermissionWithdrawn,
@@ -75,6 +82,9 @@ export function authoriseAppleHealth(): boolean {
  */
 export async function connectAppleHealth(): Promise<boolean> {
   if (!(await requestAppleHealthAccess())) return false;
+  // The sheet may now allow more history, so the next read starts from the whole of it.
+  await appleHealthAnchorStore.clear();
+  await appleWellnessStore.restart();
   // A restore carries the switch but not this phone's grant.
   if (await appleWellnessStore.isEnabled()) await requestAppleWellnessAccess();
   const added = authoriseAppleHealth();
@@ -114,14 +124,21 @@ export async function disableAppleWellness(): Promise<void> {
 }
 
 /** Whether the workout read ran to its end. */
-async function readWorkouts(): Promise<boolean> {
+async function readWorkouts(ticket: HealthReadTicket): Promise<boolean> {
   if (!reader) return false;
   reportHealthReadStarted(FfiSourceKind.AppleHealth);
+  const { platform, engine } = reader;
   try {
-    await syncAppleHealth(reader.platform, reader.engine, appleHealthAnchorStore);
+    await syncAppleHealth(
+      platform,
+      guarded(engine, ticket, ['storeHealthSession', 'storeHealthSessions', 'removeHealthSession']),
+      guarded(appleHealthAnchorStore, ticket, ['save', 'saveOldest'])
+    );
     stampHealthSource(FfiSourceKind.AppleHealth);
     return true;
   } catch (error) {
+    // A cancelled read leaves the source as the wipe or the removal left it.
+    if (error instanceof HealthReadCancelled) return false;
     // The anchor holds the last good page, so open or pull tries again.
     stampHealthSource(FfiSourceKind.AppleHealth, { error });
     return false;
@@ -129,14 +146,15 @@ async function readWorkouts(): Promise<boolean> {
 }
 
 /** The wellness read, run only while the athlete has wellness on for the source. */
-async function readWellness(): Promise<void> {
+async function readWellness(ticket: HealthReadTicket): Promise<void> {
   if (!wellnessReader) return;
   try {
     if (!(await appleWellnessStore.isEnabled())) return;
+    const { platform, engine } = wellnessReader;
     await syncAppleWellness(
-      wellnessReader.platform,
-      wellnessReader.engine,
-      appleWellnessStore,
+      platform,
+      guarded(engine, ticket, ['upsertHealthPlatformWellness']),
+      guarded(appleWellnessStore, ticket, ['save', 'saveKinds', 'saveOldest', 'saveZones']),
       formatLocalDate(new Date())
     );
   } catch {
@@ -163,21 +181,22 @@ export async function readAppleHealthIfEnabled(): Promise<boolean> {
     return false;
   }
   if (reading) return reading;
-  const run = readWorkouts()
-    .then(async (read) => {
-      await readWellness();
-      return read;
-    })
-    .finally(() => {
-      if (reading === run) reading = null;
-    });
+  const run = runHealthRead(async (ticket) => {
+    const read = await readWorkouts(ticket);
+    // A cancelled read leaves the wellness unread too.
+    if (!ticket.cancelled) await readWellness(ticket);
+    return read;
+  }).finally(() => {
+    if (reading === run) reading = null;
+  });
   reading = run;
   return run;
 }
 
 /** Disconnect the source and forget the anchor, so a re-add reads the whole history. */
 export async function removeAppleHealth(): Promise<void> {
-  settings.removeLibrarySource(FfiSourceKind.AppleHealth);
+  await cancelHealthReads();
+  await settings.removeLibrarySource(FfiSourceKind.AppleHealth);
   await appleHealthAnchorStore.clear();
   await appleWellnessStore.clear();
 }

@@ -244,3 +244,69 @@ fn a_platform_total_replaced_by_intervals_icu_stays_intervals_icu() {
         .unwrap();
     assert_eq!(sleep_of(&engine, "2026-03-01"), Some(25_200));
 }
+
+/// Scenario: intervals.icu is connected and first in the order, while every
+/// HRV day in the window came from a health platform.
+///
+/// Expected behaviour: the trend names the platform that gave the days, not
+/// the first connected source.
+#[test]
+fn the_trend_names_the_sources_of_the_days_it_used() {
+    use crate::persistence::library_sources::FfiSourceKind;
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    crate::persistence::library::sources::add(
+        &engine.db,
+        FfiSourceKind::Intervals,
+        Some(crate::persistence::library::sources::FfiSourceScheme::PersonalKey),
+        None,
+        100,
+    )
+    .unwrap();
+    let days: Vec<_> = (1..=7)
+        .map(|d| platform_day(&format!("2026-03-0{d}"), 60.0, "rmssd"))
+        .collect();
+    engine
+        .upsert_health_platform_wellness(FfiSourceKind::AppleHealth, &days)
+        .unwrap();
+    let trend = engine
+        .compute_hrv_trend_to(7, "2026-03-07")
+        .unwrap()
+        .expect("trend");
+    assert_eq!(trend.sources, vec![FfiSourceKind::AppleHealth]);
+    assert_eq!(trend.method.as_deref(), Some("rmssd"));
+}
+
+#[test]
+fn the_summary_names_the_source_of_the_latest_hrv() {
+    use crate::persistence::library_sources::FfiSourceKind;
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    assert_eq!(engine.wellness_summary().hrv_source, None);
+
+    engine
+        .upsert_health_platform_wellness(
+            FfiSourceKind::AppleHealth,
+            &[platform_day("2026-03-01", 40.0, "sdnn")],
+        )
+        .unwrap();
+    assert_eq!(
+        engine.wellness_summary().hrv_source,
+        Some(FfiSourceKind::AppleHealth)
+    );
+
+    // A newer day with no HRV leaves the newest reading's source standing.
+    engine
+        .upsert_wellness(&[server_day("2026-03-02", None)])
+        .unwrap();
+    assert_eq!(
+        engine.wellness_summary().hrv_source,
+        Some(FfiSourceKind::AppleHealth)
+    );
+
+    engine
+        .upsert_wellness(&[server_day("2026-03-03", Some(60.0))])
+        .unwrap();
+    assert_eq!(
+        engine.wellness_summary().hrv_source,
+        Some(FfiSourceKind::Intervals)
+    );
+}

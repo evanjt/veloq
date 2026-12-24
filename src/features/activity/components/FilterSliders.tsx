@@ -11,7 +11,6 @@
 
 import React, { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
 import { useMetricSystem, useTheme } from '@/shared/app';
@@ -24,7 +23,7 @@ import {
   epochDayKeyUtc,
 } from '@/shared/format/format';
 import { formatLocalDate } from '@/shared/time/localDay';
-import { ToggleButton } from '@/shared/ui';
+import { FitText, ToggleButton } from '@/shared/ui';
 import { Stack } from '@/shared/ui/Stack';
 import { RangeBar } from '@/shared/ui/RangeBar';
 import type { RangeScale } from '@/shared/math/trimRange';
@@ -128,13 +127,9 @@ function SliderLine({
   const ink = isDark ? darkColors.textPrimary : colors.textPrimary;
   return (
     <Stack row gap="xs" testID={testID}>
-      <Text
-        testID={`${testID}-low`}
-        numberOfLines={1}
-        style={[styles.value, styles.lowValue, { color: ink }]}
-      >
+      <FitText testID={`${testID}-low`} style={[styles.value, styles.lowValue, { color: ink }]}>
         {format(shown.low)}
-      </Text>
+      </FitText>
       <View style={styles.bar}>
         <RangeBar
           testID={`${testID}-bar`}
@@ -150,13 +145,9 @@ function SliderLine({
           {...(scale ? { scale } : {})}
         />
       </View>
-      <Text
-        testID={`${testID}-high`}
-        numberOfLines={1}
-        style={[styles.value, styles.highValue, { color: ink }]}
-      >
+      <FitText testID={`${testID}-high`} style={[styles.value, styles.highValue, { color: ink }]}>
         {format(shown.high)}
-      </Text>
+      </FitText>
     </Stack>
   );
 }

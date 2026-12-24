@@ -10,7 +10,7 @@
 //! detector cutover: a start verdict, a progress read polled on a timer, and a
 //! terminal state that names how the open ended.
 
-use crate::persistence::init::FfiInitOutcome;
+use crate::persistence::init::{FfiInitOutcome, FfiStorageShortfall, last_storage_shortfall};
 use crate::persistence::start::FfiStartOutcome;
 use crate::poison::Recover;
 use std::sync::Mutex;
@@ -32,7 +32,7 @@ pub enum FfiOpenPhase {
 }
 
 /// What a poll of the off-thread open reads.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiOpenProgress {
     pub phase: FfiOpenPhase,
@@ -46,6 +46,9 @@ pub struct FfiOpenProgress {
     /// The schema version the file carries now. Present only for a `Finished`
     /// open that left an engine running.
     pub schema_version: Option<u32>,
+    /// The free space the upgrade needed, when the open ended `StorageUnavailable`
+    /// for want of it. Present only for a `Finished` open.
+    pub storage_shortfall: Option<FfiStorageShortfall>,
 }
 
 static STATE: Mutex<FfiOpenProgress> = Mutex::new(FfiOpenProgress {
@@ -54,6 +57,7 @@ static STATE: Mutex<FfiOpenProgress> = Mutex::new(FfiOpenProgress {
     from_schema: None,
     to_schema: super::schema::SUPPORTED_SCHEMA_VERSION as u32,
     schema_version: None,
+    storage_shortfall: None,
 });
 
 fn state() -> std::sync::MutexGuard<'static, FfiOpenProgress> {
@@ -152,6 +156,7 @@ pub fn start_open(db_path: String) -> FfiStartOutcome {
             from_schema,
             to_schema: super::schema::SUPPORTED_SCHEMA_VERSION as u32,
             schema_version: None,
+            storage_shortfall: None,
         };
     }
     crate::threads::spawn_named("veloq-open", move || {
@@ -176,10 +181,16 @@ fn finish(outcome: FfiInitOutcome) {
             .flatten()
         })
         .flatten();
+    let storage_shortfall = if outcome == FfiInitOutcome::StorageUnavailable {
+        last_storage_shortfall()
+    } else {
+        None
+    };
     let mut held = state();
     held.phase = FfiOpenPhase::Finished;
     held.outcome = Some(outcome);
     held.schema_version = schema_version;
+    held.storage_shortfall = storage_shortfall;
 }
 
 #[cfg(test)]

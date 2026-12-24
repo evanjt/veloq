@@ -108,9 +108,11 @@ jest.mock('@/features/settings/lib/backup/backup', () =>
         checkRecordBackup: async (uri: string) => {
           mockCheckedUris.push(uri);
           if (mockRecordRefused) throw new Error('another athlete');
+          const { FfiRecordAccount, FfiSourceKind } = require('veloqrs');
           return {
             writtenAt: mockRecordWrittenAt,
-            namesAccount: true,
+            account: FfiRecordAccount.Matched,
+            accountKinds: [FfiSourceKind.Intervals],
             names: 0,
             settings: 0,
             decisions: 0,

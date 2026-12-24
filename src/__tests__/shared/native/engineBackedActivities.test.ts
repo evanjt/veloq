@@ -149,6 +149,7 @@ function powerCurve(): PowerCurveRow {
     activities: {},
     fetchedAt: FETCHED_AT,
     source: 'intervals',
+    localPoints: 0,
   };
 }
 

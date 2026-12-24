@@ -16,6 +16,7 @@ import {
   loadPrivacyRecord,
   loadWranglerBindings,
   privacyDeclarationGaps,
+  privacyManifestGaps,
   type StorePrivacyRecord,
 } from '../../../scripts/store/store-privacy-declarations';
 
@@ -185,11 +186,89 @@ describe('privacyDeclarationGaps', () => {
   });
 });
 
+function collectedType(
+  id: string,
+  linked: boolean,
+  purposes = ['NSPrivacyCollectedDataTypePurposeAppFunctionality']
+) {
+  return {
+    NSPrivacyCollectedDataType: id,
+    NSPrivacyCollectedDataTypeLinked: linked,
+    NSPrivacyCollectedDataTypeTracking: false,
+    NSPrivacyCollectedDataTypePurposes: purposes,
+  };
+}
+
+function withManifestTypes(collected: unknown[]) {
+  return {
+    expo: {
+      ...greenhouseApp.expo,
+      ios: {
+        ...greenhouseApp.expo.ios,
+        privacyManifests: { NSPrivacyCollectedDataTypes: collected },
+      },
+    },
+  };
+}
+
+const greenhouseManifest = [
+  collectedType('NSPrivacyCollectedDataTypeUserID', true),
+  collectedType('NSPrivacyCollectedDataTypeDeviceID', true),
+];
+
+describe('privacyManifestGaps', () => {
+  it('refuses a collected type the App Store record declares and the manifest omits', () => {
+    expect(
+      privacyManifestGaps(withManifestTypes([greenhouseManifest[0]]), greenhouseRecord())
+    ).toEqual([
+      'ios privacy manifest: NSPrivacyCollectedDataTypeDeviceID is declared on the App Store record but missing from app.json',
+    ]);
+  });
+
+  it('refuses a collected type whose linked flag differs from the record', () => {
+    expect(
+      privacyManifestGaps(
+        withManifestTypes([
+          greenhouseManifest[0],
+          collectedType('NSPrivacyCollectedDataTypeDeviceID', false),
+        ]),
+        greenhouseRecord()
+      )
+    ).toEqual([
+      'ios privacy manifest: NSPrivacyCollectedDataTypeDeviceID differs from the App Store record',
+    ]);
+  });
+
+  it('refuses a collected type in the manifest that the record does not declare', () => {
+    expect(
+      privacyManifestGaps(
+        withManifestTypes([
+          ...greenhouseManifest,
+          collectedType('NSPrivacyCollectedDataTypeHealth', false),
+        ]),
+        greenhouseRecord()
+      )
+    ).toEqual([
+      'ios privacy manifest: NSPrivacyCollectedDataTypeHealth is in app.json but not declared on the App Store record',
+    ]);
+  });
+
+  it("accepts a manifest that lists exactly the record's collected types", () => {
+    expect(privacyManifestGaps(withManifestTypes(greenhouseManifest), greenhouseRecord())).toEqual(
+      []
+    );
+  });
+});
+
 describe('the record in the tree', () => {
   it('accounts for app.json and agrees across the two stores', () => {
     expect(
       privacyDeclarationGaps(loadAppJson(), loadPrivacyRecord(), loadWranglerBindings())
     ).toEqual([]);
+  });
+
+  it("lists in app.json's iOS privacy manifest exactly the collected types the App Store record declares", () => {
+    expect(privacyManifestGaps(loadAppJson(), loadPrivacyRecord())).toEqual([]);
   });
 
   it('declares the Apple Health data on the App Store as used for the app, not linked, not tracked', () => {

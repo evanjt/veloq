@@ -6,6 +6,7 @@ export {
   hrvShortLabel,
   WELLNESS_ROW_MIN_HEIGHT,
   showsSelfReport,
+  trendSourceKind,
   calendarDays,
   carriedLoads,
   type WellnessSourceKind,

@@ -23,7 +23,10 @@ import {
   __resetHandledResponseIds,
 } from '@/features/settings/lib/notifications/notificationService';
 import { armSystemRecordingPath } from '@/features/recording/lib/armCountdown';
+import { getLibraryId } from '@/features/auth/light';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+
+jest.mock('@/features/auth/light', () => ({ getLibraryId: jest.fn() }));
 
 jest.mock('expo-notifications', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('expo-notifications', [
@@ -66,6 +69,8 @@ const WORKER_PAYLOAD = {
 };
 
 const ATHLETE = 'i12345';
+
+const LIBRARY = 'lib-9';
 
 function signIn(athleteId: string | null) {
   useAuthStore.setState({ athleteId, isAuthenticated: athleteId !== null, isLoading: false });
@@ -259,6 +264,13 @@ describe('activityLinkAthlete', () => {
       expect(openableSystemPath(`veloq://activity/i999?athlete=${ATHLETE}`, null)).toBeNull();
     });
 
+    it.each(['veloq://background-jobs/detection', 'veloq://background-jobs/detection/runs/1'])(
+      'opens the background job page link %s',
+      (link) => {
+        expect(openableSystemPath(link, ATHLETE)).toBe(link);
+      }
+    );
+
     it('opens a link to an activity that names no athlete, signed in or not', () => {
       expect(openableSystemPath('veloq://activity/i999', ATHLETE)).toBe('veloq://activity/i999');
       expect(openableSystemPath('veloq://activity/i999', null)).toBe('veloq://activity/i999');
@@ -427,6 +439,7 @@ describe('pushTapRouting', () => {
     beforeEach(() => {
       jest.clearAllMocks();
       signIn(ATHLETE);
+      (getLibraryId as jest.Mock).mockResolvedValue(LIBRARY);
     });
 
     it('opens an insight card through every notification payload shape', () => {
@@ -452,7 +465,7 @@ describe('pushTapRouting', () => {
       expect(router.push).toHaveBeenCalledWith('/section/sec_1');
     });
 
-    it("opens the app's own activity entry for the athlete it was presented to", async () => {
+    it("opens the app's own activity entry in the library it was presented in", async () => {
       const data = await presented(() =>
         presentActivityNotification('i999', 'Morning Ride', 'A section PR', {
           route: '/activity/i999',
@@ -460,12 +473,12 @@ describe('pushTapRouting', () => {
         })
       );
 
-      routeFromNotificationData(data);
+      routeFromNotificationData(data, LIBRARY);
 
       expect(router.push).toHaveBeenCalledWith('/activity/i999');
     });
 
-    it('opens nothing from an entry presented to the athlete before a wipe', async () => {
+    it('opens nothing from an entry presented before a wipe, which minted a new library', async () => {
       const activity = await presented(() =>
         presentActivityNotification('i999', 'Morning Ride', 'A section PR', {
           route: '/activity/i999',
@@ -476,12 +489,56 @@ describe('pushTapRouting', () => {
       signIn('i777');
 
       for (const data of [activity, insight]) {
-        routeFromNotificationData(data);
+        routeFromNotificationData(data, 'lib-10');
       }
 
       expect(router.push).not.toHaveBeenCalled();
       expect(router.navigate).not.toHaveBeenCalled();
       expect(router.replace).not.toHaveBeenCalled();
+    });
+
+    describe('an activity entry from a library with no athlete', () => {
+      /**
+       * Scenario: a files library that adds Garmin has no intervals.icu athlete,
+       * so an activity entry the app posts for a ride the phone pulled names
+       * no athlete. A tap on it opened the app where it was.
+       *
+       * Expected behaviour: the entry names the library it was presented in, so
+       * a tap opens the activity while that library is open and nothing once
+       * another library is open.
+       */
+      beforeEach(() => {
+        useAuthStore.setState({
+          athleteId: null,
+          isAuthenticated: true,
+          authMethod: 'files',
+          isLoading: false,
+        });
+      });
+
+      const pulledRide = () =>
+        presented(() =>
+          presentActivityNotification('act-7', 'Ride', 'Done', {
+            route: '/activity/act-7',
+            activityId: 'act-7',
+          })
+        );
+
+      it('opens the activity while the library it was presented in is open', async () => {
+        routeFromNotificationData(await pulledRide(), LIBRARY);
+        expect(router.push).toHaveBeenCalledWith('/activity/act-7');
+      });
+
+      it('opens nothing once another library is open', async () => {
+        routeFromNotificationData(await pulledRide(), 'lib-10');
+        expect(router.push).not.toHaveBeenCalled();
+        expect(router.navigate).not.toHaveBeenCalled();
+      });
+
+      it('opens nothing when the open library cannot be named', async () => {
+        routeFromNotificationData(await pulledRide(), null);
+        expect(router.push).not.toHaveBeenCalled();
+      });
     });
 
     it.each(SHAPES)("opens nothing from another athlete's %s push", (_name, data) => {

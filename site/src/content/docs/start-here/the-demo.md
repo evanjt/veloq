@@ -18,7 +18,7 @@ claims:
 
 Not ready to hand over a login, or a pile of files? **{{label login.tryDemo}}** opens a library of sample activities, with the maps, charts, fitness figures and a planned calendar filled in, so the screens have something to show.
 
-Everything in it is invented. The activities are dated relative to today, so the feed looks recent whenever you open it.
+Its activities are sample data bundled in the app, not from any account. They are dated relative to today, so the feed looks recent whenever you open it.
 
 ## What the demo is, and is not
 

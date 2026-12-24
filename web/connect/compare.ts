@@ -4,7 +4,7 @@
 
 import type { ParseKeys } from 'i18next';
 
-import { attemptTime, km, kmh } from './format';
+import { attemptTime, km, kmh, climb } from './format';
 import type { Card, Detail } from './feedReads';
 import { floatsOf } from './link';
 import type { Methods } from './schema';
@@ -189,7 +189,7 @@ const SPECS: Spec[] = [
   {
     label: 'connectPage.facts.climbing',
     value: (c) => c.elevationGain,
-    text: whole('m'),
+    text: (value) => climb(value) ?? '',
     best: 'max',
   },
   { label: 'connectPage.facts.averageHr', value: (c) => c.avgHr, text: whole('bpm'), best: 'max' },

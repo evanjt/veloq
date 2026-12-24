@@ -41,12 +41,17 @@ async def connect(
     relay: str | None = None,
     stun: str | None = None,
     direct_only: bool | None = None,
+    pair: bool = False,
     show=show,
 ) -> Phone:
     """Open the phone: pair on the first call, reconnect from the kept pairing after.
 
     `by` is how the first call pairs: "qr" prints a code to scan, "code" prints a
-    twelve-character code to type in Veloq, Linked devices. Later calls ignore it.
+    twelve-character code to type in Veloq, Linked devices. Later calls ignore it, unless
+    `pair` is set.
+    `pair=True` pairs afresh even when a pairing is kept, for a phone that has removed
+    this computer: the new pairing replaces the kept one once the athlete accepts it.
+    Without it, a phone that is away is reconnected to, never repaired.
     `scope` is the rights the pairing asks for: `read` always, `edit` to change the
     library, `import` to send rides and `delete` to remove from it. The athlete may
     grant less than asked.
@@ -60,7 +65,7 @@ async def connect(
     else `VELOQ_RELAY` and `VELOQ_STUN`. With `direct_only`, or
     `VELOQ_LINK_DIRECT_ONLY=1`, the relay is never contacted.
 
-    `show(kind, text)` is called once before a first pairing waits, with `("qr", text)`
+    `show(kind, text)` is called once before a pairing waits, with `("qr", text)`
     or `("code", spelled)`; the default prints it.
 
     Close it with `await phone.close()`, or use it as `async with`.
@@ -83,8 +88,9 @@ async def connect(
         relay=relay,
         stun=stun,
         direct_only=direct_only,
+        pair=pair,
     )
-    if not paired_before:
+    if pair or not paired_before:
         print(f"Paired. The pairing is kept in {state}.", file=sys.stderr)
     return Phone(link, json.loads(link.hello()))
 

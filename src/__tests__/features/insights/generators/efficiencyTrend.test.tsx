@@ -18,6 +18,7 @@ import { resolvedLocale } from '@/__tests__/i18n/resolvedLocale';
 import { render } from '@testing-library/react-native';
 import { createInstance } from 'i18next';
 import { SectionEfficiencyCard } from '@/features/routes/components/section/SectionEfficiencyCard';
+import { parseComparedBlocks } from '@/shared/format/efficiencyBlocks';
 import { useUnitPreference } from '@/shared/app/UnitPreferenceStore';
 
 jest.mock('veloqrs', () =>
@@ -59,6 +60,20 @@ jest.mock('react-i18next', () =>
 
 const NOW = 1_700_000_000_000;
 
+/** 2025-12-01 and 2026-12-01 at midnight. */
+const BASELINE_FROM = 1_764_547_200;
+const RECENT_FROM = 1_796_083_200;
+
+const COMPARISON = {
+  recentCount: 5,
+  baselineCount: 10,
+  recentFrom: RECENT_FROM,
+  baselineFrom: BASELINE_FROM,
+  recentHrBpm: 150,
+  baselineHrBpm: 156,
+  isNew: false,
+};
+
 const t = (key: string) => key;
 
 function ftp(deltaWatts: number): FtpTrend {
@@ -97,6 +112,7 @@ function efficiency(
     }[direction],
     hrChangeBpm: direction === 'worsening' ? 6 : -6,
     effortCount,
+    comparison: COMPARISON,
   } as EfficiencyTrend;
 }
 
@@ -122,6 +138,7 @@ function trend(
     direction: 0,
     hrChangeBpm: -6.2,
     effortCount: 4,
+    comparison: COMPARISON,
     ...overrides,
   } as EfficiencyTrendEfficiencyTrendInsight;
 }
@@ -145,6 +162,7 @@ function matchedTrend(overrides: Partial<EfficiencyTrend> = {}): EfficiencyTrend
     hrChangeBpm: -5.1,
     referencePaceSecsPerKm: 368,
     effortCount: 8,
+    comparison: COMPARISON,
     ...overrides,
   } as EfficiencyTrend;
 }
@@ -182,6 +200,7 @@ function efficiencyInsightSignalDelta(
     hrChangeBpm: -6.2,
     effortCount: 4,
     signalDelta: 1.4,
+    comparison: COMPARISON,
     ...overrides,
   } as EfficiencyTrendInsightSignalDelta;
 }
@@ -379,6 +398,7 @@ describe('efficiencyTrend', () => {
           direction,
           hrChangeBpm: direction === 2 ? 6 : -6,
           effortCount: 8,
+          comparison: COMPARISON,
         } as EfficiencyTrend;
       }
 
@@ -415,6 +435,21 @@ describe('efficiencyTrend', () => {
           expect(insight.supportingData?.trend?.verdict).toBe('moved');
           expect(insight.iconTone).toBe('neutral');
         });
+      });
+    });
+  });
+
+  describe('the HRV trend module', () => {
+    it('loads without the wellness barrel, which reaches the app icon fonts', () => {
+      jest.isolateModules(() => {
+        jest.doMock('@/features/wellness', () => {
+          throw new Error('the wellness barrel was loaded');
+        });
+        try {
+          expect(() => require('@/features/insights/generators/hrvTrend')).not.toThrow();
+        } finally {
+          jest.dontMock('@/features/wellness');
+        }
       });
     });
   });
@@ -568,6 +603,85 @@ describe('heartRateAtMatchedPace', () => {
     expect(resolvedLocale('en-GB')).not.toHaveProperty('units.bpmSecondsPerKm');
   });
 
+  it('says which activities it compared and how far back the earlier ones reach', () => {
+    const insight = card(matchedTrend());
+
+    expect(insight.subtitle).toContain('Your last 5 activities here against the 10 before');
+    expect(insight.subtitle).toContain('2025');
+    expect(insight.subtitle).toContain('±2.3');
+  });
+
+  it('opens the section carrying the two compared blocks, and reads them back', () => {
+    const target = card(matchedTrend()).navigationTarget;
+
+    expect(target).toBe(
+      `/section/${matchedTrend().sectionId}?baselineFrom=${BASELINE_FROM}&recentFrom=${RECENT_FROM}`
+    );
+    const query = new URLSearchParams((target ?? '').split('?')[1]);
+    expect(
+      parseComparedBlocks(
+        query.get('baselineFrom') ?? undefined,
+        query.get('recentFrom') ?? undefined
+      )
+    ).toEqual({
+      baselineFrom: BASELINE_FROM,
+      recentFrom: RECENT_FROM,
+    });
+  });
+
+  it('marks nothing when a page is opened without both bounds, or with bad ones', () => {
+    expect(parseComparedBlocks(undefined, undefined)).toBeUndefined();
+    expect(parseComparedBlocks('100', undefined)).toBeUndefined();
+    expect(parseComparedBlocks('', '200')).toBeUndefined();
+    expect(parseComparedBlocks('abc', '200')).toBeUndefined();
+    expect(parseComparedBlocks('300', '200')).toBeUndefined();
+  });
+
+  it('is new only when the engine says the claim is new', () => {
+    expect(card(matchedTrend()).isNew).toBe(false);
+    expect(card(matchedTrend({ comparison: { ...COMPARISON, isNew: true } })).isNew).toBe(true);
+  });
+
+  it('marks the recent block on the strip, from its first activity to the last', () => {
+    const history = seriesHistory(card(matchedTrend()));
+    const last = matchedTrend().points.at(-1)?.date;
+
+    expect(history.mark).toEqual({ from: RECENT_FROM, to: last });
+  });
+
+  it('draws the strip lower-is-up, as the section card does', () => {
+    expect(seriesHistory(card(matchedTrend()))).toMatchObject({ inverted: true });
+  });
+
+  it("carries each block's level on the sheet's history, over the block it was read from", () => {
+    const history = seriesHistory(card(matchedTrend()));
+
+    expect(history.levels).toEqual([
+      { from: BASELINE_FROM, to: RECENT_FROM, value: 156 },
+      { from: RECENT_FROM, to: Infinity, value: 150 },
+    ]);
+  });
+
+  it("keeps the engine's order of evidence rather than putting improvements first", () => {
+    const insights = generateEfficiencyTrendInsights(
+      [efficiency('worsening'), efficiency('improving')],
+      NOW,
+      t
+    );
+
+    expect(insights.map((insight) => insight.id)).toEqual([
+      'efficiency_trend-worsening-Ride',
+      'efficiency_trend-improving-Ride',
+    ]);
+  });
+
+  it('makes no card from a trend that carries no comparison', () => {
+    const whole = matchedTrend();
+    delete whole.comparison;
+
+    expect(generateEfficiencyTrendInsights([whole], NOW, t)).toHaveLength(0);
+  });
+
   it('states watts for a ride matched on power', () => {
     const ride = matchedTrend({ sportType: 'Ride', referencePowerWatts: 224.4 });
     delete ride.referencePaceSecsPerKm;
@@ -588,6 +702,17 @@ describe('heartRateAtMatchedPace', () => {
     expect(detail).toContain('±2.3');
     expect(getByText('-5 bpm')).toBeTruthy();
     expect(detail).not.toMatch(VERDICT_WORDS);
+  });
+
+  it('states the dates of the efforts in the range on view', async () => {
+    const { getByTestId } = await render(
+      <SectionEfficiencyCard trend={matchedTrend()} isDark={false} />
+    );
+    const caption = String(getByTestId('section-efficiency-caption').props.children);
+
+    expect(caption).toContain('Jul');
+    expect(caption).toContain('Aug 2023');
+    expect(caption).not.toContain('oldest');
   });
 
   it('reads "no clear change" with its interval for a flat trend', async () => {

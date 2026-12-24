@@ -268,7 +268,7 @@ describe('TodayRows', () => {
         { id: 'l1', text: 'Upper B', sport: 'WeightTraining', day: '2026-01-02' },
       ];
 
-      const { getByText, getByTestId } = await render(<TodayRows form={null} />);
+      const { getByText, getByTestId } = await render(<TodayRows />);
 
       expect(getByText('Threshold 4 x 8')).toBeTruthy();
       expect(getByTestId('insights-plan-line-l1')).toBeTruthy();
@@ -281,17 +281,39 @@ describe('TodayRows', () => {
       mockWorkout.todayLines = [
         { id: 'l2', text: '', savedWorkoutName: 'Pull day', sport: 'WeightTraining' },
       ];
-      const { getByText } = await render(<TodayRows form={null} />);
+      const { getByText } = await render(<TodayRows />);
       expect(getByText('Pull day')).toBeTruthy();
     });
 
-    it('names Form without the TSB abbreviation when form is shown as a percentage', async () => {
-      const { getByText, queryByText } = await render(
-        <TodayRows form={{ zone: 'optimal', text: '-24%', asPercent: true }} />
-      );
+    it('draws nothing for a day with no workout or plan line, even when a caller still passes form', async () => {
+      // Form is the Fitness page's to show, and the head of the list never
+      // repeats it. A caller that still passes the retired prop gets no row for it.
+      const retiredProp = {
+        form: { zone: 'greyZone', text: '-5', asPercent: false },
+      } as unknown as React.ComponentProps<typeof TodayRows>;
+      const tree = await render(<TodayRows {...retiredProp} />);
 
-      expect(getByText(/Form -24%/)).toBeTruthy();
-      expect(queryByText(/TSB/)).toBeNull();
+      expect(tree.toJSON()).toBeNull();
+      expect(tree.queryByText(/-5/)).toBeNull();
+    });
+
+    it('labels a workout planned for tomorrow Tomorrow, where the workout is drawn', async () => {
+      mockWorkout.tomorrowWorkout = {
+        id: 2,
+        key: '78',
+        name: 'Easy spin',
+        day: '2026-01-03',
+        sport: 'Ride',
+        movingTime: 1800,
+        lines: [],
+        bar: [],
+      };
+
+      const { getByText, getByTestId } = await render(<TodayRows />);
+
+      expect(getByText('Easy spin')).toBeTruthy();
+      expect(getByTestId('insights-workout-row')).toBeTruthy();
+      expect(getByText('Tomorrow')).toBeTruthy();
     });
   });
 });

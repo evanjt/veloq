@@ -14,6 +14,7 @@ type NoticeKey =
   | 'activity.garminSwap.signedOut'
   | 'activity.garminSwap.notEligible'
   | 'activity.garminSwap.mismatch'
+  | 'activity.garminSwap.inDoubt'
   | 'activity.garminSwap.garminUnavailable'
   | 'activity.garminSwap.failed'
   | 'activity.garminSwap.undoFailed';
@@ -74,6 +75,8 @@ export function garminSwapNotice(
       return line('activity.garminSwap.notEligible', 'error');
     case FfiSwapOutcome.Mismatch:
       return line('activity.garminSwap.mismatch', 'error', true);
+    case FfiSwapOutcome.InDoubt:
+      return line('activity.garminSwap.inDoubt', 'error', true);
     case FfiSwapOutcome.GarminUnavailable:
       return line('activity.garminSwap.garminUnavailable', 'error');
     case FfiSwapOutcome.Failed:

@@ -133,6 +133,78 @@ impl<'a> RawFit<'a> {
     }
 }
 
+/// The field slot a message with no fields is counted under.
+const NO_FIELD: u32 = u32::MAX;
+
+/// Every message a FIT file writes, paired with each field it carries anywhere in the file,
+/// read from the raw tokens without decoding a value. A message is its global number; a field
+/// is its number, and a developer field is its number and developer index in the bits above.
+/// A field whose every value is its base type's invalid value is left out, since a device
+/// writes that for a field it has nothing for. `None` when the file holds no segment.
+#[must_use]
+pub fn field_census(data: &[u8]) -> Option<std::collections::BTreeSet<(u16, u32)>> {
+    let raw = RawFit::tokenise(data);
+    if raw.segments.is_empty() {
+        return None;
+    }
+    let mut out = std::collections::BTreeSet::new();
+    for segment in &raw.segments {
+        let mut slots: [Option<&Definition<'_>>; SLOTS] = [None; SLOTS];
+        for message in &segment.messages {
+            match message {
+                Message::Definition(def) => slots[usize::from(def.local)] = Some(def),
+                Message::Data(msg) => {
+                    let Some(def) = slots[usize::from(msg.local)] else {
+                        continue;
+                    };
+                    let mut at = 0;
+                    let mut counted = false;
+                    for field in &def.fields {
+                        let size = usize::from(field.size);
+                        let value = msg.body.get(at..at + size).unwrap_or(&[]);
+                        at += size;
+                        if !all_invalid(value, field.base_type, def.big_endian) {
+                            out.insert((def.global, u32::from(field.number)));
+                            counted = true;
+                        }
+                    }
+                    for field in &def.developer_fields {
+                        let developer = u32::from(field.developer_index);
+                        out.insert((
+                            def.global,
+                            1 << 16 | developer << 8 | u32::from(field.number),
+                        ));
+                        counted = true;
+                    }
+                    if !counted {
+                        out.insert((def.global, NO_FIELD));
+                    }
+                }
+            }
+        }
+    }
+    Some(out)
+}
+
+/// Whether every element of `slice` reads as no value for its base type.
+fn all_invalid(slice: &[u8], base_type: u8, big_endian: bool) -> bool {
+    let mut expected = [0u8; 8];
+    slice.chunks(invalid_width(base_type)).all(|element| {
+        let expected = &mut expected[..element.len()];
+        write_invalid(expected, base_type, big_endian);
+        element == &*expected
+    })
+}
+
+fn invalid_width(base_type: u8) -> usize {
+    match base_type & 0x1F {
+        3 | 4 | 11 => 2,
+        5 | 6 | 8 | 12 => 4,
+        9 | 14 | 15 | 16 => 8,
+        _ => 1,
+    }
+}
+
 /// The global messages that describe the activity itself: file id, sport, session, lap, record,
 /// event, device info, activity, length, heart rate, beat intervals, workout step, set, and the
 /// developer data with the descriptions its fields cannot be read without.
@@ -214,12 +286,7 @@ fn blank_identifying_fields(def: &Definition<'_>, body: &mut [u8]) {
 /// `slice` filled with what its base type reads as no value.
 fn write_invalid(slice: &mut [u8], base_type: u8, big_endian: bool) {
     let kind = base_type & 0x1F;
-    let width = match kind {
-        3 | 4 | 11 => 2,
-        5 | 6 | 8 | 12 => 4,
-        9 | 14 | 15 | 16 => 8,
-        _ => 1,
-    };
+    let width = invalid_width(base_type);
     let zero = matches!(kind, 7 | 10 | 11 | 12 | 16);
     let signed = matches!(kind, 1 | 3 | 5 | 14);
     for element in slice.chunks_mut(width) {

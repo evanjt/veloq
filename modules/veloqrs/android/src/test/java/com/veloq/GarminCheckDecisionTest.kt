@@ -93,6 +93,12 @@ class GarminCheckDecisionTest {
   }
 
   @Test
+  fun a_check_that_stores_a_ride_asks_for_the_widget_to_be_redrawn() {
+    assertTrue(GarminCheckDecision.redraws(GarminCheckDecision.read("""{"outcome":"checked","stored":1,"owed":[]}""")!!))
+    assertFalse(GarminCheckDecision.redraws(GarminCheckDecision.read("""{"outcome":"checked","stored":0,"owed":[]}""")!!))
+  }
+
+  @Test
   fun a_failed_call_reads_as_nothing() {
     assertNull(GarminCheckDecision.read(null))
     assertNull(GarminCheckDecision.read("not json"))

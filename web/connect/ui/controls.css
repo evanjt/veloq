@@ -7,6 +7,12 @@ a:not([data-kit='button']) {
   text-decoration: underline;
 }
 
+[data-kit='menu-note'] {
+  display: block;
+  font-size: var(--web-type-small-size);
+  color: var(--colour-text-secondary);
+}
+
 [data-kit='field'] {
   display: inline-flex;
   flex-direction: column;

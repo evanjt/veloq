@@ -3,7 +3,8 @@
 // own module under `pages/`; what is here is the session, the address and the
 // keys every page shares. Once the link has connected, the page on view stays
 // mounted through a drop and a reconnect, dimmed under a banner, so the athlete
-// keeps their place while the link tries again.
+// keeps their place while the link tries again. A copy a pass has filled is read
+// while the phone is away: its pages stay live, and only writes wait for the phone.
 
 import {
   lazy,
@@ -35,7 +36,7 @@ import { PhoneInFront } from './useRead';
 import { SavedViewsPalette } from './ViewsControl';
 import { openTray } from './trayOpen';
 import { PAIRING, isLinking, pairView } from './connection';
-import { LabelDialogHost } from './LabelDialog';
+import { useLabelTarget } from './labelTarget';
 import { LinkPane } from './LinkPane';
 import { exportLibraryAction, openAddress, settingRowActions } from './paletteActions';
 import { CHORD_WINDOW_MS, chordStep, digitTarget, isPaletteKey, pageHref } from './palette';
@@ -59,6 +60,7 @@ import {
 import { TopBar } from './shell/TopBar';
 import { ShellFrame } from './ui/ShellFrame';
 import { Skeleton } from './ui/States';
+import type { State } from './link';
 import { useTranslation } from 'react-i18next';
 
 // Opened by a key, so each is fetched the first time it is asked for.
@@ -67,9 +69,30 @@ const CommandPalette = lazy(() =>
   import('./shell/CommandPalette').then((m) => ({ default: m.CommandPalette }))
 );
 
+const LabelDialog = lazy(() => import('./LabelDialog').then((m) => ({ default: m.LabelDialog })));
+
+/** Fetches the dialog the first time a selection asks for it. */
+function LabelDialogHost() {
+  const target = useLabelTarget();
+  return target === null ? null : (
+    <Suspense fallback={null}>
+      <LabelDialog key={target.ids.join(',')} target={target} />
+    </Suspense>
+  );
+}
+
 function subscribeToHash(listener: () => void) {
   window.addEventListener('hashchange', listener);
   return () => window.removeEventListener('hashchange', listener);
+}
+
+/**
+ * A dial that follows a failure: the box for the phone's address stays mounted through it, or the
+ * text typed there is lost at every retry. A first dial (attempt 0, nothing held, no relay room
+ * kept) is not one.
+ */
+function retrying(state: Extract<State, { name: 'connecting' }>) {
+  return !!state.unreachable || !!state.held || (!!state.direct && state.attempt > 0);
 }
 
 /** The hash names the route, so the skip link moves focus instead of following it. */
@@ -123,6 +146,9 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
   // A page is on view once the link has connected: live while connected, and held
   // drawn as it is while the link tries again. The session says whether it is held.
   const holding = snapshot.held && linking;
+  // A held copy can be read without the phone, so its pages, the sidebar and the palette stay live
+  // and only a write waits; a page held with nothing kept stays dimmed under the banner.
+  const live = connected || (holding && !banner);
   const route = parse(hash);
   const onMap = route.screen === 'map';
   const collapsed = onMap ? !mapRailOpen : kept;
@@ -158,7 +184,7 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
   }, [drawsMap]);
 
   useEffect(() => {
-    if (!connected) return undefined;
+    if (!live) return undefined;
     function onKey(event: KeyboardEvent) {
       if (isPaletteKey(event)) {
         event.preventDefault();
@@ -241,7 +267,7 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
       setKeysOpen(false);
       setPaletteOpen(false);
     };
-  }, [connected, t, singleKeys]);
+  }, [live, t, singleKeys]);
 
   useEffect(() => {
     toggleSidebarRef.current = toggleSidebar;
@@ -344,9 +370,9 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
       navbar={
         // The sidebar is drawn from the first frame, before the browser has read whether it is
         // paired, and through a link being made, so the pane beside it keeps its width when the
-        // phone answers. It is inert until then.
+        // phone answers. It is inert until then, or until a held copy can be read.
         !snapshot.started || connected || linking ? (
-          <div className="sidebar-slot" inert={connected ? undefined : true}>
+          <div className="sidebar-slot" inert={live ? undefined : true}>
             <Sidebar
               current={pageFor(route).nav}
               route={route}
@@ -377,6 +403,10 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
         {banner ? (
           <LinkBanner state={state} onRetry={session.retry} resting={snapshot.resting} />
         ) : null}
+        {banner &&
+        (state.name === 'waiting' || (state.name === 'connecting' && retrying(state))) ? (
+          <LinkPane session={session} open />
+        ) : null}
         {banner && !Page ? <LoadingFrame /> : null}
         {copyShown ? (
           <p id="needs-phone" className="notice needs-phone" role="status">
@@ -394,8 +424,8 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
         {Page ? (
           <div
             className="page-body"
-            data-dimmed={connected ? undefined : ''}
-            inert={connected ? undefined : true}
+            data-dimmed={live ? undefined : ''}
+            inert={live ? undefined : true}
           >
             <PhoneInFront.Provider value={connected}>
               <PageNameContext.Provider value={nameThePage}>
@@ -416,14 +446,14 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
             </PhoneInFront.Provider>
           </div>
         ) : null}
-        {connected ? <SavedViewsPalette /> : null}
+        {live ? <SavedViewsPalette /> : null}
         {connected ? <LabelDialogHost /> : null}
-        {connected && keysOpen ? (
+        {live && keysOpen ? (
           <Suspense fallback={null}>
             <KeysPane singleKeys={singleKeys} open onClose={() => setKeysOpen(false)} />
           </Suspense>
         ) : null}
-        {connected && paletteOpen ? (
+        {live && paletteOpen ? (
           <Suspense fallback={null}>
             <CommandPalette
               open

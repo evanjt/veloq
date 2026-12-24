@@ -32,7 +32,7 @@ import { createRequire } from 'node:module';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isIndexAccessError } from './lib/uncheckedIndexErrors.mjs';
-import { settleRatchet } from './lib/baselineRatchet.mjs';
+import { lowerFlatBaseline, settleRatchet } from './lib/baselineRatchet.mjs';
 import { guardRoot } from './lib/guardArgs.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -57,11 +57,14 @@ const EXEMPT = [
 ];
 const FILE_ERROR = /^(.+?\.[cm]?tsx?)\(\d+,\d+\): error TS\d+:/;
 
+// The project's compiler run under this flag outgrew node's default heap, 2 GB, and was killed
+// before it printed anything. Both runs get room.
+const HEAP = '--max-old-space-size=8192';
 const tsc = createRequire(import.meta.url).resolve('typescript/bin/tsc');
 // The project references the generated bindings' project, whose declarations a plain
 // `--project` run reads from its build output, so that is built first.
 if (existsSync(join(ROOT, 'tsconfig.generated.json'))) {
-  spawnSync(process.execPath, [tsc, '--build', join(ROOT, 'tsconfig.generated.json')], {
+  spawnSync(process.execPath, [HEAP, tsc, '--build', join(ROOT, 'tsconfig.generated.json')], {
     cwd: ROOT,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
@@ -70,6 +73,7 @@ if (existsSync(join(ROOT, 'tsconfig.generated.json'))) {
 const run = spawnSync(
   process.execPath,
   [
+    HEAP,
     tsc,
     '--project',
     join(ROOT, 'tsconfig.json'),
@@ -119,6 +123,12 @@ if (unplaced.length > 0 || (run.status !== 0 && placed === 0)) {
 
 const sorted = Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a.localeCompare(b)));
 const total = Object.values(counts).reduce((a, b) => a + b, 0);
+
+if (process.argv.includes('--lower')) {
+  process.exit(
+    lowerFlatBaseline({ baselineFile: BASELINE_FILE, counts: sorted, label: 'unchecked-index' })
+  );
+}
 
 if (WRITE) {
   writeFileSync(BASELINE_FILE, JSON.stringify(sorted, null, 2) + '\n');

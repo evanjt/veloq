@@ -259,7 +259,7 @@ pub(super) const CHANGES: &[Method] = &[
     },
     Method {
         name: "activity.setEdit",
-        doc: "Sets the name, sport, description and effort the athlete gives one activity, as the phone's edit sheet does; a field left out is the source's value and every field out clears the edit. Answers the edits the activity held before, so an undo restores them. The phone's own refusals come back as the refusal text.",
+        doc: "Sets the name, sport, description and effort the athlete gives one activity, as the phone's edit sheet does; a field left out is the source's value and every field out clears the edit. With `changed` naming fields, only those are written over what the activity holds now, so a field another device set meanwhile stays. Answers the edits the activity held before, so an undo restores them. The phone's own refusals come back as the refusal text.",
         params: "FfiLinkActivityEditAsk",
         result: "FfiActivityEdits",
         read: None,
@@ -493,24 +493,6 @@ pub(super) const CHANGES: &[Method] = &[
         read: None,
         scope: Scope::Edit,
         run: Run::Write(calendar_week_fill_accept),
-    },
-    Method {
-        name: "settings.setThreshold",
-        doc: "Sets one sport's threshold.",
-        params: "FfiLinkThresholdAsk",
-        result: "FfiLinkWriteDone",
-        read: None,
-        scope: Scope::Edit,
-        run: Run::Write(settings_set_threshold),
-    },
-    Method {
-        name: "settings.setZones",
-        doc: "Sets one sport's zone bounds of a kind.",
-        params: "FfiLinkZoneBoundsAsk",
-        result: "FfiLinkWriteDone",
-        read: None,
-        scope: Scope::Edit,
-        run: Run::Write(settings_set_zones),
     },
     Method {
         name: "strength.saveWorkout",

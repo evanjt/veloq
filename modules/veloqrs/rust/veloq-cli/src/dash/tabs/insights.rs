@@ -8,14 +8,16 @@ use ratatui::layout::Rect;
 use ratatui::style::Stylize;
 use ratatui::text::Line;
 use serde_json::Value;
+use veloq_link::window::day_of;
 
 use super::{Act, Scroll, View, insights_data, insights_key, summary};
 use crate::dash::app::{Ask, Desk, Hit};
 use crate::dash::figures::{
-    Read, Units, clock, count, hours, many, short_day, signed, spelled, with_unit,
+    Read, Units, clock, count, hours, many, month_name, short_day, signed, spelled, with_unit,
 };
 use crate::dash::palette::{Hue, Palette};
 use crate::dash::parts::note;
+use chrono::Datelike;
 
 #[derive(Default)]
 pub struct Insights {
@@ -148,10 +150,10 @@ fn efforts(data: &Value, units: Units) -> Vec<String> {
                     )
                 }
                 _ => format!(
-                    "{} ± {}{at}, over {}",
+                    "{} ± {}{at}, {}",
                     signed(trend.num("hrChangeBpm").unwrap_or_default(), " bpm"),
                     count(trend.num("hrChangeIntervalBpm")),
-                    many(trend.num("effortCount"), "effort"),
+                    compared(trend),
                 ),
             };
             format!("{:<28} {said}", trend.word("sectionName"))
@@ -159,7 +161,32 @@ fn efforts(data: &Value, units: Units) -> Vec<String> {
         .collect()
 }
 
-fn recut(data: &Value) -> Vec<String> {
+/// What a heart rate claim compared: its recent activities against the ones
+/// before them, back to the month the earlier block starts in.
+fn compared(trend: &Value) -> String {
+    let blocks = &trend["comparison"];
+    let (Some(recent), Some(baseline)) = (blocks.num("recentCount"), blocks.num("baselineCount"))
+    else {
+        return format!("over {}", many(trend.num("effortCount"), "effort"));
+    };
+    let since = blocks
+        .num("baselineFrom")
+        .and_then(|secs| chrono::DateTime::from_timestamp(secs as i64, 0))
+        .map_or_else(String::new, |at| {
+            format!(
+                ", back to {} {}",
+                month_name(i64::from(at.month())),
+                at.year()
+            )
+        });
+    format!(
+        "last {} against the {} before{since}",
+        many(Some(recent), "activity"),
+        count(Some(baseline)),
+    )
+}
+
+fn recut(data: &Value, today: &str) -> Vec<String> {
     data.rows("recentSectionChanges")
         .iter()
         .map(|change| {
@@ -167,7 +194,7 @@ fn recut(data: &Value) -> Vec<String> {
                 "{:<28} {}   {}",
                 change.word("sectionName"),
                 spelled(change.word("kind")),
-                short_day(change.word("at")),
+                short_day(change.word("at"), today),
             )
         })
         .collect()
@@ -245,7 +272,7 @@ impl View for Insights {
             efforts(data, desk.units()),
             "Too few matched efforts yet.",
         );
-        let recut = recut(data);
+        let recut = recut(data, &day_of(desk.now));
         if !recut.is_empty() {
             part(desk.paint, &mut lines, "Sections redrawn", recut, "");
         }

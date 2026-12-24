@@ -11,6 +11,10 @@ pub struct FfiExerciseSummary {
     /// FIT exercise category ID (pass back for drill-down query)
     /// Unit: identifier.
     pub exercise_category: u16,
+    /// The exercise's name within its category (pass back with the category); absent when the
+    /// sets were recorded with none.
+    /// Unit: identifier.
+    pub exercise_name_id: Option<u16>,
     /// Sets credited to this muscle across all activities
     /// Unit: count.
     pub total_sets: f64,

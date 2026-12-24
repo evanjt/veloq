@@ -101,6 +101,7 @@ export { pageAccessibility } from './pagerAccessibility';
 export { usePagerScrollerGesture } from './pagerScrollers';
 export { FloatingPill } from './FloatingPill';
 export { FloatingPillStack } from './FloatingPillStack';
+export { DialogHost } from './DialogHost';
 export { hideNotice, NoticeHost, showNotice, type NoticeArgs } from './Notice';
 export { StatusLine, joinStatusMessage, type StatusTone } from './StatusLine';
 export { SyncPill } from './SyncPill';
@@ -141,7 +142,7 @@ export {
   readableColumn,
   formKeyboardProps,
 } from './ScreenScrollView';
-export { KeyboardClearance, useKeyboardUp } from './KeyboardClearance';
+export { KeyboardClearance, KeyboardLift, useKeyboardUp } from './KeyboardClearance';
 export { SheetScrollView, sheetScrollProps } from './SheetScrollView';
 export { flattenStyle } from './flattenStyle';
 export { TipButtons } from './TipButtons';

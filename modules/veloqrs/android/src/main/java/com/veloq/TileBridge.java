@@ -47,6 +47,17 @@ public final class TileBridge {
     return nativeGeo(path, status);
   }
 
+  /**
+   * The lowercase hex SHA-256 of the certificate the engine's tile listener
+   * serves, or null when there is none. The WebView client accepts a
+   * certificate only if its DER hashes to this, so it is read from the engine
+   * and never from the page.
+   */
+  public static String listenerFingerprint() {
+    load();
+    return nativeListenerFingerprint();
+  }
+
   private static void load() {
     if (!loaded) {
       synchronized (TileBridge.class) {
@@ -65,4 +76,6 @@ public final class TileBridge {
   private static native byte[] nativeGetGlyph(String fontstack, String range, int[] status);
 
   private static native byte[] nativeGeo(String path, int[] status);
+
+  private static native String nativeListenerFingerprint();
 }

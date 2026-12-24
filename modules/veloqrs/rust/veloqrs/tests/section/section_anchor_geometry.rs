@@ -235,8 +235,42 @@ fn expand_onto_another_ride_moves_the_reference_triple() {
     assert_same_line(&other[80..=440], &line);
 }
 
+fn is_user_defined(db: &Connection, section_id: &str) -> i64 {
+    db.query_row(
+        "SELECT is_user_defined FROM sections WHERE id = ?",
+        params![section_id],
+        |row| row.get(0),
+    )
+    .expect("user-defined flag")
+}
+
+fn joined(db: &Connection, section_id: &str, activity_id: &str) -> bool {
+    let rows: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM section_activities WHERE section_id = ? AND activity_id = ?",
+            params![section_id, activity_id],
+            |row| row.get(0),
+        )
+        .expect("junction rows");
+    rows > 0
+}
+
+/// One detection run, applied the way the app applies one.
+fn detect(engine: &mut PersistentEngine) {
+    let handle = engine.detect_sections_background();
+    let (main, cache_update) = handle.recv_with_cache();
+    let (sections, processed_ids) = main.unwrap_or_default();
+    engine
+        .apply_sections_save_with_cache(sections, cache_update)
+        .expect("apply detection");
+    engine
+        .save_processed_activity_ids(&processed_ids)
+        .expect("save processed ids");
+    engine.apply_sections_finalize();
+}
+
 #[test]
-fn set_then_reset_reference_keeps_the_line_rebuildable() {
+fn set_then_reset_reference_keeps_a_drawn_section_user_made() {
     let (tmp, id, mut engine, track, _) = cut_section("reference_triple");
     engine
         .set_section_reference(&id, OTHER_ACTIVITY_ID)
@@ -255,6 +289,24 @@ fn set_then_reset_reference_keeps_the_line_rebuildable() {
             "exact".to_string()
         )
     );
+    assert_eq!(is_user_defined(&db, &id), 1);
+
+    // A detection run keeps the drawn section in memory only while its flag is
+    // set, so a ride recorded after it must still join it.
+    detect(&mut engine);
+    engine
+        .add_activity(
+            "act-after-reset".to_string(),
+            track.clone(),
+            "Ride".to_string(),
+        )
+        .expect("add activity");
+    detect(&mut engine);
+    assert!(
+        joined(&db, &id, "act-after-reset"),
+        "a ride over a drawn section joins it after a reset reference"
+    );
+
     let line = line_with_blob_cleared(engine, &tmp, "reference_triple", &id);
     assert_same_line(&track[100..=200], &line);
 }
@@ -284,4 +336,31 @@ fn revert_to_a_version_writes_the_anchor_of_that_version() {
         "the reverted line still hangs on the ride it left"
     );
     assert_eq!(engine.sections_anchored_to(ACTIVITY_ID), vec![id]);
+}
+
+#[test]
+fn a_drawn_section_demoted_by_an_earlier_reset_is_user_made_on_open() {
+    let (tmp, id, engine, _, _) = cut_section("demoted_drawn");
+    drop(engine);
+    let path = tmp.path().join("demoted_drawn.db");
+    let db = Connection::open(&path).expect("raw open");
+    db.execute(
+        "UPDATE sections SET is_user_defined = 0 WHERE id = ?",
+        params![id],
+    )
+    .expect("demote the drawn row");
+    drop(db);
+
+    let mut reopened = PersistentEngine::new(path.to_str().unwrap()).expect("reopen");
+    reopened.load().expect("load");
+
+    let db = Connection::open(&path).expect("raw open");
+    assert_eq!(is_user_defined(&db, &id), 1);
+    assert!(
+        reopened
+            .get_sections()
+            .iter()
+            .any(|s| s.id == id && s.is_user_defined),
+        "the drawn section is in memory as user-made after an open"
+    );
 }

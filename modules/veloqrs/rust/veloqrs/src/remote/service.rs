@@ -140,6 +140,7 @@ pub fn set_device_secret(bytes: &[u8]) -> Result<(), String> {
 /// Fails unless `bytes` is 32 bytes long, or when the engine is not open.
 pub fn replace_device_secret(bytes: &[u8]) -> Result<(), String> {
     let key = PlatformKey::from_slice(bytes).map_err(|error| error.to_string())?;
+    // Answered by the next Linked devices read, which says so while the flag stands.
     settings_conn::with_settings_conn(linked_devices::reset_identity)
         .ok_or("engine not initialised")?
         .map_err(|error| error.to_string())?;
@@ -223,7 +224,7 @@ fn make_identity(replace_plain: bool) -> Result<Vec<u8>, String> {
     let bytes = encode(&made, &secret)?;
     settings_conn::with_settings_conn(|conn| {
         if replace_plain {
-            linked_devices::reset_identity(conn)?;
+            let _ = linked_devices::reset_identity(conn)?;
         }
         linked_devices::store_identity_if_absent(conn, &bytes)
     })
@@ -341,6 +342,69 @@ fn phone_answer(
 
 pub(crate) struct EngineGate;
 
+/// What a method needs of the device that asks: the scope it holds and
+/// whether the app must be in front.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Rule {
+    needed: super::scope::Scope,
+    front: bool,
+}
+
+/// The rule of the method named `name`. A method the table does not know needs
+/// only read and is refused as unknown further on. A write and a request the
+/// phone answers need the app in front; a change to the asking device's own
+/// link does not.
+fn rule_of(name: &str) -> Rule {
+    let Some(row) = super::protocol::method(name) else {
+        return Rule {
+            needed: super::scope::Scope::Read,
+            front: false,
+        };
+    };
+    Rule {
+        needed: row.scope,
+        front: (row.is_write() && !super::protocol::is_link(name))
+            || super::protocol::phone_kind(name).is_some(),
+    }
+}
+
+/// The one decision on a request from a linked device: the reply text that
+/// refuses it, none when it may be answered. `held` is what the device holds,
+/// none when it is not linked.
+fn admission(held: Option<super::scope::Scopes>, in_front: bool, rule: Rule) -> Option<String> {
+    let refusal = super::scope::refusal_for(held, rule.needed);
+    if refusal.is_some() {
+        return refusal;
+    }
+    (rule.front && !in_front).then(|| PHONE_LOCKED.to_owned())
+}
+
+/// Judge a request from `presented` and give the reply that refuses it, none
+/// when it may run. Every way of answering a request takes this decision.
+fn admit(
+    presented: &str,
+    request: &str,
+    parsed: &serde_json::Value,
+    method: &str,
+) -> Option<String> {
+    let fail = |error: &str| serde_json::json!({ "id": parsed["id"], "error": error }).to_string();
+    let held = if linked(presented) {
+        let now = now();
+        read_pool::with_read_conn(|conn| linked_devices::scope_of(conn, presented, now))
+            .and_then(Result::ok)
+            .flatten()
+    } else {
+        None
+    };
+    if held.is_none() {
+        return Some(fail(super::scope::NOT_LINKED));
+    }
+    if let Some(stale) = super::protocol::stale_page(request) {
+        return Some(stale);
+    }
+    admission(held, IN_FRONT.load(Ordering::Acquire), rule_of(method)).map(|error| fail(&error))
+}
+
 /// Whether `fingerprint` is a linked browser with a room secret, whose setup
 /// therefore travels sealed.
 fn holds_secret(browsers: &[(String, Option<Vec<u8>>)], fingerprint: &str) -> bool {
@@ -374,22 +438,8 @@ impl Gate for EngineGate {
         if method.starts_with("pair.") {
             return pairing_answer(presented, local, &parsed);
         }
-        if !linked(presented) {
-            return serde_json::json!({ "id": parsed["id"], "error": super::scope::NOT_LINKED })
-                .to_string();
-        }
-        if let Some(stale) = super::protocol::stale_page(request) {
-            return stale;
-        }
-        if super::scope::required(method) != super::scope::Scope::Read {
-            let now = now();
-            let held =
-                read_pool::with_read_conn(|conn| linked_devices::scope_of(conn, presented, now))
-                    .and_then(Result::ok)
-                    .flatten();
-            if let Some(refusal) = super::scope::refusal(held, method) {
-                return serde_json::json!({ "id": parsed["id"], "error": refusal }).to_string();
-            }
+        if let Some(refusal) = admit(presented, request, &parsed, method) {
+            return refusal;
         }
         if super::protocol::is_link(method) {
             return super::protocol::answer_link(presented, request);
@@ -398,10 +448,6 @@ impl Gate for EngineGate {
             return phone_answer(presented, &parsed, kind);
         }
         if super::protocol::is_write(method) {
-            if !IN_FRONT.load(Ordering::Acquire) {
-                return serde_json::json!({ "id": parsed["id"], "error": PHONE_LOCKED })
-                    .to_string();
-            }
             if super::protocol::is_spool(method) {
                 return super::protocol::answer_spool(presented, request);
             }
@@ -438,14 +484,21 @@ impl Gate for EngineGate {
         })
     }
 
+    fn waits_on_phone(&self, request: &str) -> bool {
+        let parsed: serde_json::Value = serde_json::from_str(request).unwrap_or_default();
+        parsed["method"]
+            .as_str()
+            .is_some_and(|method| super::protocol::phone_kind(method).is_some())
+    }
+
     fn answer_bytes(&self, presented: &str, local: &str, request: &str) -> super::protocol::Answer {
         let parsed: serde_json::Value = serde_json::from_str(request).unwrap_or_default();
         let method = parsed["method"].as_str().unwrap_or_default();
-        if linked(presented)
-            && IN_FRONT.load(Ordering::Acquire)
-            && super::protocol::is_spool_bytes(method)
-        {
-            return super::protocol::answer_spool_bytes(presented, request);
+        if super::protocol::is_spool_bytes(method) && !method.starts_with("pair.") {
+            return match admit(presented, request, &parsed, method) {
+                Some(refusal) => super::protocol::Answer::Text(refusal),
+                None => super::protocol::answer_spool_bytes(presented, request),
+            };
         }
         super::protocol::Answer::Text(self.answer(presented, local, request))
     }
@@ -620,6 +673,15 @@ fn database_stamp() -> Option<u64> {
     }
 }
 
+/// Whether the live link at `fingerprint` is for one sitting; `None` when the
+/// fingerprint holds no live link.
+fn link_is_once(fingerprint: &str) -> Option<bool> {
+    let now = now();
+    read_pool::with_read_conn(|conn| linked_devices::is_once(conn, fingerprint, now))
+        .and_then(Result::ok)
+        .flatten()
+}
+
 fn linked(fingerprint: &str) -> bool {
     let now = now();
     read_pool::with_read_conn(|conn| linked_devices::is_pinned(conn, fingerprint, now))
@@ -659,8 +721,17 @@ fn pairing_answer(presented: &str, local: &str, request: &serde_json::Value) -> 
     let Some(pairing) = pairing.as_mut().filter(|p| p.admits(presented, now())) else {
         // The pairing closes when the athlete accepts, so a browser polling
         // after that is answered from its link.
-        if request["method"].as_str() == Some("pair.status") && linked(presented) {
-            return serde_json::json!({ "id": id, "result": "confirmed" }).to_string();
+        if request["method"].as_str() == Some("pair.status") {
+            // A link made for one sitting is told apart, so the page keeps
+            // nothing of it.
+            let answer = match link_is_once(presented) {
+                Some(true) => Some("confirmed-once"),
+                Some(false) => Some("confirmed"),
+                None => None,
+            };
+            if let Some(answer) = answer {
+                return serde_json::json!({ "id": id, "result": answer }).to_string();
+            }
         }
         return serde_json::json!({ "id": id, "error": "no pairing open" }).to_string();
     };
@@ -811,7 +882,7 @@ pub fn pairing_ask() -> Option<PairingAsk> {
 /// The athlete's answer to the prompt, granting everything the client asked.
 /// See [`confirm_pairing_granting`].
 pub fn confirm_pairing(accept: bool) -> Result<bool, String> {
-    confirm(accept, None, false)
+    confirm(accept, None, false, false)
 }
 
 /// The athlete's answer to the prompt, granting the rights in `granted` as far
@@ -821,7 +892,7 @@ pub fn confirm_pairing(accept: bool) -> Result<bool, String> {
 pub fn confirm_pairing_granting(accept: bool, granted: &[String]) -> Result<bool, String> {
     let granted = Scopes::parse(granted.iter().map(String::as_str))
         .ok_or_else(|| "not a scope".to_owned())?;
-    confirm(accept, Some(granted), false)
+    confirm(accept, Some(granted), false, false)
 }
 
 /// Accept the proved client for one sitting, granting the rights in `granted`
@@ -832,10 +903,25 @@ pub fn confirm_pairing_granting(accept: bool, granted: &[String]) -> Result<bool
 pub fn confirm_pairing_once(granted: &[String]) -> Result<bool, String> {
     let granted = Scopes::parse(granted.iter().map(String::as_str))
         .ok_or_else(|| "not a scope".to_owned())?;
-    confirm(true, Some(granted), true)
+    confirm(true, Some(granted), true, false)
 }
 
-fn confirm(accept: bool, granted: Option<Scopes>, once: bool) -> Result<bool, String> {
+/// Accept the proved client as a new device beside the one it would renew,
+/// granting the rights in `granted` as far as it asked them. The link lasts
+/// like any other, and the device the pairing would have renewed keeps its
+/// certificate and secret. Returns whether a client was linked.
+pub fn confirm_pairing_as_new(granted: &[String]) -> Result<bool, String> {
+    let granted = Scopes::parse(granted.iter().map(String::as_str))
+        .ok_or_else(|| "not a scope".to_owned())?;
+    confirm(true, Some(granted), false, true)
+}
+
+fn confirm(
+    accept: bool,
+    granted: Option<Scopes>,
+    once: bool,
+    as_new: bool,
+) -> Result<bool, String> {
     let up = connections();
     // Held until the link is stored: a client polling the status is told
     // `confirmed` only when its next request will be answered.
@@ -865,6 +951,7 @@ fn confirm(accept: bool, granted: Option<Scopes>, once: bool) -> Result<bool, St
                         previous: linked.previous.as_deref(),
                         connections: &up,
                         once: linked.once,
+                        as_new,
                     },
                     now,
                 )
@@ -1131,6 +1218,9 @@ impl<G: Gate> Gate for Opened<G> {
     fn answer_bytes(&self, presented: &str, local: &str, request: &str) -> super::protocol::Answer {
         self.0.answer_bytes(presented, local, request)
     }
+    fn waits_on_phone(&self, request: &str) -> bool {
+        self.0.waits_on_phone(request)
+    }
     fn connected(
         &self,
         connection: u32,
@@ -1371,6 +1461,33 @@ pub fn linked_rooms() -> Result<Vec<String>, String> {
         return Ok(Vec::new());
     }
     Ok(rooms_for(&browsers, &public_certificate()?))
+}
+
+/// The rooms of [`linked_rooms`] whose own device holds a connection to the
+/// listener now, so the phone need not wait in them. A connection that met
+/// in a room on the relay names none, and nor does a link with no room.
+pub fn rooms_connected_directly() -> Result<Vec<String>, String> {
+    let direct: Vec<String> = CONNECTED
+        .lock_recover()
+        .iter()
+        .filter(|up| up.live.route == super::Route::Direct.word())
+        .map(|up| up.fingerprint.clone())
+        .collect();
+    if direct.is_empty() {
+        return Ok(Vec::new());
+    }
+    let now = now();
+    let browsers = read_pool::with_read_conn(|conn| linked_devices::relay_room_keys(conn, now))
+        .ok_or("engine not initialised")?
+        .map_err(|error| error.to_string())?;
+    let held: Vec<_> = browsers
+        .into_iter()
+        .filter(|(browser, _)| direct.contains(browser))
+        .collect();
+    if held.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(rooms_for(&held, &public_certificate()?))
 }
 
 /// Keep whether the link `id` is reached only at the phone's address, as the
@@ -1751,6 +1868,17 @@ pub fn direct_address() -> Option<SocketAddr> {
     DIRECT.lock_recover().first().map(Listener::address)
 }
 
+/// Every address a direct listener is open on, in the order the system listed
+/// them. Empty while the listener is closed, so none is shown that does not
+/// answer.
+pub fn direct_addresses() -> Vec<SocketAddr> {
+    DIRECT
+        .lock_recover()
+        .iter()
+        .map(Listener::address)
+        .collect()
+}
+
 /// Whether the system refused a send from an open direct listener, which is
 /// what a denied local network permission looks like where the platform says so.
 pub fn direct_refused() -> bool {
@@ -1985,6 +2113,45 @@ mod tests {
     use super::*;
     use std::time::{Duration, Instant};
 
+    /// Scenario: an offer arrived sealed, so its connection is served through
+    /// the opened wrapper. Expected behaviour: a request that waits on the
+    /// phone's app still runs on a thread of its own, as it does unsealed.
+    #[test]
+    fn an_opened_gate_forwards_the_wait_on_the_phone() {
+        struct Waiting;
+        impl Gate for Waiting {
+            fn is_pinned(&self, _: &str) -> bool {
+                true
+            }
+            fn answer(&self, _: &str, _: &str, _: &str) -> String {
+                String::new()
+            }
+            fn waits_on_phone(&self, request: &str) -> bool {
+                request.contains("waits")
+            }
+            fn connected(
+                &self,
+                _: u32,
+                _: &str,
+                _: Option<SocketAddr>,
+                _: SocketAddr,
+                _: crate::remote::Route,
+            ) {
+            }
+            fn disconnected(&self, _: u32, _: &str, _: Option<DisconnectReason>) {}
+            fn changed(&self) -> Option<u64> {
+                None
+            }
+            fn revision(&self) -> Option<u64> {
+                None
+            }
+            fn frame(&self, _: &str, _: &[u8]) {}
+        }
+        let opened = Opened(Arc::new(Waiting));
+        assert!(opened.waits_on_phone("waits"));
+        assert!(!opened.waits_on_phone("reads"));
+    }
+
     const SETUP_BROWSER: &str = "sha-256 AA:AA";
     const SETUP_PHONE: &str = "sha-256 BB:BB";
 
@@ -2176,6 +2343,8 @@ mod tests {
                 status: "connected".to_owned(),
                 account: Some("Sam R".to_owned()),
                 pull: None,
+                removal: None,
+                replaced: None,
             },
         );
         let reply = page.join().expect("the page's ask ends");
@@ -2581,6 +2750,123 @@ mod tests {
             wake_name(&pairing::wake_id(&[9; 32], "sha-256 AA:BB", &phone)).unwrap(),
             None
         );
+    }
+
+    /// Scenario: a method is added with a scope or a front requirement and one
+    /// entry point serves it with fewer checks than the other.
+    /// Expected behaviour: every method row, and a made-up raw row needing edit,
+    /// is refused the same way whoever the caller is and whichever way the
+    /// request arrives.
+    #[test]
+    fn every_method_is_refused_by_the_one_admission_for_an_unlinked_read_only_or_backgrounded_device()
+     {
+        use super::super::scope::{NOT_LINKED, Scope, Scopes};
+        let mut rules: Vec<(String, Rule)> = super::super::protocol::METHODS
+            .iter()
+            .filter(|row| !row.name.starts_with("pair."))
+            .map(|row| (row.name.to_owned(), rule_of(row.name)))
+            .collect();
+        rules.push((
+            "made.up.raw".to_owned(),
+            Rule {
+                needed: Scope::Edit,
+                front: true,
+            },
+        ));
+        for (name, rule) in &rules {
+            let full = Some(Scopes::LEGACY);
+            assert_eq!(
+                admission(None, true, *rule).as_deref(),
+                Some(NOT_LINKED),
+                "{name}"
+            );
+            assert_eq!(
+                admission(None, false, *rule).as_deref(),
+                Some(NOT_LINKED),
+                "{name}"
+            );
+            let read_only = admission(Some(Scopes::READ_ONLY), true, *rule);
+            assert_eq!(
+                read_only.is_some(),
+                rule.needed != Scope::Read,
+                "{name}: {read_only:?}"
+            );
+            let backgrounded = admission(full, false, *rule);
+            assert_eq!(
+                backgrounded.as_deref(),
+                rule.front.then_some(PHONE_LOCKED),
+                "{name}"
+            );
+            assert_eq!(admission(full, true, *rule), None, "{name}");
+        }
+        let mut read_writes: Vec<&str> = super::super::protocol::METHODS
+            .iter()
+            .filter(|row| row.is_write() && row.scope == Scope::Read)
+            .map(|row| row.name)
+            .collect();
+        read_writes.sort_unstable();
+        assert_eq!(
+            read_writes,
+            [
+                "export.begin",
+                "export.done",
+                "export.read",
+                "export.status",
+                "link.unlink"
+            ],
+            "a write that needs only read is named here on purpose"
+        );
+        let unlink = rule_of("link.unlink");
+        assert!(!unlink.front && unlink.needed == Scope::Read);
+        assert!(rule_of("export.read").front && rule_of("export.read").needed == Scope::Read);
+        assert!(rule_of("garmin.connectKey").front);
+        assert!(!rule_of("feed.page").front);
+    }
+
+    /// Expected behaviour: a read-only device is refused a delete method and a
+    /// backgrounded phone refuses a raw reply, by `answer_bytes` as by `answer`.
+    #[test]
+    fn the_raw_entry_point_refuses_what_the_text_entry_point_refuses() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("raw.db");
+        assert!(
+            crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
+                path.to_str().unwrap().to_string()
+            )
+        );
+        crate::error::with_engine(|engine| {
+            let id =
+                linked_devices::add(&engine.db, "Laptop", "sha-256 AA:BB", None, now()).unwrap();
+            linked_devices::set_scope(&engine.db, &id, super::super::scope::Scopes::READ_ONLY)
+                .unwrap();
+        })
+        .unwrap();
+        let was_in_front = IN_FRONT.load(Ordering::Acquire);
+        set_in_front(true);
+        for method in super::super::protocol::METHODS {
+            // An unlink removes the device the next entry point is judged as.
+            if method.name.starts_with("pair.") || method.name == "link.unlink" {
+                continue;
+            }
+            let request =
+                serde_json::json!({ "id": 1, "method": method.name, "params": {} }).to_string();
+            for who in ["sha-256 AA:BB", "sha-256 FF:FF"] {
+                let text = EngineGate.answer(who, "local", &request);
+                let bytes = match EngineGate.answer_bytes(who, "local", &request) {
+                    super::super::protocol::Answer::Text(text) => text,
+                    super::super::protocol::Answer::Raw { .. } => continue,
+                };
+                let refused = |reply: &str| {
+                    let reply: serde_json::Value = serde_json::from_str(reply).unwrap();
+                    reply["error"].as_str().is_some_and(|error| {
+                        error.starts_with("not permitted") || error == "not linked"
+                    })
+                };
+                assert_eq!(refused(&text), refused(&bytes), "{} by {who}", method.name);
+            }
+        }
+        set_in_front(was_in_front);
     }
 
     #[test]
@@ -3180,6 +3466,41 @@ mod tests {
     }
 
     #[test]
+    fn a_browser_linked_for_one_sitting_polls_confirmed_once() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("confirmed-once.db");
+        assert!(
+            crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
+                path.to_str().unwrap().to_string()
+            )
+        );
+        let (browser, phone) = ("sha-256 AA:AA", "sha-256 BB:BB");
+        begin_pairing(&pairing_qr(browser, 21)).expect("a pairing opens");
+        let proof = pairing::proof(&[21; 32], pairing::Role::Browser, browser, phone);
+        let proved = EngineGate.answer(
+            browser,
+            phone,
+            &serde_json::json!({
+                "id": 1,
+                "method": "pair.prove",
+                "params": { "proof": pairing::encode_secret(&proof), "name": "Hotel computer", "once": true },
+            })
+            .to_string(),
+        );
+        assert!(proved.contains("phoneProof"), "{proved}");
+
+        assert_eq!(confirm_pairing_once(&[]), Ok(true));
+
+        let answer = status_of(browser, phone);
+        assert!(answer.contains(r#""result":"confirmed-once""#), "{answer}");
+        assert!(
+            !status_of("sha-256 CC:CC", phone).contains("confirmed"),
+            "a stranger is told nothing"
+        );
+    }
+
+    #[test]
     fn a_removed_browser_is_shut_out_and_its_import_is_dropped() {
         let _serial = crate::test_globals::serial_global_state();
         set_in_front(true);
@@ -3444,6 +3765,68 @@ mod tests {
         assert_eq!(kept, 0);
         assert_ne!(public_certificate().unwrap(), cert.certificate);
         assert!(certificate().is_ok());
+    }
+
+    #[test]
+    fn a_replaced_device_secret_says_the_phone_needs_linking_again_until_the_next_link() {
+        let _serial = crate::test_globals::serial_global_state();
+        let (_dir, _path) = open_engine("relink-notice.db");
+        set_device_secret(&[7; 32]).unwrap();
+        let _ = certificate().unwrap();
+        let read = || {
+            crate::error::with_engine(|engine| {
+                linked_devices::screen(&engine.db, &[], now(), 0, 0)
+                    .unwrap()
+                    .needs_relink
+            })
+            .unwrap()
+        };
+        assert!(!read());
+        crate::error::with_engine(|engine| {
+            linked_devices::add(&engine.db, "Studio", "sha-256 AA:BB", Some(&[5; 32]), now())
+                .unwrap();
+        })
+        .unwrap();
+        assert!(!read());
+
+        replace_device_secret(&[8; 32]).unwrap();
+        assert!(read(), "a live link was dropped and nothing said so");
+
+        crate::error::with_engine(|engine| {
+            linked_devices::pair(
+                &engine.db,
+                &linked_devices::Accepted {
+                    name: "Studio",
+                    fingerprint: "sha-256 AA:CC",
+                    room_secret: Some(&[5; 32]),
+                    kind: "browser",
+                    scope: crate::remote::scope::Scopes::LEGACY,
+                    previous: None,
+                    connections: &[],
+                    once: false,
+                    as_new: false,
+                },
+                now(),
+            )
+            .unwrap();
+        })
+        .unwrap();
+        assert!(!read(), "the next link clears the notice");
+    }
+
+    #[test]
+    fn replacing_a_secret_over_a_library_with_no_links_says_nothing() {
+        let _serial = crate::test_globals::serial_global_state();
+        let (_dir, _path) = open_engine("relink-none.db");
+        set_device_secret(&[7; 32]).unwrap();
+        replace_device_secret(&[8; 32]).unwrap();
+        let said = crate::error::with_engine(|engine| {
+            linked_devices::screen(&engine.db, &[], now(), 0, 0)
+                .unwrap()
+                .needs_relink
+        })
+        .unwrap();
+        assert!(!said);
     }
 
     #[test]

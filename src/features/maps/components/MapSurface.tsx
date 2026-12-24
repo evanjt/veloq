@@ -63,6 +63,7 @@ import {
 import {
   buildReleaseMapScript,
   buildSetReduceMotionScript,
+  isMapPageUrl,
 } from '@/features/maps/lib/htmlBuilders/shared';
 import { createSurfacePatcher } from '@/features/maps/lib/mapSurfacePatch';
 import { createPendingRequests } from '@/features/maps/lib/pendingRequests';
@@ -136,6 +137,8 @@ export interface MapSurfaceRef {
   fitBounds: (bounds: LngLatBounds, padding?: MapPadding, duration?: number) => void;
   setCamera: (camera: MapCameraSpec, duration?: number) => void;
   resetOrientation: () => void;
+  /** True once a fit or camera command has been made, so an opening fit must not overrule it. */
+  cameraCommanded?: () => boolean;
   /** Move to the frame a sheet settle left, once the page pads its camera. */
   settleInset: (action: SettleInsetAction) => void;
   queryFeatures: (
@@ -250,6 +253,10 @@ export const MapSurface = forwardRef<MapSurfaceRef, MapSurfaceProps>(function Ma
   const webViewRef = useRef<WebViewHandle>(null);
   const registeredSurfaceRef = useRef<ReleasableSurface | null>(null);
   const readyRef = useRef(false);
+  // The last camera command made while the page was not ready. The page ignores a camera
+  // script until its map exists, so the command waits here and runs once it reports ready.
+  const heldCameraRef = useRef<string | null>(null);
+  const cameraCommandedRef = useRef(false);
   const releasedRef = useRef(released);
   releasedRef.current = released;
   const failedRef = useRef(false);
@@ -405,6 +412,9 @@ export const MapSurface = forwardRef<MapSurfaceRef, MapSurfaceProps>(function Ma
           inject(buildSetReduceMotionScript(reduceMotionRef.current));
         }
         sendPatchRef.current();
+        const held = heldCameraRef.current;
+        heldCameraRef.current = null;
+        if (held !== null) inject(held);
         callbacksRef.current.onMapReady?.();
       },
       mapFailed: (data) => {
@@ -474,20 +484,30 @@ export const MapSurface = forwardRef<MapSurfaceRef, MapSurfaceProps>(function Ma
     inject(buildSetReduceMotionScript(reduceMotion));
   }, [reduceMotion, inject]);
 
+  const sendCamera = useCallback(
+    (script: string) => {
+      cameraCommandedRef.current = true;
+      if (readyRef.current) inject(script);
+      else heldCameraRef.current = script;
+    },
+    [inject]
+  );
+
   useImperativeHandle(
     ref,
     () => ({
       fitBounds: (bounds, padding, duration) => {
         frameRef.current = movedFrame(frameRef.current, { bounds, padding });
-        inject(buildFitBoundsScript(bounds, padding, duration));
+        sendCamera(buildFitBoundsScript(bounds, padding, duration));
       },
       setCamera: (camera, duration) => {
         frameRef.current = movedFrame(frameRef.current, {
           bounds: camera.subjectBounds ?? camera.bounds,
           padding: camera.padding,
         });
-        inject(buildSetCameraScript(camera, duration));
+        sendCamera(buildSetCameraScript(camera, duration));
       },
+      cameraCommanded: () => cameraCommandedRef.current,
       resetOrientation: () => {
         inject(buildResetOrientationScript());
       },
@@ -516,7 +536,7 @@ export const MapSurface = forwardRef<MapSurfaceRef, MapSurfaceProps>(function Ma
           buildProjectPointsScript(requestId, points)
         ),
     }),
-    [inject, request]
+    [inject, request, sendCamera]
   );
 
   const forgetPage = useCallback(() => {
@@ -618,7 +638,8 @@ export const MapSurface = forwardRef<MapSurfaceRef, MapSurfaceProps>(function Ma
               showsVerticalScrollIndicator={false}
               showsHorizontalScrollIndicator={false}
               originWhitelist={['*']}
-              mixedContentMode="always"
+              mixedContentMode="never"
+              onShouldStartLoadWithRequest={(request) => isMapPageUrl(request.url)}
               nativeConfig={veloqWebViewNativeConfig}
               onMessage={handleMessage}
               onContentProcessDidTerminate={onRendererGone}

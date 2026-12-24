@@ -1,6 +1,6 @@
 ---
 title: GPS and auto-pause
-description: How often the phone is asked for a position, which positions Veloq keeps, what it does when the signal goes, and when a ride pauses itself.
+description: How often the phone is asked for a position, which positions Veloq keeps, what it does when the signal goes, and when an activity pauses itself.
 sidebar:
   order: 1
 claims:
@@ -10,7 +10,7 @@ claims:
     proof: src/features/recording/lib/gpsQuality.ts#gpsFixKept
   - says: The accuracy filter and the auto-pause settings have a range the athlete may set them within.
     proof: src/features/recording/stores/RecordingPreferencesStore.ts#ACCURACY_REJECT_BOUNDS_M
-  - says: A fix dated before the ride began, or not newer than the last one kept, is dropped.
+  - says: A fix dated before the activity began, or not newer than the last one kept, is dropped.
     proof: src/features/recording/stores/RecordingStore.ts#addGpsPoint
   - says: A jump implying more than a ceiling speed for the sport is refused, and after a number of fixes that agree with each other the track continues from the new place, adding no distance across the jump.
     proof: src/features/recording/stores/RecordingStore.ts#REANCHOR_AFTER
@@ -20,9 +20,9 @@ claims:
     proof: src/features/recording/stores/RecordingStore.ts#addGpsPoint
   - says: Elevation gain on the live tile is worked from the mean of three readings and counts a climb once it clears a margin, while the review, the saved recording and the uploaded file read the engine's own figure.
     proof: src/features/recording/lib/elevationChange.ts#ELEVATION_GAIN_HYSTERESIS_M
-  - says: With no fix since the ride began, a banner shows after one wait and an alert after a longer one, unless the approximate-grant alert was shown first. A signal lost later shows the banner only.
+  - says: With no fix since the activity began, a banner shows after one wait and an alert after a longer one, unless the approximate-grant alert was shown first. A signal lost later shows the banner only.
     proof: src/features/recording/hooks/useGpsSessionEffect.ts#useGpsSessionEffect
-  - says: A refused location permission pauses the ride, and an approximate grant drops every fix.
+  - says: A refused location permission pauses the activity, and an approximate grant drops every fix.
     proof: src/features/recording/hooks/useGpsSessionEffect.ts#showApproximateAlert
   - says: Auto-pause is on by default, runs only in GPS mode, and its stop speed depends on the sport's family.
     proof: src/features/recording/lib/sportCategoryDetector.ts#DEFAULT_AUTO_PAUSE_KMH
@@ -38,7 +38,7 @@ claims:
     proof: src/features/recording/lib/manualPause.ts#buildAutoPauseDetector
 ---
 
-A GPS ride is a list of fixes, each a position with a time and, usually, an accuracy. This page says how often Veloq asks for one, which it keeps, and when a stop becomes a pause.
+A GPS activity is a list of fixes, each a position with a time and, usually, an accuracy. This page says how often Veloq asks for one, which it keeps, and when a stop becomes a pause.
 
 You set most of this under **{{label recording.settings}}**, in the groups **{{label recording.settingsGps}}** and **{{label recording.settingsAutoPause}}**.
 
@@ -59,7 +59,7 @@ None of them filters by distance, so the phone delivers a fix every interval whe
 A fix is dropped when it is:
 
 - **Too loose.** Less accurate than the **{{label recording.accuracyFilter}}**, which is {{fact recording.accuracyDefaultMetres}} m until you change it. You can set it from {{fact recording.accuracyBoundsMetres.min}} to {{fact recording.accuracyBoundsMetres.max}} m, in steps of 5 m, or 15 ft if you use imperial units. <!-- figure: the stepper's step in src/app/recording-settings.tsx, ACCURACY_SCALE, which no constant of the recording code owns --> A fix that carries no accuracy figure is kept, since nothing says it is loose. A fix better than {{fact recording.gpsGoodMetres}} m counts as a good one on the signal indicator.
-- **Dated before the ride began**, which is a position the phone remembered from earlier or elsewhere.
+- **Dated before the activity began**, which is a position the phone remembered from earlier or elsewhere.
 - **Not newer than the last kept fix.** The foreground watch and the background task can both deliver around the moment the app leaves the screen, and only the newer is used.
 - **Too far to be true.** See the next section.
 
@@ -83,14 +83,14 @@ Distance is the sum of the straight-line steps between kept fixes. Speed on the 
 
 Veloq watches for a gap in the fixes.
 
-- **A ride that has had no fix since it began** shows a banner after {{fact recording.gpsWarningSeconds}} s and an alert after {{fact recording.gpsAlertSeconds}} s. The alert offers **{{label recording.gpsAlertContinue}}**, **{{label recording.gpsAlertStop}}**, and one action that goes after the cause: opening the phone's settings, turning location on, or allowing precise location. It names the cause if it knows it: location turned off on the phone, or only approximate location granted. When the grant is approximate, that alert is shown at the start instead, and the later one is not repeated.
-- **A signal lost later in the ride** shows the banner after {{fact recording.gpsWarningSeconds}} s without a fix, and no alert. The banner clears when a fix returns.
+- **An activity that has had no fix since it began** shows a banner after {{fact recording.gpsWarningSeconds}} s and an alert after {{fact recording.gpsAlertSeconds}} s. The alert offers **{{label recording.gpsAlertContinue}}**, **{{label recording.gpsAlertStop}}**, and one action that goes after the cause: opening the phone's settings, turning location on, or allowing precise location. It names the cause if it knows it: location turned off on the phone, or only approximate location granted. When the grant is approximate, that alert is shown at the start instead, and the later one is not repeated.
+- **A signal lost later in the activity** shows the banner after {{fact recording.gpsWarningSeconds}} s without a fix, and no alert. The banner clears when a fix returns.
 
-A refused location permission pauses the ride. Under an approximate grant every fix is dropped, because approximate location is too coarse to draw a track. Android can turn location on, or upgrade the grant, from inside the app. iOS can only open its own Settings.
+A refused location permission pauses the activity. Under an approximate grant every fix is dropped, because approximate location is too coarse to draw a track. Android can turn location on, or upgrade the grant, from inside the app. iOS can only open its own Settings.
 
 ## Auto-pause
 
-Auto-pause is on by default, and works only for a GPS ride. It stops the clock when you are not moving, and starts it again when you are.
+Auto-pause is on by default, and works only for a GPS activity. It stops the clock when you are not moving, and starts it again when you are.
 
 {{diagram auto-pause-decides}}
 
@@ -111,6 +111,6 @@ A sport that is not cycling or running takes the lowest figure. Set too high, a 
 - The speed must stay under the stop speed for the **{{label recording.autoPauseDelay}}**, {{fact recording.autoPauseWaitSeconds}} s by default, which you can set from {{fact recording.autoPauseWaitBoundsSeconds.min}} to {{fact recording.autoPauseWaitBoundsSeconds.max}} s.
 - It never fires before your first movement. A rider still clipping in at the start is not paused.
 - The pause is dated back to when you stopped, not to when Veloq noticed, so the wait is not counted as moving time.
-- It resumes when you reach {{fact recording.autoPauseResumeFactor}} times the stop speed. The gap between the two is there so that speed noise around the threshold does not pause and resume the ride again and again.
+- It resumes when you reach {{fact recording.autoPauseResumeFactor}} times the stop speed. The gap between the two is there so that speed noise around the threshold does not pause and resume the activity again and again.
 - A pause you made yourself is never resumed for you. Only a pause that auto-pause made ends when you set off.
 - If you turn auto-pause off while it has paused you, that pause becomes your own, and ends when you press **{{label recording.controls.resume}}**.

@@ -369,8 +369,23 @@ function addMissingSourceFiles(proj, targetUuid, swiftFiles, groupName = TARGET)
 }
 
 /** File names a target already copies as resources, without the phase suffix. */
+/**
+ * The resources phase a target itself lists, whatever it is named. The project's own lookup finds
+ * a phase by the name `Resources` and, when the target has none by that name, falls through to
+ * the first one in the project, which is the app's. An extension whose phase carries another name
+ * (expo-sharing's is `Embed Foundation Extensions`) would then read and write the app's phase.
+ */
+function resourcesPhaseOf(proj, targetUuid) {
+  const target = proj.pbxNativeTargetSection()[targetUuid];
+  const phases = proj.hash.project.objects.PBXResourcesBuildPhase ?? {};
+  for (const { value } of target?.buildPhases ?? []) {
+    if (phases[value]) return phases[value];
+  }
+  return null;
+}
+
 function copiedResourceNames(proj, targetUuid) {
-  const phase = proj.pbxResourcesBuildPhaseObj(targetUuid);
+  const phase = resourcesPhaseOf(proj, targetUuid);
   const names = new Set();
   for (const entry of phase?.files ?? []) {
     const name = unquote(String(entry.comment || '').replace(/ in Resources$/, ''));
@@ -405,9 +420,10 @@ function addMissingResources(proj, targetUuid, files, groupName, fileType) {
 
   // A target with nothing to copy may have no Resources phase at all, and the
   // add below would then have nowhere to write.
-  if (!proj.pbxResourcesBuildPhaseObj(targetUuid)) {
+  if (!resourcesPhaseOf(proj, targetUuid)) {
     proj.addBuildPhase([], 'PBXResourcesBuildPhase', 'Resources', targetUuid);
   }
+  const phase = resourcesPhaseOf(proj, targetUuid);
   const { group } = targetGroup(proj, groupName);
   for (const name of missing) {
     const file = new PbxFile(pathInGroup(group, groupName, name), {
@@ -419,7 +435,7 @@ function addMissingResources(proj, targetUuid, files, groupName, fileType) {
     file.target = targetUuid;
     file.group = 'Resources';
     proj.addToPbxBuildFileSection(file);
-    proj.addToPbxResourcesBuildPhase(file);
+    phase.files.push({ value: file.uuid, comment: `${file.basename} in Resources` });
     proj.addToPbxFileReferenceSection(file);
     group.children.push({ value: file.fileRef, comment: file.basename });
   }
@@ -685,6 +701,7 @@ module.exports.SAMPLE_FILE = SAMPLE_FILE;
 module.exports.SHARED_APP_FILES = SHARED_APP_FILES;
 module.exports.SHARED_DIR = SHARED_DIR;
 module.exports.addMissingResources = addMissingResources;
+module.exports.resourcesPhaseOf = resourcesPhaseOf;
 module.exports.addMissingSourceFiles = addMissingSourceFiles;
 module.exports.addMissingStringCatalogues = addMissingStringCatalogues;
 module.exports.addCatalogueRegions = addCatalogueRegions;

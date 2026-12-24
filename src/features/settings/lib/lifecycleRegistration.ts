@@ -1,7 +1,7 @@
 import { lifecycle, type PushReleaseRequest } from '@/shared/app/lifecycleSteps';
 import { getRouteDbPath } from '@/shared/native/engine';
 import { i18n } from '@/i18n';
-import { inform } from '@/shared/ui/dialog';
+import { postPanelNotice } from './notifications/panelNotice';
 import { cacheFilesSizeByPrefix, getFileSize } from '@/shared/storage/librarySize';
 
 import { AUTOBACKUP_SNAPSHOT_PREFIX, SHARE_COPY_PREFIX } from './autobackup/backends/localBackend';
@@ -55,11 +55,12 @@ async function releasePushToken(request: PushReleaseRequest): Promise<void> {
     return;
   }
   useNotificationPreferences.getState().clearPendingUnregister();
-  inform({
+  void postPanelNotice({
+    id: 'push-still-registered',
     title: i18n.t('notifications.stillRegisteredTitle', {
       defaultValue: 'Notifications may continue',
     }),
-    message: i18n.t('notifications.stillRegisteredMessage', {
+    body: i18n.t('notifications.stillRegisteredMessage', {
       defaultValue:
         'Veloq could not reach the notification server while signing out. This device may still receive notifications for your activities for up to 30 days.',
     }),

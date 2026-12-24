@@ -27,6 +27,7 @@ const MANIFESTS = new Set(['Cargo.toml', 'Cargo.lock']);
 
 const INCLUDE = /\b(include_str|include_bytes|include)!\s*\(/g;
 // A plain or raw string literal and the closing parenthesis after it.
+const METAVARIABLE = /^\s*\$[A-Za-z_]\w*(?::\w+)?\s*,?\s*\)/;
 const LITERAL = /^\s*(?:"((?:[^"\\]|\\.)*)"|r(#*)"([\s\S]*?)"\2)\s*,?\s*\)/;
 
 function isManifest(dir, name) {
@@ -121,7 +122,11 @@ function embeddedFiles(file, rustDir) {
   for (const match of code.matchAll(INCLUDE)) {
     const line = code.slice(0, match.index).split('\n').length;
     const where = `${path.relative(rustDir, file)}:${line}`;
-    const literal = LITERAL.exec(source.slice(match.index + match[0].length));
+    const rest = source.slice(match.index + match[0].length);
+    // A macro body passes its path on as `$name`. The file is named by the
+    // literal at each invocation, which this loop reads on its own line.
+    if (METAVARIABLE.test(rest)) continue;
+    const literal = LITERAL.exec(rest);
     if (!literal) {
       throw new Error(
         `${where} calls ${match[1]}! without a literal path, so its input cannot be named before compiling`

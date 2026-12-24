@@ -5,10 +5,26 @@
 import type { ChartData } from './chart';
 import type { Detail } from './feedReads';
 import type { Facts } from './pages/ActivityPage';
-import { totalClock, elapsed, km, kmh, unitSystemNow } from './format';
+import {
+  cadenceUnitLabel,
+  totalClock,
+  elapsed,
+  km,
+  kmh,
+  unitSystemNow,
+  climb,
+  temperature,
+} from './format';
 import { bytesOf, PACKED_STREAMS_FROM } from './link';
 import { decodeSeries } from '../../modules/veloqrs/src/series';
-import type { FfiActivityRange, FfiActivityRecord, Methods } from './schema';
+import type { ParseKeys, TFunction } from 'i18next';
+import type {
+  FfiActivityRange,
+  FfiActivityRecord,
+  FfiSourceKind,
+  FfiSuppliedPart,
+  Methods,
+} from './schema';
 
 export type Streams = Methods['activity.streams']['result'];
 export type Laps = Methods['activity.intervals']['result'];
@@ -35,7 +51,7 @@ export const DETAIL_STREAM_TYPES = [
 ];
 
 /** The chart's series name for each stream the engine sends. */
-const SERIES: [name: string, field: Exclude<keyof Streams, 'noElevation'>][] = [
+const SERIES: [name: string, field: Exclude<keyof Streams, 'noElevation' | 'elevationOwed'>][] = [
   ['altitude', 'altitude'],
   ['heartrate', 'heartrate'],
   ['watts', 'watts'],
@@ -128,6 +144,7 @@ export function chartDataOf(streams: Streams | undefined, packed = false): Chart
     distance: distance.length === time.length ? distance : time.map(() => 0),
     series,
     ...(streams.noElevation ? { noElevation: true } : {}),
+    ...(streams.elevationOwed ? { elevationOwed: true } : {}),
   };
 }
 
@@ -252,7 +269,7 @@ export function statGroups(input: {
         ['distance', km(record.distance || null)],
         ['movingTime', totalClock(summary?.movingTime)],
         ['elapsedTime', totalClock(summary?.elapsedTime)],
-        ['climbing', record.elevationGain ? whole(record.elevationGain, 'm') : null],
+        ['climbing', record.elevationGain ? climb(record.elevationGain) : null],
       ],
     ],
     [
@@ -292,7 +309,7 @@ export function statGroups(input: {
     [
       'conditions',
       [
-        ['temperature', whole(record.weatherTemp ?? record.sensorTemp, '°C')],
+        ['temperature', temperature(record.weatherTemp ?? record.sensorTemp)],
         ['wind', record.windSpeed == null ? null : kmh(record.windSpeed)],
       ],
     ],
@@ -340,8 +357,8 @@ export function rangeGroups(range: FfiActivityRange | null | undefined): StatGro
         ['distance', km(range.distance || null)],
         ['movingTime', totalClock(range.movingSeconds)],
         ['elapsedTime', totalClock(range.elapsedSeconds)],
-        ['climbing', whole(range.climb, 'm')],
-        ['descent', whole(range.descent, 'm')],
+        ['climbing', climb(range.climb)],
+        ['descent', climb(range.descent)],
         [
           'averageGrade',
           range.averageGrade == null ? null : `${Math.round(range.averageGrade * 10) / 10} %`,
@@ -370,7 +387,10 @@ export function rangeGroups(range: FfiActivityRange | null | undefined): StatGro
         ['normalisedPower', whole(range.normalisedPower, 'W')],
       ],
     ],
-    ['cadence', [['averageCadence', whole(range.averageCadence, 'rpm')]]],
+    [
+      'cadence',
+      [['averageCadence', whole(range.averageCadence, cadenceUnitLabel(range.cadenceUnit))]],
+    ],
   ];
   return groups.flatMap(([key, rows]) => {
     const kept = rows.flatMap(([row, value]) => (value ? [{ key: row, value }] : []));
@@ -417,14 +437,66 @@ export function fitToSave(
 const rides = (count: number) => `${count} ${count === 1 ? 'ride' : 'rides'}`;
 const signed = (value: number) => `${value < 0 ? '-' : '+'}${Math.abs(value).toFixed(1)}`;
 
-const PROVENANCE: Record<string, string> = {
-  intervals: 'Synced from intervals.icu',
-  garmin: 'Recorded on the phone from Garmin',
-  files: 'Imported from a file on this phone',
-  phone: 'Recorded on this phone',
-  healthConnect: 'From Health Connect',
-  appleHealth: 'From Apple Health',
-};
+/** The line a ride names its one source with, as the phone's header does. */
+const PROVENANCE_KEYS = {
+  intervals: 'connectPage.activity.provenance.intervals',
+  garmin: 'connectPage.activity.provenance.garminOnPhone',
+  files: 'connectPage.activity.provenance.fileOnPhone',
+  phone: 'connectPage.activity.provenance.phone',
+  healthConnect: 'connectPage.activity.provenance.healthConnect',
+  appleHealth: 'connectPage.activity.provenance.appleHealth',
+} as const satisfies Record<FfiSourceKind, ParseKeys>;
+
+/** Each part a source can give, as the phone's list of parts names it. */
+const PART_KEYS = {
+  track: 'connectPage.activity.provenance.part.track',
+  series: 'connectPage.activity.provenance.part.series',
+  laps: 'connectPage.activity.provenance.part.laps',
+  figures: 'connectPage.activity.provenance.part.figures',
+  zones: 'connectPage.activity.provenance.part.zones',
+  strength: 'connectPage.activity.provenance.part.strength',
+  body: 'connectPage.activity.provenance.part.body',
+} as const;
+
+/** How each source reads after "from" in the list of parts, as the phone's list does. */
+const FROM_KEYS = {
+  intervals: 'connectPage.activity.provenance.from.intervals',
+  garmin: 'connectPage.activity.provenance.from.garmin',
+  files: 'connectPage.activity.provenance.from.files',
+  phone: 'connectPage.activity.provenance.from.phone',
+  healthConnect: 'connectPage.activity.provenance.from.healthConnect',
+  appleHealth: 'connectPage.activity.provenance.from.appleHealth',
+} as const satisfies Record<FfiSourceKind, ParseKeys>;
+
+/**
+ * The text that says where a ride's data came from, in the phone's words. When
+ * more than one source gave parts, each part is named with its source, a part
+ * with no words left out. Otherwise the ride's one source is named. Null when
+ * there is nothing to say. The header and the figures both read this, so the
+ * two never disagree.
+ */
+export function sourceTextOf(
+  provenance: FfiSourceKind | null | undefined,
+  suppliedParts: readonly FfiSuppliedPart[] | null | undefined,
+  t: TFunction
+): string | null {
+  const parts = (suppliedParts ?? []).flatMap((held) =>
+    Object.hasOwn(PART_KEYS, held.part)
+      ? [{ key: PART_KEYS[held.part as keyof typeof PART_KEYS], source: held.source }]
+      : []
+  );
+  if (new Set(parts.map((held) => held.source)).size > 1) {
+    return parts
+      .map((held) =>
+        t('connectPage.activity.provenance.partFrom', {
+          part: t(held.key),
+          source: t(FROM_KEYS[held.source]),
+        })
+      )
+      .join(' ');
+  }
+  return provenance ? t(PROVENANCE_KEYS[provenance]) : null;
+}
 
 /**
  * One row per pass over a section, in the order the track meets them: the lap
@@ -490,14 +562,16 @@ function paceOf(lap: LapOf, imperial: boolean): string | undefined {
 /**
  * The right column's rows: laps, the sections this ride rode with the stretch
  * of it each covers, its route, the time in each zone, its fitness impact,
- * where its data came from and the section changes that name it.
+ * where its data came from and the section changes that name it. The source
+ * is the text `sourceTextOf` wrote for the page, so the row reads as the header.
  */
 export function factsOfDetail(
   laps: Laps | undefined,
   detail: DetailData | undefined,
   activityId?: string,
   movingTime?: number | null,
-  imperial = false
+  imperial = false,
+  source: string | null = null
 ): Facts {
   const sections = new Map<string, NonNullable<Facts['sections']>[number]>();
   for (const section of detail?.matchedSections ?? []) {
@@ -546,12 +620,7 @@ export function factsOfDetail(
       value: `${signed(impact.fitness)} fitness, ${signed(impact.fatigue)} fatigue, ${signed(impact.form)} form`,
     });
   }
-  if (detail?.provenance) {
-    notes.push({
-      label: 'Source',
-      value: PROVENANCE[detail.provenance] ?? detail.provenance,
-    });
-  }
+  if (source) notes.push({ label: 'Source', value: source });
   if (detail?.ledgerChanges?.length) {
     notes.push({ label: 'Section changes', value: String(detail.ledgerChanges.length) });
   }

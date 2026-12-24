@@ -65,7 +65,7 @@ export interface SensorLinkEvent {
  * How many events the buffer keeps. A silent link loops through about eight
  * events every fourteen seconds, so this holds several minutes of one.
  */
-export const SENSOR_LINK_TRACE_CAPACITY = 256;
+const SENSOR_LINK_TRACE_CAPACITY = 256;
 
 interface SensorLinkTrace {
   record: (event: Omit<SensorLinkEvent, 'at'>, now: number) => void;
@@ -73,9 +73,7 @@ interface SensorLinkTrace {
   clear: () => void;
 }
 
-export function createSensorLinkTrace(
-  capacity: number = SENSOR_LINK_TRACE_CAPACITY
-): SensorLinkTrace {
+function createSensorLinkTrace(capacity: number = SENSOR_LINK_TRACE_CAPACITY): SensorLinkTrace {
   let events: SensorLinkEvent[] = [];
 
   return {
@@ -93,7 +91,7 @@ export function createSensorLinkTrace(
 }
 
 /** One event as a line, timed from the oldest event the buffer still holds. */
-export function formatSensorLinkEvent(event: SensorLinkEvent, origin: number): string {
+function formatSensorLinkEvent(event: SensorLinkEvent, origin: number): string {
   const parts = [`+${event.at - origin}ms`, event.sensorName, event.kind];
   if (event.characteristic !== undefined) parts.push(event.characteristic);
   if (event.ms !== undefined) parts.push(`${event.ms}ms`);

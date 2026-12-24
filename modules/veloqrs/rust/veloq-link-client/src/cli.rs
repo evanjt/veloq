@@ -9,7 +9,7 @@ use veloq_link::client::{Connection, Error, Hello, offered_addresses};
 use veloq_link::endpoints::Endpoints;
 use veloq_link::window::wall_seconds;
 
-use crate::flow::{Settings, browse, pair, reconnect_kept};
+use crate::flow::{Name, Settings, browse, pair, reconnect_kept};
 use crate::saved::Saved;
 use crate::ws::WsRelay;
 
@@ -136,11 +136,7 @@ pub fn open() -> Result<(Connection, Hello), String> {
         addresses: offered_addresses,
         resolve_stun: crate::flow::resolve_stun,
         wait: Duration::from_secs(20),
-        name: format!(
-            "{} on {}",
-            crate::TOOL,
-            std::env::var("HOSTNAME").unwrap_or_else(|_| "a computer".into())
-        ),
+        name: Name::OnThisComputer(crate::TOOL),
         version: env!("CARGO_PKG_VERSION").into(),
         phone_address: match typed.phone {
             Some(address) => Some(address),

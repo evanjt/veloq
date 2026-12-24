@@ -1,10 +1,12 @@
 //! Scenario: a library holding a scanned import, written before a scanned
-//! entry kept its ride's length, local start, rivals and listed name, is
-//! opened by this build, and so is the library the latest release shipped.
+//! entry kept its ride's length, local start, rivals, listed name and the
+//! entry it is a copy of, is opened by this build, and so is the library the
+//! latest release shipped.
 //!
 //! Expected behaviour: every entry is kept as it was, the new columns read
-//! empty on the entries written before them, and an entry recorded afterwards
-//! reads its facts back through the page of its class.
+//! empty on the entries written before them, so none is counted as a copy, an
+//! entry recorded afterwards reads its facts back through the page of its
+//! class, and a copy recorded afterwards is counted as a copy alone.
 
 use super::migration_support;
 
@@ -74,6 +76,7 @@ fn entries_scanned_before_the_facts_read_back_with_them_empty() {
                 ..FileFacts::default()
             },
             listed_name: Some("Lakeside loop".into()),
+            copy_of: None,
         },
         1_700_000_200,
     )
@@ -84,6 +87,35 @@ fn entries_scanned_before_the_facts_read_back_with_them_empty() {
     assert_eq!(page[1].facts.elapsed_s, Some(1_800));
     assert_eq!(page[1].facts.distance_m, Some(9_500.5));
     assert_eq!(page[1].listed_name.as_deref(), Some("Lakeside loop"));
+
+    import_runs::record_scanned(
+        &conn,
+        7,
+        &ScannedEntry {
+            idx: 2,
+            path: "copy/b.fit".into(),
+            size: Some(12),
+            sha256: Some("bb".into()),
+            class: Class::New,
+            activity_id: None,
+            adds: Vec::new(),
+            rivals: Vec::new(),
+            reason: None,
+            facts: FileFacts::default(),
+            listed_name: None,
+            copy_of: Some(1),
+        },
+        1_700_000_300,
+    )
+    .unwrap();
+    let counts = import_runs::class_counts(&conn, 7).unwrap();
+    assert_eq!((counts.new, counts.copies), (2, 1), "{counts:?}");
+    assert_eq!(
+        import_runs::scanned_page(&conn, 7, Class::New, 0, 10)
+            .unwrap()
+            .len(),
+        2
+    );
 }
 
 #[test]

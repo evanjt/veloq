@@ -8,8 +8,10 @@ import {
   shareSecretText,
   shareText,
   sweepSecretExports,
+  sweepStaleExports,
 } from '@/shared/native/shareFile';
 import type { ShareAnchor } from '@/shared/native/shareFile';
+import { sweepIdleBackupFiles } from '@/features/settings/lib/backup/backupCache';
 import { initialiseI18n } from '@/i18n';
 import * as FileSystem from 'expo-file-system/legacy';
 
@@ -41,6 +43,13 @@ const mockGetSetting = jest.fn();
 const ZIP = 'file:///data/cache/exports/veloq-records-2026-03-14.zip';
 
 const HELD_FOLDER = 'content://com.android.externalstorage.documents/tree/primary%3ATrailLogs';
+
+const EXPORTS = 'file:///cache/exports/';
+
+/** A share's file: its own folder under a random name, then the readable name. */
+function EXPORT_FILE(file: string): RegExp {
+  return new RegExp(`^${EXPORTS}share-[^/]+/${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+}
 
 const originalOS = Platform.OS;
 
@@ -188,12 +197,12 @@ describe('shareFileKinds', () => {
     const bytes = new Uint8Array([0x0e, 0x10, 0xff, 0x00, 0x41]).buffer;
     await shareFileBytes({ bytes, name: 'Lake loop', kind: 'fit' });
     expect(FileSystem.writeAsStringAsync).toHaveBeenCalledWith(
-      'file:///cache/exports/Lake loop.fit',
+      expect.stringMatching(EXPORT_FILE('Lake loop.fit')),
       'DhD/AEE=',
       { encoding: FileSystem.EncodingType.Base64 }
     );
     expect(Sharing.shareAsync).toHaveBeenCalledWith(
-      'file:///cache/exports/Lake loop.fit',
+      expect.stringMatching(EXPORT_FILE('Lake loop.fit')),
       expect.any(Object)
     );
     expect(sharedOptions().mimeType).toBe('application/vnd.ant.fit');
@@ -211,11 +220,24 @@ describe('shareFileKinds', () => {
   it('keeps a name with a slash as one file name, so it cannot leave the export folder', async () => {
     await shareFileBytes({ bytes: new Uint8Array([1]).buffer, name: 'Ride 5/6', kind: 'fit' });
     expect(FileSystem.writeAsStringAsync).toHaveBeenCalledWith(
-      'file:///cache/exports/Ride 5_6.fit',
+      expect.stringMatching(EXPORT_FILE('Ride 5_6.fit')),
       expect.any(String),
       { encoding: FileSystem.EncodingType.Base64 }
     );
     expect(sharedOptions().dialogTitle).toBe('Ride 5_6.fit');
+  });
+
+  it.each([
+    ['Hill reps #4', 'Hill reps _4.fit'],
+    ['50% effort', '50_ effort.fit'],
+  ])('keeps %p out of the file URI, so the share reads the whole name', async (name, file) => {
+    await shareFileBytes({ bytes: new Uint8Array([1]).buffer, name, kind: 'fit' });
+    expect(FileSystem.writeAsStringAsync).toHaveBeenCalledWith(
+      expect.stringMatching(EXPORT_FILE(file)),
+      expect.any(String),
+      { encoding: FileSystem.EncodingType.Base64 }
+    );
+    expect(sharedOptions().dialogTitle).toBe(file);
   });
 
   it('rejects when there is no share sheet, so the caller can say so', async () => {
@@ -420,5 +442,157 @@ describe('shareSecretText', () => {
 
       expect(FileSystem.deleteAsync).not.toHaveBeenCalledWith(folder, expect.anything());
     });
+  });
+});
+
+/**
+ * Scenario: a GPX, FIT, CSV or text export is shared out of the app and left in the exports folder.
+ *
+ * Expected behaviour: each export is written into a folder of its own under a random name, so a
+ * grant another app kept for one file never matches the next. Before a new export is written, and
+ * at each launch, anything in the exports folder last changed over an hour ago is deleted, whatever
+ * its name. A secret folder this run is still holding for a share is left alone.
+ */
+describe('stale exports', () => {
+  const NOW_MS = 1_800_000_000_000;
+  const HOUR_S = 60 * 60;
+
+  type Entry = { modifiedAgoS: number; directory?: boolean };
+
+  let clock: jest.SpyInstance;
+  let listener: jest.SpyInstance;
+
+  /** Put `entries` in the exports folder, each last changed that long ago. */
+  function exportsHold(entries: Record<string, Entry>): void {
+    jest
+      .mocked(FileSystem.readDirectoryAsync)
+      .mockImplementation(async (dir) => (dir === EXPORTS ? Object.keys(entries) : []));
+    jest.mocked(FileSystem.getInfoAsync).mockImplementation(async (uri) => {
+      const name = uri.slice(EXPORTS.length).replace(/\/$/, '');
+      const entry = entries[name];
+      if (!entry) return { exists: false, uri, isDirectory: false };
+      return {
+        exists: true,
+        uri,
+        isDirectory: entry.directory ?? false,
+        size: 1,
+        modificationTime: NOW_MS / 1000 - entry.modifiedAgoS,
+      };
+    });
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    Platform.OS = 'ios';
+    clock = jest.spyOn(Date, 'now').mockReturnValue(NOW_MS);
+    listener = jest
+      .spyOn(AppState, 'addEventListener')
+      .mockImplementation(
+        () => ({ remove: jest.fn() }) as unknown as ReturnType<typeof AppState.addEventListener>
+      );
+  });
+
+  afterEach(() => {
+    clock.mockRestore();
+    listener.mockRestore();
+    jest.mocked(FileSystem.readDirectoryAsync).mockImplementation(async () => []);
+    jest
+      .mocked(FileSystem.getInfoAsync)
+      .mockImplementation(async (uri) => ({ exists: false, uri, isDirectory: false }));
+    Platform.OS = originalOS;
+  });
+
+  it('deletes a file or folder last changed over an hour ago, and keeps a newer one', async () => {
+    exportsHold({
+      'Lake loop.gpx': { modifiedAgoS: HOUR_S + 1 },
+      'share-stale': { modifiedAgoS: 2 * HOUR_S, directory: true },
+      'share-fresh': { modifiedAgoS: 59 * 60, directory: true },
+      'veloq-activities-2026-03-14.zip': { modifiedAgoS: 5 },
+    });
+
+    await sweepStaleExports();
+
+    expect(FileSystem.deleteAsync).toHaveBeenCalledWith(`${EXPORTS}Lake loop.gpx`, {
+      idempotent: true,
+    });
+    expect(FileSystem.deleteAsync).toHaveBeenCalledWith(`${EXPORTS}share-stale/`, {
+      idempotent: true,
+    });
+    expect(FileSystem.deleteAsync).not.toHaveBeenCalledWith(
+      expect.stringContaining('share-fresh'),
+      expect.anything()
+    );
+    expect(FileSystem.deleteAsync).not.toHaveBeenCalledWith(
+      expect.stringContaining('veloq-activities'),
+      expect.anything()
+    );
+  });
+
+  it('leaves a backup or export Veloq wrote at the root to the backup sweep', async () => {
+    exportsHold({ 'veloq-export-2026-09-01-0930.sealed.zip': { modifiedAgoS: 2 * HOUR_S } });
+
+    await sweepStaleExports();
+
+    expect(FileSystem.deleteAsync).not.toHaveBeenCalled();
+  });
+
+  it('sweeps before a new export is written, so an old copy does not outlast it', async () => {
+    exportsHold({ 'Old ride.fit': { modifiedAgoS: 2 * HOUR_S } });
+
+    await shareFileBytes({ bytes: new Uint8Array([1]).buffer, name: 'New ride', kind: 'fit' });
+
+    expect(FileSystem.deleteAsync).toHaveBeenCalledWith(`${EXPORTS}Old ride.fit`, {
+      idempotent: true,
+    });
+    expect(FileSystem.writeAsStringAsync).toHaveBeenCalledWith(
+      expect.stringMatching(EXPORT_FILE('New ride.fit')),
+      expect.any(String),
+      { encoding: FileSystem.EncodingType.Base64 }
+    );
+  });
+
+  it('writes each export into a folder of its own, so one name never meets another', async () => {
+    await shareFileBytes({ bytes: new Uint8Array([1]).buffer, name: 'Lake loop', kind: 'gpx' });
+    await shareFileBytes({ bytes: new Uint8Array([1]).buffer, name: 'Lake loop', kind: 'gpx' });
+
+    const [first, second] = jest
+      .mocked(FileSystem.writeAsStringAsync)
+      .mock.calls.map(([uri]) => uri);
+    expect(first).toMatch(EXPORT_FILE('Lake loop.gpx'));
+    expect(second).toMatch(EXPORT_FILE('Lake loop.gpx'));
+    const folderOf = (uri: string) => uri.slice(0, uri.lastIndexOf('/'));
+    expect(folderOf(first)).not.toBe(folderOf(second));
+  });
+
+  it('keeps a secret folder this run is still holding for a share', async () => {
+    await shareSecretText({ content: 'KEY', name: 'veloq-recovery-key' });
+    const written = jest.mocked(FileSystem.writeAsStringAsync).mock.calls[0][0];
+    const folderName = written.slice(EXPORTS.length, written.lastIndexOf('/'));
+    clock.mockReturnValue(NOW_MS + 2 * HOUR_S * 1000);
+    exportsHold({ [folderName]: { modifiedAgoS: 2 * HOUR_S, directory: true } });
+
+    await sweepStaleExports();
+
+    expect(FileSystem.deleteAsync).not.toHaveBeenCalledWith(
+      `${EXPORTS}${folderName}/`,
+      expect.anything()
+    );
+  });
+
+  it('sweeps at launch, with the backup sweep', async () => {
+    exportsHold({
+      'Lake loop.gpx': { modifiedAgoS: 2 * HOUR_S },
+      'share-fresh': { modifiedAgoS: 60, directory: true },
+    });
+
+    await sweepIdleBackupFiles();
+
+    expect(FileSystem.deleteAsync).toHaveBeenCalledWith(`${EXPORTS}Lake loop.gpx`, {
+      idempotent: true,
+    });
+    expect(FileSystem.deleteAsync).not.toHaveBeenCalledWith(
+      expect.stringContaining('share-fresh'),
+      expect.anything()
+    );
   });
 });

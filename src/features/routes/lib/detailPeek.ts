@@ -6,7 +6,7 @@ import { elevationStat, scopeLabels, type HeroScope, type SectionElevation } fro
 import type { SectionActionChips } from './sectionActionChips';
 
 /** What a route or section card's Peek row says under the name. */
-export interface DetailPeekInput {
+interface DetailPeekInput {
   /** Whose card it is, which words the count: a route's activities, a section's traversals. */
   kind: 'route' | 'section';
   /** The length of the line drawn: a route's representative, a section's own. */

@@ -5,7 +5,7 @@
  */
 
 /** A difference this large between the two clocks' movement is a step, not drift. */
-export const CLOCK_STEP_MS = 2000;
+const CLOCK_STEP_MS = 2000;
 
 /** Both clocks as they read at one look. */
 export interface ClockLook {

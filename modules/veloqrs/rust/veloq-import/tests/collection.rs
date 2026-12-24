@@ -493,7 +493,7 @@ fn zip_with_member(name: &str, plain: &[u8], method: u16, data: &[u8]) -> Vec<u8
 /// The one failed entry a refused archive becomes, its reason naming the limit.
 fn assert_refused_past_the_window(walked: &[(u64, Entry)]) {
     assert!(
-        matches!(walked, [(_, Entry::Fit { bytes: Err(reason), .. })] if reason.contains("limit")),
+        matches!(walked, [(_, Entry::Fit { bytes: Err(reason), .. })] if reason.detail.contains("limit")),
         "{:?}",
         walked
     );
@@ -583,6 +583,77 @@ fn a_seven_zip_cut_short_in_its_content_is_one_failed_entry() {
     );
 }
 
+/// Scenario: a 7z of two activities in separate blocks, with one byte of the
+/// first one's content changed.
+///
+/// Expected behaviour: the first is one failed entry and the second is read
+/// whole.
+#[test]
+fn a_seven_zip_entry_with_a_bad_checksum_does_not_lose_the_blocks_after_it() {
+    let ride = recorded_ride();
+    let mut bytes = seven_of(
+        &[("a.fit", &ride), ("b.fit", &ride)],
+        sevenz_rust2::EncoderMethod::COPY,
+    );
+    bytes[32 + ride.len() / 2] ^= 0xFF;
+
+    let walked = walk_one("rides.7z", &bytes);
+    assert!(
+        matches!(
+            walked.as_slice(),
+            [
+                (_, Entry::Fit { bytes: Err(_), .. }),
+                (_, Entry::Fit { bytes: Ok(second), .. })
+            ] if **second == *ride
+        ),
+        "{:?}",
+        walked.iter().map(summary).collect::<Vec<_>>()
+    );
+}
+
+/// Scenario: a solid 7z of three activities in one block, with one byte of the
+/// first one's content changed.
+///
+/// Expected behaviour: the first is one failed entry and the two after it in
+/// the same block are read whole.
+#[test]
+fn a_seven_zip_entry_with_a_bad_checksum_does_not_lose_the_entries_after_it_in_its_block() {
+    let ride = recorded_ride();
+    let mut writer = sevenz_rust2::ArchiveWriter::new(std::io::Cursor::new(Vec::new())).unwrap();
+    writer.set_content_methods(vec![sevenz_rust2::EncoderConfiguration::new(
+        sevenz_rust2::EncoderMethod::COPY,
+    )]);
+    let names = ["a.fit", "b.fit", "c.fit"];
+    writer
+        .push_archive_entries(
+            names
+                .iter()
+                .map(|n| sevenz_rust2::ArchiveEntry::new_file(n))
+                .collect(),
+            names
+                .iter()
+                .map(|_| sevenz_rust2::SourceReader::new(ride.as_slice()))
+                .collect(),
+        )
+        .unwrap();
+    let mut bytes = writer.finish().unwrap().into_inner();
+    bytes[32 + ride.len() / 2] ^= 0xFF;
+
+    let walked = walk_one("rides.7z", &bytes);
+    assert!(
+        matches!(
+            walked.as_slice(),
+            [
+                (_, Entry::Fit { bytes: Err(_), .. }),
+                (_, Entry::Fit { bytes: Ok(second), .. }),
+                (_, Entry::Fit { bytes: Ok(third), .. })
+            ] if **second == *ride && **third == *ride
+        ),
+        "{:?}",
+        walked.iter().map(summary).collect::<Vec<_>>()
+    );
+}
+
 /// Scenario: a zip whose LZMA member declares a 512 MiB dictionary.
 ///
 /// Expected behaviour: the member is one failed entry naming the limit, and it
@@ -646,4 +717,119 @@ fn a_seven_zip_skips_a_file_it_does_not_read_to_reach_the_ride_after_it() {
         "{:?}",
         walked.iter().map(summary).collect::<Vec<_>>()
     );
+}
+
+fn xz_of(bytes: &[u8]) -> Vec<u8> {
+    let mut writer =
+        lzma_rust2::XzWriter::new(Vec::new(), lzma_rust2::XzOptions::with_preset(0)).unwrap();
+    writer.write_all(bytes).unwrap();
+    writer.finish().unwrap()
+}
+
+fn bzip2_of(bytes: &[u8]) -> Vec<u8> {
+    let mut encoder = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::fast());
+    encoder.write_all(bytes).unwrap();
+    encoder.finish().unwrap()
+}
+
+/// Scenario: a file is handed to the app under a name that may or may not say
+/// what it is: a `.tgz`, a `.tar.xz`, a 7z, a ride with no extension or an
+/// empty name, a zip saved as `.bin`, a gzipped FIT named `.fit`, a GPX and a
+/// TCX with no extension, and files that are no ride at all.
+///
+/// Expected behaviour: a file the walk reads keeps its own name when the name
+/// says what its bytes are, and gains the suffix of what the bytes are when it
+/// does not. Walked under that name, each yields its one ride. A file that is
+/// nothing the walk reads has no name to stage under.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_handed_over_file_is_staged_under_a_name_the_walk_opens() {
+    let ride = recorded_ride();
+    let tar = tar_of(&[("ride.fit", &ride)]);
+    let cases: Vec<(&str, Vec<u8>, Option<&str>)> = vec![
+        ("week.tgz", gzip(&tar), Some("week.tgz")),
+        ("Week.TAR.GZ", gzip(&tar), Some("Week.TAR.GZ")),
+        ("week.tar.xz", xz_of(&tar), Some("week.tar.xz")),
+        ("week.tbz2", bzip2_of(&tar), Some("week.tbz2")),
+        (
+            "week.7z",
+            seven_of(&[("ride.fit", &ride)], sevenz_rust2::EncoderMethod::LZMA2),
+            Some("week.7z"),
+        ),
+        ("ride", ride.clone(), Some("ride.fit")),
+        ("", ride.clone(), Some("activity.fit")),
+        (
+            "week.bin",
+            zip_of(&[("ride.fit", &ride)]),
+            Some("week.bin.zip"),
+        ),
+        ("ride.fit", gzip(&ride), Some("ride.fit.gz")),
+        ("track", GPX.as_bytes().to_vec(), Some("track.gpx")),
+        ("lap", TCX.as_bytes().to_vec(), Some("lap.tcx")),
+        ("notes.txt", b"not a ride".to_vec(), None),
+        ("settings.veloq", b"{\"version\":1}".to_vec(), None),
+    ];
+    for (name, bytes, expected) in cases {
+        let staged = walk::staged_name(name, &bytes);
+        assert_eq!(staged.as_deref(), expected, "{name:?}");
+        let Some(staged) = staged else { continue };
+        let dir = tempfile::TempDir::new().unwrap();
+        write(dir.path(), &staged, &bytes);
+        let rides: Vec<String> = entries(dir.path(), 0)
+            .iter()
+            .filter(|(_, entry)| !matches!(entry, Entry::Skipped { .. }))
+            .map(summary)
+            .collect();
+        assert_eq!(rides.len(), 1, "{name:?} staged as {staged}: {rides:?}");
+        assert!(
+            rides[0].ends_with("true"),
+            "{name:?} staged as {staged}: {rides:?}"
+        );
+    }
+}
+
+/// Scenario: a 7z whose LZMA2 content declares a 256 MiB dictionary over 400 MiB
+/// of output, then the same with a 512 MiB dictionary.
+///
+/// Expected behaviour: the 256 MiB archive is not refused for its window, since
+/// 7-Zip writes such dictionaries; the 512 MiB one is refused naming the limit.
+#[test]
+fn a_seven_zip_with_a_256_mib_dictionary_is_not_refused_for_its_window() {
+    for (prop, refused) in [(0x20u8, false), (0x22u8, true)] {
+        let mut bytes = seven_of(
+            &[("notes.txt", b"notes\n")],
+            sevenz_rust2::EncoderMethod::LZMA2,
+        );
+        declare(&mut bytes, &[0x21, 0x21, 0x01], 3, &[prop]);
+        declare_unpack_size(&mut bytes, &[0x21, 0x21, 0x01], 4, 400 << 20);
+        let walked = walk_one("notes.7z", &bytes);
+        let window_refusal = matches!(
+            walked.as_slice(),
+            [(_, Entry::Fit { bytes: Err(reason), .. })] if reason.detail.contains("limit")
+        );
+        assert_eq!(window_refusal, refused, "{walked:?}");
+    }
+}
+
+/// Scenario: a 7z of two files in separate blocks, walked by a visitor that
+/// breaks on its first entry.
+///
+/// Expected behaviour: the visitor is called once and the walk returns Break, so
+/// no later block is opened.
+#[test]
+fn a_seven_zip_walk_stops_at_the_first_break() {
+    let ride = recorded_ride();
+    let bytes = seven_of(
+        &[("a.fit", &ride), ("b.fit", &ride)],
+        sevenz_rust2::EncoderMethod::LZMA2,
+    );
+    let folder = tempfile::tempdir().unwrap();
+    write(folder.path(), "two.7z", &bytes);
+    let mut calls = 0;
+    let walked = walk::walk(folder.path(), 0, &mut |_, _| {
+        calls += 1;
+        ControlFlow::Break(())
+    });
+    assert!(walked.expect("the walk reads the folder").is_break());
+    assert_eq!(calls, 1);
 }

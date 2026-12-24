@@ -110,6 +110,7 @@ function makePeriod(count: number, durationSecs: number, distanceM: number, tss:
     totalDuration: Math.round(durationSecs),
     totalDistance: distanceM,
     totalTss: tss,
+    loadlessCount: 0,
   };
 }
 
@@ -170,7 +171,6 @@ function makeRankedSections(sportType: string) {
 function buildFfiData(): InsightsData {
   return {
     blocks: [],
-    form: { date: '2026-04-19', ctl: 67.8, atl: 61.5, form: 6, formAsPercent: false },
     currentWeek: makePeriod(5, 4 * 3600, 80_000, 320),
     previousWeek: makePeriod(3, 2.5 * 3600, 50_000, 220),
     chronicPeriod: makePeriod(20, 18 * 3600, 320_000, 1280),
@@ -182,6 +182,8 @@ function buildFfiData(): InsightsData {
       previousFtp: 270,
       previousDate: 1_700_000_000,
       lookbackDays: 30,
+      latestComputed: false,
+      previousComputed: false,
       sampleCount: 24,
       history: [],
       changes: [],
@@ -262,6 +264,7 @@ function buildFfiData(): InsightsData {
       verdict: 'moved',
     },
     hrvTrend: {
+      sources: [],
       label: 'trendingDown',
       reason: 'halves',
       avg: 470 / 7,
@@ -273,7 +276,6 @@ function buildFfiData(): InsightsData {
       signalDelta: 0.688,
     },
     recentSectionChanges: [],
-    veloqScoredRides: 0,
     servedRides: 0,
     stalePrOpportunities: [
       {
@@ -303,7 +305,13 @@ function buildMockEngine(): unknown {
 const tComputeInsightsData = (key: string) => key;
 
 function period(count: number) {
-  return { count, totalDuration: BigInt(3600), totalDistance: 10_000, totalTss: 60 };
+  return {
+    count,
+    totalDuration: BigInt(3600),
+    totalDistance: 10_000,
+    totalTss: 60,
+    loadlessCount: 0,
+  };
 }
 
 function pr(sectionId: string) {
@@ -361,7 +369,13 @@ function calendarProps(): React.ComponentProps<typeof CalendarBody> {
 const tInsightsDataEfficiencyTrend = (key: string, params?: Record<string, string | number>) =>
   params ? `${key} ${JSON.stringify(params)}` : key;
 
-const EMPTY_PERIOD = { count: 0, totalDuration: 0, totalDistance: 0, totalTss: 0 };
+const EMPTY_PERIOD = {
+  count: 0,
+  totalDuration: 0,
+  totalDistance: 0,
+  totalTss: 0,
+  loadlessCount: 0,
+};
 
 function efficiencyTrend(): EfficiencyTrend {
   return {
@@ -375,6 +389,15 @@ function efficiencyTrend(): EfficiencyTrend {
       hrAtReferencePace,
     })),
     hrChangeIntervalBpm: 2,
+    comparison: {
+      recentCount: 5,
+      baselineCount: 10,
+      recentFrom: 1_700_000_000,
+      baselineFrom: 1_690_000_000,
+      recentHrBpm: 150,
+      baselineHrBpm: 156,
+      isNew: false,
+    },
     effortsNeeded: 0,
     direction: EfficiencyDirection.Improving,
     hrChangeBpm: -6.2,
@@ -386,7 +409,6 @@ function efficiencyTrend(): EfficiencyTrend {
 function bundle(): InsightsData {
   return {
     blocks: [],
-    form: null,
     currentWeek: EMPTY_PERIOD,
     previousWeek: EMPTY_PERIOD,
     chronicWeekAverage: EMPTY_PERIOD,
@@ -412,6 +434,7 @@ function inconclusiveRow(): FfiSectionCorrelation {
     largestN: 0,
     reading: 'none',
     demoted: false,
+    hrvSources: [],
   } as unknown as FfiSectionCorrelation;
 }
 
@@ -799,12 +822,12 @@ describe('computeInsightsData', () => {
 
       it('draws the HRV card only for a library with a wellness source', () => {
         const source = jest.mocked(settings.getWellnessSource);
-        source.mockReturnValue({ available: true, kind: 1, selfReport: true });
+        source.mockReturnValue({ available: true, kind: 1, selfReport: true, fitnessHeld: false });
         expect(
           computeInsightsFromData(buildFfiData(), t).insights.some((i) => i.id === 'hrv_trend')
         ).toBe(true);
 
-        source.mockReturnValue({ available: false, selfReport: false });
+        source.mockReturnValue({ available: false, selfReport: false, fitnessHeld: false });
         expect(
           computeInsightsFromData(buildFfiData(), t).insights.some((i) => i.id === 'hrv_trend')
         ).toBe(false);

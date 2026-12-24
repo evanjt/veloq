@@ -14,6 +14,8 @@ const log = debug.create('Upload');
 /** What the recording store holds about the session being reviewed. */
 export interface ReviewSessionSnapshot {
   athleteId: string | null;
+  /** Names the ride; `startTime` follows the phone clock being set while it records. */
+  sessionId: number | null;
   startTime: number | null;
   stopTime: number | null;
   status: string;
@@ -74,9 +76,9 @@ export type ReviewSaveEffects = {
   /** Resolves false when the answer could not be stored. */
   setAutoUpload: (enabled: boolean) => void | Promise<boolean | void>;
 
-  markSavedToLibrary: (owner: string, startTime: number) => void;
+  markSavedToLibrary: (owner: string, sessionId: number) => void;
   resetSession: () => void;
-  clearBackup: (owner: string, startTime: number) => Promise<void>;
+  clearBackup: (owner: string, sessionId: number) => Promise<void>;
   libraryHolds: (from: number, to: number) => boolean;
   writeFit: (params: {
     activityType: ActivityType;
@@ -87,6 +89,8 @@ export type ReviewSaveEffects = {
   }) => ArrayBuffer;
   saveRecording: (params: SaveRecordingParams) => Promise<RecordingLibraryEntry | null>;
   writeProvisionalActivity: (entry: RecordingLibraryEntry) => Promise<string | null>;
+  /** The key a recording is written under before any join: its own, never the row it joined. */
+  ownActivityId: (recordingId: string) => string;
   attachEngineActivity: (
     id: string,
     engineActivityId: string
@@ -159,22 +163,22 @@ export async function saveReviewedRecording(
   const { t, savedEntry, finish } = effects;
   const session = effects.readSession();
   const owner = session.athleteId;
-  const sessionStart = session.startTime;
+  const sessionId = session.sessionId;
   const requiredStatus = isManual ? 'recording' : 'stopped';
   const stillCurrent = () => {
     const current = effects.readSession();
     return (
       !!owner &&
-      sessionStart !== null &&
+      sessionId !== null &&
       effects.isAuthenticated() &&
       effects.ownerId() === owner &&
       current.athleteId === owner &&
-      current.startTime === sessionStart &&
+      current.sessionId === sessionId &&
       current.status === requiredStatus &&
       (isManual ? current.mode === 'manual' : !!current.mode && current.mode !== 'manual')
     );
   };
-  if (!owner || sessionStart === null || !stillCurrent()) return;
+  if (!owner || sessionId === null || !stillCurrent()) return;
   // A review opened on a ride the library already holds, where only this
   // screen's own entry may retry the upload. The ride is saved, so the review
   // settles it rather than offering a Save that does nothing.
@@ -186,8 +190,8 @@ export async function saveReviewedRecording(
   // meanwhile. A sign-out that held it in the gap would otherwise leave a
   // backup that reopens it for a second save.
   const settleSaved = async (clearBackup: boolean) => {
-    effects.markSavedToLibrary(owner, sessionStart);
-    if (clearBackup) await effects.clearBackup(owner, sessionStart);
+    effects.markSavedToLibrary(owner, sessionId);
+    if (clearBackup) await effects.clearBackup(owner, sessionId);
   };
   // A review left while this save was in flight has already run its unmount
   // settle, before the library held the ride, so the save settles it at the end.
@@ -198,7 +202,7 @@ export async function saveReviewedRecording(
       current.status === 'stopped' &&
       current.savedToLibrary &&
       current.athleteId === owner &&
-      current.startTime === sessionStart
+      current.sessionId === sessionId
     )
       effects.resetSession();
   };
@@ -411,7 +415,7 @@ export async function saveReviewedRecording(
     }
 
     switch (result.outcome) {
-      case FfiUploadOutcome.Uploaded:
+      case FfiUploadOutcome.Uploaded: {
         effects.invalidateActivities();
         // The feed reads the engine, so the new ride is absent until a sync brings it in.
         try {
@@ -419,8 +423,19 @@ export async function saveReviewedRecording(
         } catch (error) {
           log.warn('Post-upload sync request failed', error);
         }
-        finish(null, stillCurrent);
+        // A ride that joined an activity intervals.icu holds was closed without a send. The
+        // answer names the row only when the ride went to a joined row, so a ride sent, or one
+        // saved under its own key, says nothing.
+        const joinedRow =
+          !!engineActivityId && engineActivityId !== effects.ownActivityId(savedEntry.current.id);
+        finish(
+          result.heldUpstream && joinedRow
+            ? t('recording.addedFromIntervals', 'Added to the activity from intervals.icu.')
+            : null,
+          stillCurrent
+        );
         return;
+      }
 
       case FfiUploadOutcome.PermissionBlocked:
         // The engine announces the refusal, which is what marks the grant.

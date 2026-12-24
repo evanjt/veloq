@@ -6,7 +6,8 @@
 //! triggers lay it over the body whichever writer stores one, and over the
 //! metrics row's name and sport, so every read of either sees the edit without
 //! asking for it. The athlete's own word beats any source's value until they
-//! clear it. Nothing here is sent to a source.
+//! clear it. An upload not yet landed carries the edit; one made after landing
+//! stays on the phone.
 //!
 //! A field left `None` is the source's value. The row keeps what the source
 //! last said for each field, so a cleared field shows the source's value
@@ -46,7 +47,38 @@ pub struct ActivityEdit {
     pub rpe: Option<u32>,
 }
 
+/// One of the four things the athlete can set on an activity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+#[uniffi(name = "FfiActivityEditField")]
+pub enum ActivityEditField {
+    Name,
+    Sport,
+    Description,
+    Rpe,
+}
+
 impl ActivityEdit {
+    /// `self` with the listed fields taken from `from` and every other field kept.
+    pub fn with_fields_of(
+        &self,
+        fields: &[ActivityEditField],
+        from: &ActivityEdit,
+    ) -> ActivityEdit {
+        let mut merged = self.clone();
+        for field in fields {
+            match field {
+                ActivityEditField::Name => merged.name.clone_from(&from.name),
+                ActivityEditField::Sport => merged.sport.clone_from(&from.sport),
+                ActivityEditField::Description => {
+                    merged.description.clone_from(&from.description);
+                }
+                ActivityEditField::Rpe => merged.rpe = from.rpe,
+            }
+        }
+        merged
+    }
+
     fn is_empty(&self) -> bool {
         self.name.is_none()
             && self.sport.is_none()
@@ -63,6 +95,39 @@ impl ActivityEdit {
 pub struct ActivityEdits {
     pub edited: ActivityEdit,
     pub source: ActivityEdit,
+}
+
+/// Lay what the athlete typed at save onto the row a recording joined, as
+/// their edit of it, filling only the fields they have not edited there. A
+/// typed value that fails the checks is left out and the rest still land.
+/// Inside the caller's transaction.
+pub(crate) fn lay_typed(
+    conn: &Connection,
+    activity_id: &str,
+    typed: &ActivityEdit,
+) -> rusqlite::Result<()> {
+    let held = of(conn, activity_id)?.edited;
+    let fresh = ActivityEdit {
+        name: typed.name.clone(),
+        sport: None,
+        description: typed.description.clone().filter(|text| !text.is_empty()),
+        rpe: typed.rpe,
+    };
+    let Ok(fresh) = checked(&fresh) else {
+        return Ok(());
+    };
+    let merged = ActivityEdit {
+        name: held.name.clone().or(fresh.name),
+        sport: held.sport.clone(),
+        description: held.description.clone().or(fresh.description),
+        rpe: held.rpe.or(fresh.rpe),
+    };
+    if merged == held {
+        return Ok(());
+    }
+    let now = chrono::Utc::now().timestamp();
+    write(conn, activity_id, &merged, &ActivityEdit::default(), now)?;
+    settle_metrics_row(conn, activity_id)
 }
 
 /// The edit as it is stored: a name trimmed, and empty read as the source's,
@@ -151,6 +216,55 @@ pub fn of(conn: &Connection, activity_id: &str) -> rusqlite::Result<ActivityEdit
         edited: ActivityEdit::default(),
         source: body_values(conn, activity_id)?.unwrap_or_default(),
     })
+}
+
+/// The part of the athlete's edit that an upload of `ride` still carries.
+///
+/// A ride not yet landed sends every field the athlete set. A landed ride sends
+/// only the effort, and only while intervals.icu has none: an edit made after
+/// the upload landed stays on the phone. `None` when nothing is to be laid
+/// over the recording.
+pub(crate) fn unsent_for(
+    conn: &Connection,
+    ride: &crate::persistence::recordings::FfiRecordingEntry,
+) -> Option<ActivityEdit> {
+    let key = ride
+        .engine_activity_id
+        .clone()
+        .unwrap_or_else(|| crate::persistence::recordings::provisional_activity_id(&ride.id));
+    let edit = of(conn, &key).ok()?.edited;
+    if ride.upload_status != "uploaded" {
+        return Some(edit);
+    }
+    if ride.effort_sent() || edit.rpe.is_none() {
+        return None;
+    }
+    Some(ActivityEdit {
+        rpe: edit.rpe,
+        ..ActivityEdit::default()
+    })
+}
+
+/// `ride` as an upload sends it: the athlete's unsent edit over its name,
+/// notes and effort. The sport is not carried here, since a recorded file
+/// keeps the sport it was written with.
+pub(crate) fn laid_over(
+    conn: &Connection,
+    mut ride: crate::persistence::recordings::FfiRecordingEntry,
+) -> crate::persistence::recordings::FfiRecordingEntry {
+    let Some(edit) = unsent_for(conn, &ride) else {
+        return ride;
+    };
+    if let Some(name) = edit.name {
+        ride.name = name;
+    }
+    if let Some(text) = edit.description {
+        ride.notes = Some(text).filter(|text| !text.is_empty());
+    }
+    if let Some(rpe) = edit.rpe {
+        ride.rpe = Some(rpe);
+    }
+    ride
 }
 
 /// The four fields as the stored body holds them, `None` with no body.
@@ -263,7 +377,8 @@ pub(crate) fn write(
     }
     conn.execute(
         "UPDATE activity_edits
-         SET name = ?2, sport = ?3, description = ?4, rpe = ?5, edited_at = ?6
+         SET joined = CASE WHEN sport IS ?3 THEN joined ELSE 0 END,
+             name = ?2, sport = ?3, description = ?4, rpe = ?5, edited_at = ?6
          WHERE activity_id = ?1",
         params![
             activity_id,
@@ -307,13 +422,16 @@ pub(crate) fn write(
 /// one of its own for the activity. `source` is what the source last said for
 /// each field as the record carried it, so the row keeps what the backup read
 /// before the ride's body arrives; a record written before those columns
-/// existed carries none, and the body supplies them.
+/// existed carries none, and the body supplies them. `joined` is whether the
+/// carried row's sport was set by a paired lift, and it is kept only when the
+/// carried edit is the one that lands and still carries that sport.
 pub(crate) fn place(
     conn: &Connection,
     activity_id: &str,
     edit: &ActivityEdit,
     source: &ActivityEdit,
     edited_at: i64,
+    joined: bool,
 ) -> rusqlite::Result<()> {
     let held: Option<i64> = conn
         .query_row(
@@ -326,6 +444,12 @@ pub(crate) fn place(
         return Ok(());
     }
     write(conn, activity_id, edit, source, edited_at)?;
+    if joined && edit.sport.is_some() {
+        conn.execute(
+            "UPDATE activity_edits SET joined = 1 WHERE activity_id = ?1",
+            [activity_id],
+        )?;
+    }
     settle_metrics_row(conn, activity_id)
 }
 
@@ -344,6 +468,100 @@ pub(crate) fn settle_identity_sport(conn: &Connection, activity_id: &str) -> rus
     Ok(())
 }
 
+/// The sport a row reads as once a finished phone session is held by it.
+const LIFT_SPORT: &str = "WeightTraining";
+
+/// A finished phone session now sits on the row `key`: a row of the strength
+/// family, or one with no sport named, reads as a lift, since the sets and the
+/// strength totals are counted on that sport alone. A sport the athlete chose
+/// is left. The source's sport stays under the edit, so parting puts it back.
+/// Inside the caller's transaction.
+pub(crate) fn join_sport(conn: &Connection, key: &str) -> rusqlite::Result<()> {
+    let edits = of(conn, key)?;
+    if edits.edited.sport.is_some() || body_values(conn, key)?.is_none() {
+        return Ok(());
+    }
+    let source = edits
+        .source
+        .sport
+        .as_deref()
+        .unwrap_or(crate::sport::UNKNOWN);
+    if source == LIFT_SPORT
+        || !(crate::sport::sport_family(source) == "Strength" || source == crate::sport::UNKNOWN)
+    {
+        return Ok(());
+    }
+    let edit = ActivityEdit {
+        sport: Some(LIFT_SPORT.to_owned()),
+        ..edits.edited
+    };
+    let now = chrono::Utc::now().timestamp();
+    write(conn, key, &edit, &ActivityEdit::default(), now)?;
+    conn.execute(
+        "UPDATE activity_edits SET joined = 1 WHERE activity_id = ?1",
+        [key],
+    )?;
+    settle_metrics_row(conn, key)
+}
+
+/// A source's body has just been stored over the row `key`. When a finished
+/// phone session sits on that row, the row is a lift whatever sport the body
+/// names, so the join is settled again here: every writer of a source's body
+/// calls this once the row's metrics are written. Answers the sport the row
+/// now reads as when it is held by a session, so a cached copy can follow.
+/// Inside the caller's transaction.
+pub(crate) fn join_sport_of_held_session(
+    conn: &Connection,
+    key: &str,
+) -> rusqlite::Result<Option<String>> {
+    let held: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM strength_sessions
+                        WHERE kind = 'finished' AND activity_key = ?1)",
+        [key],
+        |row| row.get(0),
+    )?;
+    if !held {
+        return Ok(None);
+    }
+    join_sport(conn, key)?;
+    conn.query_row(
+        "SELECT sport_type FROM activity_metrics WHERE activity_id = ?1",
+        [key],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
+/// The session that joined the row `key` has left it: a sport the join set is
+/// cleared and the source's read again. Inside the caller's transaction.
+pub(crate) fn release_joined_sport(conn: &Connection, key: &str) -> rusqlite::Result<()> {
+    let joined: bool = conn
+        .query_row(
+            "SELECT joined <> 0 FROM activity_edits WHERE activity_id = ?1",
+            [key],
+            |row| row.get(0),
+        )
+        .optional()?
+        .unwrap_or(false);
+    if !joined {
+        return Ok(());
+    }
+    let edits = of(conn, key)?;
+    let edit = ActivityEdit {
+        sport: None,
+        ..edits.edited
+    };
+    let now = chrono::Utc::now().timestamp();
+    let settled = write(conn, key, &edit, &ActivityEdit::default(), now)?;
+    if let Some(sport) = settled.sport {
+        conn.execute(
+            "UPDATE activity_metrics SET sport_type = ?2 WHERE activity_id = ?1",
+            params![key, sport],
+        )?;
+    }
+    Ok(())
+}
+
 /// Lay the edit over the stored metrics row of one activity.
 fn settle_metrics_row(conn: &Connection, activity_id: &str) -> rusqlite::Result<()> {
     conn.execute(
@@ -358,7 +576,8 @@ fn settle_metrics_row(conn: &Connection, activity_id: &str) -> rusqlite::Result<
 }
 
 /// Move the edit of a row that is going onto the row of the same ride that
-/// stays, inside the caller's transaction. The staying row's own edit wins.
+/// stays, inside the caller's transaction. A field both rows set keeps the
+/// staying row's value; a field only the going row set is filled in.
 pub(crate) fn rehome(conn: &Connection, from: &str, to: &str) -> rusqlite::Result<()> {
     if from == to {
         return Ok(());
@@ -374,8 +593,17 @@ pub(crate) fn rehome(conn: &Connection, from: &str, to: &str) -> rusqlite::Resul
         return Ok(());
     }
     if exists(to)? {
+        let going = of(conn, from)?.edited;
+        conn.execute(
+            "UPDATE activity_edits SET
+                 name = COALESCE(name, ?2), sport = COALESCE(sport, ?3),
+                 description = COALESCE(description, ?4), rpe = COALESCE(rpe, ?5)
+             WHERE activity_id = ?1",
+            params![to, going.name, going.sport, going.description, going.rpe],
+        )?;
         conn.execute("DELETE FROM activity_edits WHERE activity_id = ?1", [from])?;
-        return Ok(());
+        reapply(conn, to)?;
+        return settle_metrics_row(conn, to);
     }
     // The staying row was never edited, so its body holds its source's values.
     let source = body_values(conn, to)?.unwrap_or_default();
@@ -451,10 +679,32 @@ impl crate::persistence::PersistentEngine {
         activity_id: &str,
         edit: &ActivityEdit,
     ) -> Result<(), String> {
-        let edit = checked(edit)?;
+        self.set_activity_edit_fields(activity_id, None, edit)
+    }
+
+    /// Like [`Self::set_activity_edit`], but with `fields` given only those
+    /// fields of `edit` are written, over the edit the activity holds when the
+    /// write begins; the other fields keep what was set meanwhile. `None`
+    /// replaces the whole edit.
+    pub fn set_activity_edit_fields(
+        &mut self,
+        activity_id: &str,
+        fields: Option<&[ActivityEditField]>,
+        edit: &ActivityEdit,
+    ) -> Result<(), String> {
         let now = chrono::Utc::now().timestamp();
         crate::persistence::begin_write_txn(&self.db).map_err(|e| e.to_string())?;
-        let result = (|| -> rusqlite::Result<Option<ActivityMetrics>> {
+        let edit = match self.edit_to_store(activity_id, fields, edit) {
+            Ok(edit) => edit,
+            Err(refusal) => {
+                crate::persistence::rollback_write_txn(&self.db);
+                return Err(refusal);
+            }
+        };
+        let result = (|| -> rusqlite::Result<Option<(ActivityMetrics, bool)>> {
+            let sport_before =
+                crate::persistence::activities::pooled::metrics_of(&self.db, activity_id)
+                    .map(|m| m.sport_type);
             let settled = write(&self.db, activity_id, &edit, &ActivityEdit::default(), now)?;
             let Some(mut metrics) =
                 crate::persistence::activities::pooled::metrics_of(&self.db, activity_id)
@@ -468,7 +718,8 @@ impl crate::persistence::PersistentEngine {
                 metrics.sport_type = sport;
             }
             self.write_activity_metrics(&[&metrics], true)?;
-            Ok(Some(metrics))
+            let retyped = sport_before.is_some_and(|before| before != metrics.sport_type);
+            Ok(Some((metrics, retyped)))
         })();
         let committed = match result {
             Ok(metrics) => crate::persistence::commit_write_txn(&self.db).map(|()| metrics),
@@ -478,12 +729,72 @@ impl crate::persistence::PersistentEngine {
             }
         };
         let metrics = committed.map_err(|error| error.to_string())?;
-        if let Some(metrics) = metrics {
+        if let Some((metrics, retyped)) = metrics {
             self.activity_metrics
                 .insert(metrics.activity_id.clone(), metrics);
+            if retyped {
+                self.settle_after_retype(activity_id);
+            }
         }
         self.invalidate_perf_cache();
         Ok(())
+    }
+
+    /// The edit to store: `edit` checked, or with `fields` given the held edit
+    /// with those fields of `edit` laid over it, read inside the write.
+    fn edit_to_store(
+        &self,
+        activity_id: &str,
+        fields: Option<&[ActivityEditField]>,
+        edit: &ActivityEdit,
+    ) -> Result<ActivityEdit, String> {
+        match fields {
+            Some(fields) => {
+                let held = of(&self.db, activity_id).map_err(|e| e.to_string())?.edited;
+                checked(&held.with_fields_of(fields, edit))
+            }
+            None => checked(edit),
+        }
+    }
+
+    /// The sport of `activity_id` changed: its zones and bests belong to the
+    /// new sport. A ride whose zone times Veloq binned, or that nobody has
+    /// binned and intervals.icu does not serve, is binned again against the new
+    /// sport's zones, and the curves are built again either way. Zone times
+    /// intervals.icu served stay as served.
+    pub(super) fn settle_after_retype(&mut self, activity_id: &str) {
+        let zones = crate::persistence::ride_parts::origin_of(
+            &self.db,
+            activity_id,
+            crate::persistence::ride_parts::Part::Zones,
+        )
+        .ok()
+        .flatten();
+        let served =
+            crate::persistence::ride_sources::served_figures(&self.db, activity_id).unwrap_or(true);
+        let ours = match zones {
+            Some(origin) => origin == crate::persistence::Origin::Veloq,
+            None => !served,
+        };
+        let keys: Vec<String> = if ours {
+            vec![activity_id.to_owned()]
+        } else {
+            Vec::new()
+        };
+        // The streams stay, so the figures of the new sport's kind are worked
+        // out now rather than left to a later import.
+        let _ =
+            crate::persistence::fitness::curves_local::summarise_streamed(&self.db, activity_id);
+        crate::net::garmin::ingest::finish_batch(self, &keys);
+    }
+
+    /// Read the metrics row of `key` again into memory, after a join or a
+    /// parting changed its sport in the library.
+    pub(crate) fn reload_cached_metrics(&mut self, key: &str) {
+        if let Some(metrics) = crate::persistence::activities::pooled::metrics_of(&self.db, key) {
+            self.cache_metrics(metrics);
+            self.invalidate_perf_cache();
+        }
     }
 
     /// Hold a metrics row in memory with the athlete's name and sport on it.

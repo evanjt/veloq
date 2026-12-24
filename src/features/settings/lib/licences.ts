@@ -258,6 +258,46 @@ export const LICENSE_DATA: LicenseSection[] = [
       },
       { name: 'tokio', license: 'MIT', repository: 'https://github.com/tokio-rs/tokio' },
       {
+        name: 'tokio-rustls',
+        license: 'MIT OR Apache-2.0',
+        repository: 'https://github.com/rustls/tokio-rustls',
+      },
+      {
+        name: 'hyper',
+        license: 'MIT',
+        repository: 'https://github.com/hyperium/hyper',
+      },
+      {
+        name: 'hyper-util',
+        license: 'MIT',
+        repository: 'https://github.com/hyperium/hyper-util',
+      },
+      {
+        name: 'http-body-util',
+        license: 'MIT',
+        repository: 'https://github.com/hyperium/http-body',
+      },
+      {
+        name: 'bytes',
+        license: 'MIT',
+        repository: 'https://github.com/tokio-rs/bytes',
+      },
+      {
+        name: 'rcgen',
+        license: 'MIT OR Apache-2.0',
+        repository: 'https://github.com/rustls/rcgen',
+      },
+      {
+        name: 'socket2',
+        license: 'MIT OR Apache-2.0',
+        repository: 'https://github.com/rust-lang/socket2',
+      },
+      {
+        name: 'rustix',
+        license: 'Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT',
+        repository: 'https://github.com/bytecodealliance/rustix',
+      },
+      {
         name: 'serde',
         license: 'MIT OR Apache-2.0',
         repository: 'https://github.com/serde-rs/serde',

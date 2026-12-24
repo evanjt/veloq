@@ -154,7 +154,12 @@ it('has no best when the engine throws', async () => {
 
 describe('a sport filter over a screen bundle', () => {
   const groups: FfiRouteGroup[] = [
-    { groupId: 'g1', representativeId: 'a1', activityIds: ['a1', 'a2'] },
+    {
+      groupId: 'g1',
+      representativeId: 'a1',
+      activityIds: ['a1', 'a2'],
+      representativeChosen: false,
+    },
   ];
   const bundledMetrics = (activityId: string, movingTime: number): FfiActivityMetrics => ({
     ...metrics(activityId, movingTime),

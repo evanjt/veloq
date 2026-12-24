@@ -48,10 +48,7 @@ type NotFoundAction = 'signIn' | 'retry' | 'none';
  * is the one state asking again can change. Signed out offers Sign in, unless the demo banner
  * already offers it. Offline offers nothing, because the connection asks again by itself.
  */
-export function notFoundAction(
-  status: EngineBodyStatus,
-  bannerOffersSignIn: boolean
-): NotFoundAction {
+function notFoundAction(status: EngineBodyStatus, bannerOffersSignIn: boolean): NotFoundAction {
   if (status === 'notConfigured') return bannerOffersSignIn ? 'none' : 'signIn';
   if (waitEnded(status)) return 'retry';
   return 'none';

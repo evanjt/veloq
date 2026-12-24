@@ -12,6 +12,7 @@ use crate::persistence::recordings::{FfiRecordingEntry, provisional_activity_id}
 use crate::persistence::ride_door::{Placed, place_by_identity};
 use crate::persistence::ride_identity::{RideIdentity, START_TOLERANCE_SECS};
 use crate::persistence::strength::saved::clean_name;
+use crate::persistence::strength_sessions::claims;
 use crate::persistence::strength_sessions::{SessionKind, SessionRest, StrengthSession};
 use chrono::{DateTime, Local, SecondsFormat};
 use rusqlite::OptionalExtension;
@@ -98,8 +99,19 @@ impl PersistentEngine {
         input: &FinishRecording<'_>,
     ) -> Result<StrengthFinish, FinishError> {
         let mut written = None;
+        let followed = match self.live_strength_session() {
+            Ok(Some(session)) => {
+                crate::persistence::strength::watch_link::is_followed(&self.db, &session.id)?
+                    .then_some(session.id)
+            }
+            _ => None,
+        };
         let result = self.finish_in_txn(input, &mut written);
-        if !matches!(result, Ok(StrengthFinish::Finished(_))) {
+        if matches!(result, Ok(StrengthFinish::Finished(_))) {
+            if followed.is_some() {
+                self.live_undo().over = followed;
+            }
+        } else {
             remove_written(written);
         }
         result
@@ -174,7 +186,7 @@ impl PersistentEngine {
             distance_meters: 0.0,
             elevation_gain: None,
             avg_heartrate: session.average_heart_rate().map(f64::from),
-            paired_event_id: None,
+            paired_event_id: session.paired_event_id.map(|event| event as f64),
             created_at: input.now as f64 * 1000.0,
             upload_status: if input.keep_on_device {
                 "localOnly"
@@ -242,8 +254,9 @@ impl PersistentEngine {
     /// Store a document's session as finished training: the session, its FIT under
     /// `files_root`, the recording row the upload reads and the activity row the feed
     /// reads, in one transaction. A live session is not touched. A session the library
-    /// already holds, by the document's activity id, its sets, its start or its file, is refused
-    /// and nothing is stored.
+    /// already holds, by the document's activity id, its sets, its file or a start no watch row
+    /// of guessed sets answers to, is refused and nothing is stored. A watch row of guessed sets
+    /// that the session overlaps is joined, as a lift finished live is.
     pub fn import_strength_recording(
         &mut self,
         input: &ImportRecording<'_>,
@@ -281,7 +294,6 @@ impl PersistentEngine {
         };
 
         let mut written = None;
-        let mut stored = None;
         let result = crate::persistence::climb_bests::in_connection_write_txn(&self.db, |_| {
             if let Some(holder) =
                 self.holder_of_session(&session, activity_id.as_deref(), &timed)?
@@ -312,7 +324,6 @@ impl PersistentEngine {
                     Ok(entry) => entry,
                     Err(error) => return Ok(Err(error)),
                 };
-            stored = Some(self.write_untracked_activity(&activity_body(&entry))?);
             Ok(Ok(StrengthImport::Imported(Box::new(entry))))
         });
         let outcome = match result {
@@ -326,10 +337,45 @@ impl PersistentEngine {
                 return Err(error.into());
             }
         };
-        if let Some(metrics) = stored {
-            self.publish_untracked_activity(metrics);
+        let StrengthImport::Imported(entry) = outcome else {
+            return Ok(outcome);
+        };
+        let entry = self.place_imported(entry, written.as_deref())?;
+        Ok(StrengthImport::Imported(entry))
+    }
+
+    /// Give a stored import its activity: the row of a watch lift it overlaps, which takes its
+    /// sets and keeps the watch's heart rate, or a row of its own when none does.
+    fn place_imported(
+        &mut self,
+        mut entry: Box<FfiRecordingEntry>,
+        file: Option<&Path>,
+    ) -> Result<Box<FfiRecordingEntry>, FinishError> {
+        let key = entry.engine_activity_id.clone().unwrap_or_default();
+        let joined = match file.map(std::fs::read) {
+            Some(Ok(fit)) => {
+                let prepared = crate::net::garmin::ingest::prepare_file(&key, &fit);
+                crate::objects::activities::join_on_engine(
+                    self,
+                    &key,
+                    &entry.id,
+                    &fit,
+                    &prepared,
+                    &Default::default(),
+                )
+                .map_err(|error| FinishError::Io(error.to_string()))?
+            }
+            _ => None,
+        };
+        if let Some(row) = joined {
+            entry.engine_activity_id = Some(row);
+            return Ok(entry);
         }
-        Ok(outcome)
+        let metrics = crate::persistence::climb_bests::in_connection_write_txn(&self.db, |_| {
+            self.write_untracked_activity(&activity_body(&entry))
+        })?;
+        self.publish_untracked_activity(metrics);
+        Ok(entry)
     }
 
     /// The activity the library holds `session` as, if it does.
@@ -377,11 +423,20 @@ impl PersistentEngine {
             start_local: wall_clock(start),
             start_utc: Some(start),
             sport: ACTIVITY_TYPE.to_string(),
-            elapsed_secs: None,
+            elapsed_secs: Some(i64::from(
+                session
+                    .fit_session(self.athlete_weight_unit()?)
+                    .elapsed_secs(),
+            )),
+            multisport: false,
         };
         match place_by_identity(&self.db, Some(&identity))? {
-            Placed::Held(row) | Placed::Declared(row) | Placed::Same(row) => return Ok(Some(row)),
-            Placed::New { rivals } if !rivals.is_empty() => return Ok(rivals.into_iter().next()),
+            Placed::Held(row) | Placed::Declared(row) => return Ok(Some(row)),
+            // A row no finished session claims holds the sets a watch guessed, and the import
+            // joins it. One a session claims already holds the athlete's own.
+            Placed::Same(row) if claims(&self.db, &row)? => return Ok(Some(row)),
+            Placed::Same(_) => {}
+            // A rival is a row that might be the lift, not one that is, so it does not hold it.
             Placed::New { .. } => {}
         }
         // A finished session whose activity row has not been written yet.
@@ -498,6 +553,8 @@ fn session_of(
         current_set: None,
         rest_started_at: None,
         rest_target_secs: None,
+        paired_event_id: None,
+        line_id: None,
         heart_rate: Vec::new(),
         notes: Vec::new(),
     })
@@ -565,6 +622,7 @@ mod tests {
     use super::*;
 
     use crate::persistence::export::strength::strength_session_csv;
+    use crate::strength::live_edit::{LiveEdit, StartFrom};
 
     use serde_json::{Value, json};
     use tempfile::TempDir;
@@ -712,5 +770,136 @@ mod tests {
 
         assert_eq!(import.files(), 0);
         assert_eq!(stored_rows(&engine), (1, 1, 1));
+    }
+
+    /// Scenario: the watch recorded a lift and guessed three sets, and the athlete imports the
+    /// sets they logged for it.
+    ///
+    /// Expected behaviour: the import joins the watch's row and gives it the logged sets, so one
+    /// activity is held, under the watch's key.
+    #[test]
+    fn an_import_joins_a_watch_row_holding_only_guessed_sets() {
+        use crate::objects::activities::tests::strength_join::{sets_under, store_watch_at};
+
+        let mut engine = engine();
+        let watch_row = store_watch_at(&mut engine, 9001, START + 30, 60);
+        assert_eq!(sets_under(&engine, &watch_row), 3);
+
+        let import = Import::of(&document(true));
+        let entry = imported(import.run(&mut engine));
+
+        assert_eq!(
+            entry.engine_activity_id.as_deref(),
+            Some(watch_row.as_str())
+        );
+        assert_eq!(count(&engine, "activity_bodies"), 1);
+        let weights: Vec<Option<f64>> = engine
+            .get_exercise_sets(&watch_row)
+            .unwrap()
+            .into_iter()
+            .filter(|set| set.set_type == crate::fit::STORED_ACTIVE)
+            .map(|set| set.weight_kg)
+            .collect();
+        assert_eq!(weights, vec![Some(60.0), Some(62.5), Some(40.0)]);
+    }
+
+    /// Scenario: an upgraded library holds a lift of the same length at 07:00 whose row has no
+    /// UTC start, and the athlete imports a document of another lift eleven hours later on the
+    /// clock.
+    ///
+    /// Expected behaviour: a whole number of hours apart on the wall clock is no evidence of one
+    /// lift, so the document is stored beside the row.
+    #[test]
+    fn a_lift_eleven_hours_off_a_row_with_no_utc_start_is_stored() {
+        let mut engine = engine();
+        let first = imported(Import::of(&document(true)).run(&mut engine))
+            .engine_activity_id
+            .unwrap();
+        for table in ["strength_sessions", "recordings", "exercise_sets"] {
+            engine
+                .db
+                .execute(&format!("DELETE FROM {table}"), [])
+                .unwrap();
+        }
+        engine
+            .db
+            .execute(
+                "UPDATE ride_identity SET start_utc = NULL, start_local = start_local - 39600
+                 WHERE activity_id = ?1",
+                [&first],
+            )
+            .unwrap();
+        let mut later = document(true);
+        later["date"] = json!("2026-01-05T17:00:00Z");
+        let mut shifted = later.clone();
+        for exercise in shifted["exercises"].as_array_mut().unwrap() {
+            for set in exercise["sets"].as_array_mut().unwrap() {
+                let at = set["startedAt"].as_str().unwrap().replace("T06:", "T17:");
+                set["startedAt"] = json!(at);
+            }
+        }
+        let entry = imported(Import::of(&shifted).run(&mut engine));
+        assert_ne!(entry.engine_activity_id.as_deref(), Some(first.as_str()));
+        assert_eq!(count(&engine, "activity_bodies"), 2);
+    }
+
+    /// A session started from a planned workout, one set done, then the engine
+    /// reopened on the same file, as a killed app would find it.
+    fn finish_after_restart(paired: Option<i64>) -> FfiRecordingEntry {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("library.db");
+        let path = path.to_str().unwrap();
+        {
+            let engine = PersistentEngine::new(path).unwrap();
+            engine
+                .start_live_strength_session(
+                    &StartFrom::Plan {
+                        lines: vec!["Goblet squat 16kg 3x10".to_string()],
+                        paired_event_id: paired,
+                        line_id: None,
+                    },
+                    NOW - 600,
+                )
+                .unwrap();
+            engine
+                .edit_live_strength_session(
+                    &LiveEdit::CompleteSet {
+                        exercise: 0,
+                        set: 0,
+                        done: None,
+                    },
+                    NOW - 300,
+                )
+                .unwrap();
+        }
+        let engine = PersistentEngine::new(path).unwrap();
+        let finished = engine
+            .finish_strength_recording(&FinishRecording {
+                recording_id: "r1",
+                name: "Strength",
+                athlete_id: None,
+                now: NOW,
+                rpe: None,
+                keep_on_device: true,
+                files_root: dir.path(),
+                save_as_workout: false,
+            })
+            .unwrap();
+        assert!(matches!(finished, StrengthFinish::Finished(_)));
+        engine.get_recording("r1").unwrap().unwrap()
+    }
+
+    #[test]
+    fn a_session_started_from_a_plan_keeps_its_event_through_the_finish() {
+        let row = finish_after_restart(Some(42));
+
+        assert_eq!(row.paired_event_id, Some(42.0));
+    }
+
+    #[test]
+    fn a_session_started_without_an_event_keeps_none() {
+        let row = finish_after_restart(None);
+
+        assert_eq!(row.paired_event_id, None);
     }
 }

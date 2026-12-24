@@ -440,6 +440,7 @@ export const stats = (from: number, to: number) => {
     totalDuration: inside.reduce((sum, a) => sum + a.seconds, 0),
     totalDistance: inside.reduce((sum, a) => sum + a.distance, 0),
     totalTss: inside.reduce((sum, a) => sum + a.load, 0),
+    loadlessCount: 0,
   };
 };
 
@@ -481,6 +482,7 @@ export const SUMMARY: Result<'feed.summary'> = {
     hrvPrevious: null,
     hrvPreviousDate: null,
     hrvBasis: null,
+    hrvSource: null,
     rhrPrevious: null,
     rhrPreviousDate: null,
     rhrBasis: null,
@@ -500,6 +502,10 @@ export const SUMMARY: Result<'feed.summary'> = {
     deltaWatts: 6,
     glyph: '↑',
     lookbackDays: 90,
+    latestSource: null,
+    latestComputed: false,
+    previousSource: null,
+    previousComputed: false,
     sampleCount: 2,
     history: [],
     historyDays: [],
@@ -543,6 +549,11 @@ const SPARKS: Result<'feed.sparklines'> = {
   rhrRead: LOADS.slice(-42).map(() => true),
   fitnessDelta: 2.4,
   fitnessRiseDays: [],
+  fitnessLine: LOADS.slice(-42).map((d) => d.fitness),
+  fatigueLine: LOADS.slice(-42).map((d) => d.fatigue),
+  fitnessScale: null,
+  fatigueScale: null,
+  hrvScale: null,
 };
 
 /** How many samples an activity's streams and its track hold. */
@@ -607,6 +618,7 @@ export function streams(a: DemoActivity, packed = false): Result<'activity.strea
     wbal: '',
     gap: '',
     noElevation: false,
+    elevationOwed: false,
   };
 }
 
@@ -829,7 +841,9 @@ const PREFERENCES: Result<'settings.preferences'> = {
     enabled: true,
     heroMetric: 'fitness',
     showSparkline: true,
+    showFatigueLine: false,
     supportingMetrics: ['fitness', 'ftp', 'weekHours', 'weight'],
+    period: '1m',
   },
   notifications: { enabled: true, sectionPr: true, fitnessMilestone: false },
 };
@@ -977,11 +991,6 @@ function fitnessScreen(): Result<'fitness.screen'> {
     }),
     calendarFirstDay: (LOADS[0] as (typeof LOADS)[number]).date,
     calendarOlderOwed: 0,
-    countedImports: 0,
-    uncountedImports: 0,
-    figuresWithheld: false,
-    fitnessSourceChange: null,
-    veloqScoredRides: 0,
     servedRides: 0,
     months: months(),
     seasonYear: season(yearStart, LIBRARY_END + DAY),
@@ -1189,7 +1198,7 @@ function fitnessAnswers() {
   } satisfies Partial<DemoResults>;
 }
 
-const ZERO_PERIOD = { count: 0, duration: 0, distance: 0, climb: 0, load: 0 };
+const ZERO_PERIOD = { count: 0, duration: 0, distance: 0, climb: 0, load: 0, loadlessCount: 0 };
 
 // ── Insights ──
 
@@ -1216,6 +1225,8 @@ function insights(): Result<'insights.data'> {
     improvementScore: 0.6,
     improvementChange: 0.04 - index * 0.02,
     improvementBasis: 'medianOfThree' as const,
+    // The oldest of the six efforts the median windows compare.
+    improvementSince: seconds(LIBRARY_END - 5 * 21 * DAY),
     anomalyScore: 0.1,
     engagementScore: 0.5,
     traversalCount: 12 - index * 2,
@@ -1236,6 +1247,7 @@ function insights(): Result<'insights.data'> {
       totalDuration: 27_000,
       totalDistance: 130_000,
       totalTss: 330,
+      loadlessCount: 0,
     },
     weeklyTotals: weeks,
     ftpTrend: SUMMARY.ftpTrend,
@@ -1274,15 +1286,6 @@ function insights(): Result<'insights.data'> {
     efficiencyTrends: [],
     hasStrengthData: false,
     strengthSeries: null,
-    form: {
-      date: lastDay.date,
-      ctl: lastDay.fitness,
-      atl: lastDay.fatigue,
-      form: formOfDay({ ctl: lastDay.fitness, atl: lastDay.fatigue }),
-      formZone: zoneOfForm(formOfDay({ ctl: lastDay.fitness, atl: lastDay.fatigue })),
-      formText: textOfForm(formOfDay({ ctl: lastDay.fitness, atl: lastDay.fatigue })),
-      formAsPercent: false,
-    },
     weekOverWeek: {
       metric: 'tss',
       current: week.totalTss,
@@ -1297,7 +1300,6 @@ function insights(): Result<'insights.data'> {
     hrvWithheldSince: null,
     recentSectionChanges: [],
     stalePrOpportunities: [],
-    veloqScoredRides: 0,
     servedRides: 0,
   };
 }
@@ -1423,6 +1425,7 @@ export function baseResults() {
         lastStart: 0,
       },
       check: null,
+      rebuilds: [],
       sources: [
         {
           kind: 'intervals',
@@ -1446,7 +1449,14 @@ export function baseResults() {
         failed: [],
         lastSuccessAt: null,
         settled: false,
-        rides: { returning: 0, forGood: 0, imported: 0 },
+        rides: {
+          returning: 0,
+          fromGarmin: 0,
+          fromHealthStore: 0,
+          recorded: 0,
+          forGood: 0,
+          imported: 0,
+        },
         capabilities: [],
       },
     },
@@ -1469,7 +1479,8 @@ export function baseResults() {
       monthsTotal: 0,
       resealing: false,
       wellnessWrittenAt: null,
-      ridesNotOnIntervals: 0,
+      ridesNoSourceReturns: 0,
+      wellnessHeld: true,
       wellnessUnprotected: [],
       catchUp: null,
     },

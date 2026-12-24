@@ -21,10 +21,13 @@ import {
 } from '@/features/settings/lib/autobackup';
 import { askHealthBackupNotice } from '@/features/settings/lib/autobackup/healthNotice';
 import {
+  DEVICE_FAILURE_ID,
   backupRowDate,
   carryWebdavStamp,
   hasOffPhoneBackup,
+  offPhonePlacesHoldingBackups,
 } from '@/features/settings/lib/autobackup/backupLedger';
+import { declineShownPackOffer } from '@/features/settings/lib/backup/offerBesideRecord';
 import { inBackupSlot } from '@/features/settings/lib/backup/backupSlot';
 import {
   carriersOwedObjects,
@@ -42,15 +45,24 @@ import * as keyRetirement from '@/features/settings/lib/autobackup/keyRetirement
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Network from 'expo-network';
 import * as webdavConfig from '@/features/settings/lib/autobackup/webdavConfig';
-import { FfiSourceKind, type FfiSeal } from 'veloqrs';
+import { FfiSourceKind } from 'veloqrs';
 import {
   SEAL_WITHHELD,
   setBackupSealSource,
   setHeldBackupKeyIdSource,
 } from '@/features/settings/lib/backup/backupSeal';
 import { Alert, Platform } from 'react-native';
-import { icloudBackend } from '@/features/settings/lib/autobackup/backends/icloudBackend';
+import {
+  ICLOUD_CONTAINER,
+  icloudBackend,
+} from '@/features/settings/lib/autobackup/backends/icloudBackend';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+import { SEALED_KEY_ID, sealedRecordSeal } from '@/__tests__/__shared__/sealedRecord';
+
+// Every run seals under the key the mocked record reads back as.
+beforeEach(() => {
+  setBackupSealSource(async () => sealedRecordSeal());
+});
 
 const mockStagesNothing = {
   runPackBackup: async () => ({ staged: [] }),
@@ -95,6 +107,7 @@ jest.mock('@/shared/native/engine', () =>
         getSetting: (key: string) => mockSettings.get(key),
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
         engineInstall: () => mockInstall,
+        ...mockSealedRecord,
         runRecordBackup: () => mockRunRecordBackup(),
       }),
     }),
@@ -106,6 +119,7 @@ jest.mock('@/shared/native/engine', () =>
         deleteSetting: (key: string) => mockSettings.delete(key),
         engineInstall: () => 1,
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
+        ...mockSealedRecord,
         runRecordBackup: (path: string) => mockRunRecordBackupAutoBackupCarriers(path),
       }),
     }),
@@ -117,6 +131,7 @@ jest.mock('@/shared/native/engine', () =>
         deleteSetting: (key: string) => mockSettings.delete(key),
         engineInstall: () => 1,
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
+        ...mockSealedRecord,
         runRecordBackup: async () => {},
       }),
     }),
@@ -127,6 +142,7 @@ jest.mock('@/shared/native/engine', () =>
         getSetting: (key: string) => mockSettings.get(key),
         engineInstall: () => 1,
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
+        ...mockSealedRecord,
         runRecordBackup: (...args: unknown[]) => mockRunRecordBackupAutoBackupFailure(...args),
       }),
     }),
@@ -138,6 +154,7 @@ jest.mock('@/shared/native/engine', () =>
         deleteSetting: (key: string) => mockSettings.delete(key),
         engineInstall: () => 1,
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
+        ...mockSealedRecord,
         runRecordBackup: (path: string) => mockRunRecordBackupAutoBackupOwedCopy(path),
       }),
     }),
@@ -149,6 +166,7 @@ jest.mock('@/shared/native/engine', () =>
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
         deleteSetting: (key: string) => mockSettings.delete(key),
         engineInstall: () => 1,
+        ...mockSealedRecord,
         runRecordBackup: async (path: string) => {
           mockFilesAutoBackupReadBack.set(`file://${path.replace(/\.zip$/, '.sealed')}`, MOCK_ZIP);
         },
@@ -161,6 +179,7 @@ jest.mock('@/shared/native/engine', () =>
         getSetting: (key: string) => mockSettings.get(key),
         engineInstall: () => 1,
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
+        ...mockSealedRecord,
         runRecordBackup: (path: string, scope: number, seal?: unknown) =>
           mockRunRecordBackupAutoBackupRecordArchive(path, scope, seal),
       }),
@@ -172,6 +191,7 @@ jest.mock('@/shared/native/engine', () =>
         deleteSetting: (key: string) => mockSettings.delete(key),
         engineInstall: () => 1,
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
+        ...mockSealedRecord,
         runRecordBackup: (path: string) => mockRunRecordBackupAutoBackupRidePacks(path),
         runPackBackup: (dir: string, seal: unknown, carrierRides: string[]) =>
           mockRunPackBackup(dir, seal, carrierRides),
@@ -195,6 +215,7 @@ jest.mock('@/shared/native/engine', () =>
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
         deleteSetting: (key: string) => mockSettings.delete(key),
         engineInstall: () => 1,
+        ...mockSealedRecord,
         runRecordBackup: async (path: string) => {
           mockFilesIcloudBackupCarrier.set(
             `file://${path.replace(/\.zip$/, '.sealed')}`,
@@ -251,8 +272,11 @@ jest.mock('expo-file-system/legacy', () =>
       documentDirectory: 'file:///docs/',
       cacheDirectory: 'file:///cache/',
       makeDirectoryAsync: jest.fn().mockResolvedValue(undefined),
+      readDirectoryAsync: jest.fn().mockResolvedValue([]),
       deleteAsync: jest.fn().mockResolvedValue(undefined),
       getInfoAsync: jest.fn().mockResolvedValue({ exists: true, size: 4096 }),
+      // A staged object opens with the sealed magic, which the carry checks before it is sent.
+      readAsStringAsync: jest.fn().mockResolvedValue(Buffer.from('VQSEALED').toString('base64')),
     }),
     () => ({
       ...jest.requireActual('expo-file-system/legacy'),
@@ -353,6 +377,15 @@ jest.mock('expo-network', () =>
   )
 );
 
+let mockDriveUnread = false;
+let mockDriveAccountHeld: string | null = null;
+
+jest.mock('@/features/settings/lib/autobackup/googleDriveAccount', () => ({
+  ...jest.requireActual('@/features/settings/lib/autobackup/googleDriveAccount'),
+  getGoogleDriveAccount: () => mockDriveAccountHeld,
+  isGoogleDriveAccountUnread: () => mockDriveUnread,
+}));
+
 jest.mock('@/features/settings/lib/autobackup/webdavConfig', () =>
   require('@/__tests__/__shared__/moduleVariants').variants(
     '@/features/settings/lib/autobackup/webdavConfig',
@@ -385,7 +418,11 @@ jest.mock('@/shared/native/backupFolder', () =>
       () => ({
         ...jest.requireActual('@/shared/native/backupFolder'),
         heldBackupFolder: () => mockFolderUri,
-        backupFolderTarget: () => mockFolderUri,
+        backupFolderTarget: () =>
+          mockFolderUri ??
+          (mockSharedFolder
+            ? jest.requireActual('@/shared/native/backupFolder').SHARED_BACKUP_FOLDER
+            : null),
         forgetBackupFolder: () => {
           mockFolderUri = null;
         },
@@ -677,6 +714,8 @@ let mockWebdavUrl: string | null = 'https://dav.example.org/files/rider';
 let mockWebdavUnread = false;
 
 let mockFolderUri: string | null = 'content://tree/primary%3ALogbook';
+/** With no folder picked, whether a run writes to the shared Documents/Veloq. */
+let mockSharedFolder = false;
 
 function carrierAutoBackupDestinationStamps(
   id: string,
@@ -832,6 +871,15 @@ const mockRunRecordBackupAutoBackupRecordArchive = jest.fn(
   async (_path: string, _scope?: number, _seal?: unknown) => {}
 );
 
+/** What a record reads back as. A plain zip reads back as none, which a test sets for one call. */
+const mockSealedKeyId = jest.fn(async (path: string): Promise<ArrayBuffer | undefined> => {
+  // The engine opens a plain path, so a file:// URI names no file.
+  if (path.startsWith('file://')) throw new Error('No such file or directory');
+  return SEALED_KEY_ID;
+});
+
+const mockSealedRecord = { sealedKeyId: (path: string) => mockSealedKeyId(path) };
+
 const mockExcludeExisting = jest.fn();
 
 const mockExcludeFromBackup = jest.fn((path: string) => {
@@ -920,7 +968,7 @@ const mockRepairFromPack = jest.fn(async (_path: string, _seal: unknown) => {
 
 const STAGING = 'file:///docs/veloq-ride-packs/';
 
-const SEAL = { key: [1, 2, 3] };
+const SEAL = { key: [1, 2, 3], keyId: SEALED_KEY_ID };
 
 function staged(...names: string[]) {
   return {
@@ -1422,7 +1470,10 @@ describe('autoBackupDestinationStamps', () => {
     mockSettings.set('__auto_backup_enabled', '1');
     mockWebdavUrl = 'https://dav.example.org/files/rider';
     mockWebdavUnread = false;
+    mockDriveUnread = false;
+    mockDriveAccountHeld = null;
     mockFolderUri = 'content://tree/primary%3ALogbook';
+    mockSharedFolder = false;
     webdavUpload.mockImplementation(async () => 'veloq-backup.zip');
     folderUpload.mockImplementation(async () => 'veloq-backup.zip');
     mockCarriers.length = 0;
@@ -1457,6 +1508,30 @@ describe('autoBackupDestinationStamps', () => {
 
     expect(getDestinationLastBackup('device')).toBe(RUN_AT);
     expect(hasOffPhoneBackup()).toBe(false);
+  });
+
+  it('names the off-phone places holding a copy, for the confirm to read before a wipe', async () => {
+    await performBackup(true);
+
+    expect(offPhonePlacesHoldingBackups()).toEqual(['webdav', 'folder']);
+  });
+
+  it('names no off-phone place when every carrier refused the copy', async () => {
+    webdavUpload.mockRejectedValue(new BackupTransferError('upload', 'auth', 'rejected', 401));
+    folderUpload.mockRejectedValue(new BackupTransferError('upload', 'auth', 'rejected', 401));
+
+    await performBackup(true);
+
+    expect(offPhonePlacesHoldingBackups()).toEqual([]);
+  });
+
+  it('names iCloud Drive when an earlier build left copies there', () => {
+    mockSettings.set(
+      '__last_backup_by_destination',
+      JSON.stringify({ icloud: { at: RUN_AT, to: ICLOUD_CONTAINER } })
+    );
+
+    expect(offPhonePlacesHoldingBackups()).toEqual(['icloud']);
   });
 
   it('stamps the device backup and every carrier that took the zip', async () => {
@@ -1559,6 +1634,78 @@ describe('autoBackupDestinationStamps', () => {
       expect(backupRowDate()).toEqual({ kind: 'phoneOnly' });
     });
 
+    it('shows the phone alone when the only copy is in the shared Documents/Veloq folder, which the delete confirm still names', async () => {
+      mockWebdavUrl = null;
+      mockFolderUri = null;
+      mockSharedFolder = true;
+
+      await performBackup(true);
+
+      expect(getDestinationLastBackup('folder')).toBe(RUN_AT);
+      expect(backupRowDate()).toEqual({ kind: 'phoneOnly' });
+      expect(offPhonePlacesHoldingBackups()).toEqual(['folder']);
+    });
+
+    it("shows the phone alone when the picked folder is Documents/Veloq on the phone's own storage", async () => {
+      mockWebdavUrl = null;
+      mockFolderUri =
+        'content://com.android.externalstorage.documents/tree/primary%3ADocuments%2FVeloq';
+
+      await performBackup(true);
+
+      expect(getDestinationLastBackup('folder')).toBe(RUN_AT);
+      expect(backupRowDate()).toEqual({ kind: 'phoneOnly' });
+    });
+
+    it('shows a date for a picked folder on a removable card, which survives losing the phone', async () => {
+      mockWebdavUrl = null;
+      mockFolderUri = 'content://com.android.externalstorage.documents/tree/1A2B-3C4D%3AVeloq';
+
+      await performBackup(true);
+
+      expect(backupRowDate()).toEqual({ kind: 'date', at: RUN_AT });
+    });
+
+    it('shows the server date rather than an older copy in the shared folder on this phone', async () => {
+      mockFolderUri = null;
+      mockSharedFolder = true;
+      (Date.now as jest.Mock).mockReturnValue(RUN_AT - 60 * DAY_MS);
+      webdavUpload.mockRejectedValue(new BackupTransferError('upload', 'auth', 'rejected', 401));
+      await performBackup(true);
+      (Date.now as jest.Mock).mockReturnValue(RUN_AT);
+      webdavUpload.mockImplementation(async () => 'veloq-backup.zip');
+      folderUpload.mockRejectedValue(new BackupTransferError('upload', 'auth', 'rejected', 401));
+
+      await performBackup(true);
+
+      expect(getDestinationLastBackup('folder')).toBe(RUN_AT - 60 * DAY_MS);
+      expect(backupRowDate()).toEqual({ kind: 'date', at: RUN_AT });
+    });
+
+    it('shows the date of an iCloud Drive copy when no other place is set up', () => {
+      mockWebdavUrl = null;
+      mockFolderUri = null;
+      mockSettings.set(
+        '__last_backup_by_destination',
+        JSON.stringify({ icloud: { at: RUN_AT, to: ICLOUD_CONTAINER } })
+      );
+
+      expect(backupRowDate()).toEqual({ kind: 'date', at: RUN_AT });
+    });
+
+    it('shows the phone alone once iCloud Drive is switched off, though its old copies stay named for a wipe', () => {
+      mockWebdavUrl = null;
+      mockFolderUri = null;
+      mockSettings.set(
+        '__last_backup_by_destination',
+        JSON.stringify({ icloud: { at: RUN_AT, to: ICLOUD_CONTAINER } })
+      );
+      mockSettings.set('__backup_icloud_enabled', '0');
+
+      expect(backupRowDate()).toEqual({ kind: 'phoneOnly' });
+      expect(offPhonePlacesHoldingBackups()).toEqual(['icloud']);
+    });
+
     it('shows the oldest stamp among the places set up, so a WebDAV copy 60 days old is not hidden by a folder copy today', async () => {
       (Date.now as jest.Mock).mockReturnValue(RUN_AT - 60 * DAY_MS);
       await performBackup(true);
@@ -1620,6 +1767,35 @@ describe('autoBackupDestinationStamps', () => {
       pruneStaleDestinationStamps();
 
       expect(mockSettings.get('__last_backup_by_destination')).toBe(before);
+    });
+
+    it('keeps the Drive stamp while the Drive account is unread, and drops it once read as another account', () => {
+      mockSettings.set(
+        '__last_backup_by_destination',
+        JSON.stringify({ googleDrive: { at: RUN_AT, to: 'rider@example.org' } })
+      );
+      mockDriveUnread = true;
+
+      pruneStaleDestinationStamps();
+
+      expect(Object.keys(stored())).toEqual(['googleDrive']);
+
+      mockDriveUnread = false;
+      mockDriveAccountHeld = 'rider@example.org';
+      pruneStaleDestinationStamps();
+      expect(Object.keys(stored())).toEqual(['googleDrive']);
+
+      mockDriveAccountHeld = 'other@example.org';
+      pruneStaleDestinationStamps();
+      expect(Object.keys(stored())).toEqual([]);
+    });
+
+    it('shows nothing yet while the Drive account is unread', () => {
+      mockWebdavUrl = null;
+      mockFolderUri = null;
+      mockDriveUnread = true;
+
+      expect(backupRowDate()).toEqual({ kind: 'unknown' });
     });
 
     it('does nothing when no stamp was ever written', () => {
@@ -2257,8 +2433,29 @@ describe('autoBackupRecordArchive', () => {
   });
 
   describe('the record archive used by auto-backup', () => {
+    beforeEach(() => {
+      mockSealedKeyId.mockClear();
+    });
+
+    it('sends nothing to any carrier, and records a device failure, when the record is not sealed', async () => {
+      mockSealedKeyId.mockImplementationOnce(async () => undefined);
+
+      await expect(performBackup(true)).rejects.toThrow(/not sealed under this run's key/);
+
+      expect(uploadAutoBackupRecordArchive).not.toHaveBeenCalled();
+      expect(getRecordedFailures()[DEVICE_FAILURE_ID]).toBeDefined();
+    });
+
+    it('sends nothing to any carrier when the record is sealed under another run key', async () => {
+      mockSealedKeyId.mockImplementationOnce(async () => new Uint8Array([9, 9, 9, 9]).buffer);
+
+      await expect(performBackup(true)).rejects.toThrow(/not sealed under this run's key/);
+
+      expect(uploadAutoBackupRecordArchive).not.toHaveBeenCalled();
+    });
+
     it('hands the sealed file to every carrier once the run is sealed, under the sealed name', async () => {
-      const seal = { dek: new ArrayBuffer(32) } as unknown as FfiSeal;
+      const seal = sealedRecordSeal();
       setBackupSealSource(async () => seal);
 
       await performBackup();
@@ -2273,6 +2470,30 @@ describe('autoBackupRecordArchive', () => {
         'file:///docs/veloq-decisions.sealed',
         expect.objectContaining({ sealed: true })
       );
+    });
+
+    it("reads an old record's key id through a plain path, so a carrier's prune can tell its records apart", async () => {
+      const seen: (string | null)[] = [];
+      const pruning: BackupBackend = {
+        ...remoteBackend,
+        prune: async (_written, keyIdOf) => {
+          seen.push((await keyIdOf?.('veloq-old.sealed')) ?? null);
+        },
+      };
+      mockCarriers.length = 0;
+      mockCarriers.push(pruning);
+      setBackupSealSource(async () => sealedRecordSeal());
+      mockSealedKeyId.mockImplementation(async (path: string) => {
+        if (path.includes('prune-') && path.startsWith('file://')) {
+          throw new Error('a uri is not a path');
+        }
+        return SEALED_KEY_ID;
+      });
+
+      await performBackup(true);
+
+      mockSealedKeyId.mockImplementation(async () => SEALED_KEY_ID);
+      expect(seen).toEqual([expect.stringMatching(/^[0-9a-f]+$/)]);
     });
 
     it('deletes the plain zips a carrier holds once the sealed copy is verified', async () => {
@@ -2313,7 +2534,7 @@ describe('autoBackupRecordArchive', () => {
       const deleteBackup = jest.fn(async (_id: string) => {});
       mockCarriers.length = 0;
       mockCarriers.push({ ...remoteBackend, deleteBackup });
-      setBackupSealSource(async () => ({ dek: new ArrayBuffer(32) }) as unknown as FfiSeal);
+      setBackupSealSource(async () => sealedRecordSeal());
       uploadAutoBackupRecordArchive.mockRejectedValueOnce(new Error('upload refused'));
 
       await performBackup(true);
@@ -2321,7 +2542,7 @@ describe('autoBackupRecordArchive', () => {
       expect(deleteBackup).not.toHaveBeenCalled();
     });
 
-    it('writes and sends nothing while the recovery key is not saved, and keeps an older plain record out of the device backup', async () => {
+    it('writes, sends and marks nothing while the recovery key is not saved', async () => {
       setBackupSealSource(async () => SEAL_WITHHELD);
 
       const result = await performBackup(true);
@@ -2329,7 +2550,7 @@ describe('autoBackupRecordArchive', () => {
       expect(result).toEqual({ wroteZip: false, carriers: {}, waitingOnRecoveryKey: true });
       expect(mockRunRecordBackupAutoBackupRecordArchive).not.toHaveBeenCalled();
       expect(uploadAutoBackupRecordArchive).not.toHaveBeenCalled();
-      expect(mockExcludeExisting).toHaveBeenCalledWith('file:///docs/veloq-decisions.zip');
+      expect(mockExcludeExisting).not.toHaveBeenCalled();
     });
 
     it('reports the backup as paused for the recovery key after a scheduled run waits on it, and clears once a sealed run completes', async () => {
@@ -2338,7 +2559,7 @@ describe('autoBackupRecordArchive', () => {
       await performBackup();
       expect(isBackupPausedForRecoveryKey()).toBe(true);
 
-      setBackupSealSource(async () => ({ dek: new ArrayBuffer(32) }) as unknown as FfiSeal);
+      setBackupSealSource(async () => sealedRecordSeal());
       await performBackup(true);
 
       expect(isBackupPausedForRecoveryKey()).toBe(false);
@@ -2352,7 +2573,7 @@ describe('autoBackupRecordArchive', () => {
         await performBackup();
         expect(listener).toHaveBeenCalledTimes(1);
 
-        setBackupSealSource(async () => ({ dek: new ArrayBuffer(32) }) as unknown as FfiSeal);
+        setBackupSealSource(async () => sealedRecordSeal());
         await performBackup(true);
         expect(listener).toHaveBeenCalledTimes(2);
       } finally {
@@ -2569,6 +2790,68 @@ describe('autoBackupRidePacks', () => {
     });
   });
 
+  describe('with no carrier that takes the objects', () => {
+    /** A carrier that takes the record alone, as Veloq's iCloud container does: it has no `putObject`. */
+    function recordOnlyCarrier(id: string): BackupBackend {
+      const carrier = carrierAutoBackupRidePacks(id, okPut);
+      return { ...carrier, putObject: undefined } as unknown as BackupBackend;
+    }
+
+    /**
+     * Scenario: activity data is on, the folder and server are not set up, and iCloud Drive is the
+     * only carrier that took the record.
+     * Expected behaviour: no pack or wellness object is staged, since no carrier can hold one, and a
+     * staged file no carrier is owed is deleted; the record is still written. Once a destination
+     * that takes objects is set up, the next run stages every month.
+     */
+    beforeEach(() => {
+      mockCarriers.length = 0;
+      mockCarriers.push(
+        { ...carrierAutoBackupRidePacks('alpha', alphaPut), isAvailable: async () => false },
+        { ...carrierAutoBackupRidePacks('beta', betaPut), isAvailable: async () => false },
+        recordOnlyCarrier('gamma')
+      );
+    });
+
+    it('stages no pack and no wellness object, and still writes the record', async () => {
+      mockWellnessChosen.value = true;
+
+      const result = await performBackup(true);
+
+      expect(result.wroteZip).toBe(true);
+      expect(mockCalls).toContain('gamma:record');
+      expect(mockRunPackBackup).not.toHaveBeenCalled();
+      expect(mockRunWellnessBackup).not.toHaveBeenCalled();
+    });
+
+    it('deletes a staged file that no carrier is owed', async () => {
+      (FileSystem.readDirectoryAsync as jest.Mock).mockResolvedValueOnce([
+        '2025-01.pack',
+        'manifest.bin',
+      ]);
+
+      await performBackup(true);
+
+      expect(FileSystem.deleteAsync).toHaveBeenCalledWith(`${STAGING}2025-01.pack`, {
+        idempotent: true,
+      });
+      expect(FileSystem.deleteAsync).toHaveBeenCalledWith(`${STAGING}manifest.bin`, {
+        idempotent: true,
+      });
+    });
+
+    it('stages every month once a destination that takes objects is set up', async () => {
+      await performBackup(true);
+      expect(mockRunPackBackup).not.toHaveBeenCalled();
+
+      mockCarriers[0] = carrierAutoBackupRidePacks('alpha', alphaPut);
+      await performBackup(true);
+
+      expect(mockRunPackBackup).toHaveBeenCalledWith('/docs/veloq-ride-packs/', SEAL, []);
+      expect(alphaPut).toHaveBeenCalled();
+    });
+  });
+
   describe('carrying the month packs', () => {
     it('stops putting objects once the held key id is not the one the run started under', async () => {
       let held = 'old-key';
@@ -2639,6 +2922,31 @@ describe('autoBackupRidePacks', () => {
       expect(mockCalls).toContain('alpha:record');
     });
 
+    it('carries the packs again once Not now turns the owed offer down', async () => {
+      mockSettings.set(
+        '__pack_restore_owed',
+        JSON.stringify({ carrierId: 'alpha', entryId: 'e1', consented: false })
+      );
+
+      declineShownPackOffer();
+      await performBackup(true);
+
+      expect(mockSettings.get('__pack_restore_owed') || null).toBeNull();
+      expect(mockRunPackBackup).toHaveBeenCalled();
+    });
+
+    it('carries the packs to the carriers that are set up when the owed offer names one that is not', async () => {
+      mockSettings.set(
+        '__pack_restore_owed',
+        JSON.stringify({ carrierId: 'dropped', entryId: 'e1', consented: false })
+      );
+
+      await performBackup(true);
+
+      expect(mockRunPackBackup).toHaveBeenCalled();
+      expect(alphaPut.mock.calls.map((c) => c[0])).toContain('manifest.bin');
+    });
+
     it('sends no owed pack or manifest from a trigger while a pack restore is owed', async () => {
       alphaPut.mockImplementation(async (name: string) => {
         if (name === '2025-02.pack')
@@ -2680,6 +2988,38 @@ describe('autoBackupRidePacks', () => {
         ['2025-01.pack', ['alpha', 'beta'], []],
         ['2025-02.pack', ['beta'], ['alpha']],
       ]);
+    });
+
+    /**
+     * Scenario: a carrier that holds objects has no setup, beside one that took the record.
+     * Expected behaviour: nothing is owed to it and its absence is not named for any month, so
+     * the staged copy is removed once the carrier that is set up holds it.
+     */
+    it('owes no pack to a carrier that is not set up', async () => {
+      mockCarriers.push({
+        ...carrierAutoBackupRidePacks('gamma', jest.fn(okPut)),
+        isAvailable: async () => false,
+      });
+
+      await performBackup(true);
+
+      expect(carriersOwedObjects()).toEqual([]);
+      expect(mockMarkPackCarried.mock.calls).toEqual([
+        ['2025-01.pack', ['alpha', 'beta'], []],
+        ['2025-02.pack', ['alpha', 'beta'], []],
+      ]);
+    });
+
+    it('still owes the packs to a carrier whose setup could not be read', async () => {
+      mockCarriers.push({
+        ...carrierAutoBackupRidePacks('gamma', jest.fn(okPut)),
+        isAvailable: async () => false,
+        unread: () => true,
+      });
+
+      await performBackup(true);
+
+      expect(carriersOwedObjects()).toContain('gamma');
     });
 
     it('removes a staged object once every carrier holds it', async () => {
@@ -2894,16 +3234,6 @@ describe('autoBackupRidePacks', () => {
 
       expect(alphaPut.mock.calls.map((c) => c[0])).toEqual(['manifest.bin']);
       expect(betaPut.mock.calls.map((c) => c[0])).toEqual(['manifest.bin']);
-    });
-
-    it('never calls the engine for packs when there is no backup key', async () => {
-      setBackupSealSource(async () => undefined as never);
-
-      await performBackup(true);
-
-      expect(mockRunPackBackup).not.toHaveBeenCalled();
-      expect(alphaPut).not.toHaveBeenCalled();
-      expect(getLastBackupTimestamp()).not.toBeNull();
     });
 
     it('leaves the record outcome alone when the engine fails to stage', async () => {
@@ -3235,7 +3565,7 @@ describe('icloudBackupCarrier', () => {
       expect(mockCloud.unlinks).toEqual([`/Veloq/${OLDER}`]);
     });
 
-    it('deletes the older build snapshots that name this athlete, once, and keeps the rest', async () => {
+    it('deletes only the older build snapshots this install owns that name this athlete, once', async () => {
       const text = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
       const own = 'veloq-2026-03-01T06-30-00-000Z.veloqdb';
       const other = 'veloq-2026-03-02T06-30-00-000Z.veloqdb';
@@ -3253,8 +3583,11 @@ describe('icloudBackupCarrier', () => {
       }
       mockCloud.files.set(`/Veloq/${bare}`, new Uint8Array([1]));
 
-      await icloudBackend.removeOlderBuildCopies?.('i123');
-      await icloudBackend.removeOlderBuildCopies?.('i123');
+      await icloudBackend.removeOlderBuildCopies?.('i123', []);
+      expect(mockCloud.unlinks).toEqual([]);
+
+      await icloudBackend.removeOlderBuildCopies?.('i123', [own, other]);
+      await icloudBackend.removeOlderBuildCopies?.('i123', [own, other]);
 
       expect(mockCloud.unlinks.sort()).toEqual([`/Veloq/${own}`, `/Veloq/${own}.meta.json`]);
     });

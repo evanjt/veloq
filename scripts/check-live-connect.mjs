@@ -37,7 +37,7 @@ const problems = await compareLivePage({
   manifest,
   fetchBytes,
   sha256: (bytes) => createHash('sha256').update(bytes).digest('hex'),
-  referencedPaths: (_page, bytes) => localReferences(bytes.toString('utf8')),
+  referencedPaths: (page, bytes) => localReferences(bytes.toString('utf8'), page),
 });
 if (problems.length > 0) {
   for (const line of problems) console.error(`::error::${line}`);

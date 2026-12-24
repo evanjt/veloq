@@ -3,7 +3,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { EXPORTS_DIR, isLegacyShareCopy } from '@/shared/storage/cacheFiles';
 import { RECORD_TEMP_PREFIX } from '@/shared/storage/platformRecord';
 import { debug } from '@/shared/debug/debug';
-import { sweepSecretExports } from '@/shared/native/shareFile';
+import { sweepSecretExports, sweepStaleExports } from '@/shared/native/shareFile';
 import { inBackupSlot } from './backupSlot';
 import { BULK_EXPORT_EXTENSION, BULK_EXPORT_PREFIX } from '../bulkExportFormat';
 import { LIBRARY_EXPORT_NAME_PREFIX } from '../autobackup/backends/backupName';
@@ -46,6 +46,7 @@ export async function sweepBackupFiles(): Promise<void> {
         name.endsWith('.veloqdb')
     );
   }
+  await sweepStaleExports();
   const docDir = FileSystem.documentDirectory;
   if (docDir) await sweepDirectory(docDir, (name) => name.startsWith(RECORD_TEMP_PREFIX));
 }

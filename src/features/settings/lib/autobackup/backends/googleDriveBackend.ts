@@ -175,6 +175,8 @@ interface DriveFile {
   name: string;
   createdTime?: string;
   size?: string;
+  /** Key-value labels the app put on the file when it created it. */
+  appProperties?: Record<string, string>;
 }
 
 /** Every file in the app data folder, newest first, optionally only those of one name. */
@@ -185,7 +187,7 @@ async function listAppData(operation: string, name?: string): Promise<DriveFile[
   do {
     const params = new URLSearchParams({
       spaces: APP_DATA,
-      fields: 'nextPageToken,files(id,name,createdTime,size)',
+      fields: 'nextPageToken,files(id,name,createdTime,size,appProperties)',
       orderBy: 'createdTime desc',
       pageSize: '100',
     });
@@ -281,7 +283,8 @@ async function createWithContent(
   operation: string,
   name: string,
   localPath: string,
-  mimeType: string
+  mimeType: string,
+  deviceName?: string
 ): Promise<void> {
   const token = await accessToken(operation);
   const created = await driveCall<{ id: string }>(
@@ -290,7 +293,12 @@ async function createWithContent(
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, parents: [APP_DATA], mimeType }),
+      body: JSON.stringify({
+        name,
+        parents: [APP_DATA],
+        mimeType,
+        ...(deviceName ? { appProperties: { deviceName } } : {}),
+      }),
     },
     token
   );
@@ -380,6 +388,7 @@ export const googleDriveBackend: BackupBackend = {
           timestamp,
           sizeBytes: Number(file.size) || 0,
           appVersion: '',
+          ...(file.appProperties?.deviceName ? { deviceName: file.appProperties.deviceName } : {}),
           sealed: file.name.endsWith('.sealed'),
         });
       }
@@ -396,7 +405,13 @@ export const googleDriveBackend: BackupBackend = {
   async upload(localPath: string, metadata: Omit<BackupEntry, 'id'>): Promise<string> {
     const operation = 'Upload backup';
     const name = backupFileName(metadata.timestamp, metadata.sealed);
-    await createWithContent(operation, name, localPath, backupMimeType(metadata.sealed));
+    await createWithContent(
+      operation,
+      name,
+      localPath,
+      backupMimeType(metadata.sealed),
+      metadata.deviceName
+    );
     return name;
   },
 
@@ -424,7 +439,11 @@ export const googleDriveBackend: BackupBackend = {
   async deleteBackup(backupId: string): Promise<void> {
     const operation = 'Delete backup';
     const token = await accessToken(operation);
-    const id = fileIds.get(backupId);
+    // A record this process never listed, such as one a killed upload left behind, is found by
+    // name. A name Drive does not hold is already gone.
+    const id =
+      fileIds.get(backupId) ??
+      (await listAppData(operation, backupId)).find((file) => file.name === backupId)?.id;
     if (!id) return;
     const res = await request(operation, `${DRIVE}/files/${encodeURIComponent(id)}`, {
       method: 'DELETE',

@@ -32,7 +32,11 @@ tags:
 
 - pressKey: Home
 
-- openLink: "veloq://"
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://"
+      TARGET: "app-lock-screen"
 
 - runFlow: helpers/enter-device-pin.yaml
 

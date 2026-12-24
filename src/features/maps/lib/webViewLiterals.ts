@@ -1,7 +1,7 @@
 /**
  * Values crossing into injected WebView JavaScript.
  *
- * The page runs MapLibre GL JS fetched from a CDN, and the scripts injected
+ * The page runs MapLibre GL JS, which the app bundles, and the scripts injected
  * into it were built by interpolating values inside single quotes. Any of them
  * carrying a quote closes the literal early and the rest is parsed as code, so
  * a route colour, an activity id or a style name decided anywhere upstream

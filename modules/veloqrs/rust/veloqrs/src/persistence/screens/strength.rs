@@ -1,21 +1,33 @@
 //! Screen reads for the strength family.
 
-/// Each session of one exercise category: its working sets in order, its best set, its volume,
-/// and which records it set when it happened.
+/// Each session of one named exercise: its working sets in order, its best set, its volume, and
+/// which records it set when it happened. An exercise is its category and its name, so a leg
+/// press and a back squat of one category keep separate histories; sets with no name are the
+/// exercise of `exercise_name: None`.
 pub fn exercise_detail_data(
     conn: &rusqlite::Connection,
     exercise_category: u16,
+    exercise_name: Option<u16>,
 ) -> Result<crate::FfiExerciseDetailData, crate::error::VeloqError> {
     use crate::error::VeloqError;
-    let rows = crate::persistence::strength::pooled::exercise_history(conn, exercise_category)
-        .map_err(|error| VeloqError::database(error.to_string()))?;
-    Ok(exercise_detail_from_rows(exercise_category, rows))
+    let rows = crate::persistence::strength::pooled::exercise_history(
+        conn,
+        exercise_category,
+        exercise_name,
+    )
+    .map_err(|error| VeloqError::database(error.to_string()))?;
+    Ok(exercise_detail_from_rows(
+        exercise_category,
+        exercise_name,
+        rows,
+    ))
 }
 
 pub(super) type HistoryRow = (String, String, i64, crate::fit::FitExerciseSet);
 
 pub(super) fn exercise_detail_from_rows(
     exercise_category: u16,
+    exercise_name_id: Option<u16>,
     rows: Vec<HistoryRow>,
 ) -> crate::FfiExerciseDetailData {
     let mut sessions: Vec<crate::FfiExerciseHistorySession> = Vec::new();
@@ -32,12 +44,13 @@ pub(super) fn exercise_detail_from_rows(
         if exercise_name.is_empty() {
             exercise_name = set.display_name.clone();
         }
+        let estimate = estimated_one_rep_max(&set);
         let listed = crate::FfiExerciseSessionSet {
             set_order: set.set_order,
             repetitions: set.repetitions,
             weight_kg: set.weight_kg,
             duration_secs: set.duration_secs,
-            estimated_one_rep_max_kg: estimated_one_rep_max(&set),
+            estimated_one_rep_max_kg: estimate,
         };
         let weight = set.weight_kg.filter(|weight| weight.is_finite());
         let set_volume = crate::strength::volume::set_volume_kg(set.weight_kg, set.repetitions);
@@ -50,7 +63,7 @@ pub(super) fn exercise_detail_from_rows(
                 activity_id: activity_id.clone(),
                 activity_name,
                 date: date as f64,
-                estimated_one_rep_max_kg: estimated_one_rep_max(&set),
+                estimated_one_rep_max_kg: None,
                 best_set: set.clone(),
                 sets: Vec::new(),
                 volume_kg: 0.0,
@@ -64,6 +77,10 @@ pub(super) fn exercise_detail_from_rows(
             continue;
         };
         session.sets.push(listed);
+        session.estimated_one_rep_max_kg = [session.estimated_one_rep_max_kg, estimate]
+            .into_iter()
+            .flatten()
+            .reduce(f64::max);
         session.set_count += 1;
         session.volume_kg += set_volume;
         let best_weight = session.best_set.weight_kg.filter(|w| w.is_finite());
@@ -82,7 +99,6 @@ pub(super) fn exercise_detail_from_rows(
             }
         };
         if beats {
-            session.estimated_one_rep_max_kg = estimated_one_rep_max(&set);
             session.best_set = set;
         }
     }
@@ -98,6 +114,7 @@ pub(super) fn exercise_detail_from_rows(
     let one_rep_max_change = one_rep_max_change(&sessions);
     crate::FfiExerciseDetailData {
         exercise_category,
+        exercise_name_id,
         exercise_name,
         sessions,
         records,
@@ -123,19 +140,21 @@ pub(super) fn one_rep_max_change(
 /// How many of an exercise's latest one-rep estimates its index row carries.
 pub(super) const INDEX_RECENT_SESSIONS: usize = 8;
 
-/// One exercise of the index, at the identity its detail opens: the category.
+/// One exercise of the index, at the identity its detail opens: the category and the name.
 #[derive(Debug, Clone)]
 pub struct ExerciseIndexRow {
     pub category: u16,
+    /// The exercise's name within its category; `None` for sets recorded with none.
+    pub name_id: Option<u16>,
     pub name: String,
     pub primary_muscles: Vec<String>,
     pub secondary_muscles: Vec<String>,
-    /// Sessions with an active set of the category.
+    /// Sessions with an active set of the exercise.
     pub sessions: u32,
     /// Epoch seconds of the first and the latest of them.
     pub first_done: i64,
     pub last_done: i64,
-    /// The sessions and records `exercise_detail_data` gives the same category.
+    /// The sessions and records `exercise_detail_data` gives the same exercise.
     pub detail: crate::FfiExerciseDetailData,
     /// The one-rep estimates of the latest sessions that have one, oldest first.
     pub recent_one_rep_max: Vec<crate::FfiExerciseRecord>,
@@ -147,16 +166,17 @@ pub fn exercise_index_data(
 ) -> Result<Vec<ExerciseIndexRow>, crate::error::VeloqError> {
     let rows = crate::persistence::strength::pooled::all_exercise_history(conn)
         .map_err(|error| crate::error::VeloqError::database(error.to_string()))?;
-    let mut by_category: std::collections::BTreeMap<u16, Vec<HistoryRow>> = Default::default();
+    let mut by_category: std::collections::BTreeMap<(u16, Option<u16>), Vec<HistoryRow>> =
+        Default::default();
     for row in rows {
         by_category
-            .entry(row.3.exercise_category)
+            .entry((row.3.exercise_category, row.3.exercise_name))
             .or_default()
             .push(row);
     }
     let mut index: Vec<ExerciseIndexRow> = by_category
         .into_iter()
-        .map(|(category, rows)| {
+        .map(|((category, name_id), rows)| {
             let mut activities = std::collections::BTreeSet::new();
             let (mut first_done, mut last_done) = (i64::MAX, i64::MIN);
             for (activity_id, _, date, _) in &rows {
@@ -164,7 +184,7 @@ pub fn exercise_index_data(
                 first_done = first_done.min(*date);
                 last_done = last_done.max(*date);
             }
-            let detail = exercise_detail_from_rows(category, rows);
+            let detail = exercise_detail_from_rows(category, name_id, rows);
             let estimates: Vec<_> = detail
                 .sessions
                 .iter()
@@ -189,6 +209,7 @@ pub fn exercise_index_data(
             }
             ExerciseIndexRow {
                 category,
+                name_id,
                 name: detail.exercise_name.clone(),
                 primary_muscles,
                 secondary_muscles,
@@ -204,6 +225,7 @@ pub fn exercise_index_data(
         b.last_done
             .cmp(&a.last_done)
             .then(a.category.cmp(&b.category))
+            .then(a.name_id.cmp(&b.name_id))
     });
     Ok(index)
 }

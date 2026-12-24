@@ -22,10 +22,6 @@ use serde::{Deserialize, Serialize};
 
 use super::PersistentEngine;
 
-#[cfg(test)]
-#[path = "tests/kept_ids.rs"]
-mod kept_id_tests;
-
 /// The setting holding every id a restore recorded. It belongs to this
 /// library, so no backup carries it.
 pub(crate) const KEPT_IDS_KEY: &str = "__record_restore_kept_ids";

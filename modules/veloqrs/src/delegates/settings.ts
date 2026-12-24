@@ -11,6 +11,7 @@
 import type { DelegateHost } from './host';
 import type {
   AthleteProfile,
+  FfiDisconnectApp,
   FfiAccountScreenData,
   FfiEquipmentSetup,
   SettingPair,
@@ -38,11 +39,8 @@ import type {
   FfiFailedActivity,
   FfiFailureCursor,
   FfiJobFailureReason,
-  FfiProfileField,
   FfiProfileFieldEntry,
-  FfiThresholdField,
   FfiThresholdsScreenData,
-  FfiZoneKind,
   FfiLibrarySourceEntry,
   FfiLibraryState,
   FfiWellnessSource,
@@ -82,29 +80,12 @@ export function getAthleteProfile(host: DelegateHost): AthleteProfile | null {
 }
 
 /**
- * Each profile field with what the athlete set and the sourced value that
- * answers without it. Empty when the engine is not open.
+ * Each profile field with the value its first source gives, that source, and
+ * the other sources' values. Empty when the engine is not open.
  */
 export function profileFields(host: DelegateHost): FfiProfileFieldEntry[] {
   if (!host.ready) return [];
   return host.timed('profileFields', () => host.engine.settings().profileFields());
-}
-
-/**
- * Set the athlete's own value of a profile field, or clear it with `null` so
- * the sourced value answers again. Throws when the engine refuses the value
- * (a sex other than M or F, a birth date that is not a day or is in the
- * future, a blank value) and when the engine is not open.
- */
-export function setProfileField(
-  host: DelegateHost,
-  field: FfiProfileField,
-  value: string | null
-): void {
-  if (!host.ready) throw new Error('The engine is not open');
-  host.timed('setProfileField', () =>
-    host.engine.settings().setProfileField(field, value ?? undefined)
-  );
 }
 
 export function setSportSettings(host: DelegateHost, json: string): void {
@@ -219,14 +200,6 @@ export function acceptHealthBackupNotice(host: DelegateHost, kind: FfiSourceKind
   );
 }
 
-/** Clear the fitness change the fitness read carries, once the athlete has seen it. */
-export function acknowledgeFitnessSourceChange(host: DelegateHost): void {
-  if (!host.ready) throw new Error('The engine is not open');
-  host.timed('acknowledgeFitnessSourceChange', () =>
-    host.engine.settings().acknowledgeFitnessSourceChange()
-  );
-}
-
 /** The sports the record screen offers as chips: the library's, most activities first. */
 export function getRecordScreenData(host: DelegateHost): FfiRecordScreenData | undefined {
   if (!host.ready) return undefined;
@@ -321,15 +294,32 @@ export function addLibrarySource(
  * Disconnect a source, stopping its run and forgetting the credential the engine
  * holds; every row it brought stays. The answer says whether a connected source
  * went, how many rides it left with no connected holder and which kinds are still
- * connected. Throws when the engine is not open.
+ * connected. Removing the connector wellness came from alone resolves every day
+ * again on a blocking thread, so the promise ends when that is done. Rejects when
+ * the engine is not open.
  */
-export function removeLibrarySource(host: DelegateHost, kind: FfiSourceKind): FfiSourceRemoval {
+export async function removeLibrarySource(
+  host: DelegateHost,
+  kind: FfiSourceKind
+): Promise<FfiSourceRemoval> {
   if (!host.ready) throw new Error('The engine is not open');
-  const result = host.timed('removeLibrarySource', () =>
+  const result = await host.timedAsync('removeLibrarySource', () =>
     host.engine.settings().removeLibrarySource(kind)
   );
   host.notify('settings');
   return result;
+}
+
+/**
+ * End the athlete's intervals.icu link with the OAuth token the session holds.
+ * It removes no source and forgets no credential: call `removeLibrarySource`
+ * next, whatever it answered. Throws when the engine is not open.
+ */
+export async function disconnectIntervalsApp(host: DelegateHost): Promise<FfiDisconnectApp> {
+  if (!host.ready) throw new Error('The engine is not open');
+  return host.timedAsync('disconnectIntervalsApp', () =>
+    host.engine.settings().disconnectIntervalsApp()
+  );
 }
 
 /**
@@ -354,44 +344,6 @@ export function stampSource(
 ): void {
   if (!host.ready) throw new Error('The engine is not open');
   host.timed('stampSource', () => host.engine.settings().stampSource(kind, reason ?? undefined));
-}
-
-/**
- * Set one threshold figure for a sport's family from the day `effectiveFrom`
- * (`YYYY-MM-DD`), or from the start of history with `null`, so rides before that
- * day keep the figure in force on their own date. A `value` of `null` clears the
- * figure set from that day. Throws the engine's error for a value that is not a
- * positive number or a day that is not a date, and when the engine is not open.
- */
-export function setThresholdOverride(
-  host: DelegateHost,
-  sport: string,
-  field: FfiThresholdField,
-  value: number | null,
-  effectiveFrom: string | null
-): void {
-  if (!host.ready) throw new Error('The engine is not open');
-  host.timed('setThresholdOverride', () =>
-    host.engine
-      .settings()
-      .setThresholdOverride(sport, field, value ?? undefined, effectiveFrom ?? undefined)
-  );
-}
-
-/**
- * Set a sport family's zone edges of one kind by hand, each a zone's upper edge
- * in ascending order (percents of FTP for power, bpm for heart rate), or clear
- * them with `null` so the sport settings or the defaults answer again. Throws
- * when the engine refuses the list, and when the engine is not open.
- */
-export function setZones(
-  host: DelegateHost,
-  sport: string,
-  kind: FfiZoneKind,
-  upper: number[] | null
-): void {
-  if (!host.ready) throw new Error('The engine is not open');
-  host.timed('setZones', () => host.engine.settings().setZones(sport, kind, upper ?? undefined));
 }
 
 /** How many activities widening the library's start from `from` to `to` (`YYYY-MM-DD`) would download. */

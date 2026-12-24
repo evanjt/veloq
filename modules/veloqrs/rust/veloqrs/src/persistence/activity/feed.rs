@@ -46,9 +46,13 @@ pub(crate) fn feed_card(
             .is_some_and(|types| types.iter().any(|t| t == kind))
     };
     let stub = crate::net::garmin_swap::stub_verdict(&body, key_held, linked_garmin_id);
+    let sport = body.activity_type.as_deref().unwrap_or_default();
+    let cadence = body
+        .average_cadence
+        .map(|stored| crate::sport::cadence_per_minute(sport, stored));
     let cadence_unit = body
         .average_cadence
-        .map(|_| cadence_unit(body.activity_type.as_deref()).to_string());
+        .map(|_| cadence_unit(sport).to_string());
     let max_power = body.peak_power();
     Some(crate::FfiFeedCard {
         has_gps: has_stream("latlng"),
@@ -79,7 +83,7 @@ pub(crate) fn feed_card(
         max_power,
         normalised_power: body.icu_weighted_avg_watts,
         intensity: body.icu_intensity,
-        cadence: body.average_cadence,
+        cadence,
         cadence_unit,
         elapsed_time: body.elapsed_time.map(|t| t as f64),
         effort: body.icu_rpe,
@@ -98,9 +102,11 @@ pub(crate) fn feed_card(
 
 /// The unit a sport's cadence is counted in: steps per minute for a foot
 /// sport, revolutions per minute otherwise.
-fn cadence_unit(sport: Option<&str>) -> &'static str {
-    let on_foot = sport.is_some_and(|s| ["Run", "Walk", "Hike"].iter().any(|k| s.contains(k)));
-    if on_foot { "spm" } else { "rpm" }
+fn cadence_unit(sport: &str) -> &'static str {
+    match crate::sport::cadence_unit(sport) {
+        crate::FfiCadenceUnit::StepsPerMinute => "spm",
+        _ => "rpm",
+    }
 }
 
 /// A stored body typed as the detail screen reads it, under the key it is

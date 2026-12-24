@@ -40,7 +40,7 @@ export { LegacyBudget } from './legacyBudget';
 export { OAuthRecords } from './oauthRecords';
 
 export default {
-  async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
 
@@ -105,7 +105,7 @@ export default {
 
       // Webhook receiver for intervals.icu events
       if (path === '/webhook/intervals' && request.method === 'POST') {
-        return await handleIntervalsWebhook(request, env, ctx);
+        return await handleIntervalsWebhook(request, env);
       }
 
       return new Response('Not Found', { status: 404 });

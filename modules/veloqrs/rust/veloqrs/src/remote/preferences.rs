@@ -39,7 +39,10 @@ pub struct FfiLinkSummaryCardPreferences {
     /// `fitness`, `form` or `hrv`.
     pub hero_metric: String,
     pub show_sparkline: bool,
+    pub show_fatigue_line: bool,
     pub supporting_metrics: Vec<String>,
+    /// The period the card's plot covers: `7d`, `1m`, `3m`, `6m` or `1y`.
+    pub period: String,
 }
 
 /// The notification choices: the switch and the categories.
@@ -159,7 +162,9 @@ impl From<crate::widget_snapshot::SummaryPrefs> for FfiLinkSummaryCardPreference
             enabled: choice.enabled,
             hero_metric: choice.hero_metric,
             show_sparkline: choice.show_sparkline,
+            show_fatigue_line: choice.show_fatigue_line,
             supporting_metrics: choice.supporting_metrics,
+            period: choice.period,
         }
     }
 }

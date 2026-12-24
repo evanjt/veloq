@@ -8,7 +8,13 @@
 
 import { useSyncExternalStore } from 'react';
 
-import { isFitName, isReadableName, isStrengthName, type DroppedEntry } from './importFiles';
+import {
+  isFitName,
+  isFolderIndex,
+  isReadableName,
+  isStrengthName,
+  type DroppedEntry,
+} from './importFiles';
 
 export type ImportQueue = {
   entries: readonly DroppedEntry[];
@@ -32,7 +38,8 @@ const sameEntry = (a: DroppedEntry, b: DroppedEntry) =>
 
 /**
  * `queue` with the readable `dropped` added after it, a file already queued added once. A strength
- * document is a loose file; a `.json` or `.csv` inside a folder is one of the folder's other files.
+ * document is a loose file; a `.json` or `.csv` inside a folder is an index the folder's rides go
+ * with.
  */
 function queueAdded(
   queue: ImportQueue,
@@ -44,7 +51,8 @@ function queueAdded(
   const documents: DroppedEntry[] = [];
   for (const entry of dropped) {
     if (isDocument(entry.file.name) && !entry.path.includes('/')) documents.push(entry);
-    else if (!isReadableName(entry.file.name)) refused.push(entry.file.name);
+    else if (!isReadableName(entry.file.name) && !isFolderIndex(entry))
+      refused.push(entry.file.name);
     else if (!entries.some((held) => sameEntry(held, entry))) entries.push(entry);
   }
   const [first] = documents;

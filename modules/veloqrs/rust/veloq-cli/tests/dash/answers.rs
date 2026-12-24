@@ -158,6 +158,12 @@ fn insights() -> Value {
             "referencePowerWatts": 210.0,
             "effortCount": 8,
             "effortsNeeded": 0,
+            "comparison": {
+                "recentCount": 3,
+                "baselineCount": 5,
+                "baselineFrom": 1_701_475_200.0,
+                "recentFrom": 1_717_200_000.0,
+            },
         }],
         "weekOverWeek": { "metric": "tss", "current": 320.0, "previous": 250.0, "ratio": 0.28 },
         "weekAgainstChronic": null,

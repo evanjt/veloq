@@ -65,7 +65,7 @@ jest.mock('veloqrs', () =>
         basemapStore: () => ({
           setSourceTemplate: mockSetSourceTemplate,
           setCompositeSource: mockSetCompositeSource,
-          tileListener: () => ({ ports: [41001, 41002], token: 'a1b2c3d4' }),
+          tileListener: () => ({ port: 41001, token: 'a1b2c3d4', fingerprint: 'ab'.repeat(32) }),
         }),
       }),
     () => require('@/__tests__/__shared__/veloqrsStub').withOverrides(),

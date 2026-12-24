@@ -23,17 +23,18 @@ pub const LAPS: i64 = 1;
 
 /// The load, intensity and the other scored numbers. Raised by a change to the
 /// scoring.
-pub const FIGURES: i64 = 2;
+pub const FIGURES: i64 = 3;
 
 /// The time in each zone. Raised by a change to how a ride is binned into
 /// zones.
-pub const ZONES: i64 = 1;
+pub const ZONES: i64 = 2;
 
 /// The exercise sets. Raised by a change to how a source's sets are read.
 pub const STRENGTH: i64 = 1;
 
 /// The version a write of `part` is made under now. The server's body is
-/// stored as served and is derived by nothing here, so it reads 0.
+/// stored as served and is derived by nothing here, and a file's body is
+/// chosen by the join rather than derived, so both read 0.
 #[must_use]
 pub const fn current(part: Part) -> i64 {
     match part {
@@ -42,7 +43,7 @@ pub const fn current(part: Part) -> i64 {
         Part::Laps => LAPS,
         Part::Figures => FIGURES,
         Part::Zones => ZONES,
-        Part::ServerFigures => 0,
+        Part::ServerFigures | Part::Body => 0,
         Part::Strength => STRENGTH,
     }
 }

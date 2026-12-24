@@ -1,12 +1,15 @@
 //! What a paired client keeps on disk: its certificate and the secret and
 //! fingerprint it reconnects with. The file is private to the user.
 
+use std::io::Write;
 use std::net::SocketAddr;
 use std::path::Path;
 
 use serde_json::{Value, json};
 use veloq_link::client::{Hello, Identity};
 use veloq_link::pairing::{SECRET_BYTES, decode_unpadded, encode_secret};
+
+use crate::atomic::write_atomic;
 
 /// A paired client.
 #[derive(Clone)]
@@ -19,6 +22,10 @@ pub struct Saved {
     /// [`KEPT_ADDRESSES`], which a reconnect tries before it browses or uses
     /// the relay.
     pub phone_addresses: Vec<SocketAddr>,
+    /// The rights the pairing asked for. The phone may have granted less, and it
+    /// never grants more, so a pairing that asked to read alone holds no more than
+    /// that. Empty for a file written before rights were kept.
+    pub scope: Vec<String>,
 }
 
 /// How many addresses a pairing keeps.
@@ -47,6 +54,13 @@ impl Saved {
                 .map_err(|_| "the secret is not 32 bytes".to_string())?,
             phone: field("phone")?.to_owned(),
             phone_addresses: kept_addresses(&value, path)?,
+            scope: value["scope"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect(),
         }))
     }
 
@@ -72,7 +86,9 @@ impl Saved {
         true
     }
 
-    /// Write the file, readable by its owner alone.
+    /// Write the file, readable by its owner alone. The bytes reach the path
+    /// only once complete, so a reader sees the old file or the new one, and a
+    /// failed save leaves the old one in place.
     pub fn save(&self, path: &Path) -> Result<(), String> {
         let (certificate, private_key) = self.identity.to_der();
         let mut text = json!({
@@ -80,6 +96,7 @@ impl Saved {
             "privateKey": encode_secret(private_key),
             "secret": encode_secret(&self.secret),
             "phone": self.phone,
+            "scope": self.scope,
         });
         if !self.phone_addresses.is_empty() {
             let kept: Vec<String> = self
@@ -92,7 +109,12 @@ impl Saved {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        write_private(path, text.to_string().as_bytes()).map_err(|e| e.to_string())
+        let bytes = text.to_string();
+        write_atomic(
+            path,
+            |out| out.write_all(bytes.as_bytes()).map_err(|e| e.to_string()),
+            |e| e.to_string(),
+        )
     }
 }
 
@@ -111,20 +133,70 @@ fn kept_addresses(value: &Value, path: &Path) -> Result<Vec<SocketAddr>, String>
         .collect()
 }
 
-#[cfg(unix)]
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(path)?;
-    file.write_all(bytes)
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-#[cfg(not(unix))]
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    std::fs::write(path, bytes)
+    fn saved(phone: &str) -> Saved {
+        Saved {
+            identity: Identity::generate().unwrap(),
+            secret: [7; SECRET_BYTES],
+            phone: phone.to_owned(),
+            phone_addresses: vec!["192.0.2.20:29170".parse().unwrap()],
+            scope: Vec::new(),
+        }
+    }
+
+    /// Scenario: a pairing is saved after it asked for reading and editing, and a
+    /// file written before rights were kept is read again.
+    /// Expected behaviour: the rights asked come back as saved, and a file that
+    /// names none reads as holding none.
+    #[test]
+    fn a_pairing_keeps_the_rights_it_asked_and_an_older_file_holds_none() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("pairing.json");
+        let mut asked = saved("phone");
+        asked.scope = vec!["read".into(), "edit".into()];
+
+        asked.save(&path).unwrap();
+        assert_eq!(Saved::load(&path).unwrap().unwrap().scope, ["read", "edit"]);
+
+        let mut text: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        text.as_object_mut().unwrap().remove("scope");
+        std::fs::write(&path, text.to_string()).unwrap();
+        assert!(Saved::load(&path).unwrap().unwrap().scope.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saving_over_a_file_others_can_read_leaves_it_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("pairing.json");
+        std::fs::write(&path, b"an older pairing").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+        saved("new-phone").save(&path).unwrap();
+
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        assert_eq!(Saved::load(&path).unwrap().unwrap().phone, "new-phone");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_save_that_cannot_write_leaves_the_pairing_it_would_replace() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("pairing.json");
+        saved("old-phone").save(&path).unwrap();
+        std::fs::set_permissions(folder.path(), std::fs::Permissions::from_mode(0o500)).unwrap();
+
+        let result = saved("new-phone").save(&path);
+
+        std::fs::set_permissions(folder.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(result.is_err());
+        assert_eq!(Saved::load(&path).unwrap().unwrap().phone, "old-phone");
+    }
 }

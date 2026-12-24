@@ -19,12 +19,6 @@ fn serial_state() -> MutexGuard<'static, ()> {
     guard
 }
 
-mod detection_applied_event;
-
-mod detection_disabled;
-
-mod detection_seconds_wired;
-
 mod detection_suspension;
 
 mod cutover;
@@ -32,5 +26,3 @@ mod cutover;
 mod cutover_retired_from_v12;
 
 mod cutover_staged_from_v12;
-
-mod detection_last_run;

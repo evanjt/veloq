@@ -84,6 +84,9 @@ fn now_utc() -> i64 {
 }
 
 impl Gate for Phone {
+    fn waits_on_phone(&self, _request: &str) -> bool {
+        false
+    }
     fn is_pinned(&self, fingerprint: &str) -> bool {
         self.pinned.lock().unwrap().iter().any(|f| f == fingerprint)
             || self

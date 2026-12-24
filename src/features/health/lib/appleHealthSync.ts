@@ -18,9 +18,16 @@
  * whole again by its id. A workout the store no longer holds is absent from
  * the answer, as its deletion arrives as a change. A failure rejects the read
  * with the anchor kept, and the next read repeats the list.
+ *
+ * The store reports history the athlete allows after the first read (a longer
+ * window in the Health app), and an anchored query never returns what is older
+ * than the anchor. So each read asks for the oldest workout the store holds,
+ * and when it is older than the oldest this library has read, the anchor is
+ * dropped and the read starts from the whole history.
  */
 import { FfiSourceKind } from 'veloqrs';
 
+import { safeJsonParse } from '@/shared/validation/validation';
 import type { AppleNativePage } from '@/shared/native/appleHealthTypes';
 
 import type { HealthConnectEngine } from './healthConnectSync';
@@ -37,11 +44,16 @@ export interface AppleNativePlatform {
   readPage(query: { anchor: string | null; limit: number }): Promise<AppleNativePage>;
   /** The workouts with these UUIDs, each as JSON text; one the store no longer holds is absent. */
   readWorkouts(uuids: string[]): Promise<string[]>;
+  /** The start, in unix seconds, of the oldest workout the store lets us read; null when it holds none. */
+  oldestWorkoutUnix?(): Promise<number | null>;
 }
 
 export interface AppleAnchorStore {
   load(): Promise<string | null>;
   save(anchor: string): Promise<unknown>;
+  /** The oldest workout start the reads have covered; null before any was recorded. */
+  loadOldest?(): Promise<number | null>;
+  saveOldest?(unix: number): Promise<unknown>;
 }
 
 /**
@@ -54,13 +66,33 @@ export async function syncAppleHealth(
   store: AppleAnchorStore
 ): Promise<void> {
   let anchor = await store.load();
+  const oldest =
+    platform.oldestWorkoutUnix && store.loadOldest && store.saveOldest
+      ? await platform.oldestWorkoutUnix()
+      : null;
+  const kept = oldest !== null && store.loadOldest ? await store.loadOldest() : null;
+  const widened = oldest !== null && (kept === null || oldest < kept);
+  // History allowed since the anchor was kept lies behind it, so it is read whole.
+  if (widened) anchor = null;
+  // A read that began with no anchor is the first, whole read, not a change report.
+  const reported = anchor !== null;
   // The workouts this read's pages delivered, so none is read twice.
   const delivered = new Set<string>();
+  let first = true;
   for (;;) {
     const page = await platform.readPage({ anchor, limit: APPLE_HEALTH_PAGE_SIZE });
-    for (const text of page.sessions) {
-      await engine.storeHealthSession(APPLE_HEALTH_SOURCE, text);
-      const { recordId } = JSON.parse(text) as { recordId?: string };
+    // A page after a stored anchor is the platform's change report, so each
+    // workout carries the ids deleted in it. A first read reports no change.
+    // A session that is not JSON is skipped, so one bad text never keeps the anchor back.
+    const readable = page.sessions.filter((text) => {
+      if (safeJsonParse<object | null>(text, null) !== null) return true;
+      console.warn('[AppleHealth] Session skipped, its text is not JSON');
+      return false;
+    });
+    const sessions = reported ? readable.map((text) => withChanged(text, page.deleted)) : readable;
+    await engine.storeHealthSessions(APPLE_HEALTH_SOURCE, sessions);
+    for (const text of readable) {
+      const { recordId } = safeJsonParse<{ recordId?: string }>(text, {});
       if (recordId !== undefined) delivered.add(recordId);
     }
     for (const uuid of page.deleted) {
@@ -73,10 +105,17 @@ export async function syncAppleHealth(
       }
     }
     await store.save(page.anchor);
+    // Kept with the first page, so a read that fails after it resumes at its anchor.
+    if (widened && first && oldest !== null) await store.saveOldest?.(oldest);
+    first = false;
     anchor = page.anchor;
     if (!page.more) break;
   }
   await readRecent(platform, engine, delivered);
+}
+
+function withChanged(text: string, changed: string[]): string {
+  return JSON.stringify({ ...safeJsonParse<object>(text, {}), changed });
 }
 
 async function readRecent(

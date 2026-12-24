@@ -30,7 +30,7 @@ Because the grid is fixed, where a tile boundary falls decides whether two nearb
 
 ## Order matters
 
-Activities are taken in the order they started. The first activity is entirely new, and each later activity is measured against everything before it. So a ride's figure depends on the whole of your earlier library, not on the ride alone, and the figures are worked out again, as a whole, whenever the library changes.
+Activities are taken in the order they started. The first activity is entirely new, and each later activity is measured against everything before it. So an activity's figure depends on the whole of your earlier library, not on the activity alone, and the figures are worked out again, as a whole, whenever the library changes.
 
 Removing an activity clears them and starts again, since ground that only that activity covered is new to the ones after it.
 

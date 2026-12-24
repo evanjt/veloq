@@ -79,6 +79,55 @@ fn corrupt_table_pages(db_path: &Path, db_str: &str, table: &str) {
     );
 }
 
+/// The child pages of `table`'s root, read from the file: its leaves when the
+/// table spans several pages. Empty when the root is itself a leaf.
+fn child_pages(db_path: &Path, table: &str) -> Vec<usize> {
+    let conn = rusqlite::Connection::open(db_path).unwrap();
+    let page_size: usize = conn
+        .query_row("PRAGMA page_size", [], |r| r.get::<_, i64>(0))
+        .unwrap() as usize;
+    let root: usize = conn
+        .query_row(
+            "SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            [table],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap() as usize;
+    drop(conn);
+    let bytes = fs::read(db_path).unwrap();
+    let page = &bytes[(root - 1) * page_size..root * page_size];
+    if page[0] != 0x05 {
+        return Vec::new();
+    }
+    let cells = u16::from_be_bytes([page[3], page[4]]) as usize;
+    let mut children: Vec<usize> = (0..cells)
+        .map(|i| {
+            let at = u16::from_be_bytes([page[12 + 2 * i], page[13 + 2 * i]]) as usize;
+            u32::from_be_bytes([page[at], page[at + 1], page[at + 2], page[at + 3]]) as usize
+        })
+        .collect();
+    children.push(u32::from_be_bytes([page[8], page[9], page[10], page[11]]) as usize);
+    children
+}
+
+/// Overwrite one page with noise and drop the log, so reads of the rows on it
+/// report a malformed image and the rest of the file stays readable.
+fn corrupt_page(db_path: &Path, db_str: &str, page_number: usize) {
+    let conn = rusqlite::Connection::open(db_path).unwrap();
+    let page_size: usize = conn
+        .query_row("PRAGMA page_size", [], |r| r.get::<_, i64>(0))
+        .unwrap() as usize;
+    drop(conn);
+    let mut bytes = fs::read(db_path).unwrap();
+    let start = (page_number - 1) * page_size;
+    for b in &mut bytes[start..start + page_size] {
+        *b = 0xFF;
+    }
+    fs::write(db_path, bytes).unwrap();
+    let _ = fs::remove_file(format!("{}-wal", db_str));
+    let _ = fs::remove_file(format!("{}-shm", db_str));
+}
+
 fn activity_count(db_path: &Path) -> i64 {
     let conn = rusqlite::Connection::open(db_path).unwrap();
     conn.query_row("SELECT COUNT(*) FROM activities", [], |row| row.get(0))
@@ -578,6 +627,7 @@ fn quarantine_salvages_readable_history_rows() {
     });
     assert!(recovered, "init must quarantine and start fresh");
     assert!(!quarantine_files(tmp.path()).is_empty());
+    veloqrs::persistence::library::carry::run_owed();
 
     let fresh = PersistentEngine::new(&db_str).unwrap();
     let kinds: Vec<String> = fresh
@@ -711,6 +761,7 @@ fn quarantine_salvages_user_sections_and_intents() {
         persistent_engine_init(db_str.clone())
     });
     assert!(recovered, "init must quarantine and start fresh");
+    veloqrs::persistence::library::carry::run_owed();
 
     let fresh = PersistentEngine::new(&db_str).unwrap();
     let kept = fresh
@@ -958,9 +1009,10 @@ fn a_quarantine_is_readable_once_with_what_it_salvaged() {
     );
 }
 
-/// The athlete's export home, its trim radius and the backup switches live in
-/// the settings table, which no declared record class covers. A rebuild keeps
-/// them: a home that came back untrimmed would publish the athlete's door. The
+/// The athlete's export home, the seed that places its zone, its trim radius and
+/// the backup switches live in the settings table, which no declared record
+/// class covers. A rebuild keeps them: a home that came back untrimmed would
+/// publish the athlete's door, and a zone drawn again would move it. The
 /// library's own id is not a choice and stays behind, so the backup key entry
 /// sees a library other than the one it sealed and starts a set of its own
 /// rather than sealing the emptier library under the fuller set's names.
@@ -994,6 +1046,7 @@ fn a_quarantine_keeps_the_athletes_export_and_backup_choices() {
         ("__backup_icloud_enabled", "0"),
         ("__backup_scope_activity", "0"),
         ("__backup_scope_wellness", "1"),
+        ("__export_zone_seed", "4123456789012345678"),
     ];
     for (key, value) in chosen {
         conn.execute(
@@ -1156,8 +1209,9 @@ fn init_after_damage(db_str: &str) {
     assert!(recovered, "init must quarantine and start fresh");
 }
 
-/// Scenario: a damaged page makes the load fail while the ride tables still
-/// read. A ride read from a file has no upstream to refill it.
+/// Scenario: an older build's file fails its upgrade and is rebuilt while the
+/// ride tables still read. A ride read from a file has no upstream to refill
+/// it.
 ///
 /// Expected behaviour: each file ride comes across whole, its catalogue row,
 /// body, track, series and original; the synced ride is left for the sync,
@@ -1190,6 +1244,14 @@ fn a_quarantine_carries_the_rides_no_source_serves_again() {
         )
         .unwrap();
     }
+    // An older build's file whose upgrade fails: the last step runs again
+    // over a schema that already holds it.
+    conn.execute_batch(&format!(
+        "DELETE FROM schema_migrations WHERE name = 'm20261223_110500_ride_upload_held.sql';
+         UPDATE schema_info SET value = '{}' WHERE key = 'schema_version';",
+        veloqrs::persistence::SUPPORTED_SCHEMA_VERSION - 1
+    ))
+    .unwrap();
     drop(conn);
 
     take_quarantine_report();
@@ -1281,6 +1343,7 @@ fn a_quarantine_that_reads_no_ride_keeps_the_originals_and_frees_the_rest() {
     take_quarantine_report();
     corrupt_activities_pages(&db_path, &db_str);
     init_after_damage(&db_str);
+    veloqrs::persistence::library::carry::run_owed();
     let report = take_quarantine_report().expect("the quarantine is reported");
 
     let fresh = rusqlite::Connection::open(&db_path).unwrap();
@@ -1362,6 +1425,7 @@ fn a_library_the_check_found_damaged_is_rebuilt_on_the_next_launch() {
         take_quarantine_report().is_none(),
         "the report is taken once"
     );
+    veloqrs::persistence::library::carry::run_owed();
 
     let fresh = rusqlite::Connection::open(&db_path).unwrap();
     let own_sections: i64 = fresh
@@ -1389,4 +1453,676 @@ fn a_library_the_check_found_damaged_is_rebuilt_on_the_next_launch() {
         before,
         "a second init quarantines nothing"
     );
+}
+
+/// Scenario: one leaf page of `sections` is ruined and the open quarantines.
+/// Expected behaviour: every custom section whose row sat on another page
+/// comes across, not only the rows before the damaged page.
+#[test]
+fn quarantine_keeps_sections_on_pages_after_a_damaged_one() {
+    let _serial_state = crate::serial_state();
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("pages.db");
+    let db_str = db_path.to_string_lossy().into_owned();
+    let line: Vec<GpsPoint> = (0..30)
+        .map(|i| GpsPoint::new(46.0 + i as f64 * 0.0005, 7.0))
+        .collect();
+    let mut ids = Vec::new();
+    {
+        let mut engine = PersistentEngine::new(&db_str).unwrap();
+        for i in 0..200 {
+            let id = engine
+                .create_section(CreateSectionParams {
+                    sport_type: "Ride".to_string(),
+                    polyline: line.clone(),
+                    distance_meters: 1200.0,
+                    name: Some(format!("Climb {i}")),
+                    source_activity_id: None,
+                    start_index: None,
+                    end_index: None,
+                })
+                .unwrap();
+            ids.push(id);
+        }
+    }
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+    }
+    let leaves = child_pages(&db_path, "sections");
+    assert!(
+        leaves.len() > 3,
+        "test premise: sections spans several leaves"
+    );
+    let damaged = leaves[1];
+    corrupt_page(&db_path, &db_str, damaged);
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    let scan: Result<Vec<()>, _> = conn
+        .prepare("SELECT * FROM sections")
+        .and_then(|mut stmt| stmt.query_map([], |_| Ok(()))?.collect());
+    assert!(scan.is_err(), "test premise: the scan must hit the damage");
+    drop(conn);
+
+    let recovered = (0..20).any(|attempt| {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        persistent_engine_init(db_str.clone())
+    });
+    assert!(recovered, "init must quarantine and start fresh");
+
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    let kept: i64 = conn
+        .query_row("SELECT COUNT(*) FROM sections", [], |r| r.get(0))
+        .unwrap();
+    let per_leaf = ids.len() as i64 / leaves.len() as i64;
+    assert!(
+        kept >= ids.len() as i64 - 2 * per_leaf,
+        "only the rows of the damaged page may be lost, kept {kept} of {}",
+        ids.len()
+    );
+}
+
+/// Scenario: a different page of a multi-page `sections` table is ruined on
+/// each trial: the root, first, middle and last leaf, and the file's last page.
+/// Expected behaviour: the salvage keeps every row a read by its own key can
+/// still reach, so only the rows on the damaged page are lost.
+#[test]
+fn quarantine_keeps_every_section_a_keyed_read_reaches() {
+    let _serial_state = crate::serial_state();
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = TempDir::new().unwrap();
+    let source = tmp.path().join("source.db");
+    let source_str = source.to_string_lossy().into_owned();
+    let line: Vec<GpsPoint> = (0..30)
+        .map(|i| GpsPoint::new(46.0 + i as f64 * 0.0005, 7.0))
+        .collect();
+    {
+        let mut engine = PersistentEngine::new(&source_str).unwrap();
+        for i in 0..200 {
+            engine
+                .create_section(CreateSectionParams {
+                    sport_type: "Ride".to_string(),
+                    polyline: line.clone(),
+                    distance_meters: 1200.0,
+                    name: Some(format!("Climb {i}")),
+                    source_activity_id: None,
+                    start_index: None,
+                    end_index: None,
+                })
+                .unwrap();
+        }
+    }
+    {
+        let conn = rusqlite::Connection::open(&source).unwrap();
+        let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+    }
+    let pristine = fs::read(&source).unwrap();
+    let leaves = child_pages(&source, "sections");
+    let page_size = rusqlite::Connection::open(&source)
+        .unwrap()
+        .query_row("PRAGMA page_size", [], |r| r.get::<_, i64>(0))
+        .unwrap() as usize;
+    let root: usize = rusqlite::Connection::open(&source)
+        .unwrap()
+        .query_row(
+            "SELECT rootpage FROM sqlite_master WHERE name = 'sections'",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap() as usize;
+    let trials = [
+        root,
+        leaves[0],
+        leaves[leaves.len() / 2],
+        leaves[leaves.len() - 1],
+        pristine.len() / page_size,
+    ];
+    for (n, page) in trials.into_iter().enumerate() {
+        let db_path = tmp.path().join(format!("trial{n}.db"));
+        let db_str = db_path.to_string_lossy().into_owned();
+        fs::write(&db_path, &pristine).unwrap();
+        corrupt_page(&db_path, &db_str, page);
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        let reachable = (1..=400_i64)
+            .filter(|key| {
+                conn.query_row(
+                    "SELECT id, polyline_blob FROM sections WHERE rowid = ?1",
+                    [key],
+                    |_| Ok(()),
+                )
+                .is_ok()
+            })
+            .count() as i64;
+        drop(conn);
+        let recovered = (0..20).any(|attempt| {
+            if attempt > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            persistent_engine_init(db_str.clone())
+        });
+        assert!(recovered, "page {page}: init must start fresh");
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        let kept: i64 = conn
+            .query_row("SELECT COUNT(*) FROM sections", [], |r| r.get(0))
+            .unwrap();
+        assert!(
+            kept >= reachable,
+            "page {page}: kept {kept}, a keyed read reaches {reachable}"
+        );
+    }
+}
+
+fn rebuilds_in(db_path: &Path) -> Vec<veloqrs::persistence::library_rebuild::FfiLibraryRebuild> {
+    let conn = rusqlite::Connection::open(db_path).unwrap();
+    veloqrs::persistence::library_rebuild::rebuilds(&conn).unwrap()
+}
+
+/// Scenario: a release build replaces the library and the log line that says
+/// why is out of reach.
+///
+/// Expected behaviour: the fresh file holds a record of each rebuild, with its
+/// cause, the old file's version records and what the salvage carried. It
+/// survives a second init, and the one-time report is still owed until taken.
+#[test]
+fn a_rebuild_keeps_its_cause_in_the_fresh_file() {
+    use veloqrs::persistence::library_rebuild::FfiRebuildCause;
+    let _serial_state = crate::serial_state();
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let supported = veloqrs::persistence::SUPPORTED_SCHEMA_VERSION;
+
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("header.db");
+    let db_str = db_path.to_string_lossy().into_owned();
+    seed_file_and_synced_rides(&db_str);
+    let mut bytes = fs::read(&db_path).unwrap();
+    bytes[..16].copy_from_slice(b"not a database!!");
+    fs::write(&db_path, bytes).unwrap();
+    let _ = fs::remove_file(format!("{db_str}-wal"));
+    let _ = fs::remove_file(format!("{db_str}-shm"));
+    take_quarantine_report();
+    init_after_damage(&db_str);
+    let kept = rebuilds_in(&db_path);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].cause, FfiRebuildCause::NoHeader);
+    assert_eq!(kept[0].old_user_version, None);
+    assert_eq!(kept[0].build, env!("CARGO_PKG_VERSION"));
+    assert!(kept[0].quarantined_file.contains(".corrupt-"));
+
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("migration.db");
+    let db_str = db_path.to_string_lossy().into_owned();
+    seed_file_and_synced_rides(&db_str);
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    conn.execute_batch(
+        "DELETE FROM schema_migrations WHERE name = 'm20261223_110500_ride_upload_held.sql';
+         PRAGMA user_version = 99;
+         UPDATE schema_info SET value = '99' WHERE key = 'schema_version';",
+    )
+    .unwrap();
+    drop(conn);
+    take_quarantine_report();
+    init_after_damage(&db_str);
+    let kept = rebuilds_in(&db_path);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].cause, FfiRebuildCause::MigrationFailed);
+    assert_eq!(
+        (kept[0].old_schema_version, kept[0].old_user_version),
+        (Some(99), Some(99))
+    );
+    let script = kept[0]
+        .migration
+        .as_deref()
+        .expect("the failed script is named");
+    assert!(script.contains("ride_upload_held"), "{script}");
+    assert!(!kept[0].message.is_empty());
+    assert!(kept[0].salvaged.rides_carried > 0);
+
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("damaged.db");
+    let db_str = db_path.to_string_lossy().into_owned();
+    seed_file_and_synced_rides(&db_str);
+    corrupt_table_pages(&db_path, &db_str, "activity_streams");
+    let own = rusqlite::Connection::open(&db_path).unwrap();
+    veloqrs::persistence::library_check::run_check(&own, &db_str).expect("the check runs");
+    drop(own);
+    take_quarantine_report();
+    init_after_damage(&db_str);
+    let kept = rebuilds_in(&db_path);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].cause, FfiRebuildCause::DamageFound);
+    assert_eq!(kept[0].old_user_version, Some(supported));
+    assert!(kept[0].salvaged.rides_carried > 0);
+    veloqrs::persistence::library::carry::run_owed();
+
+    assert!(persistent_engine_init(db_str.clone()));
+    assert_eq!(
+        rebuilds_in(&db_path).len(),
+        1,
+        "a second init keeps the record"
+    );
+    assert!(
+        take_quarantine_report().is_some(),
+        "the report is still owed"
+    );
+    assert!(take_quarantine_report().is_none(), "and told once");
+
+    rusqlite::Connection::open(&db_path)
+        .unwrap()
+        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+        .unwrap();
+    corrupt_activities_pages(&db_path, &db_str);
+    init_after_damage(&db_str);
+    let kept = rebuilds_in(&db_path);
+    assert_eq!(kept.len(), 2, "the earlier rebuild is carried across");
+    assert_eq!(kept[1].cause, FfiRebuildCause::DamageFound);
+}
+
+/// Scenario: a healthy library is rebuilt only because a migration failed.
+/// Expected behaviour: the report counts nothing unread and says nothing the
+/// athlete owns was lost, whatever it kept.
+#[test]
+fn a_rebuild_of_a_healthy_library_reports_nothing_lost() {
+    let _serial_state = crate::serial_state();
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("healthy.db");
+    let db_str = db_path.to_string_lossy().into_owned();
+    seed_file_and_synced_rides(&db_str);
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    conn.execute_batch(
+        "DELETE FROM schema_migrations WHERE name = 'm20261223_110500_ride_upload_held.sql';
+         PRAGMA user_version = 99;
+         UPDATE schema_info SET value = '99' WHERE key = 'schema_version';",
+    )
+    .unwrap();
+    drop(conn);
+    take_quarantine_report();
+    init_after_damage(&db_str);
+
+    let report = take_quarantine_report().expect("the rebuild is reported");
+    assert!(report.rides_carried > 0);
+    assert_eq!(
+        (
+            report.history_unread,
+            report.pins_unread,
+            report.sections_unread,
+            report.intents_unread,
+            report.recordings_unread,
+            report.route_names_unread,
+        ),
+        (0, 0, 0, 0, 0, 0)
+    );
+    assert!(!report.anything_lost);
+}
+
+/// Scenario: one leaf page of `sections` is overwritten and the open
+/// rebuilds the library.
+/// Expected behaviour: the report counts the section rows it could not read
+/// and says something the athlete owns was lost.
+#[test]
+fn a_rebuild_over_a_damaged_sections_page_reports_sections_lost() {
+    let _serial_state = crate::serial_state();
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("lost.db");
+    let db_str = db_path.to_string_lossy().into_owned();
+    let line: Vec<GpsPoint> = (0..30)
+        .map(|i| GpsPoint::new(46.0 + i as f64 * 0.0005, 7.0))
+        .collect();
+    {
+        let mut engine = PersistentEngine::new(&db_str).unwrap();
+        for i in 0..200 {
+            engine
+                .create_section(CreateSectionParams {
+                    sport_type: "Ride".to_string(),
+                    polyline: line.clone(),
+                    distance_meters: 1200.0,
+                    name: Some(format!("Climb {i}")),
+                    source_activity_id: None,
+                    start_index: None,
+                    end_index: None,
+                })
+                .unwrap();
+        }
+    }
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+    }
+    let leaves = child_pages(&db_path, "sections");
+    assert!(leaves.len() > 3, "test premise: several leaves");
+    corrupt_page(&db_path, &db_str, leaves[1]);
+
+    take_quarantine_report();
+    init_after_damage(&db_str);
+
+    let report = take_quarantine_report().expect("the rebuild is reported");
+    assert!(report.sections_unread > 0);
+    assert!(report.sections > 0, "the readable sections are kept");
+    assert!(report.anything_lost);
+}
+
+/// The rowids of the cells on one table leaf page, read from the file.
+fn leaf_rowids(db_path: &Path, page_number: usize) -> Vec<i64> {
+    fn varint(bytes: &[u8], at: &mut usize) -> u64 {
+        let mut value = 0u64;
+        for i in 0..9 {
+            let byte = bytes[*at];
+            *at += 1;
+            if i == 8 {
+                return (value << 8) | u64::from(byte);
+            }
+            value = (value << 7) | u64::from(byte & 0x7F);
+            if byte & 0x80 == 0 {
+                break;
+            }
+        }
+        value
+    }
+    let conn = rusqlite::Connection::open(db_path).unwrap();
+    let page_size: usize = conn
+        .query_row("PRAGMA page_size", [], |r| r.get::<_, i64>(0))
+        .unwrap() as usize;
+    drop(conn);
+    let bytes = fs::read(db_path).unwrap();
+    let page = &bytes[(page_number - 1) * page_size..page_number * page_size];
+    assert_eq!(page[0], 0x0D, "test premise: a table leaf page");
+    let cells = u16::from_be_bytes([page[3], page[4]]) as usize;
+    (0..cells)
+        .map(|i| {
+            let mut at = u16::from_be_bytes([page[8 + 2 * i], page[9 + 2 * i]]) as usize;
+            let _payload = varint(page, &mut at);
+            varint(page, &mut at) as i64
+        })
+        .collect()
+}
+
+/// A library at this build's version holding `count` activities intervals.icu
+/// serves, each with a body, a track and three series, and one section the
+/// athlete drew.
+fn seed_synced_library(db_str: &str, count: usize) -> Vec<String> {
+    let line: Vec<GpsPoint> = (0..30)
+        .map(|i| GpsPoint::new(46.0 + i as f64 * 0.0005, 7.0))
+        .collect();
+    let ids: Vec<String> = (0..count).map(|i| format!("i{}", 7000 + i)).collect();
+    {
+        let mut engine = PersistentEngine::new(db_str).unwrap();
+        for id in &ids {
+            engine
+                .add_activity(id.clone(), line.clone(), "Ride".to_string())
+                .unwrap();
+        }
+        engine
+            .create_section(CreateSectionParams {
+                sport_type: "Ride".to_string(),
+                polyline: line.clone(),
+                distance_meters: 1200.0,
+                name: Some("Bakery climb".to_string()),
+                source_activity_id: None,
+                start_index: None,
+                end_index: None,
+            })
+            .unwrap();
+    }
+    let conn = rusqlite::Connection::open(db_str).unwrap();
+    for (n, id) in ids.iter().enumerate() {
+        conn.execute(
+            "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, 1700000000, ?2)",
+            [
+                id,
+                &format!(
+                    "{{\"name\":\"Morning loop {n}\",\"notes\":\"{}\"}}",
+                    "x".repeat(200)
+                ),
+            ],
+        )
+        .unwrap();
+        for (k, kind) in ["watts", "heartrate", "cadence"].iter().enumerate() {
+            let data: Vec<u8> = (0..300)
+                .map(|i| ((n * 7 + k * 13 + i) % 251) as u8)
+                .collect();
+            conn.execute(
+                "INSERT INTO activity_streams (activity_id, kind, data, sample_count)
+                 VALUES (?1, ?2, ?3, 300)",
+                rusqlite::params![id, kind, data],
+            )
+            .unwrap();
+        }
+    }
+    // Names long enough that the catalogue spans several leaf pages.
+    conn.execute(
+        "UPDATE activities SET name = 'Morning loop ' || id || replace(hex(zeroblob(150)), '0', ' ')",
+        [],
+    )
+    .unwrap();
+    crate::fixture_support::hold_synced_rows_for_intervals(&conn);
+    let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+    ids
+}
+
+/// Scenario: a library at this build's version holds 50 synced activities,
+/// each with a body, a track and three series, and one section the athlete
+/// drew. One leaf page of `activity_streams` is overwritten and the scheduled
+/// check marks the library damaged.
+/// Expected behaviour: the open returns on the athlete's records before the
+/// catalogue is copied, and the copy runs after it as its own job. Once the
+/// job ends the rebuild has carried every row it can read. The list holds all
+/// 50, every series off the lost page reads back equal, and the series queue
+/// owes exactly the activities that had a series on that page.
+#[test]
+fn a_rebuild_at_this_version_carries_every_readable_row() {
+    use std::collections::{BTreeMap, BTreeSet};
+    let _serial_state = crate::serial_state();
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("whole.db");
+    let db_str = db_path.to_string_lossy().into_owned();
+    let ids = seed_synced_library(&db_str, 50);
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    let series_of = |conn: &rusqlite::Connection| -> BTreeMap<(String, String), Vec<u8>> {
+        conn.prepare("SELECT activity_id, kind, data FROM activity_streams")
+            .unwrap()
+            .query_map([], |r| Ok(((r.get(0)?, r.get(1)?), r.get(2)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    let before = series_of(&conn);
+    let owner_of: BTreeMap<i64, String> = conn
+        .prepare("SELECT rowid, activity_id FROM activity_streams")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+    drop(conn);
+
+    let leaves = child_pages(&db_path, "activity_streams");
+    assert!(
+        leaves.len() > 3,
+        "test premise: the series span several leaves"
+    );
+    let damaged: BTreeSet<String> = leaf_rowids(&db_path, leaves[1])
+        .iter()
+        .map(|rowid| owner_of[rowid].clone())
+        .collect();
+    assert!(!damaged.is_empty());
+    corrupt_page(&db_path, &db_str, leaves[1]);
+    let own = rusqlite::Connection::open(&db_path).unwrap();
+    let check =
+        veloqrs::persistence::library_check::run_check(&own, &db_str).expect("the check runs");
+    assert!(check.damaged, "test premise: the check finds the damage");
+    drop(own);
+
+    take_quarantine_report();
+    let copied_before = veloqrs::persistence::library::carry::rows_copied();
+    init_after_damage(&db_str);
+    assert!(
+        !quarantine_files(tmp.path()).is_empty(),
+        "the file is rebuilt"
+    );
+    assert_eq!(
+        veloqrs::persistence::library::carry::rows_copied(),
+        copied_before,
+        "the open returns before the catalogue is copied"
+    );
+    let drawn_at_open: i64 = rusqlite::Connection::open(&db_path)
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM sections WHERE name = 'Bakery climb'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(drawn_at_open, 1, "the athlete's section is there at open");
+
+    veloqrs::persistence::library::carry::run_owed();
+    assert!(
+        veloqrs::persistence::library::carry::rows_copied() > copied_before,
+        "the job copies the catalogue"
+    );
+
+    let fresh = rusqlite::Connection::open(&db_path).unwrap();
+    let listed: BTreeSet<String> = fresh
+        .prepare("SELECT id FROM activities")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        listed,
+        ids.iter().cloned().collect(),
+        "the list holds all 50"
+    );
+    let after = series_of(&fresh);
+    for ((id, kind), data) in &before {
+        if damaged.contains(id) {
+            assert!(
+                !after.contains_key(&(id.clone(), kind.clone())),
+                "{id} lost a series, so it holds none until the fetch"
+            );
+        } else {
+            assert_eq!(
+                after.get(&(id.clone(), kind.clone())),
+                Some(data),
+                "{id} {kind} reads back equal"
+            );
+        }
+    }
+    let drawn: i64 = fresh
+        .query_row(
+            "SELECT COUNT(*) FROM sections WHERE name = 'Bakery climb'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(drawn, 1, "the athlete's section comes across");
+    drop(fresh);
+
+    with_persistent_engine(|engine| {
+        let owed: BTreeSet<String> = engine
+            .activities_missing_streams(3)
+            .unwrap()
+            .into_iter()
+            .map(|gap| gap.activity_id)
+            .collect();
+        assert_eq!(
+            owed, damaged,
+            "only the activities with a series on the lost page are fetched again"
+        );
+        for id in &ids {
+            assert!(engine.get_gps_track(id).is_some(), "{id} keeps its track");
+        }
+    })
+    .expect("the engine is open");
+}
+
+/// Scenario: a library at this build's version loses one leaf page, of the
+/// catalogue, the tracks or the bodies, and the check marks it damaged.
+/// Expected behaviour: an activity with no row on the lost page comes across
+/// whole. One whose catalogue row was lost keeps nothing a sync gives, so the
+/// sync stocks it again from the start. One that lost its track or body keeps
+/// every other row.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_rebuild_at_this_version_loses_only_the_rows_on_the_lost_page() {
+    use std::collections::{BTreeMap, BTreeSet};
+    let _serial_state = crate::serial_state();
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    const HELD: [&str; 4] = [
+        "activities",
+        "gps_tracks",
+        "activity_bodies",
+        "activity_streams",
+    ];
+    let rows_of = |conn: &rusqlite::Connection, id: &str| -> Vec<i64> {
+        HELD.iter().map(|table| rows_for(conn, table, id)).collect()
+    };
+    for lost_table in ["activities", "gps_tracks", "activity_bodies"] {
+        let tmp = TempDir::new().unwrap();
+        let db_path = tmp.path().join("leaf.db");
+        let db_str = db_path.to_string_lossy().into_owned();
+        let ids = seed_synced_library(&db_str, 120);
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        let key = if lost_table == "activities" {
+            "id"
+        } else {
+            "activity_id"
+        };
+        let owner_of: BTreeMap<i64, String> = conn
+            .prepare(&format!("SELECT rowid, {key} FROM {lost_table}"))
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        let before: BTreeMap<String, Vec<i64>> = ids
+            .iter()
+            .map(|id| (id.clone(), rows_of(&conn, id)))
+            .collect();
+        drop(conn);
+
+        let leaves = child_pages(&db_path, lost_table);
+        assert!(
+            leaves.len() > 2,
+            "test premise: {lost_table} spans several leaves"
+        );
+        let damaged: BTreeSet<String> = leaf_rowids(&db_path, leaves[1])
+            .iter()
+            .map(|rowid| owner_of[rowid].clone())
+            .collect();
+        assert!(!damaged.is_empty());
+        corrupt_page(&db_path, &db_str, leaves[1]);
+        let own = rusqlite::Connection::open(&db_path).unwrap();
+        let check =
+            veloqrs::persistence::library_check::run_check(&own, &db_str).expect("the check runs");
+        assert!(check.damaged, "test premise: the check finds the damage");
+        drop(own);
+        take_quarantine_report();
+        init_after_damage(&db_str);
+        veloqrs::persistence::library::carry::run_owed();
+
+        let fresh = rusqlite::Connection::open(&db_path).unwrap();
+        for id in &ids {
+            let after = rows_of(&fresh, id);
+            let expected: Vec<i64> = if !damaged.contains(id) {
+                before[id].clone()
+            } else if lost_table == "activities" {
+                vec![0; HELD.len()]
+            } else {
+                HELD.iter()
+                    .zip(&before[id])
+                    .map(|(table, n)| if *table == lost_table { 0 } else { *n })
+                    .collect()
+            };
+            assert_eq!(
+                after, expected,
+                "{lost_table} lost a page: {id} holds {HELD:?} rows {after:?}"
+            );
+        }
+    }
 }

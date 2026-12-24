@@ -35,14 +35,15 @@ use super::pack::{
     ManifestObject, ManifestPack, Month, PACK_FORMAT_VERSION, PackRide, RideEntry, activity_name,
     manifest_name, pack_name, write_manifest_with, write_pack,
 };
-use super::ride_bytes::{ROWS_FORMAT_VERSION, packed_entries};
-use super::{Randomness, Sealing};
+use super::ride_bytes::{ROWS_FORMAT_VERSION, packed_entries_with_sources};
+use super::{Randomness, Sealing, open_with_dek};
 use crate::persistence::export::held_read;
 use crate::persistence::library_export::{
     RIDE_SPORT_SQL, RideNarrowing, UnreadableOriginal, ride_source,
 };
 use crate::persistence::part_repairs;
 use crate::persistence::record_backup::RECORD_TEMP_PREFIX;
+use crate::persistence::record_backup::SEALED_DID_NOT_OPEN;
 use crate::persistence::ride_sources::holders_by_ride;
 use crate::persistence::suspension;
 use crate::remote::digest::Sha256Stream;
@@ -250,14 +251,14 @@ fn gather(conn: &Connection, listed: &[Listed]) -> Result<Gathered, String> {
     let mut rides = Vec::with_capacity(listed.len());
     let mut unreadable = Vec::new();
     for ride in listed {
-        let entries = packed_entries(conn, &ride.key).map_err(pack_error)?;
+        let entries = packed_entries_with_sources(conn, &ride.key).map_err(pack_error)?;
         if entries.is_empty() {
             continue;
         }
         if ride.kept
             && !entries
                 .iter()
-                .any(|(kind, _)| kind.original_format().is_some())
+                .any(|(kind, _, _)| kind.original_format().is_some())
         {
             unreadable.push(UnreadableOriginal {
                 key: ride.key.clone(),
@@ -270,8 +271,12 @@ fn gather(conn: &Connection, listed: &[Listed]) -> Result<Gathered, String> {
             digest.update(&(text.len() as u64).to_le_bytes());
             digest.update(text.as_bytes());
         }
-        for (kind, bytes) in &entries {
+        for (kind, bytes, source) in &entries {
             digest.update(kind.file_name().as_bytes());
+            if let Some(source) = source {
+                digest.update(&(source.len() as u64).to_le_bytes());
+                digest.update(source.as_bytes());
+            }
             digest.update(&(bytes.len() as u64).to_le_bytes());
             digest.update(bytes);
         }
@@ -283,7 +288,11 @@ fn gather(conn: &Connection, listed: &[Listed]) -> Result<Gathered, String> {
                 .map_err(pack_error)?,
             entries: entries
                 .into_iter()
-                .map(|(kind, bytes)| RideEntry { kind, bytes })
+                .map(|(kind, bytes, source)| RideEntry {
+                    kind,
+                    bytes,
+                    source,
+                })
                 .collect(),
         });
     }
@@ -393,15 +402,34 @@ fn stamp_row(
     Ok(())
 }
 
-/// Write `bytes` to `name` in `dir` whole or not at all.
-pub(super) fn stage(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+/// Write the sealed `bytes` to `name` in `dir` whole or not at all, and only
+/// when the file read back from disk opens with the data key to the same
+/// contents and the same key id as the bytes sealed. An object that
+/// does not open is never given its name, so a copy of that name already
+/// staged, and the copy each destination holds, stay what they were.
+pub(super) fn stage(
+    dir: &Path,
+    name: &str,
+    bytes: &[u8],
+    sealing: &Sealing,
+) -> Result<PathBuf, String> {
     use std::io::Write;
+    let refused = || SEALED_DID_NOT_OPEN.to_string();
     let mut file = tempfile::Builder::new()
         .prefix(RECORD_TEMP_PREFIX)
         .tempfile_in(dir)
         .map_err(pack_error)?;
     file.write_all(bytes).map_err(pack_error)?;
     file.as_file().sync_all().map_err(pack_error)?;
+    let on_disk = std::fs::read(file.path()).map_err(|_| refused())?;
+    let opened = open_with_dek(&on_disk, sealing.dek.clone()).map_err(|_| refused())?;
+    let sealed = open_with_dek(bytes, sealing.dek.clone()).map_err(|_| refused())?;
+    let same = opened.plaintext == sealed.plaintext
+        && opened.sealing.key_id == sealing.key_id
+        && opened.sealing.wraps == sealed.sealing.wraps;
+    if !same {
+        return Err(refused());
+    }
     let path = dir.join(name);
     file.persist(&path).map_err(pack_error)?;
     Ok(path)
@@ -449,8 +477,10 @@ fn holds_whole_copy_of_owing_ride(
 
 /// The months some destination lacks at the target it writes to now.
 ///
-/// A destination counts once it has taken a pack, so one never set up, or one
-/// that writes no packs, is left out. It lacks a month when its record of that
+/// A destination counts once it has taken a pack or is declared as one the run
+/// sends objects to and has a target, so one never set up, or one that writes
+/// no packs, is left out. A declared destination that has taken nothing lacks
+/// every month. It lacks a month when its record of that
 /// month names another target or another key than the month is sealed under,
 /// or none at all. Such a month is sealed again even when nothing in it moved,
 /// since the run's staged objects are what a destination is sent.
@@ -474,6 +504,9 @@ fn months_a_destination_lacks(
         held.entry(destination)
             .or_default()
             .insert((month, target, key_id));
+    }
+    for destination in declared_object_carriers(conn)? {
+        held.entry(destination).or_default();
     }
     let mut statement = conn.prepare("SELECT month, key_id FROM pack_state")?;
     let months: Vec<(String, Vec<u8>)> = statement
@@ -640,7 +673,7 @@ fn pack_months(
         }
         let object = write_pack(*month, &gathered.rides, sealing, rng).map_err(pack_error)?;
         let name = pack_name(&sealing.key_id, *month);
-        written.push(stage(staging, &name, &object)?);
+        written.push(stage(staging, &name, &object, sealing)?);
         staged.push(StagedObject {
             name,
             bytes: object.len() as f64,
@@ -669,7 +702,7 @@ fn pack_months(
     let manifest = write_manifest_with(&listing, activity.listed.as_ref(), sealing, rng)
         .map_err(pack_error)?;
     let name = manifest_name(&sealing.key_id);
-    written.push(stage(staging, &name, &manifest)?);
+    written.push(stage(staging, &name, &manifest, sealing)?);
     staged.push(StagedObject {
         name,
         bytes: manifest.len() as f64,
@@ -801,6 +834,12 @@ pub(super) fn owed_objects(conn: &Connection) -> Result<BTreeSet<String>, String
 /// the server, folder or account it wrote to.
 pub const DESTINATION_STAMPS_KEY: &str = "__last_backup_by_destination";
 
+/// The setting holding, as a JSON array, the ids of the destinations the run
+/// sends objects to: the ones that take packs and are set up. A stamp alone
+/// does not say so, since a destination that takes only the record is stamped
+/// too.
+pub const OBJECT_CARRIERS_KEY: &str = "__backup_object_carriers";
+
 /// Each stamped destination's target, by id. A stamp with no target is left
 /// out, so a destination with nothing to write to holds nothing.
 pub(crate) fn destination_targets(conn: &Connection) -> rusqlite::Result<BTreeMap<String, String>> {
@@ -813,6 +852,15 @@ pub(crate) fn destination_targets(conn: &Connection) -> rusqlite::Result<BTreeMa
                 .filter_map(|(id, stamp)| Some((id, stamp.get("to")?.as_str()?.to_string())))
                 .collect()
         })
+        .unwrap_or_default())
+}
+
+/// The ids of the destinations the run sends objects to, as the app declared
+/// them. None when it declared none or the value cannot be read.
+fn declared_object_carriers(conn: &Connection) -> rusqlite::Result<BTreeSet<String>> {
+    let raw = crate::persistence::settings::setting_from(conn, OBJECT_CARRIERS_KEY)?;
+    Ok(raw
+        .and_then(|raw| serde_json::from_str::<BTreeSet<String>>(&raw).ok())
         .unwrap_or_default())
 }
 
@@ -833,14 +881,20 @@ pub(crate) fn destinations_with_packs(
         .collect())
 }
 
-/// Whether some destination that has taken packs lacks an object the library
-/// seals once, because `taken` does not name the target it writes to now.
+/// Whether some destination that has taken packs, or is declared as taking
+/// objects and has a target, lacks an object the library seals once, because `taken` does not name the target it writes to now.
 /// `taken` maps destination ids to the target each took the object at.
 pub(super) fn some_destination_lacks(
     conn: &Connection,
     taken: &BTreeMap<String, String>,
 ) -> Result<bool, String> {
-    let reached = destinations_with_packs(conn).map_err(sql)?;
+    let mut reached = destinations_with_packs(conn).map_err(sql)?;
+    let targets = destination_targets(conn).map_err(sql)?;
+    for destination in declared_object_carriers(conn).map_err(sql)? {
+        if let Some(target) = targets.get(&destination) {
+            reached.entry(destination).or_insert_with(|| target.clone());
+        }
+    }
     Ok(reached
         .iter()
         .any(|(destination, target)| taken.get(destination) != Some(target)))

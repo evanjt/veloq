@@ -2,11 +2,11 @@
 //!
 //! Expected behaviour: a constant hour holds its watts at every duration to
 //! the hour and none beyond; a short hard effort shows at its own length and
-//! dilutes at a longer one; the library curve is the best of the rides in it;
-//! the fit recovers the critical power and W' of a ride built from them; a
-//! window the server filled is never rewritten here; and a stored server body
-//! read later gives each point whose ride left its window to a ride still in
-//! it.
+//! dilutes at a longer one; the library curve is the best of the rides in it
+//! and carries no model; a window the server filled is never rewritten here;
+//! a stored server body read later gives each point whose ride left its
+//! window to a ride still in it; and the figures an earlier build fitted are
+//! cleared once.
 
 use super::*;
 use crate::persistence::PersistentEngine;
@@ -71,39 +71,6 @@ fn the_library_curve_takes_the_best_of_the_rides_at_each_duration() {
 }
 
 #[test]
-fn the_fit_recovers_the_critical_power_and_w_prime_of_a_ride_built_from_them() {
-    let (cp, w_prime) = (250.0, 20_000.0);
-    let points: Vec<(f64, f64)> = [180.0, 300.0, 480.0, 720.0, 1200.0]
-        .iter()
-        .map(|t| (*t, cp * t + w_prime))
-        .collect();
-
-    let fit = critical_fit(&points).expect("supported");
-
-    assert!((fit.critical - cp).abs() < 1e-6);
-    assert!((fit.prime - w_prime).abs() < 1e-4);
-    assert!((fit.r2 - 1.0).abs() < 1e-9);
-}
-
-#[test]
-fn the_eftp_is_the_critical_power_when_the_fit_holds_and_95_percent_of_twenty_minutes_when_not() {
-    let mut fitted = best_of(&[], POWER_DURATIONS.len(), Sense::Highest);
-    for (slot, secs) in POWER_DURATIONS.iter().enumerate() {
-        let t = f64::from(*secs);
-        fitted.values[slot] = (250.0 * t + 20_000.0) / t;
-    }
-    assert!((eftp_of(&fitted).unwrap() - 250.0).abs() < 1e-6);
-
-    let mut only_twenty = best_of(&[], POWER_DURATIONS.len(), Sense::Highest);
-    let slot = POWER_DURATIONS.iter().position(|&d| d == 1200).unwrap();
-    only_twenty.values[slot] = 300.0;
-    assert_eq!(eftp_of(&only_twenty), Some(285.0));
-
-    let nothing = best_of(&[], POWER_DURATIONS.len(), Sense::Highest);
-    assert_eq!(eftp_of(&nothing), None);
-}
-
-#[test]
 fn the_fastest_stretch_of_a_run_sets_its_best_time() {
     // 2 m/s, then 200 s at 5 m/s, then 2 m/s again.
     let mut time = Vec::new();
@@ -125,20 +92,6 @@ fn the_fastest_stretch_of_a_run_sets_its_best_time() {
     assert_eq!(times, vec![200.0]);
 }
 
-#[test]
-fn the_pace_fit_recovers_the_critical_speed_and_d_prime() {
-    let (cs, d_prime) = (4.0, 150.0);
-    let points: Vec<(f64, f64)> = [200.0, 400.0, 800.0, 1200.0]
-        .iter()
-        .map(|t| (*t, cs * t + d_prime))
-        .collect();
-
-    let fit = critical_fit(&points).expect("supported");
-
-    assert!((fit.critical - cs).abs() < 1e-9);
-    assert!((fit.prime - d_prime).abs() < 1e-6);
-}
-
 fn window(days: i64) -> Window {
     Window {
         days,
@@ -148,7 +101,7 @@ fn window(days: i64) -> Window {
 }
 
 #[test]
-fn the_power_body_reads_back_through_the_server_parser_with_the_fit_as_its_model() {
+fn the_power_body_reads_back_through_the_server_parser_with_no_model() {
     let a = ride("a", 10, mean_max(&vec![220.0; 1500], &POWER_DURATIONS));
     let mut surge = vec![120.0; 900];
     surge[0..5].fill(900.0);
@@ -164,10 +117,32 @@ fn the_power_body_reads_back_through_the_server_parser_with_the_fit_as_its_model
     assert_eq!(curve.weight, Some(70.0));
     assert!((curve.watts_per_kg.as_ref().unwrap()[slot(1200.0)] - 220.0 / 70.0).abs() < 1e-9);
     assert_eq!(curve.activities["b"].name, "Ride b");
-    assert_eq!(curve.models.len(), 1);
-    assert_eq!(curve.models[0].kind, MODEL_KIND);
-    assert_eq!(curve.models[0].p_max, Some(900.0));
+    assert!(curve.models.is_empty(), "no model is fitted on the phone");
+    assert!(
+        !body.contains("powerModels"),
+        "the body carries no model key"
+    );
     assert_eq!(curve.source, "veloq");
+}
+
+#[test]
+fn a_pace_body_carries_the_best_times_and_no_model() {
+    let steady = ride(
+        "a",
+        10,
+        best_times(
+            &(0..=1300).map(f64::from).collect::<Vec<_>>(),
+            &(0..=1300).map(|t| f64::from(t) * 4.0).collect::<Vec<_>>(),
+            &PACE_DISTANCES,
+        ),
+    );
+
+    let body = pace_body(&[&steady], window(0)).expect("covers distances");
+
+    assert!(!body.contains("paceModels"));
+    let curve = crate::persistence::curves::parse_pace_curve(&body, "Run", 7).expect("parses");
+    assert_eq!(curve.critical_speed, None);
+    assert_eq!(curve.d_prime, None);
 }
 
 // ----------------------------------------------------------------------------
@@ -341,72 +316,11 @@ fn a_library_holding_an_intervals_activity_writes_a_curve_only_where_the_server_
         body_of(&engine, "power", "Ride", 42),
         Some((SERVER_POWER.to_string(), "intervals".to_string()))
     );
-    let efforts: i64 = engine
+    let days: i64 = engine
         .db
         .query_row("SELECT COUNT(*) FROM wellness", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(efforts, 1, "the day no server serves is fitted");
-}
-
-#[test]
-fn the_daily_eftp_is_written_in_the_wellness_sport_info_shape() {
-    let engine = engine();
-    add_activity(
-        &engine,
-        "src-garmin-1",
-        "Ride",
-        RIDE_AT,
-        &power_streams(vec![200.0; 1500]),
-    );
-
-    refresh(&engine.db, NOW).unwrap();
-
-    let raw: String = engine
-        .db
-        .query_row(
-            "SELECT raw FROM wellness WHERE date = '2023-11-14'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    let body: Value = serde_json::from_str(&raw).unwrap();
-    assert_eq!(body["sportInfo"][0]["type"], "Ride");
-    assert_eq!(body["sportInfo"][0]["eftp"], 200.0);
-    assert_eq!(body["sportInfo"][0]["source"], "veloq");
-}
-
-/// Scenario: a year of wellness days holds cycling eFTPs, a run figure, and
-/// an older cycling figure just outside the year.
-///
-/// Expected behaviour: the highest cycling figure inside the year answers,
-/// and neither the older figure nor the run figure can win.
-#[test]
-fn the_year_high_is_the_highest_cycling_eftp_inside_the_year() {
-    let engine = engine();
-    let day = |date: &str, kind: &str, eftp: f64| {
-        let raw = serde_json::json!({ "sportInfo": [{ "type": kind, "eftp": eftp }] });
-        engine
-            .db
-            .execute(
-                "INSERT INTO wellness (date, raw) VALUES (?1, ?2)",
-                rusqlite::params![date, raw.to_string()],
-            )
-            .unwrap();
-    };
-    day("2022-08-01", "Ride", 300.0);
-    day("2023-06-01", "Ride", 250.0);
-    day("2023-08-01", "Ride", 262.0);
-    day("2023-09-01", "Ride", 255.0);
-    day("2023-09-02", "Run", 400.0);
-
-    let at = chrono::NaiveDate::from_ymd_opt(2023, 9, 15)
-        .unwrap()
-        .and_hms_opt(12, 0, 0)
-        .unwrap()
-        .and_utc()
-        .timestamp();
-
-    assert_eq!(highest_eftp_of_year(&engine.db, at), Some(262.0));
+    assert_eq!(days, 0, "no eFTP is fitted for the day no server serves");
 }
 
 #[test]
@@ -430,7 +344,7 @@ fn a_run_with_distance_and_clock_writes_a_pace_curve() {
     let at = |metres: f64| curve.distances.iter().position(|d| *d == metres).unwrap();
     assert_eq!(curve.times[at(400.0)], 100.0);
     assert_eq!(curve.times[at(5000.0)], 1250.0);
-    assert!((curve.critical_speed.unwrap() - 4.0).abs() < 1e-6);
+    assert_eq!(curve.critical_speed, None, "critical speed is left blank");
     assert_eq!(curve.source, "veloq");
 }
 
@@ -589,6 +503,56 @@ fn a_window_closes_before_today_when_its_last_second_is_on_an_earlier_day() {
     assert!(!ends_before_today(today, today + 3600));
     assert!(ends_before_today(today - 1, today + 3600));
     assert!(ends_before_today(today - 400 * DAY_S, today + 3600));
+}
+
+fn spaced_power(step: usize, from: usize, to: usize, watts: f64) -> (Vec<f64>, Vec<f64>) {
+    let time: Vec<f64> = (from..=to).step_by(step).map(|t| t as f64).collect();
+    let data = vec![watts; time.len()];
+    (time, data)
+}
+
+fn stored_power_curve(
+    time: Vec<f64>,
+    watts: Vec<f64>,
+) -> crate::persistence::curves::FfiPowerCurve {
+    let engine = engine();
+    add_activity(
+        &engine,
+        "src-spaced",
+        "Ride",
+        RIDE_AT,
+        &[stream("time", time), stream("watts", watts)],
+    );
+    refresh(&engine.db, NOW).unwrap();
+    let (raw, _) = body_of(&engine, "power", "Ride", 0).expect("all-time curve");
+    crate::persistence::curves::parse_power_curve(&raw, "Ride", NOW).unwrap()
+}
+
+#[test]
+fn a_power_stream_read_every_few_seconds_holds_its_watts_across_the_gaps() {
+    for step in [2, 5] {
+        let (time, watts) = spaced_power(step, 0, 3600, 200.0);
+        let curve = stored_power_curve(time, watts);
+        for secs in [300.0, 1200.0, 3600.0] {
+            let at = curve.secs.iter().position(|s| *s == secs).unwrap();
+            assert_eq!(curve.watts[at], 200.0, "{secs} s at {step} s spacing");
+        }
+    }
+}
+
+#[test]
+fn a_dropout_longer_than_the_usual_spacing_stays_nought_in_the_power_curve() {
+    let (mut time, mut watts) = spaced_power(5, 0, 595, 200.0);
+    let (later, more) = spaced_power(5, 655, 1250, 200.0);
+    time.extend(later);
+    watts.extend(more);
+    let curve = stored_power_curve(time, watts);
+    let at = curve.secs.iter().position(|s| *s == 1200.0).unwrap();
+    assert!(
+        (curve.watts[at] - 190.17).abs() < 0.1,
+        "got {}",
+        curve.watts[at]
+    );
 }
 
 #[test]
@@ -753,6 +717,38 @@ fn an_unserved_rides_better_best_joins_the_server_curve_and_is_marked() {
         curve.models[0].critical_power, 240.0,
         "the server's fit is not recomputed"
     );
+}
+
+/// Scenario: an e-bike ride intervals.icu holds as a Ride owns the 60 s point
+/// of the served cycling curve. The athlete edits its sport to Run, then
+/// clears the edit.
+///
+/// Expected behaviour: while it is a Run the point goes to the next best ride,
+/// and when the edit is cleared the ride has it again.
+#[test]
+fn a_ride_edited_out_of_the_curves_family_gives_its_point_to_the_next_best() {
+    let engine = mixed_library(NOW - 3 * DAY_S, 320.0);
+    let retype = |sport: &str| {
+        engine
+            .db
+            .execute(
+                "UPDATE activity_metrics SET sport_type = ?1 WHERE activity_id = 'i-ride'",
+                params![sport],
+            )
+            .unwrap();
+    };
+
+    retype("Run");
+    let (_, curve) = pooled_power(&engine, 42);
+    let curve = curve.expect("a stored body");
+    assert_eq!(owner_at(&curve, 60.0), "src-file");
+    assert_eq!(watts_at(&curve, 60.0), 320.0);
+
+    retype("Ride");
+    let (_, curve) = pooled_power(&engine, 42);
+    let curve = curve.expect("a stored body");
+    assert_eq!(owner_at(&curve, 60.0), "i-ride");
+    assert_eq!(watts_at(&curve, 60.0), 400.0);
 }
 
 #[test]
@@ -959,21 +955,15 @@ fn serve_load(engine: &PersistentEngine, at: i64, ctl: f64, atl: f64) {
     .unwrap();
 }
 
-fn shown_fitness(engine: &PersistentEngine, at: i64) -> Option<f64> {
+fn wellness_rows(engine: &PersistentEngine) -> i64 {
     engine
         .db
-        .query_row(
-            "SELECT ctl FROM wellness WHERE date = ?1",
-            params![local_stamp(at)[..10].to_string()],
-            |row| row.get(0),
-        )
-        .optional()
+        .query_row("SELECT COUNT(*) FROM wellness", [], |row| row.get(0))
         .unwrap()
-        .flatten()
 }
 
 /// A library intervals.icu serves through the day of `RIDE_AT`, with one
-/// ride of its own the day before that the server never saw.
+/// ride of its own the day before that the server never saw, carrying a load.
 fn served_through_ride_day() -> PersistentEngine {
     let engine = engine();
     connect_intervals(&engine);
@@ -986,56 +976,32 @@ fn served_through_ride_day() -> PersistentEngine {
     );
     set_training_load(&engine, "src-watch-1", 80.0);
     serve_load(&engine, RIDE_AT, 50.0, 40.0);
-    super::super::fitness_series::refresh(&engine.db, &local_stamp(RIDE_AT)[..10]).unwrap();
     engine
 }
 
+/// Scenario: a library intervals.icu serves through one day is rolled three
+/// days on, and again a month after intervals.icu is removed.
+///
+/// Expected behaviour: neither roll writes a wellness day; the served day is
+/// the only one.
 #[test]
-fn days_after_the_last_served_day_decay_in_a_library_intervals_serves() {
+fn the_day_roll_writes_no_wellness_day_with_intervals_or_after_its_removal() {
     let engine = served_through_ride_day();
-    assert!(shown_fitness(&engine, RIDE_AT + DAY_S).is_none());
+    settle_day(&engine.db, RIDE_AT + 3 * DAY_S).unwrap();
+    assert_eq!(wellness_rows(&engine), 1);
 
-    assert!(settle_day(&engine.db, RIDE_AT + 3 * DAY_S).unwrap());
-
-    let figures: Vec<f64> = (1..=3)
-        .map(|n| shown_fitness(&engine, RIDE_AT + n * DAY_S).expect("a day was rolled"))
-        .collect();
-    assert!(
-        figures[0] > figures[1] && figures[1] > figures[2],
-        "{figures:?}"
-    );
-    let changes = engine.db.total_changes();
-    assert!(!settle_day(&engine.db, RIDE_AT + 3 * DAY_S).unwrap());
-    assert_eq!(
-        engine.db.total_changes(),
-        changes,
-        "the second call writes nothing"
-    );
-}
-
-#[test]
-fn a_month_after_intervals_is_removed_the_roll_fills_thirty_days() {
-    let engine = served_through_ride_day();
     crate::persistence::library_sources::remove_source(
         &engine.db,
         crate::persistence::library_sources::FfiSourceKind::Intervals,
         20,
     )
     .unwrap();
-
-    assert!(settle_day(&engine.db, RIDE_AT + 30 * DAY_S).unwrap());
-
-    for n in 1..=30 {
-        assert!(
-            shown_fitness(&engine, RIDE_AT + n * DAY_S).is_some(),
-            "day {n}"
-        );
-    }
-    assert!(!settle_day(&engine.db, RIDE_AT + 30 * DAY_S).unwrap());
+    settle_day(&engine.db, RIDE_AT + 30 * DAY_S).unwrap();
+    assert_eq!(wellness_rows(&engine), 1);
 }
 
 #[test]
-fn a_library_synced_today_is_not_rolled_and_costs_one_statement() {
+fn a_library_with_no_curve_to_roll_is_not_rolled_and_costs_one_statement() {
     use rusqlite::trace::{TraceEvent, TraceEventCodes};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1055,50 +1021,9 @@ fn a_library_synced_today_is_not_rolled_and_costs_one_statement() {
         )
         .unwrap();
 
-    assert!(!settle_day(&engine.db, RIDE_AT).unwrap());
+    assert!(!settle_day(&engine.db, RIDE_AT + 3 * DAY_S).unwrap());
 
     assert_eq!(seen.load(Ordering::SeqCst), 1);
-}
-
-#[test]
-fn days_a_later_sync_serves_hold_no_computed_load() {
-    let mut engine = served_through_ride_day();
-    assert!(settle_day(&engine.db, RIDE_AT + 3 * DAY_S).unwrap());
-
-    let rows: Vec<_> = (1..=3)
-        .map(|n| crate::persistence::wellness::WellnessRow {
-            date: local_stamp(RIDE_AT + n * DAY_S)[..10].to_string(),
-            ctl: Some(60.0),
-            atl: Some(45.0),
-            ramp_rate: Some(0.0),
-            hrv: None,
-            resting_hr: None,
-            weight: None,
-            sleep_secs: None,
-            sleep_score: None,
-            soreness: None,
-            fatigue: None,
-            stress: None,
-            mood: None,
-            motivation: None,
-            raw: None,
-        })
-        .collect();
-    engine.upsert_wellness(&rows).unwrap();
-
-    let computed: i64 = engine
-        .db
-        .query_row(
-            "SELECT COUNT(*) FROM wellness_computed
-              WHERE date BETWEEN ?1 AND ?2 AND ctl IS NOT NULL",
-            params![
-                local_stamp(RIDE_AT + DAY_S)[..10].to_string(),
-                local_stamp(RIDE_AT + 3 * DAY_S)[..10].to_string()
-            ],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(computed, 0);
 }
 
 // ----------------------------------------------------------------------------
@@ -1196,9 +1121,10 @@ fn power_read(
 /// window.
 ///
 /// Expected behaviour: the point reads the best stored ride still inside the
-/// window, and the model is fitted on the phone and marked as Veloq's.
+/// window, and the served model is dropped rather than fitted again, since it
+/// no longer describes the points.
 #[test]
-fn a_best_that_left_its_window_gives_way_to_a_ride_inside_it_and_the_phone_refits_the_model() {
+fn a_best_that_left_its_window_gives_way_to_a_ride_inside_it_and_the_served_model_is_dropped() {
     let engine = aged_library(1300);
     remove_intervals(&engine);
 
@@ -1215,9 +1141,7 @@ fn a_best_that_left_its_window_gives_way_to_a_ride_inside_it_and_the_phone_refit
             .all(|id| id == "i2"),
         "no point keeps the ride that left"
     );
-    assert_eq!(curve.models.len(), 1);
-    assert_eq!(curve.models[0].kind, MODEL_KIND);
-    assert!((curve.models[0].critical_power - 200.0).abs() < 1e-6);
+    assert!(curve.models.is_empty(), "{:?}", curve.models);
     assert!(!curve.activities.contains_key("i1"));
 }
 
@@ -1463,8 +1387,13 @@ fn pace_readings(engine: &PersistentEngine, sport: &str) -> Vec<(i64, f64)> {
         .unwrap()
 }
 
+/// Scenario: intervals.icu served an eFTP five days before a hard ride it does
+/// not serve.
+///
+/// Expected behaviour: the ride's day holds no eFTP and the ride carries no
+/// change mark. Nothing is fitted from the ride's power.
 #[test]
-fn a_ride_after_the_last_served_eftp_day_gets_a_fitted_eftp_and_a_change_mark() {
+fn a_day_with_no_served_eftp_has_none_and_no_change_mark() {
     let engine = engine();
     serve_eftp(&engine, RIDE_AT - 5 * DAY_S, 250.0);
     add_activity(
@@ -1477,17 +1406,82 @@ fn a_ride_after_the_last_served_eftp_day_gets_a_fitted_eftp_and_a_change_mark() 
 
     refresh(&engine.db, NOW).unwrap();
 
-    let fitted = computed_eftp(&engine, RIDE_AT).expect("the ride's day is fitted");
-    assert!(fitted > 250.0, "{fitted}");
-    assert_eq!(shown_eftp(&engine, RIDE_AT), Some(fitted.round()));
-    assert_eq!(
-        marks(&engine),
-        vec![(
-            "src-garmin-1".into(),
-            fitted.round(),
-            fitted.round() - 250.0
-        )]
+    assert_eq!(computed_eftp(&engine, RIDE_AT), None);
+    assert_eq!(shown_eftp(&engine, RIDE_AT), None);
+    assert_eq!(shown_eftp(&engine, RIDE_AT - 5 * DAY_S), Some(250.0));
+    assert!(marks(&engine).is_empty());
+}
+
+/// Scenario: a library upgraded from a build that fitted daily eFTPs holds a
+/// fitted day, the change mark that build wrote for its ride, the state of
+/// the fit, and beside them a day and a mark intervals.icu served.
+///
+/// Expected behaviour: the next fold clears the fitted day, its mark and the
+/// state, and leaves the served day and the served mark as they were. A
+/// second fold changes nothing.
+#[test]
+fn a_fold_clears_the_eftp_an_earlier_build_fitted_and_keeps_the_served_one() {
+    let engine = engine();
+    serve_eftp(&engine, RIDE_AT - 5 * DAY_S, 250.0);
+    add_activity(
+        &engine,
+        "src-garmin-1",
+        "Ride",
+        RIDE_AT,
+        &power_streams(vec![400.0; 1500]),
     );
+    add_activity(
+        &engine,
+        "i-served",
+        "Ride",
+        RIDE_AT - 5 * DAY_S,
+        &power_streams(vec![300.0; 1500]),
+    );
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_bodies (activity_id, date, raw)
+             VALUES ('i-served', ?1, '{\"icu_rolling_ftp\":250,\"icu_rolling_ftp_delta\":5}')",
+            params![RIDE_AT - 5 * DAY_S],
+        )
+        .unwrap();
+    engine
+        .set_eftp_change("i-served", RIDE_AT - 5 * DAY_S, 250.0, 5.0, "Ride")
+        .unwrap();
+    engine
+        .set_eftp_change("src-garmin-1", RIDE_AT, 281.0, 31.0, "Ride")
+        .unwrap();
+    let fitted_day = local_stamp(RIDE_AT)[..10].to_string();
+    engine
+        .db
+        .execute(
+            "INSERT INTO wellness_computed (date, eftp, updated_at) VALUES (?1, 281.0, 0)",
+            [&fitted_day],
+        )
+        .unwrap();
+    crate::persistence::wellness_store::resolve_dates(&engine.db, [fitted_day.as_str()]).unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO settings (key, value) VALUES (?1, '{}')",
+            [super::FITTED_EFTP_STATE_KEY],
+        )
+        .unwrap();
+    assert_eq!(shown_eftp(&engine, RIDE_AT), Some(281.0));
+
+    refresh(&engine.db, NOW).unwrap();
+
+    assert_eq!(computed_eftp(&engine, RIDE_AT), None);
+    assert_eq!(shown_eftp(&engine, RIDE_AT), None);
+    assert_eq!(shown_eftp(&engine, RIDE_AT - 5 * DAY_S), Some(250.0));
+    assert_eq!(marks(&engine), vec![("i-served".into(), 250.0, 5.0)]);
+    assert_eq!(
+        crate::persistence::settings::setting_from(&engine.db, super::FITTED_EFTP_STATE_KEY)
+            .unwrap(),
+        None
+    );
+    refresh(&engine.db, NOW).unwrap();
+    assert_eq!(marks(&engine), vec![("i-served".into(), 250.0, 5.0)]);
 }
 
 #[test]
@@ -1523,48 +1517,29 @@ fn a_page_that_serves_the_day_afterwards_takes_the_figure_and_the_mark() {
     assert_eq!(marks(&engine), vec![("src-garmin-1".into(), 260.0, 10.0)]);
 }
 
-#[test]
-fn a_day_whose_fit_equals_the_day_before_writes_no_mark() {
-    let engine = engine();
-    for (id, at) in [("src-garmin-1", RIDE_AT), ("src-garmin-2", RIDE_AT + DAY_S)] {
-        add_activity(&engine, id, "Ride", at, &power_streams(vec![300.0; 1500]));
-    }
-
-    refresh(&engine.db, NOW).unwrap();
-
-    assert_eq!(
-        computed_eftp(&engine, RIDE_AT),
-        computed_eftp(&engine, RIDE_AT + DAY_S)
-    );
-    assert!(computed_eftp(&engine, RIDE_AT).is_some());
-    assert!(marks(&engine).is_empty());
+/// A pace reading of `speed` on the day `at` falls on, as a sync or an earlier
+/// build would have left it.
+fn serve_pace(engine: &PersistentEngine, at: i64, speed: f64) {
+    engine
+        .db
+        .execute(
+            "INSERT OR REPLACE INTO pace_history
+             (date, sport_type, critical_speed, window_days) VALUES (?1, 'Run', ?2, 42)",
+            params![at.div_euclid(DAY_S) * DAY_S, speed],
+        )
+        .unwrap();
 }
 
-#[test]
-fn a_refit_rewrites_the_phone_mark_instead_of_adding_another() {
-    let engine = engine();
-    serve_eftp(&engine, RIDE_AT - 5 * DAY_S, 250.0);
-    add_activity(
-        &engine,
-        "src-garmin-1",
-        "Ride",
-        RIDE_AT,
-        &power_streams(vec![400.0; 1500]),
-    );
-    refresh(&engine.db, NOW).unwrap();
-    add_activity(
-        &engine,
-        "src-garmin-2",
-        "Ride",
-        RIDE_AT + 600,
-        &power_streams(vec![500.0; 1500]),
-    );
-
-    refresh(&engine.db, NOW).unwrap();
-
-    let marked = marks(&engine);
-    assert_eq!(marked.len(), 1, "{marked:?}");
-    assert_eq!(marked[0].0, "src-garmin-2");
+/// Put the library back as a build that fitted its own figures left it: no
+/// record that they were cleared.
+fn forget_the_clearing(engine: &PersistentEngine) {
+    engine
+        .db
+        .execute(
+            "DELETE FROM settings WHERE key = ?1",
+            [super::FITTED_FIGURES_CLEARED_KEY],
+        )
+        .unwrap();
 }
 
 fn run_streams(speed: f64) -> Vec<StreamDto> {
@@ -1574,7 +1549,7 @@ fn run_streams(speed: f64) -> Vec<StreamDto> {
 }
 
 #[test]
-fn a_library_with_no_intervals_icu_gets_a_pace_reading_for_each_run_day() {
+fn a_library_with_no_intervals_icu_fits_no_pace_reading() {
     let engine = engine();
     let days = [RIDE_AT - 30 * DAY_S, RIDE_AT - 15 * DAY_S, RIDE_AT];
     for (n, at) in days.into_iter().enumerate() {
@@ -1589,13 +1564,41 @@ fn a_library_with_no_intervals_icu_gets_a_pace_reading_for_each_run_day() {
 
     refresh(&engine.db, NOW).unwrap();
 
-    let readings = pace_readings(&engine, "Run");
-    assert_eq!(readings.len(), 3, "{readings:?}");
-    assert!(readings.iter().all(|(_, speed)| *speed > 0.0));
-    assert!(engine.get_pace_trend("Run").sample_count >= 2);
-    let before = readings.clone();
+    assert!(pace_readings(&engine, "Run").is_empty());
+    assert_eq!(engine.get_pace_trend("Run").sample_count, 0);
+}
+
+/// Scenario: a connected library holds two pace readings intervals.icu
+/// served, one a week before a run file the server does not hold and one on
+/// the day before it. The run is imported and the figures are refreshed.
+///
+/// Expected behaviour: the readings are the two the server served, none is
+/// added for the run's day and the pace trend is unmoved.
+#[test]
+fn a_run_intervals_icu_does_not_serve_leaves_the_served_pace_readings_as_they_were() {
+    let engine = engine();
+    connect_intervals(&engine);
+    for (id, at) in [("i-run", RIDE_AT - 7 * DAY_S), ("i-run2", RIDE_AT - DAY_S)] {
+        add_activity(&engine, id, "Run", at, &run_streams(4.0));
+        crate::persistence::ride_sources::record(
+            &engine.db,
+            id,
+            crate::persistence::SourceKind::Intervals,
+            "a1",
+            id,
+            1,
+        )
+        .unwrap();
+        serve_pace(&engine, at, 4.1);
+    }
+    let served = pace_readings(&engine, "Run");
+    assert_eq!(served.len(), 2);
+    add_activity(&engine, "src-new-run", "Run", RIDE_AT, &run_streams(5.0));
+
     refresh(&engine.db, NOW).unwrap();
-    assert_eq!(pace_readings(&engine, "Run"), before);
+
+    assert_eq!(pace_readings(&engine, "Run"), served);
+    assert_eq!(engine.get_pace_trend("Run").sample_count, 2);
 }
 
 #[test]
@@ -1631,146 +1634,130 @@ fn a_library_intervals_icu_serves_in_full_gets_no_phone_figures() {
 }
 
 // ----------------------------------------------------------------------------
-// Daily figures worked out again only where a ride changed them
+// The figures an earlier build fitted
 // ----------------------------------------------------------------------------
 
-/// A library of weekly Garmin rides over three years, fitted once.
-fn three_year_library() -> PersistentEngine {
+/// Scenario: a library upgraded from a build that fitted its own critical
+/// speed and critical power holds, beside a reading a server served on a day
+/// with no run of the phone's own, a reading fitted on each of two run days, a
+/// library power body carrying a fitted model, and the state of the fit.
+///
+/// Expected behaviour: the next refresh takes the two fitted readings, the
+/// model and the state, and leaves the served reading. A reading stored on a
+/// run day after that is left, since the clearing is done once.
+#[test]
+fn a_refresh_clears_the_pace_readings_and_models_an_earlier_build_fitted_once() {
     let engine = engine();
-    for week in 0..156_i64 {
-        let watts = 180.0 + (week % 7) as f64 * 10.0;
-        add_activity(
-            &engine,
-            &format!("src-w{week}"),
-            "Ride",
-            RIDE_AT - (week + 1) * 7 * DAY_S,
-            &power_streams(vec![watts; 1300]),
-        );
-    }
+    add_activity(
+        &engine,
+        "src-run1",
+        "Run",
+        RIDE_AT - 10 * DAY_S,
+        &run_streams(4.0),
+    );
+    add_activity(&engine, "src-run2", "Run", RIDE_AT, &run_streams(4.0));
+    add_activity(
+        &engine,
+        "src-ride",
+        "Ride",
+        RIDE_AT,
+        &power_streams(vec![250.0; 1500]),
+    );
     refresh(&engine.db, NOW).unwrap();
-    engine
-}
-
-type EftpFigures = (Vec<(String, f64)>, Vec<(String, f64, f64)>);
-
-fn stored_eftp_figures(engine: &PersistentEngine) -> EftpFigures {
-    let days = engine
-        .db
-        .prepare("SELECT date, eftp FROM wellness_computed WHERE eftp IS NOT NULL ORDER BY date")
+    let (raw, _, _) = stored_body_of(&engine.db, "power", "Ride", 42)
         .unwrap()
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-        .unwrap()
-        .collect::<Result<_, _>>()
-        .unwrap();
-    (days, marks(engine))
-}
-
-/// Forget what the last fit was made from, so the next one is the whole.
-fn forget_last_fit(engine: &PersistentEngine) {
+        .expect("a library body");
+    let mut body: Value = serde_json::from_str(&raw).unwrap();
+    body["list"][0]["powerModels"] = json!([{
+        "type": "CP_LINEAR", "criticalPower": 250.0, "wPrime": 1.0, "ftp": 250.0
+    }]);
     engine
         .db
         .execute(
-            "DELETE FROM settings WHERE key LIKE 'curves_local.fit.%'",
-            [],
+            "UPDATE curve_bodies SET raw = ?1 WHERE kind = 'power' AND sport = 'Ride' AND days = 42",
+            [body.to_string()],
         )
         .unwrap();
-}
-
-fn remove_ride(engine: &PersistentEngine, id: &str) {
-    for table in ["activity_curves", "activity_metrics"] {
-        engine
-            .db
-            .execute(&format!("DELETE FROM {table} WHERE activity_id = ?1"), [id])
-            .unwrap();
-    }
-}
-
-#[test]
-fn a_new_ride_fits_only_the_days_it_can_move_and_a_second_pass_fits_none() {
-    let engine = three_year_library();
-    assert_eq!(rebuild_daily_eftp(&engine.db).unwrap(), 0);
-    add_activity(
-        &engine,
-        "src-new",
-        "Ride",
-        RIDE_AT + 3 * DAY_S,
-        &power_streams(vec![320.0; 1300]),
-    );
-
-    let fitted = rebuild_daily_eftp(&engine.db).unwrap();
-
-    assert!((1..=91).contains(&fitted), "{fitted} days fitted");
-    assert_eq!(rebuild_daily_eftp(&engine.db).unwrap(), 0);
-}
-
-#[test]
-fn a_late_arriving_old_ride_leaves_every_stored_figure_as_a_whole_fit_would() {
-    let engine = three_year_library();
-    add_activity(
-        &engine,
-        "src-late",
-        "Ride",
-        RIDE_AT - 40 * DAY_S,
-        &power_streams(vec![400.0; 1300]),
-    );
-    let fitted = rebuild_daily_eftp(&engine.db).unwrap();
-    assert!(fitted <= 91, "{fitted} days fitted");
-    let incremental = stored_eftp_figures(&engine);
-
-    forget_last_fit(&engine);
-    rebuild_daily_eftp(&engine.db).unwrap();
-
-    assert_eq!(stored_eftp_figures(&engine), incremental);
-}
-
-#[test]
-fn a_removed_ride_leaves_every_stored_figure_as_a_whole_fit_would() {
-    let engine = three_year_library();
-    remove_ride(&engine, "src-w3");
-    remove_ride(&engine, "src-w70");
-    let fitted = rebuild_daily_eftp(&engine.db).unwrap();
-    assert!(fitted <= 2 * 91, "{fitted} days fitted");
-    let incremental = stored_eftp_figures(&engine);
-
-    forget_last_fit(&engine);
-    rebuild_daily_eftp(&engine.db).unwrap();
-
-    assert_eq!(stored_eftp_figures(&engine), incremental);
-}
-
-#[test]
-fn figures_wiped_since_the_last_fit_are_fitted_again_in_whole() {
-    let engine = three_year_library();
-    let before = stored_eftp_figures(&engine);
-    assert!(!before.0.is_empty());
+    serve_pace(&engine, RIDE_AT - 100 * DAY_S, 3.9);
+    serve_pace(&engine, RIDE_AT - 10 * DAY_S, 4.0);
+    serve_pace(&engine, RIDE_AT, 4.0);
     engine
         .db
-        .execute("UPDATE wellness_computed SET eftp = NULL", [])
+        .execute(
+            "INSERT INTO settings (key, value) VALUES (?1, '{}')",
+            [format!("{PACE_FIT_STATE_PREFIX}Run")],
+        )
         .unwrap();
+    forget_the_clearing(&engine);
 
-    rebuild_daily_eftp(&engine.db).unwrap();
+    refresh(&engine.db, NOW).unwrap();
 
-    assert_eq!(stored_eftp_figures(&engine), before);
+    assert_eq!(
+        pace_readings(&engine, "Run"),
+        vec![(RIDE_AT.div_euclid(DAY_S) * DAY_S - 100 * DAY_S, 3.9)]
+    );
+    let (raw, _, _) = stored_body_of(&engine.db, "power", "Ride", 42)
+        .unwrap()
+        .expect("a library body");
+    assert!(!raw.contains("powerModels"), "{raw}");
+    assert_eq!(
+        crate::persistence::settings::setting_from(
+            &engine.db,
+            &format!("{PACE_FIT_STATE_PREFIX}Run")
+        )
+        .unwrap(),
+        None
+    );
+    serve_pace(&engine, RIDE_AT, 4.2);
+    refresh(&engine.db, NOW).unwrap();
+    assert_eq!(pace_readings(&engine, "Run").len(), 2);
 }
 
+/// Scenario: a connected library's server served the reading of the day a
+/// phone-only run was imported, and an older fitted reading sits on another
+/// day of that kind. The library was left by a build that fitted its own.
+///
+/// Expected behaviour: the clearing keeps the reading of the day the stored
+/// server body ends on and takes the older one.
 #[test]
-fn a_new_run_fits_only_the_days_it_can_move_and_a_second_pass_fits_none() {
+fn the_clearing_keeps_the_reading_of_the_day_the_server_body_ends_on() {
     let engine = engine();
-    for week in 0..60_i64 {
-        add_activity(
-            &engine,
-            &format!("src-run{week}"),
+    connect_intervals(&engine);
+    add_activity(
+        &engine,
+        "src-old",
+        "Run",
+        RIDE_AT - 9 * DAY_S,
+        &run_streams(4.0),
+    );
+    add_activity(&engine, "src-new", "Run", RIDE_AT, &run_streams(4.0));
+    let end = local_stamp(RIDE_AT);
+    engine
+        .set_curve_body(
+            CurveKind::Pace,
             "Run",
-            RIDE_AT - (week + 1) * 7 * DAY_S,
-            &run_streams(4.0),
-        );
-    }
+            42,
+            false,
+            &json!({
+                "list": [{
+                    "days": 42,
+                    "end_date_local": end,
+                    "distance": [1000],
+                    "values": [250.0],
+                    "paceModels": [{"type": "CS", "criticalSpeed": 4.2, "dPrime": 180, "r2": 0.97}]
+                }],
+                "activities": {}
+            })
+            .to_string(),
+        )
+        .unwrap();
+    serve_pace(&engine, RIDE_AT - 9 * DAY_S, 3.8);
+    forget_the_clearing(&engine);
+
     refresh(&engine.db, NOW).unwrap();
-    assert_eq!(rebuild_pace_history(&engine.db).unwrap(), 0);
-    add_activity(&engine, "src-run-new", "Run", RIDE_AT, &run_streams(4.0));
 
-    let fitted = rebuild_pace_history(&engine.db).unwrap();
-
-    assert!((1..=43).contains(&fitted), "{fitted} days fitted");
-    assert_eq!(rebuild_pace_history(&engine.db).unwrap(), 0);
+    let readings = pace_readings(&engine, "Run");
+    assert_eq!(readings.len(), 1, "{readings:?}");
+    assert_eq!(readings[0].0, RIDE_AT.div_euclid(DAY_S) * DAY_S);
+    assert!((readings[0].1 - 4.2).abs() < 1e-9);
 }

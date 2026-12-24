@@ -6,6 +6,7 @@ import {
   useStrengthTabState,
   getTimestampRange,
 } from '@/features/strength/hooks/useStrengthScreenData';
+import { useClosedScreenInvalidation } from '@/shared/query/useClosedScreenInvalidation';
 import { selectProgression } from '@/features/strength/lib/analysis';
 import { SyncState } from 'veloqrs';
 import { demoStrengthActivityIds } from '@/features/strength/lib/demoStrength';
@@ -349,7 +350,13 @@ describe('useStrengthScreenData', () => {
       const wrapper = ({ children }: { children: React.ReactNode }) => (
         <QueryClientProvider client={client}>{children}</QueryClientProvider>
       );
-      const { result } = await renderHook(() => useStrengthScreenData('1m'), { wrapper });
+      const { result } = await renderHook(
+        () => {
+          useClosedScreenInvalidation();
+          return useStrengthScreenData('1m');
+        },
+        { wrapper }
+      );
 
       await waitFor(() => expect(result.current.data?.summary.activityCount).toBe(0));
       expect(listeners.has('fitParsed')).toBe(true);

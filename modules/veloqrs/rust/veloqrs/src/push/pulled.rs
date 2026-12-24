@@ -37,16 +37,42 @@ pub(crate) fn is_recent(start_gmt: Option<&str>, now: DateTime<Utc>) -> bool {
 
 /// Whether a ride whose detail names `start_local` is recent enough to announce
 /// at `now`. The start is intervals.icu's local wall-clock time, read as UTC the
-/// way the ladder dates a ride, so it is off by the athlete's UTC offset. A start
-/// that cannot be read is not announced.
+/// way the ladder dates a ride, so it is off by the athlete's UTC offset, which
+/// runs from UTC-12 to UTC+14. A start that cannot be read is not announced.
 pub(crate) fn is_recent_local(start_local: Option<&str>, now: DateTime<Utc>) -> bool {
     crate::net::sync::start_date_to_timestamp(start_local)
         .and_then(|at| DateTime::from_timestamp(at, 0))
-        .is_some_and(|start| is_news(start, now))
+        .is_some_and(|start| is_news_within_offset(start, now))
+}
+
+/// Whether a ride whose detail names `start_utc` is recent enough to announce at
+/// `now`. The UTC instant decides whenever the detail carries one that reads;
+/// otherwise the local wall clock does, as [`is_recent_local`] judges it.
+pub(crate) fn is_recent_detail(
+    start_utc: Option<&str>,
+    start_local: Option<&str>,
+    now: DateTime<Utc>,
+) -> bool {
+    start_utc
+        .and_then(|t| DateTime::parse_from_rfc3339(t).ok())
+        .map(|start| start.with_timezone(&Utc))
+        .map_or_else(
+            || is_recent_local(start_local, now),
+            |start| is_news(start, now),
+        )
 }
 
 fn is_news(start: DateTime<Utc>, now: DateTime<Utc>) -> bool {
     start <= now && now - start <= ANNOUNCE_WITHIN
+}
+
+/// The slack a local wall clock needs at each end: it may read this far ahead of
+/// the instant the ride began (UTC+14), and its age may read this far more (UTC-12
+/// against the 48 hour window).
+const OFFSET_SLACK: Duration = Duration::hours(14);
+
+fn is_news_within_offset(start: DateTime<Utc>, now: DateTime<Utc>) -> bool {
+    start <= now + OFFSET_SLACK && now - start <= ANNOUNCE_WITHIN + OFFSET_SLACK
 }
 
 /// Announce the ride `key`, newly placed by a read of the health store `store`,
@@ -135,6 +161,7 @@ pub(crate) fn notifications_on() -> bool {
 /// put forward for the app to post: false when notifications are off, or when
 /// a run for any row of this ride already put an entry in the tray.
 pub(crate) fn announce_pulled_ride(install: u64, key: &str, name: &str, arrival: Arrival) -> bool {
+    let mut times = runs::RunTimes::starting_now();
     let row = crate::persistence::read_pool::with_read_conn(|conn| {
         crate::persistence::settings::setting_from(
             conn,
@@ -147,7 +174,10 @@ pub(crate) fn announce_pulled_ride(install: u64, key: &str, name: &str, arrival:
     let Some(gate) = handler_gate(row.as_deref()) else {
         return false;
     };
-    let (outcome, mut entry, detail) = match activity_notification_entry(key, name, &gate) {
+    let answer = runs::timed(&mut times.ladder_ms, || {
+        activity_notification_entry(key, name, &gate)
+    });
+    let (outcome, mut entry, detail) = match answer {
         Ok(Ok(entry)) => (PushRunOutcome::Posted, entry, None),
         Ok(Err(quiet)) => (
             quiet.outcome,
@@ -170,6 +200,7 @@ pub(crate) fn announce_pulled_ride(install: u64, key: &str, name: &str, arrival:
             body: &entry.body,
             path: arrival.path,
             claim: &entry.claim,
+            times,
         },
     ) == runs::Placement::Post;
     if posts {
@@ -514,6 +545,7 @@ mod tests {
                 body: "Hill",
                 path: ClaimPath::of_webhook(),
                 claim: &crate::push::claims::Claim::default(),
+                times: runs::RunTimes::default(),
             },
         );
         assert_eq!(placement, runs::Placement::Post);
@@ -534,5 +566,56 @@ mod tests {
 
         assert!(!announce_pulled_ride(install, KEY, "Morning Ride", PULLED));
         assert_eq!(posted_runs(KEY), 0);
+    }
+
+    /// Scenario: a ride that started an hour ago, read by an athlete in each
+    /// zone from UTC-12 to UTC+14. The detail names only the local wall clock,
+    /// which reads as UTC, so the start lands between nine hours behind and
+    /// thirteen hours ahead of the instant it is judged at.
+    ///
+    /// Expected behaviour: the ride is news in every zone.
+    #[test]
+    fn a_local_start_an_hour_old_is_news_in_every_zone() {
+        let now = DateTime::parse_from_rfc3339("2026-09-18T12:00:00Z")
+            .expect("a fixed instant")
+            .with_timezone(&Utc);
+        let started = now - Duration::hours(1);
+        for offset in -12..=14 {
+            let local = (started + Duration::hours(offset))
+                .format("%Y-%m-%dT%H:%M:%S")
+                .to_string();
+            assert!(
+                is_recent_local(Some(&local), now),
+                "a ride started an hour ago, read as {local} at UTC{offset:+}, was not news"
+            );
+        }
+    }
+
+    /// Scenario: a detail that carries the UTC start decides by it. Its local
+    /// wall clock reads an hour ago, but the UTC start is fifty hours old.
+    ///
+    /// Expected behaviour: the ride is not news, and a detail with no UTC start
+    /// falls back to the local reading.
+    #[test]
+    fn the_utc_start_decides_over_the_local_reading() {
+        let now = DateTime::parse_from_rfc3339("2026-09-18T12:00:00Z")
+            .expect("a fixed instant")
+            .with_timezone(&Utc);
+        assert!(!is_recent_detail(
+            Some("2026-09-16T10:00:00Z"),
+            Some("2026-09-18T11:00:00"),
+            now
+        ));
+        assert!(is_recent_detail(
+            Some("2026-09-18T11:00:00Z"),
+            Some("2026-09-18T21:00:00"),
+            now
+        ));
+        assert!(is_recent_detail(None, Some("2026-09-18T21:00:00"), now));
+        assert!(is_recent_detail(
+            Some("not a time"),
+            Some("2026-09-18T21:00:00"),
+            now
+        ));
     }
 }

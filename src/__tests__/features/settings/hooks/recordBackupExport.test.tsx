@@ -4,8 +4,10 @@ import { Alert } from 'react-native';
 import { useExportRecordBackup } from '@/features/settings/hooks/useBackup';
 import { performBackup, type BackupBackend } from '@/features/settings/lib/autobackup';
 import { inBackupSlot } from '@/features/settings/lib/backup/backupSlot';
+import { setBackupSealSource } from '@/features/settings/lib/backup/backupSeal';
 import { FOREGROUND_BACKUP_TIMEOUT_MS } from '@/features/settings/lib/backup/backup';
 import { shareExistingFile } from '@/shared/native/shareFile';
+import { SEALED_KEY_ID, sealedRecordSeal } from '@/__tests__/__shared__/sealedRecord';
 
 // The engine the mocked `getEngine` hands out, set by each describe.
 let mockEngine: Record<string, unknown> | null = null;
@@ -55,6 +57,7 @@ jest.mock('@/shared/native/engine', () => ({
 
 jest.mock('@/shared/native/shareFile', () => ({
   shareExistingFile: jest.fn().mockResolvedValue(undefined),
+  sweepStaleExports: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('expo-file-system/legacy', () => {
@@ -473,7 +476,9 @@ describe('an export during the auto-backup', () => {
       setSetting: (key: string, value: string) => settings.set(key, value),
       runRecordBackup: (path: string) => claimSlot(path),
       runLibraryExport: (path: string) => claimSlot(path),
+      sealedKeyId: async () => SEALED_KEY_ID,
     };
+    setBackupSealSource(async () => sealedRecordSeal());
   });
 
   it('waits for a running auto-backup and then shares its own archive', async () => {

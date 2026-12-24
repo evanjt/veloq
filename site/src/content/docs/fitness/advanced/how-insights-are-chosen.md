@@ -10,8 +10,8 @@ claims:
     proof: src/features/insights/lib/rules.ts#passesRecency
   - says: Some cards need a minimum number of efforts before they speak.
     proof: src/features/insights/lib/rules.ts#passesRepetition
-  - says: A heart rate trend needs a number of efforts before it gives a direction, and a change over a share of mean heart rate.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs#MIN_EFFICIENCY_DIRECTION_EFFORTS
+  - says: A heart rate trend compares a section's most recent activities with the ones before them, needs a number of activities before it gives a direction, and a change past its margin and over a share of mean heart rate.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs#efficiency_claim
   - says: A card's score is the sum of its priority, confidence, card kind, specificity, self comparison, signal and section terms.
     proof: src/features/insights/lib/rules.ts#scoreInsight
   - says: Specificity gives credit for a number, a place and a date other than now.
@@ -28,8 +28,10 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/ranking.rs#recency_score
   - says: The total and the number per kind of card are capped, and an improvement waiting outside a kind's slots takes the place of a decline inside them.
     proof: src/features/insights/lib/rules.ts#applyMixAndCap
-  - says: A card for a fitness milestone appears when estimated FTP rises or falls by enough over thirty days.
-    proof: src/features/insights/lib/config.ts#INSIGHTS_CONFIG
+  - says: A card for a fitness milestone compares the latest estimated FTP with a reading 30 to 112 days earlier, is dated by the day the reading cleared its threshold, and leaves after 28 days.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs#INSIGHT_STEP_LIFE_DAYS
+  - says: A route record needs three attempts.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations/highlights.rs#MIN_RECORD_ATTEMPTS
   - says: A week against last week appears when the change reaches a share.
     proof: src/features/insights/lib/config.ts#isMaterialVolumeChange
   - says: A heart rate variability card is always given, including when the week shows no clear change.
@@ -55,11 +57,11 @@ A card has to pass two checks before it is scored.
 | A recent section record  | The last {{fact insights.asked.recentPrWindowDays}} days                          |
 | A section that changed   | The last {{fact insights.asked.sectionChangeWindowDays}} days                     |
 | A week against last week | This week                                                                         |
-| A record you could beat  | At least {{fact insights.asked.staleThresholdDays}} days old, with no upper limit |
+| A record you could beat  | Fitness crossed the gain within the last {{fact insights.asked.staleCrossingWindowDays}} days |
 
-A record you could beat runs the other way on purpose: the longer you have left it, the more it is worth suggesting.
+A record you could beat is offered when your fitness has just risen {{fact insights.asked.staleMinGainPercent}} % above its level on the day you set the record, and was not that far above it {{fact insights.asked.staleCrossingWindowDays}} days ago. The record is at most {{fact insights.asked.staleRecordMaxAgeDays}} days old, the section was last done at least {{fact insights.asked.staleThresholdDays}} days ago, and the latest eFTP or critical speed reading is within {{fact insights.asked.staleCrossingWindowDays}} days. Fitness that settled above an old record long ago is not offered.
 
-**Repeated enough.** A trend needs enough efforts behind it to be a trend. A heart rate trend at a matched pace needs {{fact insights.efficiencyDirectionEfforts}} efforts before it gives a direction, a record you could beat at least {{fact insights.asked.staleMinTraversals}} past passes, and a recent section record at least {{fact insights.asked.recentPrMinOutings}} outings on the section.
+**Repeated enough.** A trend needs enough efforts behind it to be a trend. A heart rate trend at a matched pace takes one effort from each activity on a section, and compares your last {{fact insights.efficiencyRecentBlock}} activities there with up to {{fact insights.efficiencyBaselineBlock}} before them, none more than {{fact insights.efficiencyOldestDays}} days old. It needs {{fact insights.efficiencyComparisonActivities}} activities before it gives a direction, and with fewer activities than both blocks hold, the blocks are smaller. A section page draws the range you choose instead. A record you could beat needs at least {{fact insights.asked.staleMinTraversals}} past passes, and a recent section record at least {{fact insights.asked.recentPrMinOutings}} outings on the section.
 
 ## The score
 
@@ -79,7 +81,7 @@ Confidence is the number of efforts divided by the number at which that kind of 
 
 ### Section relevance
 
-A section's relevance blends four things. Recency counts most: it falls away with the days since the section was last ridden, with a time constant of about six months. Improvement comes next, the median of your last three efforts against the three before. Unusualness is how far your latest effort sits from your usual, and engagement is how often you ride the section against your most ridden one. The sheet for a section card lists them under **{{label insights.ranking.title}}**: {{label insights.ranking.recency.label}}, {{label insights.ranking.improvement.label}}, {{label insights.ranking.anomaly.label}} and {{label insights.ranking.engagement.label}}.
+A section's relevance blends four things. Recency counts most: it falls away with the days since the section was last ridden, with a time constant of about six months. Improvement comes next, the median of your last three efforts against the three before, counting none more than {{fact routes.trendReachDays}} days older than the latest, and the sheet names the month the comparison goes back to. Unusualness is how far your latest effort sits from your usual, and engagement is how often you ride the section against your most ridden one. The sheet for a section card lists them under **{{label insights.ranking.title}}**: {{label insights.ranking.recency.label}}, {{label insights.ranking.improvement.label}}, {{label insights.ranking.anomaly.label}} and {{label insights.ranking.engagement.label}}.
 
 ## What is kept
 
@@ -89,9 +91,10 @@ The list keeps at most {{fact insights.maxTotal}} cards. No more than {{fact ins
 
 Some of the triggers are plain thresholds:
 
-- Fitness milestone: your estimated FTP rises by {{fact insights.ftpRiseWatts}} watts or falls by {{fact insights.ftpFallWatts}} over thirty days. For running and swimming, any gain past the pace deadband counts, or a loss of {{fact insights.paceFallPercent}} per cent.
+- Fitness milestone: your estimated FTP rises by {{fact insights.ftpRiseWatts}} watts or falls by {{fact insights.ftpFallWatts}} against a reading 30 to 112 days earlier. The card is dated by the day the reading crossed its threshold and leaves after 28 days. For running and swimming, any gain past the pace deadband counts, or a loss of {{fact insights.paceFallPercent}} per cent.
+- Section record: a new best on a section. The row says how many efforts it is the fastest of, and names the month and year of the best it beat when that was set over a year ago. A route record needs three attempts.
 - Week against last week: the change reaches {{fact insights.volumeChangePercent}} per cent.
-- Heart rate trend: needs a change of at least {{fact insights.efficiencyChangePercent}} per cent of your mean heart rate, and at least {{fact insights.asked.efficiencyMinHrChangeBpm}} bpm once rounded.
+- Heart rate trend: needs a change of more than {{fact insights.efficiencyMargins}} times its 95 per cent interval, more than {{fact insights.efficiencyChangePercent}} per cent of your mean heart rate, and at least {{fact insights.asked.efficiencyMinHrChangeBpm}} bpm once rounded. It counts as new only when an activity landed on the section in the last {{fact insights.efficiencyNewClaimDays}} days and the same change was not already there {{fact insights.efficiencyNewClaimDays}} days earlier. Heart rate trends are ordered by the strength of their evidence, whichever way they point.
 - Heart rate variability: read over the last {{fact insights.asked.hrvWindowDays}} days, and it always says something, including that there is no clear change.
 - Strength: a month with at least {{fact insights.strengthMinSets}} weighted sets. [Strength figures](../strength-figures/) says how a balance or a progression is read.
 

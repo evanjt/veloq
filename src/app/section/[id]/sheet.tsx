@@ -7,8 +7,16 @@ import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
 /** The section's sheet, holding the section's card and any card a row in it opens over it. */
 function SectionSheetScreen() {
-  const { activityId, origin } = useLocalSearchParams<{ activityId?: string; origin?: string }>();
-  const rootParams = useMemo(() => ({ activityId, origin }), [activityId, origin]);
+  const { activityId, origin, baselineFrom, recentFrom } = useLocalSearchParams<{
+    activityId?: string;
+    origin?: string;
+    baselineFrom?: string;
+    recentFrom?: string;
+  }>();
+  const rootParams = useMemo(
+    () => ({ activityId, origin, baselineFrom, recentFrom }),
+    [activityId, origin, baselineFrom, recentFrom]
+  );
   return (
     <MapSheetHostSheet>
       <DetailCardStack rootParams={rootParams} />

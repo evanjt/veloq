@@ -32,26 +32,46 @@ import java.lang.ref.WeakReference;
 
 /**
  * Finds a sheet's scrolling child again, which the behaviour otherwise does only at layout. The
- * child is the first one depth first that scrolls nested and is under the touch, so a bounded
- * scroller above a pager does not take the drags that start on the pager.
+ * child is the first one depth first that scrolls nested, can move in at least one direction and
+ * is under the touch, so a bounded scroller above a pager does not take the drags that start on
+ * the pager, and a scroller too short to move holds nothing: the drag goes to the sheet, or to a
+ * scrollable view inside it. A touch on a fixed title, under no such view, falls back to the first
+ * view anywhere in the sheet that can move.
  */
 public final class SheetScrollingChild {
     private SheetScrollingChild() {}
 
     public static void refresh(BottomSheetBehavior<?> behavior, View sheet, float rawX, float rawY) {
         View child = findUnder(sheet, Math.round(rawX), Math.round(rawY), new Rect());
-        if (child == null) child = behavior.findScrollingChild(sheet);
+        if (child == null) child = findMovable(sheet);
         behavior.nestedScrollingChildRef = new WeakReference<>(child);
+    }
+
+    private static boolean canMove(View view) {
+        return view.canScrollVertically(-1) || view.canScrollVertically(1);
     }
 
     private static View findUnder(View view, int x, int y, Rect bounds) {
         if (view.getVisibility() != View.VISIBLE) return null;
         if (!view.getGlobalVisibleRect(bounds) || !bounds.contains(x, y)) return null;
-        if (view.isNestedScrollingEnabled()) return view;
+        if (view.isNestedScrollingEnabled() && canMove(view)) return view;
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
             for (int i = 0, count = group.getChildCount(); i < count; i++) {
                 View found = findUnder(group.getChildAt(i), x, y, bounds);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static View findMovable(View view) {
+        if (view.getVisibility() != View.VISIBLE) return null;
+        if (view.isNestedScrollingEnabled() && canMove(view)) return view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0, count = group.getChildCount(); i < count; i++) {
+                View found = findMovable(group.getChildAt(i));
                 if (found != null) return found;
             }
         }
@@ -72,23 +92,53 @@ const EDITS = [
       'import com.google.android.material.bottomsheet.SheetScrollingChild\n',
   ],
   [
+    'import com.facebook.react.uimanager.ReactPointerEventsView\n',
+    'import com.facebook.react.uimanager.ReactPointerEventsView\nimport com.facebook.react.uimanager.RootView\n',
+  ],
+  [
     `    override fun shouldDelayChildPressedState(): Boolean = fragment.screen.usesFormSheetPresentation()
 `,
     `    override fun shouldDelayChildPressedState(): Boolean = fragment.screen.usesFormSheetPresentation()
 
+    private var tookGesture = false
+
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            tookGesture = false
             fragment.screen.sheetBehavior?.let { SheetScrollingChild.refresh(it, fragment.screen, ev.rawX, ev.rawY) }
         }
-        return super.onInterceptTouchEvent(ev)
+        val taken = super.onInterceptTouchEvent(ev)
+        if (taken && !tookGesture && ev.actionMasked == MotionEvent.ACTION_MOVE) {
+            tookGesture = true
+            var up = parent
+            while (up != null && up !is RootView) up = up.parent
+            (up as? RootView)?.onChildStartedNativeGesture(this, ev)
+        }
+        return taken
     }
 `,
   ],
 ];
 
 /** The edits as an earlier revision left them, which an installed package may still carry. */
+const PREVIOUS_INTERCEPT = `
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            fragment.screen.sheetBehavior?.let { SheetScrollingChild.refresh(it, fragment.screen, ev.rawX, ev.rawY) }
+        }
+        return super.onInterceptTouchEvent(ev)
+    }
+`;
+const PREVIOUS = EDITS.filter(([shipped]) => !shipped.includes('ReactPointerEventsView')).map(
+  ([shipped, patched]) => [
+    shipped,
+    patched.includes('tookGesture') ? shipped + PREVIOUS_INTERCEPT : patched,
+  ]
+);
+
 const SUPERSEDED = [
-  EDITS.map(([shipped, patched]) => [
+  PREVIOUS,
+  PREVIOUS.map(([shipped, patched]) => [
     shipped,
     patched.replace(
       'refresh(it, fragment.screen, ev.rawX, ev.rawY)',

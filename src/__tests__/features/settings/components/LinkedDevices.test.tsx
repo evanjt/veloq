@@ -11,7 +11,20 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { serviceAnnouncer } from '@/shared/native/serviceAnnouncer';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { useFocusEffect } from 'expo-router';
+import * as Clipboard from 'expo-clipboard';
 import { linkedDeviceRoute } from '@/features/settings/lib/deviceLink/linkedDeviceRoute';
+import { onSettingRefused } from '@/shared/storage/settingsStorage';
+
+const mockScheduleLinkNotice = jest.fn();
+const mockCancelLinkNotice = jest.fn();
+const mockKeepLinkNotices = jest.fn();
+
+jest.mock('@/features/settings/lib/notifications/notificationService', () => ({
+  ...jest.requireActual('@/features/settings/lib/notifications/notificationService'),
+  scheduleLinkNotice: (...args: unknown[]) => mockScheduleLinkNotice(...args),
+  cancelLinkNotice: (...args: unknown[]) => mockCancelLinkNotice(...args),
+  keepLinkNotices: (...args: unknown[]) => mockKeepLinkNotices(...args),
+}));
 
 jest.mock('@/features/settings/lib/deviceApproval', () => ({
   requestDeviceApproval: jest.fn(async () => ({})),
@@ -131,27 +144,38 @@ jest.mock('veloqrs', () =>
           pairingAsk: jest.fn(),
           confirmPairingGranting: jest.fn(),
           confirmPairingOnce: jest.fn(),
+          confirmPairingAsNew: jest.fn(),
           cancelPairing: jest.fn(),
-          directAddress: jest.fn(),
+          directAddresses: jest.fn(() => []),
         },
       }),
     () =>
       require('@/__tests__/__shared__/veloqrsStub').withOverrides({
         remote: {
-          linkedDevicesScreen: jest.fn(() => ({ browsers: [], refusedToday: 0, removed: [] })),
+          linkedDevicesScreen: jest.fn(() => ({
+            browsers: [],
+            refusedToday: 0,
+            removed: [],
+            needsRelink: false,
+          })),
           removeLinkedDevice: jest.fn(),
           disconnectLinkedDevice: jest.fn(),
           renameLinkedDevice: jest.fn(),
           setLinkedDeviceScope: jest.fn(),
-          directAddress: jest.fn(),
+          directAddresses: jest.fn(() => []),
         },
         settings: { getSetting: jest.fn(), setSetting: jest.fn() },
       }),
     () =>
       require('@/__tests__/__shared__/veloqrsStub').withOverrides({
         remote: {
-          linkedDevicesScreen: jest.fn(() => ({ browsers: [], refusedToday: 0, removed: [] })),
-          directAddress: jest.fn(),
+          linkedDevicesScreen: jest.fn(() => ({
+            browsers: [],
+            refusedToday: 0,
+            removed: [],
+            needsRelink: false,
+          })),
+          directAddresses: jest.fn(() => []),
           directAnnouncement: jest.fn(),
         },
         settings: { getSetting: jest.fn(), setSetting: jest.fn() },
@@ -292,6 +316,7 @@ const held: {
   stun: string | undefined;
   helperServer: boolean;
   removed: unknown[];
+  needsRelink: boolean;
 } = {
   devices: [],
   writes: () => [],
@@ -302,6 +327,7 @@ const held: {
   stun: undefined,
   helperServer: true,
   removed: [],
+  needsRelink: false,
 };
 
 const ROOM = 'room-0123456789abcdefghij';
@@ -426,6 +452,7 @@ describe('LinkedDevices', () => {
     ]);
     mockPermission.outcome = 'granted';
     held.devices = [LAPTOP];
+    held.needsRelink = false;
     held.writes = () => [];
     held.connections = () => [];
     held.live = () => [];
@@ -446,6 +473,7 @@ describe('LinkedDevices', () => {
       stun: held.stun,
       helperServer: held.helperServer,
       removed: held.removed,
+      needsRelink: held.needsRelink,
     }));
     mockRemote.setLinkEndpoints.mockImplementation((relay?: string, stun?: string) => ({
       relay,
@@ -540,8 +568,16 @@ describe('LinkedDevices', () => {
       await act(async () => lastConfirm().onConfirm());
 
       expect(mockRemote.removeLinkedDevice).toHaveBeenCalledWith('7');
+      expect(mockCancelLinkNotice).toHaveBeenCalledWith('7');
       expect(mockLink.refresh).toHaveBeenCalled();
       expect(goBack).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the link notices of the devices the list still shows', async () => {
+      held.devices = [LAPTOP, TABLET];
+      await render(<LinkedDevices />);
+
+      expect(mockKeepLinkNotices).toHaveBeenLastCalledWith(['7', '8']);
     });
 
     it('opens a browser detail listing each stored connection with its network', async () => {
@@ -826,6 +862,45 @@ describe('LinkedDevices', () => {
       expect(mockRequestPermission).toHaveBeenCalledTimes(1);
     });
 
+    it('schedules one notice for the device the athlete just linked, naming it', async () => {
+      mockPermission.outcome = 'granted';
+      const NEWLY = { ...TABLET, id: '9', name: 'Chrome on Windows', expiresAt: 2_000_000_000 };
+      mockRemote.confirmPairingGranting.mockImplementation(() => {
+        held.devices = [{ ...LAPTOP, expiresAt: 1_900_000_000 }, NEWLY];
+        return true;
+      });
+      await linkProvedBrowser();
+
+      expect(mockScheduleLinkNotice).toHaveBeenCalledTimes(1);
+      expect(mockScheduleLinkNotice).toHaveBeenCalledWith(
+        '9',
+        expect.objectContaining({ title: expect.any(String), body: expect.any(String) })
+      );
+    });
+
+    it('says the phone needs linking again while the engine reports its links were dropped', async () => {
+      held.needsRelink = true;
+      const tree = await render(<LinkedDevices />);
+      expect(tree.getByTestId('remote-link-needs-relink')).toBeTruthy();
+      held.needsRelink = false;
+      const clear = await render(<LinkedDevices />);
+      expect(clear.queryByTestId('remote-link-needs-relink')).toBeNull();
+    });
+
+    it('schedules no notice for a link made for one sitting, which ends within hours', async () => {
+      mockPermission.outcome = 'granted';
+      const tree = await render(<LinkedDevices />);
+      await scan(tree, GOOD_CODE);
+      mockRemote.pairingAsk.mockReturnValue({ ...ASK, onceAble: true });
+      await act(async () => jest.advanceTimersByTime(1_000));
+      const sheet = await askSheet();
+      await act(async () => fireEvent.press(sheet.getByTestId('pairing-allow-once')));
+      await act(async () => fireEvent.press(sheet.getByTestId('pairing-ask-link')));
+
+      expect(mockRemote.confirmPairingOnce).toHaveBeenCalled();
+      expect(mockScheduleLinkNotice).not.toHaveBeenCalled();
+    });
+
     it('raises no system dialog when the athlete declines the sentence', async () => {
       mockPermission.outcome = 'askable';
       await linkProvedBrowser();
@@ -892,6 +967,29 @@ describe('LinkedDevices', () => {
       await act(async () => fireEvent.press(sheet.getByTestId('pairing-ask-link')));
       expect(mockRemote.confirmPairingOnce).toHaveBeenCalledWith(['edit']);
       expect(mockRemote.confirmPairingGranting).not.toHaveBeenCalled();
+    });
+
+    it('links beside the device a renewal would replace when the athlete chooses a new device', async () => {
+      const tree = await render(<LinkedDevices />);
+      await scan(tree, GOOD_CODE);
+      mockRemote.pairingAsk.mockReturnValue({ ...ASK, renews: 'Kite on Plinth' });
+      await act(async () => jest.advanceTimersByTime(1_000));
+
+      const sheet = await askSheet();
+      await act(async () => fireEvent.press(sheet.getByTestId('pairing-allow-import')));
+      await act(async () => fireEvent.press(sheet.getByTestId('pairing-ask-link-new')));
+      expect(mockRemote.confirmPairingAsNew).toHaveBeenCalledWith(['edit']);
+      expect(mockRemote.confirmPairingGranting).not.toHaveBeenCalled();
+    });
+
+    it('offers no new-device choice when the pairing renews nothing', async () => {
+      const tree = await render(<LinkedDevices />);
+      await scan(tree, GOOD_CODE);
+      mockRemote.pairingAsk.mockReturnValue({ ...ASK, renews: undefined });
+      await act(async () => jest.advanceTimersByTime(1_000));
+
+      const sheet = await askSheet();
+      expect(sheet.queryByTestId('pairing-ask-link-new')).toBeNull();
     });
 
     it('links as usual when the athlete leaves the one-sitting choice off', async () => {
@@ -1256,6 +1354,95 @@ describe('LinkedDevices', () => {
     });
   });
 
+  describe('an engine refusal of a control', () => {
+    const refusal = () => {
+      throw new Error('database is locked');
+    };
+    const LIVE = [
+      { id: 11, since: 1_700_000_000, remoteAddress: '192.0.2.4', route: 'direct' },
+      { id: 12, since: 1_700_000_060, remoteAddress: '198.51.100.20', route: 'relay' },
+    ];
+
+    const cases: {
+      name: string;
+      press: () => Promise<Awaited<ReturnType<typeof render>>>;
+      thrower: () => jest.Mock;
+      testID: string;
+    }[] = [
+      {
+        name: 'the only-direct button',
+        testID: 'linked-device-only-direct-clear-7',
+        thrower: () => mockRemote.setLinkOnlyDirect,
+        press: async () => {
+          held.devices = [{ ...LAPTOP, onlyDirect: true }, TABLET];
+          return render(<LinkedDevices />);
+        },
+      },
+      {
+        name: 'Clear removed',
+        testID: 'linked-devices-removed-clear',
+        thrower: () => mockRemote.clearRemovedLinks,
+        press: async () => {
+          held.removed = [
+            {
+              id: '3',
+              name: 'Safari on Mac',
+              kind: 'browser',
+              linkedAt: 1_700_000_000,
+              removedAt: 1_700_100_000,
+              removedBy: 'phone',
+              writes: [],
+            },
+          ];
+          return render(<LinkedDevices />);
+        },
+      },
+      {
+        name: 'ending one connection',
+        testID: 'live-connection-disconnect-11',
+        thrower: () => mockRemote.disconnectLinkedConnection,
+        press: async () => {
+          held.live = () => LIVE;
+          return render(<LinkedDevices />);
+        },
+      },
+      {
+        name: 'ending every connection of a device',
+        testID: 'live-connections-disconnect-7',
+        thrower: () => mockRemote.disconnectLinkedDevice,
+        press: async () => {
+          held.live = () => LIVE;
+          return render(<LinkedDevices />);
+        },
+      },
+    ];
+
+    it.each(cases)('$name raises the not-saved notice and does not throw', async (control) => {
+      const refused = jest.fn();
+      const stop = onSettingRefused(refused);
+      const tree = await control.press();
+      control.thrower().mockImplementation(refusal);
+      await act(async () => fireEvent.press(tree.getByTestId(control.testID)));
+      stop();
+      expect(refused).toHaveBeenCalledTimes(1);
+    });
+
+    it('Put back raises the not-saved notice and does not throw', async () => {
+      held.devices = [LAPTOP, TABLET];
+      held.writes = (id) => (id === LAPTOP.id ? [NEWEST, OLDER] : []);
+      const refused = jest.fn();
+      const stop = onSettingRefused(refused);
+      const tree = await render(<LinkedDeviceScreen id={LAPTOP.id} />);
+      mockRemote.putBackRemoteWrite.mockImplementationOnce(refusal);
+      await act(async () =>
+        fireEvent.press(tree.getByTestId(`linked-device-put-back-${NEWEST.id}`))
+      );
+      stop();
+      expect(refused).toHaveBeenCalledTimes(1);
+      expect(mockEngine.notify).not.toHaveBeenCalled();
+    });
+  });
+
   describe('the list after a change on a device page', () => {
     let focusCallback: (() => void) | null = null;
 
@@ -1418,6 +1605,44 @@ describe('LinkedDevices', () => {
         expect.objectContaining({ message: 'remoteLink.putBackRefused.changedSince' })
       );
     });
+
+    /**
+     * Scenario: a linked computer changed twelve names and the athlete wants the last of them
+     * back; the first page lists five.
+     * Expected behaviour: the list ends with Show more, which reads a longer list from the
+     * engine, and the twelfth change then offers Put back by its own id.
+     */
+    it('lists older changes on Show more so the twelfth can be put back', async () => {
+      const many = Array.from({ length: 12 }, (_, i) => ({
+        ...NEWEST,
+        id: String(100 - i),
+        summary: `Renamed section ${i}`,
+        at: 1_700_000_200 - i,
+      }));
+      mockRemote.linkedDevicesScreen.mockImplementation((limit: number) => ({
+        browsers: [
+          {
+            device: LAPTOP,
+            writes: many.slice(0, limit),
+            connections: [],
+            live: [],
+          },
+        ],
+        refusedToday: 0,
+        removed: [],
+        needsRelink: false,
+      }));
+      const tree = await render(<LinkedDeviceScreen id={LAPTOP.id} />);
+      expect(tree.queryByTestId('linked-device-write-89')).toBeNull();
+
+      await act(async () => fireEvent.press(tree.getByTestId(`linked-device-more-${LAPTOP.id}`)));
+      expect(tree.getByTestId('linked-device-write-89')).toBeTruthy();
+      expect(tree.queryByTestId(`linked-device-more-${LAPTOP.id}`)).toBeNull();
+
+      mockRemote.putBackRemoteWrite.mockReturnValueOnce({ refused: undefined, moved: 'sections' });
+      await act(async () => fireEvent.press(tree.getByTestId('linked-device-put-back-89')));
+      expect(mockRemote.putBackRemoteWrite).toHaveBeenCalledWith('89');
+    });
   });
 });
 
@@ -1476,12 +1701,59 @@ describe('LinkedDevicesCopy', () => {
         return { remove: () => undefined };
       }) as never);
       mocks.settings.getSetting.mockReturnValue('1');
-      mocks.remote.directAddress.mockReturnValue({ address: '192.0.2.7', port: 49152 });
+      mocks.remote.directAddresses.mockReturnValue([{ address: '192.0.2.7', port: 49152 }]);
       mocks.remote.directAnnouncement.mockReturnValue(ANNOUNCED);
     });
 
     afterEach(() => {
       jest.useRealTimers();
+    });
+
+    describe('the link screen lists every address the phone answers on', () => {
+      beforeAll(() => {
+        useVariant('expo-clipboard', 1);
+      });
+
+      afterAll(() => {
+        useVariant('expo-clipboard', 0);
+      });
+
+      /**
+       * Scenario: the phone listens on a Wi-Fi address and a VPN address.
+       * Expected behaviour: each is a row of its own that copies its own
+       * address, so a computer on either network can be given the one it
+       * reaches; and the list follows the engine as the addresses change.
+       */
+      it('shows one row and one copy action for each address', () => {
+        mocks.remote.directAddresses.mockReturnValue([
+          { address: '192.0.2.7', port: 49152 },
+          { address: '198.51.100.4', port: 49152 },
+        ]);
+        const tree = render(<LinkedDevices />);
+
+        expect(tree.getByText('192.0.2.7:49152')).toBeTruthy();
+        expect(tree.getByText('198.51.100.4:49152')).toBeTruthy();
+        const copies = tree.getAllByTestId(/^remote-link-direct-copy-\d+$/);
+        expect(copies).toHaveLength(2);
+
+        fireEvent.press(copies[1]);
+        expect(Clipboard.setStringAsync).toHaveBeenLastCalledWith('198.51.100.4:49152');
+        fireEvent.press(copies[0]);
+        expect(Clipboard.setStringAsync).toHaveBeenLastCalledWith('192.0.2.7:49152');
+
+        mocks.remote.directAddresses.mockReturnValue([{ address: '198.51.100.4', port: 49152 }]);
+        act(() => {
+          jest.advanceTimersByTime(2_000);
+        });
+        expect(tree.queryByText('192.0.2.7:49152')).toBeNull();
+        expect(tree.getAllByTestId(/^remote-link-direct-copy-\d+$/)).toHaveLength(1);
+      });
+
+      it('shows no address block while the engine lists none', () => {
+        mocks.remote.directAddresses.mockReturnValue([]);
+        const tree = render(<LinkedDevices />);
+        expect(tree.queryByTestId('remote-link-direct-address')).toBeNull();
+      });
     });
 
     describe('the link screen announces the phone', () => {
@@ -1510,41 +1782,6 @@ describe('LinkedDevicesCopy', () => {
 
         appState('active');
         expect(announcer.advertise).toHaveBeenCalledTimes(2);
-      });
-
-      it('registers the private names the engine lists and withdraws one it drops', () => {
-        const first = { name: 'aaaa.local', address: '192.0.2.7' };
-        const second = { name: 'bbbb.local', address: '192.0.2.7' };
-        mocks.remote.directAnnouncement.mockReturnValue({ ...ANNOUNCED, names: [first, second] });
-        const { unmount } = render(<LinkedDevices />);
-        expect(announcer.syncNames).toHaveBeenLastCalledWith([first, second]);
-
-        const calls = announcer.syncNames.mock.calls.length;
-        act(() => {
-          jest.advanceTimersByTime(2_000);
-        });
-        expect(announcer.syncNames).toHaveBeenCalledTimes(calls);
-
-        mocks.remote.directAnnouncement.mockReturnValue({ ...ANNOUNCED, names: [second] });
-        act(() => {
-          jest.advanceTimersByTime(2_000);
-        });
-        expect(announcer.syncNames).toHaveBeenLastCalledWith([second]);
-
-        unmount();
-        expect(announcer.syncNames).toHaveBeenLastCalledWith([]);
-      });
-
-      it('registers no name while the app is behind or the listener is closed', () => {
-        const named = { name: 'aaaa.local', address: '192.0.2.7' };
-        mocks.remote.directAnnouncement.mockReturnValue({ ...ANNOUNCED, names: [named] });
-        render(<LinkedDevices />);
-        appState('background');
-        expect(announcer.syncNames).toHaveBeenLastCalledWith([]);
-
-        mocks.remote.directAnnouncement.mockReturnValue(undefined);
-        appState('active');
-        expect(announcer.syncNames).toHaveBeenLastCalledWith([]);
       });
 
       it('announces once the listener opens and follows a new port', () => {

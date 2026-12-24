@@ -13,6 +13,13 @@ internal object GarminCheckDecision {
   /** One entry the engine owes the athlete: posted, then confirmed. */
   data class Owed(val key: String, val title: String, val body: String)
 
+  /** The one notice the engine owes for a key Garmin refused, said once per key. */
+  data class Notice(val key: String, val title: String, val body: String)
+
+  /** The key refusal notice's tag and the screen its tap opens, the Garmin connector. */
+  const val NOTICE_TAG = "garmin-key-refused"
+  const val NOTICE_LINK = "veloq://garmin-connector"
+
   /**
    * The engine's answer to one check. [stored] counts the rides it stored, [token] is the token to
    * keep, null to keep the one held.
@@ -20,7 +27,7 @@ internal object GarminCheckDecision {
    * turned off, or there is no key Garmin accepts. The schedule is set again when the app next
    * leaves the screen.
    */
-  data class Answer(val outcome: String, val stored: Int, val token: String?, val owed: List<Owed>) {
+  data class Answer(val outcome: String, val stored: Int, val token: String?, val owed: List<Owed>, val notice: Notice? = null) {
     val endsSchedule: Boolean get() = outcome in ENDING
   }
 
@@ -50,6 +57,9 @@ internal object GarminCheckDecision {
           .build())
       .build()
 
+  /** Whether a check that stored rides redraws the widget from the rows it stored. */
+  fun redraws(answer: Answer): Boolean = answer.stored > 0
+
   /** Null is a failed call or an answer that does not parse. */
   fun read(json: String?): Answer? = try {
     json?.let { text ->
@@ -63,7 +73,12 @@ internal object GarminCheckDecision {
         else Owed(key, title, entry.optString("body"))
       }
       val token = if (answer.isNull("token")) null else answer.optString("token").ifEmpty { null }
-      Answer(answer.optString("outcome"), answer.optInt("stored"), token, owed)
+      val noticeJson = answer.optJSONObject("notice")
+      val notice = noticeJson?.let {
+        val title = it.optString("title")
+        if (title.isEmpty()) null else Notice(it.optString("key"), title, it.optString("body"))
+      }
+      Answer(answer.optString("outcome"), answer.optInt("stored"), token, owed, notice)
     }
   } catch (_: Exception) {
     null

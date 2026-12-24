@@ -27,6 +27,7 @@ import { fromHex } from '@/shared/format/hex';
 import { engineErrorMessage } from '@/shared/native/engineError';
 import { getEngine } from '@/shared/native/engine';
 import { excludeFromBackup } from '@/shared/native/backupExclusion';
+import { HEAD_BYTES, hasMagic } from '@/features/settings/lib/backup/backupFileKind';
 import { plainPath } from '@/shared/native/plainPath';
 import { readBackCopyUri } from '@/shared/storage/cacheFiles';
 import type { BackupCarrier } from './backends/types';
@@ -267,6 +268,11 @@ export async function retireBackupKey(
   const destinations: string[] = [];
   for (const carrier of carriers) {
     if (!holdsObjects(carrier)) continue;
+    // A carrier whose setup is still unread may hold copies, so it goes on the record.
+    if (carrier.unread?.()) {
+      destinations.push(carrier.id);
+      continue;
+    }
     // empty-on-error: a carrier that cannot say it is set up is left off the record.
     if (await carrier.isAvailable().catch(() => false)) destinations.push(carrier.id);
   }
@@ -292,7 +298,7 @@ export function strikeRetiredDestination(keyIdHex: string, destination: string):
 }
 
 /** A destination whose old set the athlete chose to delete without the comparison. */
-export interface DeleteAnywayChoice {
+interface DeleteAnywayChoice {
   keyId: string;
   destination: string;
 }
@@ -420,6 +426,15 @@ export function ridePackStopRequested(): boolean {
   return stopRequested;
 }
 
+/**
+ * Forget a stop that ended the last run, as a backup run begins. A stop that landed on the
+ * last object of a pass leaves the flag set with nothing left to skip, and a later run that
+ * never starts a pass of its own would otherwise read it as its own.
+ */
+export function beginRidePackRun(): void {
+  stopRequested = false;
+}
+
 /** Run one staging-and-carrying pass, which a stop request reaches until it ends. */
 async function whileCarrying<T>(work: () => Promise<T>): Promise<T> {
   stopRequested = false;
@@ -432,14 +447,14 @@ async function whileCarrying<T>(work: () => Promise<T>): Promise<T> {
 }
 
 /** The engine reads that find which rides a carrier's manifest lists. */
-export interface ManifestReader {
+interface ManifestReader {
   packManifestName(seal: FfiSeal): string;
   /** Rejects when the seal does not open the manifest. */
   readManifestRides(path: string, seal: FfiSeal): Promise<string[]>;
 }
 
 /** The rides the carriers' manifests list together, and the carriers whose manifest was not read. */
-export interface CarrierListing {
+interface CarrierListing {
   rides: string[];
   /** The carriers whose manifest opened and lists at least one ride. */
   holders: string[];
@@ -533,7 +548,7 @@ async function stageObjects(
 }
 
 /** The error that last stopped each carrier's objects in a run, by carrier id. */
-export type ObjectFailures = Record<string, unknown>;
+type ObjectFailures = Record<string, unknown>;
 
 function mergeOwed(owed: OwedObjects | undefined, packs: string[], manifest: string | null) {
   const merged = [...(owed?.packs ?? [])];
@@ -651,9 +666,25 @@ async function verifyCarried(carrier: BackupCarrier, name: string, stagedUri: st
   }
 }
 
+/**
+ * Refuse a staged object whose bytes are not a sealed container. A carrier names the object it is
+ * handed from the caller's word, so the check is here, before any carrier takes it.
+ */
+async function requireSealedObject(uri: string, name: string): Promise<void> {
+  const head = await FileSystem.readAsStringAsync(uri, {
+    encoding: FileSystem.EncodingType.Base64,
+    position: 0,
+    length: HEAD_BYTES,
+  });
+  if (!hasMagic(head, '.sealed')) {
+    throw new Error(`${name} is not a sealed container, so it is not sent`);
+  }
+}
+
 /** Put one staged object on a carrier and confirm the carrier holds the same bytes. */
 async function putVerified(carrier: BackupCarrier, dir: string, name: string) {
   if (!carrier.putObject) throw new Error(`${carrier.id} holds no objects`);
+  await requireSealedObject(`${dir}${name}`, name);
   await carrier.putObject(name, `${dir}${name}`);
   await verifyCarried(carrier, name, `${dir}${name}`);
 }
@@ -676,7 +707,7 @@ async function carry(
   const held = healthNoticeOwed(new Set([...holding.map((c) => c.id), ...absent]).size);
   const recipients = held ? [] : holding;
   if (held) absent = [...new Set([...holding.map((c) => c.id), ...absent])];
-  const owed = readOwed();
+  const owed = withoutRetired(readOwed());
   // A carrier not reached keeps what it was owed, and a new object is owed to
   // every carrier a run staged it for, so an absent one is sent it later.
   const plans = new Map<string, OwedObjects>();
@@ -698,6 +729,13 @@ async function carry(
   }
   // Owed before the first upload, so a kill part way through leaves each object on the ledger.
   writeOwed(ledgerAfter(owed, remaining));
+  // Each change goes against the ledger as stored now, not the one read at the
+  // start, and not at all once the run is no longer current: a key change
+  // that retired this run's names meanwhile has already dropped them.
+  const persist = () => {
+    if (!stillCurrent()) return;
+    writeOwed(ledgerAfter(withoutRetired(readOwed()), withoutRetired(remaining)));
+  };
   const dead = new Set<string>();
   let done = 0;
   setProgress({ done, total: allPacks.length });
@@ -710,7 +748,7 @@ async function carry(
         try {
           await putVerified(carrier, dir, name);
           left.packs = left.packs.filter((n) => n !== name);
-          writeOwed(ledgerAfter(owed, remaining));
+          persist();
         } catch (error) {
           log.warn(`Carrying ${name} to ${carrier.id} failed:`, errorMessage(error));
           failures[carrier.id] = error;
@@ -731,7 +769,7 @@ async function carry(
       try {
         await putVerified(carrier, dir, manifest);
         left.manifest = null;
-        writeOwed(ledgerAfter(owed, remaining));
+        persist();
       } catch (error) {
         log.warn(`Carrying ${manifest} to ${carrier.id} failed:`, errorMessage(error));
         failures[carrier.id] = error;
@@ -741,10 +779,38 @@ async function carry(
     setProgress(null);
   }
 
-  const next = ledgerAfter(owed, remaining);
+  const next = stillCurrent()
+    ? ledgerAfter(withoutRetired(readOwed()), withoutRetired(remaining))
+    : withoutRetired(readOwed());
   writeOwed(next);
   await deleteUnowed(dir, [...allPacks, ...[...plans.values()].map((p) => p.manifest)], next);
   return failures;
+}
+
+/** The tokens a retired key's object names carry, one per key on the retired record. */
+function retiredTokens(): string[] {
+  return Object.keys(readRetiredKeys(null)).map((keyId) => `-${base32Lower(fromHex(keyId))}`);
+}
+
+function withoutRetired(owed: OwedByCarrier): OwedByCarrier;
+function withoutRetired(owed: Map<string, OwedObjects>): Map<string, OwedObjects>;
+function withoutRetired(owed: OwedByCarrier | Map<string, OwedObjects>) {
+  const tokens = retiredTokens();
+  const live = (name: string) => !tokens.some((token) => name.includes(token));
+  const clean = (entry: OwedObjects): OwedObjects => ({
+    packs: entry.packs.filter(live),
+    manifest: entry.manifest && live(entry.manifest) ? entry.manifest : null,
+  });
+  if (tokens.length === 0) return owed;
+  if (owed instanceof Map) {
+    return new Map([...owed].map(([id, entry]) => [id, clean(entry)] as const));
+  }
+  const next: OwedByCarrier = {};
+  for (const [id, entry] of Object.entries(owed)) {
+    const kept = clean(entry);
+    if (kept.packs.length > 0 || kept.manifest) next[id] = kept;
+  }
+  return next;
 }
 
 /** The ledger with this run's carriers set to what each is still owed, and the others as they were. */
@@ -786,6 +852,23 @@ function markTakenPacks(
       log.warn(`Marking ${name} carried failed:`, errorMessage(error));
     }
   }
+}
+
+/**
+ * Delete every staged file no carrier is owed, for a run that stages nothing. The engine stages a
+ * month again when no carrier holds it and none owes it, so nothing is lost by the deletion.
+ */
+export async function clearUnownedStaged(): Promise<void> {
+  const dir = ridePackStagingUri();
+  if (!dir) return;
+  let names: string[];
+  try {
+    names = await FileSystem.readDirectoryAsync(dir);
+  } catch {
+    // No staging directory yet, so there is nothing staged to clear.
+    return;
+  }
+  await deleteUnowed(dir, names, readOwed());
 }
 
 /** Delete each staged file that no carrier is owed any longer. */

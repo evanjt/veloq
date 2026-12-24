@@ -453,6 +453,70 @@ const _: () = assert!(HEAD_OWED_DAYS < MAX_OWED_WINDOWS);
 /// today by more than this many requests.
 pub(super) const MAX_OWED_WINDOWS: usize = 30;
 
+/// The span in days at or below which a window whose request did not come back
+/// is not asked again in halves.
+///
+/// At a few hundred bytes a day a month of activities is a few kilobytes, so a
+/// request that fails over a span this short is the link failing on its own,
+/// not the size of the answer.
+pub(super) const WINDOW_SPLIT_FLOOR_DAYS: i64 = 31;
+
+fn window_span(window: &ActivityWindow) -> Option<(chrono::NaiveDate, chrono::NaiveDate)> {
+    let oldest = chrono::NaiveDate::parse_from_str(&window.range.0, "%Y-%m-%d").ok()?;
+    let newest = chrono::NaiveDate::parse_from_str(&window.range.1, "%Y-%m-%d").ok()?;
+    (oldest <= newest).then_some((oldest, newest))
+}
+
+fn window_between(
+    parent: &ActivityWindow,
+    oldest: chrono::NaiveDate,
+    newest: chrono::NaiveDate,
+) -> ActivityWindow {
+    ActivityWindow {
+        range: (oldest.to_string(), newest.to_string()),
+        eligible_ids: parent.eligible_ids.clone(),
+    }
+}
+
+/// The two halves of a window longer than [`WINDOW_SPLIT_FLOOR_DAYS`], newer
+/// first, sharing the middle day. `None` for a window at or under the floor
+/// or whose dates do not parse.
+pub(super) fn split_window(window: &ActivityWindow) -> Option<(ActivityWindow, ActivityWindow)> {
+    let (oldest, newest) = window_span(window)?;
+    let days = (newest - oldest).num_days();
+    if days <= WINDOW_SPLIT_FLOOR_DAYS {
+        return None;
+    }
+    let middle = oldest + chrono::Duration::days(days / 2);
+    Some((
+        window_between(window, middle, newest),
+        window_between(window, oldest, middle),
+    ))
+}
+
+/// The newest `days` of a window longer than that and the rest, which shares
+/// the cut day. `None` when the window is no longer than `days` or its dates
+/// do not parse.
+pub(super) fn cut_window(
+    window: &ActivityWindow,
+    days: i64,
+) -> Option<(ActivityWindow, ActivityWindow)> {
+    let (oldest, newest) = window_span(window)?;
+    if days <= 0 || (newest - oldest).num_days() <= days {
+        return None;
+    }
+    let cut = newest - chrono::Duration::days(days);
+    Some((
+        window_between(window, cut, newest),
+        window_between(window, oldest, cut),
+    ))
+}
+
+/// The span of a window in days, when its dates parse.
+pub(super) fn window_days(window: &ActivityWindow) -> Option<i64> {
+    window_span(window).map(|(oldest, newest)| (newest - oldest).num_days())
+}
+
 /// Group owed days into the fewest windows that cover them, newest first.
 ///
 /// One window per run of consecutive days: an unchanged library asks for

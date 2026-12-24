@@ -15,21 +15,40 @@ const path = require('path');
  * base config permits cleartext and the app's own services are pinned back to
  * https.
  *
- * iOS App Transport Security allows arbitrary loads, and the same services get
- * an exception domain that keeps insecure http off.
+ * Android also trusts only the system's certificate authorities from API 24, so
+ * a server at home signed by an authority the athlete installed on the phone
+ * fails over https and works over http, which sends the server password in the
+ * clear. The base config trusts the athlete's authorities as well. The fixed
+ * hosts the platform stack calls keep the system's alone, so an authority a
+ * managed phone installs cannot read the app's own traffic.
+ *
+ * iOS App Transport Security allows arbitrary loads, and the same fixed hosts
+ * get an exception domain that keeps insecure http off.
  */
 
 const NETWORK_SECURITY_CONFIG = 'veloq_network_security_config';
 
-/** The app's own services, which never take plain http whatever the athlete allows. */
-const HTTPS_ONLY_DOMAINS = ['intervals.icu', 'veloq.fit'];
+/**
+ * Every fixed host the platform's network stack calls: the app's own services,
+ * Google Drive and the push token service. Each stays on https and trusts the
+ * system's authorities only, on both platforms.
+ */
+const FIXED_DOMAINS = ['intervals.icu', 'veloq.fit', 'googleapis.com', 'exp.host'];
 
 const NETWORK_SECURITY_XML = `<?xml version="1.0" encoding="utf-8"?>
-<!-- Veloq network security config: plain http everywhere but the app's own services -->
+<!-- Veloq network security config: plain http and the athlete's own authorities everywhere but the fixed hosts -->
 <network-security-config>
-  <base-config cleartextTrafficPermitted="true" />
+  <base-config cleartextTrafficPermitted="true">
+    <trust-anchors>
+      <certificates src="system" />
+      <certificates src="user" />
+    </trust-anchors>
+  </base-config>
   <domain-config cleartextTrafficPermitted="false">
-${HTTPS_ONLY_DOMAINS.map((domain) => `    <domain includeSubdomains="true">${domain}</domain>`).join('\n')}
+${FIXED_DOMAINS.map((domain) => `    <domain includeSubdomains="true">${domain}</domain>`).join('\n')}
+    <trust-anchors>
+      <certificates src="system" />
+    </trust-anchors>
   </domain-config>
 </network-security-config>
 `;
@@ -51,7 +70,7 @@ function writeNetworkSecurityConfig(resDir) {
  */
 function withPlainHttpAllowed(ats = {}) {
   const exceptions = { ...(ats.NSExceptionDomains ?? {}) };
-  for (const domain of HTTPS_ONLY_DOMAINS) {
+  for (const domain of FIXED_DOMAINS) {
     exceptions[domain] = {
       ...(exceptions[domain] ?? {}),
       NSIncludesSubdomains: true,

@@ -6,6 +6,8 @@ import type { ParseKeys } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { formatDecimal, formatSigned } from '@/shared/format';
 import { efficiencyReference } from '@/shared/format/efficiencyReference';
+import { formatDateSpan } from '@/shared/format/format';
+import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
 import { elapsed } from '../format';
 import { experimentalPanels, INSIGHT_SETTING_KEYS, insightsSettings } from '../insights';
 import { panelsOf, yearPeriod, type EfficiencyRow, type Performance } from '../routesDetail';
@@ -62,6 +64,8 @@ export function DetailPanels({
   const isMetric = insightsSettings(settings.data, '').isMetric;
   const label = (key: string) => t(`connectPage.panels.${key}` as ParseKeys);
   // An interval that spans zero names no change.
+  const wallClock = (seconds: number | null) =>
+    seconds === null ? null : wallClockSecondsToLocalDate(seconds);
   const spansZero = (row: EfficiencyRow) => Math.abs(row.hrChangeBpm) <= row.hrChangeIntervalBpm;
   return (
     <div className="detail-panels">
@@ -173,7 +177,7 @@ export function DetailPanels({
             <tr>
               <th scope="row">{panels.efficiency.sportType}</th>
               {panels.efficiency.effortsNeeded > 0 ? (
-                <td colSpan={4}>
+                <td colSpan={5}>
                   {t('sections.aerobicEfficiencyTooFew', {
                     count: panels.efficiency.effortsNeeded,
                   })}
@@ -189,6 +193,12 @@ export function DetailPanels({
                   </td>
                   <td data-numeric>
                     {label('efforts')} {panels.efficiency.effortCount}
+                  </td>
+                  <td data-testid="detail-efficiency-dates">
+                    {formatDateSpan(
+                      wallClock(panels.efficiency.firstDate),
+                      wallClock(panels.efficiency.lastDate)
+                    )}
                   </td>
                   {spansZero(panels.efficiency) ? (
                     <td>{t('sections.efficiencyVerdictFlat')}</td>

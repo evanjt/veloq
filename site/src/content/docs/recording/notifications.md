@@ -4,6 +4,8 @@ description: The messages Veloq can send, how to turn them on, and which ones ne
 sidebar:
   order: 7
 claims:
+  - says: Finish on the Android notification of a strength workout stops it and opens its review, as Finish on the workout screen does.
+    proof: src/features/recording/lib/endStrengthSession.ts
   - says: Activity notifications need a library with a source that announces a new activity, and a personal API key, files only and the demo have none.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/library/capabilities.rs
   - says: The switch is off until the athlete turns it on, and the first time shows a privacy notice.
@@ -12,6 +14,8 @@ claims:
     proof: src/features/recording/lib/liveActivity/restAlert.ts
   - says: Personal bests, faster than usual, slower than usual, fitness milestones and strength sessions have their own switches.
     proof: src/i18n/locales/en-GB.json#strengthSession
+  - says: Faster and slower than usual compare the activity with the three efforts before it in its direction, none older than a number of days.
+    proof: modules/veloqrs/rust/veloqrs/src/stats/trend.rs#TREND_REACH_DAYS
 ---
 
 Veloq posts a few kinds of notification. Most can be left off, and several need nothing from us at all.
@@ -24,13 +28,15 @@ Open **{{label navigation.settings}}**, then **{{label notifications.settings.ti
 
 Choose **{{label notifications.settings.enable}}**. With a source that pushes, the privacy notice comes first and the phone asks its own permission after it. Five more switches, **{{label notifications.settings.sectionPr}}**, **{{label notifications.settings.fasterThanUsual}}**, **{{label notifications.settings.fitnessMilestone}}**, **{{label notifications.settings.slowerThanUsual}}** and **{{label notifications.settings.strengthSession}}**, choose which findings are worth a message. A kind that is off falls back to the plain activity entry.
 
+Faster and slower than usual compare the activity with the three efforts before it on the same route or section, in the same direction. An effort more than {{fact routes.trendReachDays}} days older than the activity is not counted, so an activity after a long break, with fewer than three efforts left to compare, sends no such message.
+
 Notifications need an intervals.icu sign-in made with OAuth, or a Garmin connection. A personal API key, a files-only library and the demo have none, and the screen says which applies to you.
 
 ## The ones that need no switch
 
 These need only the phone's own permission, and no server is involved:
 
-- **Recording in progress.** The Android notification, or the iPhone Live Activity, while you record.
+- **Recording in progress.** The Android notification, or the iPhone Live Activity, while you record. Press it to land back on the recording. On Android, a ride has Pause, Lap and Finish, and a strength workout has Finish, which stops it and opens the review.
 - **Recording interrupted.** If Android closes Veloq during an activity, a notification offers to resume it.
 - **Rest over.** In a strength workout, when a rest ends, with the next set.
 

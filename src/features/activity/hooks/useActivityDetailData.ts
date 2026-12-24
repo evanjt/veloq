@@ -3,34 +3,38 @@ import { getEngine } from '@/shared/native/engine';
 import { attemptEngineRead } from '@/shared/native/engineError';
 import { BODY_STORED_CHANNEL, payloadKind } from '@/shared/native/engineChannels';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
-import { activities, decodeCoords, FfiPoolSwimState } from 'veloqrs';
-import { requestFitFile } from '@/shared/native/requestFitFile';
-import type {
-  ActivityHighlightsBundle,
-  ActivityLedgerChange,
-  ActivityFitnessImpact,
-  ActivityFitnessStep,
-  NotificationClaim,
-  ActivitySummary,
-  FfiExerciseGroup,
-  RouteGroup,
-  HrZoneBand,
-  PowerZoneBand,
-  FfiLayoutBlock,
-  FfiMaxHrSource,
-  FfiPoolSwim,
-  FfiActivitySyncFailure,
-  FfiActivityPreview as ActivityPagePreview,
-  FfiActivityHeldBack,
-  FfiSourceKind,
-  FfiStubVerdict,
-  FfiActivityEdits,
-  FfiLiftPairing,
-  FfiTerrainPose,
-  Section as NativeSection,
-  SectionEncounter,
-  SectionWithPolyline,
+import {
+  activities,
+  decodeCoords,
+  FfiPoolSwimState,
+  type FitSource,
+  type ReplacedClimb,
+  type ActivityHighlightsBundle,
+  type ActivityLedgerChange,
+  type ActivityFitnessImpact,
+  type ActivityFitnessStep,
+  type NotificationClaim,
+  type ActivitySummary,
+  type FfiExerciseGroup,
+  type RouteGroup,
+  type HrZoneBand,
+  type PowerZoneBand,
+  type FfiLayoutBlock,
+  type FfiMaxHrSource,
+  type FfiPoolSwim,
+  type FfiActivitySyncFailure,
+  type FfiActivityPreview as ActivityPagePreview,
+  type FfiActivityHeldBack,
+  type FfiSourceKind,
+  type FfiStubVerdict,
+  type FfiActivityEdits,
+  type FfiLiftPairing,
+  type FfiTerrainPose,
+  type Section as NativeSection,
+  type SectionEncounter,
+  type SectionWithPolyline,
 } from 'veloqrs';
+import { requestFitFile } from '@/shared/native/requestFitFile';
 import type { LatLng } from '@/shared/geo/polyline';
 
 /**
@@ -57,6 +61,10 @@ export interface ActivityDetailBundle {
   /** The angle chosen for a tall window with the side panel, null until it is chosen. */
   terrainPosePanel: FfiTerrainPose | null;
   hasSamples: boolean;
+  /** Where the FIT file comes from, null when the export hands out none. */
+  fitSource: FitSource | null;
+  /** The source the kept original came from, null unless the FIT file is the kept original. */
+  fitKeptFrom: FfiSourceKind | null;
   /** Sections held by the engine */
   sectionCount: number;
   /** Route groups above the requested minimum, most attempts first */
@@ -103,8 +111,6 @@ export interface ActivityDetailBundle {
   ledgerChanges: ActivityLedgerChange[];
   /** The intervals.icu id a web link may name; null when intervals.icu holds no page for it */
   intervalsId: string | null;
-  /** The FTP Veloq estimated when that judged the ride's load; undefined when a set figure did */
-  estimatedFtp: number | undefined;
   /** A pool swim's lengths, rests, SWOLF and per-stroke totals; null for every sport but a pool swim */
   poolSwim: FfiPoolSwim | null;
   /** The fault the last sync met readying this activity; null when its last readying was clean */
@@ -121,14 +127,16 @@ export interface ActivityDetailBundle {
   originalUnreadable: boolean;
   /** Where the ride's data was filled from; null only before the read answers */
   provenance: FfiSourceKind | null;
-  /** Whether Veloq worked out the ride's load and other scored figures */
-  figuresComputedHere: boolean;
-  /** Whether Veloq worked out the time in each zone */
-  zonesComputedHere: boolean;
+  /** The app that wrote a health ride, as the store named it; null when none */
+  provenanceWriter: string | null;
+  /** Each part of the ride a source gave, with that source */
+  suppliedParts: { part: string; source: FfiSourceKind }[];
   /** Whether intervals.icu has served a body for the ride */
   serverFigures: boolean;
   /** Whether the athlete hid this activity from the heatmap; it stays everywhere else */
   heatmapHidden: boolean;
+  /** Set when the climb shown is the one the device recorded in place of the figure sent */
+  replacedClimb: ReplacedClimb | null;
   /** The name, sport, description and effort the athlete set, and the source's for each */
   edits: FfiActivityEdits;
   /** The labels the athlete put on the activity, as the library spells them, in the order added */
@@ -188,6 +196,8 @@ function fetchActivityDetailData(activityId: string): DetailRead {
       terrainPose: result.terrainPose ?? null,
       terrainPosePanel: result.terrainPosePanel ?? null,
       hasSamples: result.hasSamples,
+      fitSource: result.fitSource ?? null,
+      fitKeptFrom: result.fitKeptFrom ?? null,
       sectionCount: result.sectionCount,
       routeGroups: result.routeGroups,
       representativeSignature: result.representativeSignature,
@@ -217,7 +227,6 @@ function fetchActivityDetailData(activityId: string): DetailRead {
       summary: result.summary,
       ledgerChanges: result.ledgerChanges,
       intervalsId: result.intervalsId ?? null,
-      estimatedFtp: result.estimatedFtp,
       poolSwim: result.poolSwim ?? null,
       syncFailure: result.syncFailure ?? null,
       heldBack: result.heldBack ?? null,
@@ -226,10 +235,11 @@ function fetchActivityDetailData(activityId: string): DetailRead {
       lostSeries: result.lostSeries,
       originalUnreadable: result.originalUnreadable,
       provenance: result.provenance ?? null,
-      figuresComputedHere: result.figuresComputedHere,
-      zonesComputedHere: result.zonesComputedHere,
+      provenanceWriter: result.provenanceWriter ?? null,
+      suppliedParts: result.suppliedParts,
       serverFigures: result.serverFigures,
       heatmapHidden: result.heatmapHidden,
+      replacedClimb: result.replacedClimb ?? null,
       edits: result.edits,
       labels: result.labels,
       blocks: result.blocks,

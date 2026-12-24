@@ -2,6 +2,7 @@ import React, { useState, memo } from 'react';
 import { View, StyleSheet, Image } from 'react-native';
 import { useTheme } from '@/shared/app';
 import { RowDivider } from '@/shared/ui/RowGroup';
+import { canDrawProfilePhoto } from '@/shared/ui/profileAvatar';
 import { colors, darkColors, iconSize, layout, spacing, typography, sizes } from '@/theme';
 import { getStoredCredentials, useAuthStore } from '@/shared/app/AuthStore';
 import { SCHEME_LABEL_KEY, sourceFor } from '@/shared/app/source';
@@ -28,8 +29,7 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
   const { data: accountData } = useAccountScreen();
 
   const profileUrl = athlete?.profileMedium;
-  const hasValidProfileUrl =
-    profileUrl && typeof profileUrl === 'string' && profileUrl.startsWith('http');
+  const hasValidProfileUrl = canDrawProfilePhoto(profileUrl, profileImageError);
 
   const source = sourceFor({ authMethod });
 
@@ -42,7 +42,7 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
   const profile = (
     <>
       <View style={[styles.profilePhoto, isDark && styles.profilePhotoDark]}>
-        {hasValidProfileUrl && !profileImageError ? (
+        {hasValidProfileUrl ? (
           <Image
             accessibilityIgnoresInvertColors
             source={{ uri: profileUrl }}

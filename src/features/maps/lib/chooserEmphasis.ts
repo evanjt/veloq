@@ -24,7 +24,7 @@ export interface ChooserEmphasis {
  * sharing one of the palette's hues still read apart. Null for no candidates, where the layer keeps
  * its own paint. The layer changes through these paint expressions and stays mounted.
  */
-export function chooserEmphasis(
+function chooserEmphasis(
   candidateIds: readonly string[],
   pressedId: string | null
 ): ChooserEmphasis | null {

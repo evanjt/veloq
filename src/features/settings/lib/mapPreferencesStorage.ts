@@ -33,7 +33,7 @@ const VALID_MAP_STYLES = new Set<MapStyleChoice>(['light', 'dark', 'satellite', 
 const VALID_SMART_FALLBACKS = new Set<SmartFallback>(['theme', 'light', 'dark']);
 
 /** Migrate legacy boolean terrain preferences to Terrain3DMode */
-export function migrateBooleanTerrain(obj: Record<string, unknown>): {
+function migrateBooleanTerrain(obj: Record<string, unknown>): {
   terrain3DMode: Terrain3DMode;
   terrain3DModeByType: Partial<Record<ActivityType, Terrain3DMode>>;
 } {

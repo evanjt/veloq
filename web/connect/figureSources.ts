@@ -11,7 +11,6 @@ export type ListedSource = Exclude<FfiThresholdSource, 'intervalsIcu' | 'default
 
 /** The page's words for where a figure came from. */
 export const SOURCE_KEYS: Readonly<Record<ListedSource, ParseKeys>> = {
-  athlete: 'connectPage.settings.thresholds.source.athlete',
   sportSettings: 'connectPage.settings.thresholds.source.sportSettings',
   profile: 'connectPage.settings.thresholds.source.profile',
   file: 'connectPage.settings.thresholds.source.file',
@@ -20,5 +19,4 @@ export const SOURCE_KEYS: Readonly<Record<ListedSource, ParseKeys>> = {
   healthConnect: 'connectPage.settings.thresholds.source.healthConnect',
   appleHealth: 'connectPage.settings.thresholds.source.appleHealth',
   wellness: 'connectPage.settings.thresholds.source.wellness',
-  estimate: 'connectPage.settings.thresholds.source.estimate',
 };

@@ -22,6 +22,21 @@ use crate::persistence::sql::{column_names, table_exists};
 use crate::persistence::suspension;
 use crate::persistence::tables::{BackupScope, scope_rows_of};
 
+/// The tables a placement settles by the stamp each row carries: the stamp
+/// column, and the columns that name the row. A carried row older than the one
+/// the library holds under the same key is left out, so a restore never puts an
+/// earlier reading over a later one.
+const STAMPED: &[(&str, &str, &[&str])] = &[
+    ("wellness_intervals", "updated_at", &["date"]),
+    ("wellness_upstream", "updated_at", &["date", "source"]),
+    ("athlete_profile", "updated_at", &["id"]),
+    (
+        "athlete_thresholds",
+        "set_at",
+        &["sport_key", "field", "effective_from"],
+    ),
+];
+
 /// One stored value, typed as SQLite stored it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase", deny_unknown_fields)]
@@ -55,8 +70,10 @@ pub(crate) type Declared = [DeclaredTable];
 /// key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Held {
-    /// The carried row replaces it.
-    Replaced,
+    /// The carried row replaces it unless the library's own carries a later
+    /// stamp, in which case the library's stands. A table with no stamp the
+    /// rule knows is replaced outright.
+    Newer,
     /// The library's own row stands.
     Kept,
 }
@@ -168,6 +185,10 @@ pub(crate) fn place_rows(
         if conditions.is_empty() || !table_exists(&transaction, &table.name).map_err(sql)? {
             continue;
         }
+        if held == Held::Newer && table.name == "profile_values" {
+            written += place_profile_values(&transaction, table)?;
+            continue;
+        }
         let present = column_names(&transaction, &table.name).map_err(sql)?;
         let kept: Vec<usize> = (0..table.columns.len())
             .filter(|&i| present.contains(&table.columns[i]))
@@ -201,9 +222,40 @@ pub(crate) fn place_rows(
             ))
             .map_err(sql)?;
         let verb = match held {
-            Held::Replaced => "INSERT OR REPLACE",
+            Held::Newer => "INSERT OR REPLACE",
             Held::Kept => "INSERT OR IGNORE",
         };
+        // The statement that asks whether the library holds a later row under the key, and
+        // where its values sit in a carried row.
+        let stamped = if held == Held::Newer {
+            STAMPED
+                .iter()
+                .find(|(name, _, _)| *name == table.name)
+                .and_then(|(_, stamp, keys)| {
+                    let at = |column: &str| names.iter().position(|n| *n == column);
+                    let positions: Vec<usize> =
+                        keys.iter().map(|key| at(*key)).collect::<Option<_>>()?;
+                    let stamp_at = at(*stamp)?;
+                    let tests: Vec<String> = keys
+                        .iter()
+                        .enumerate()
+                        .map(|(n, key)| format!("{key} IS ?{}", n + 1))
+                        .collect();
+                    let sql = format!(
+                        "SELECT EXISTS (SELECT 1 FROM {} WHERE {} AND {stamp} > ?{})",
+                        table.name,
+                        tests.join(" AND "),
+                        keys.len() + 1
+                    );
+                    Some((sql, positions, stamp_at))
+                })
+        } else {
+            None
+        };
+        let mut later_held = stamped
+            .as_ref()
+            .map(|(sql_text, _, _)| transaction.prepare(sql_text).map_err(sql))
+            .transpose()?;
         let mut write = transaction
             .prepare(&format!(
                 "{verb} INTO {} ({}) VALUES ({})",
@@ -233,6 +285,21 @@ pub(crate) fn place_rows(
             {
                 continue;
             }
+            if let (Some(statement), Some((_, positions, stamp_at))) =
+                (later_held.as_mut(), stamped.as_ref())
+            {
+                let probe: Vec<&SqlValue> = positions
+                    .iter()
+                    .chain(std::iter::once(stamp_at))
+                    .map(|&at| &values[at])
+                    .collect();
+                if statement
+                    .query_row(rusqlite::params_from_iter(probe), |r| r.get::<_, bool>(0))
+                    .map_err(sql)?
+                {
+                    continue;
+                }
+            }
             let changed = write
                 .execute(rusqlite::params_from_iter(values.iter()))
                 .map_err(sql)?;
@@ -240,6 +307,40 @@ pub(crate) fn place_rows(
         }
     }
     transaction.commit().map_err(sql)?;
+    Ok(written)
+}
+
+/// Place the rows of `profile_values` a wellness object carries, each through
+/// the rule a record restore uses, so a value the library saw later stays and
+/// a source or field this build does not know is dropped.
+fn place_profile_values(conn: &Connection, table: &TableRows) -> Result<u32, String> {
+    let at = |column: &str| table.columns.iter().position(|c| c == column);
+    let (Some(source), Some(field), Some(value)) = (at("source"), at("field"), at("value")) else {
+        return Ok(0);
+    };
+    let seen_at = at("seen_at");
+    let today = chrono::Utc::now().date_naive();
+    let text = |row: &[Option<Cell>], at: usize| match row.get(at) {
+        Some(Some(Cell::Text(text))) => Some(text.clone()),
+        _ => None,
+    };
+    let mut written = 0u32;
+    for row in &table.rows {
+        let (Some(source), Some(field), Some(value)) =
+            (text(row, source), text(row, field), text(row, value))
+        else {
+            continue;
+        };
+        let seen = match seen_at.and_then(|at| row.get(at)) {
+            Some(Some(Cell::Integer(n))) => *n,
+            _ => 0,
+        };
+        if crate::persistence::profile::place(conn, &source, &field, &value, seen, today)
+            .map_err(sql)?
+        {
+            written += 1;
+        }
+    }
     Ok(written)
 }
 

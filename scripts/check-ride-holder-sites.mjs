@@ -13,6 +13,9 @@
 // these sites gets a key with its reason in the commit, since a migration's text
 // is checksummed and stays.
 //
+// `ride_parts::origin_of` is a part's provenance, which part of a ride a source gave, and is not
+// counted: only `origin::origin_of(key)`, a key's source, is.
+//
 // Counted: an SQL `LIKE` on a `local-`, `src-` or `demo-` key prefix; the key
 // prefix constants and the source-key helpers by name; and an SQL statement
 // that names `intervals_id` and names `activities` or `activity_bodies` after
@@ -45,7 +48,7 @@ const OWNERS = new Set([`${SCAN}/persistence/origin.rs`, `${SCAN}/persistence/ri
 
 const LIKE_PREFIX = /LIKE\s+'(?:local|src|demo)-[^']*%'/g;
 const NAMED_RULE =
-  /\b(?:LOCAL_KEY_PREFIX|SOURCE_KEY_PREFIX|GARMIN_KEY_PREFIX|FILE_KEY_PREFIX)\b|\b(?:origin_of|names_upstream_activity|ingest_intervals_id|garmin_id_of_source_key)\(/g;
+  /\b(?:LOCAL_KEY_PREFIX|SOURCE_KEY_PREFIX|GARMIN_KEY_PREFIX|FILE_KEY_PREFIX)\b|(?<!ride_parts::)\b(?:origin_of|names_upstream_activity|ingest_intervals_id|garmin_id_of_source_key)\(/g;
 const SQL_LITERAL = /"(?:[^"\\]|\\.)*"/g;
 const SQL_TABLE = /\b(?:FROM|INTO|UPDATE|JOIN)\s+(\w+)/gi;
 
@@ -108,9 +111,16 @@ function ridesColumnStatement(sql) {
 function sitesIn(file, text) {
   const kept = isMigration(file) ? sqlCodeLines(text) : rustCodeLines(text);
   const sites = [];
+  // A file that imports `origin_of` from `ride_parts` reads a part's provenance by the bare name.
+  const partsOrigin = /\bride_parts::(?:origin_of\b|\{[^}]*\borigin_of\b)/.test(
+    kept.map(({ text: code }) => code).join('\n')
+  );
   for (const { line, text: code } of kept) {
     for (const match of code.matchAll(LIKE_PREFIX)) sites.push({ line, what: match[0] });
-    for (const match of code.matchAll(NAMED_RULE)) sites.push({ line, what: match[0] });
+    for (const match of code.matchAll(NAMED_RULE)) {
+      if (partsOrigin && match[0] === 'origin_of(') continue;
+      sites.push({ line, what: match[0] });
+    }
   }
 
   // A statement can run over several lines, so it is judged whole and reported at its first line.

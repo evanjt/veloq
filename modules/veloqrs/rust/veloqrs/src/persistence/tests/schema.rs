@@ -1,4 +1,5 @@
 use super::*;
+use rusqlite_migration::{M, Migrations};
 
 fn legacy_row(conn: &Connection, id: &str, lat: f64, flags: &str) {
     let polyline: Vec<tracematch::GpsPoint> = (0..20)

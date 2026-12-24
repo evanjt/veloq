@@ -149,3 +149,32 @@ fn an_upgrade_day_draws_the_whole_first_cut_slice_without_a_deferral() {
         );
     }
 }
+
+/// Scenario: a slice of an upgraded library is cut over and its tail still owes
+/// elevation, on a later day than the upgrade day.
+///
+/// Expected behaviour: the upgrade pace holds while any elevation is owed, and
+/// ends once nothing is owed, with no elevation pass needed to end it.
+#[test]
+fn the_upgrade_pace_lasts_while_the_catch_up_is_owed_and_ends_with_it() {
+    use crate::net::governor::{GOVERNOR, catch_up_pace_holds};
+
+    let _serial = crate::test_globals::serial_global_state();
+    let tail: Vec<Track> = (0..3)
+        .map(|i| track(&format!("t{i}"), i, ELEVATION_STATE_UNKNOWN))
+        .collect();
+    let (_dir, owing) = library(&tail);
+    let _live = GOVERNOR.live_budget();
+    GOVERNOR.clear_upgrade_day(GOVERNOR.now());
+    GOVERNOR.mark_upgrade_day(GOVERNOR.now());
+
+    assert!(crate::net::elevation_backfill::catch_up_owed(&owing.db).unwrap());
+    crate::net::elevation_backfill::settle_upgrade_day(&owing.db);
+    assert!(catch_up_pace_holds(), "elevation is still owed");
+
+    let (_dir, drained) = library(&[]);
+    assert!(!crate::net::elevation_backfill::catch_up_owed(&drained.db).unwrap());
+    crate::net::elevation_backfill::settle_upgrade_day(&drained.db);
+    assert!(!catch_up_pace_holds(), "nothing is owed, so the pace ends");
+    GOVERNOR.clear_upgrade_day(GOVERNOR.now());
+}

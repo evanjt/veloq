@@ -28,6 +28,11 @@ export const PERIOD_DAYS: Record<SpanPeriod, number> = {
   '1y': 365,
 };
 
+/** The span a press on a stepping button moves to: the next, and the first after the last. */
+export function nextSpanPeriod(period: SpanPeriod): SpanPeriod {
+  return SPAN_PERIODS[(SPAN_PERIODS.indexOf(period) + 1) % SPAN_PERIODS.length]!;
+}
+
 /**
  * The window every picker opens on. A screen keeps its own choice once the
  * athlete makes one, so this is where they all start rather than a setting they
@@ -64,7 +69,7 @@ export const PERIOD_LABEL_KEYS = {
   },
 } as const satisfies Record<'short' | 'long', Record<Period, string>>;
 
-export interface PeriodOption<P extends Period = Period> {
+interface PeriodOption<P extends Period = Period> {
   id: P;
   labelKey: string;
 }

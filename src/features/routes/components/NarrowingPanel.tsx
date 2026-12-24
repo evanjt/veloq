@@ -41,7 +41,6 @@ const LAST_DONE_DAYS = [7, 30, 90, 365] as const;
 
 type Opened = 'length' | 'usualTime' | 'months' | 'lastDone' | 'climb' | null;
 
-
 interface NarrowingPanelProps {
   list: 'sections' | 'routes';
   narrowing: Narrowing;

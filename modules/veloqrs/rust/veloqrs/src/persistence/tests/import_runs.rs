@@ -3,15 +3,8 @@
 //!
 //! Expected behaviour: the history lists both runs newest first with their
 //! counts and whether each was confirmed, and only the unconfirmed one can be
-//! dropped, taking its entries with it.
-//!
-//! Scenario: a collection of 4,000 files is scanned and the import screen
-//! reads its preview, history and progress.
-//!
-//! Expected behaviour: the reads that return one page cost the same number of
-//! SQLite virtual machine steps beside a 200-file run as beside a 4,000-file
-//! one even when the run has no failed or ambiguous file to list, and the reads that count a run cost steps in proportion to its files.
-//! The steps come from SQLite's progress handler, which reads no clock.
+//! dropped, taking its entries with it. Each refusal reason is written as a
+//! sentence and reads back from its token.
 
 use super::{
     Class, FileFacts, Origin, ScannedEntry, confirm_run, drop_scan, end_scan, history, open_scan,
@@ -33,6 +26,7 @@ fn entry(idx: u64, class: Class) -> ScannedEntry {
         reason: None,
         facts: FileFacts::default(),
         listed_name: None,
+        copy_of: None,
     }
 }
 
@@ -117,4 +111,115 @@ fn only_a_previewed_unconfirmed_run_can_be_dropped() {
         .map(|r| r.run.id)
         .collect();
     assert_eq!(ids, [confirmed]);
+}
+
+/// Scenario: a library holds import entries and read files written before a
+/// refusal's reason had a column of its own, each with the English sentence
+/// the import wrote.
+///
+/// Expected behaviour: the upgrade names the reason of each sentence, keeps a
+/// failure's own words as its detail and drops a sentence its reason says in
+/// full. A refused entry whose sentence it does not know reads as unreadable
+/// with that sentence as its detail, and an entry with no refusal has none.
+#[test]
+fn an_upgrade_names_the_reason_of_each_refusal_written_as_a_sentence() {
+    use super::{FfiImportReason as Reason, Outcome, Refusal, entries_with, seen};
+    use crate::persistence::schema::old_library;
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("upgraded.db");
+    let scripts = PersistentEngine::migration_scripts();
+    let before = scripts
+        .iter()
+        .position(|script| script.contains("import_entries ADD COLUMN reason_kind"))
+        .expect("the migration that adds the reason column");
+    {
+        let old = old_library::create_at_schema(&path, before);
+        old.execute_batch(
+            "INSERT INTO import_runs (id, origin, state, started_at) VALUES (1, 'picker', 'done', 0);
+             INSERT INTO import_entries (run_id, idx, path, outcome, reason) VALUES
+                 (1, 0, 'course.fit', 'not_activity', 'the file is not an activity'),
+                 (1, 1, 'lakeside.gpx', 'not_activity', 'the file is a route, not an activity'),
+                 (1, 2, 'moved.fit', 'unreadable', 'the file changed since the import was scanned'),
+                 (1, 3, 'crash.fit', 'unreadable', 'reading this file ended the app twice'),
+                 (1, 4, 'bad.fit', 'unreadable', 'the original did not decode: eof'),
+                 (1, 5, 'full.fit', 'unreadable', 'the activity did not store: no space left'),
+                 (1, 6, 'locked.fit', 'unreadable', 'the entry is encrypted'),
+                 (1, 7, 'blank.fit', 'unreadable', NULL),
+                 (1, 8, 'ride.fit', 'stored', NULL);
+             INSERT INTO import_seen (sha256, outcome, reason, seen_at)
+                 VALUES ('aa', 'not_activity', 'the file is a route, not an activity', 0);",
+        )
+        .unwrap();
+    }
+
+    let engine = PersistentEngine::new(path.to_str().unwrap()).unwrap();
+
+    let listed = entries_with(
+        &engine.db,
+        1,
+        &[Outcome::NotActivity, Outcome::Unreadable, Outcome::Stored],
+        20,
+    )
+    .unwrap();
+    let read: Vec<(&str, Option<Refusal>)> = listed
+        .iter()
+        .map(|entry| (entry.path.as_str(), entry.reason.clone()))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            ("course.fit", Some(Refusal::of(Reason::NotActivity))),
+            ("lakeside.gpx", Some(Refusal::of(Reason::Route))),
+            ("moved.fit", Some(Refusal::of(Reason::ChangedSinceScan))),
+            ("crash.fit", Some(Refusal::of(Reason::LeftOut))),
+            (
+                "bad.fit",
+                Some(Refusal::with(
+                    Reason::DidNotDecode,
+                    "the original did not decode: eof"
+                ))
+            ),
+            (
+                "full.fit",
+                Some(Refusal::with(
+                    Reason::NotStored,
+                    "the activity did not store: no space left"
+                ))
+            ),
+            (
+                "locked.fit",
+                Some(Refusal::with(Reason::Unreadable, "the entry is encrypted"))
+            ),
+            ("blank.fit", Some(Refusal::of(Reason::Unreadable))),
+            ("ride.fit", None),
+        ]
+    );
+    let file = seen(&engine.db, "aa").unwrap().expect("the read file");
+    assert_eq!(file.reason, Some(Refusal::of(Reason::Route)));
+}
+
+/// Scenario: every reason an import refuses a file for is stored by its
+/// token and read back.
+///
+/// Expected behaviour: each token is its own and reads back as the reason it
+/// was written from; a token this build does not know reads as unreadable
+/// with its detail kept.
+#[test]
+fn each_refusal_reason_reads_back_from_its_token() {
+    use super::{FfiImportReason as Reason, Refusal};
+    let tokens: std::collections::HashSet<&str> =
+        Reason::ALL.iter().map(|reason| reason.token()).collect();
+    assert_eq!(tokens.len(), Reason::ALL.len());
+    for reason in Reason::ALL {
+        assert_eq!(Reason::from_token(reason.token()), Some(reason));
+        assert_eq!(
+            Refusal::from_columns(Some(reason.token().to_string()), None),
+            Some(Refusal::of(reason))
+        );
+    }
+    assert_eq!(
+        Refusal::from_columns(Some("later_reason".to_string()), Some("why".to_string())),
+        Some(Refusal::with(Reason::Unreadable, "why"))
+    );
+    assert_eq!(Refusal::from_columns(None, None), None);
 }

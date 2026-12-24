@@ -29,13 +29,13 @@ import {
 } from './credentialKeychain';
 
 /** Written on every launch, so the next launch knows the sandbox has run before. */
-export const INSTALL_MARKER_KEY = 'install_marker';
+const INSTALL_MARKER_KEY = 'install_marker';
 
 /**
  * Every keychain item a session or a connector holds, except the backup key:
  * restoring a backup after a reinstall depends on it, so it stays.
  */
-export const SESSION_AND_CONNECTOR_KEYS: readonly string[] = [
+const SESSION_AND_CONNECTOR_KEYS: readonly string[] = [
   'intervals_api_key',
   'intervals_athlete_id',
   'intervals_access_token',
@@ -57,7 +57,7 @@ async function libraryFileExists(directory: string): Promise<boolean> {
 }
 
 /** True only when the sandbox shows no earlier run: no stored key at all, no library file. */
-export async function isFreshInstall(): Promise<boolean> {
+async function isFreshInstall(): Promise<boolean> {
   try {
     if ((await AsyncStorage.getAllKeys()).length > 0) return false;
     const directories = [FileSystem.documentDirectory, appGroupPath()];
@@ -72,7 +72,7 @@ export async function isFreshInstall(): Promise<boolean> {
   }
 }
 
-export async function removeSessionAndConnectorSecrets(): Promise<void> {
+async function removeSessionAndConnectorSecrets(): Promise<void> {
   await Promise.all(
     SESSION_AND_CONNECTOR_KEYS.map((key) =>
       deleteCredential(secureStoreIo, key).catch(() => undefined)
@@ -80,7 +80,7 @@ export async function removeSessionAndConnectorSecrets(): Promise<void> {
   );
 }
 
-export async function writeInstallMarker(): Promise<void> {
+async function writeInstallMarker(): Promise<void> {
   try {
     await AsyncStorage.setItem(INSTALL_MARKER_KEY, '1');
   } catch {

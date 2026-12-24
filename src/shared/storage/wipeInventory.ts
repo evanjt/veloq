@@ -14,12 +14,16 @@ export interface WipeSources {
 }
 
 /**
- * What a wipe does to the rides, as the engine counts them from the holders:
- * how many a connected source sends again, how many are deleted for good, and
- * how many an imported file holds.
+ * What a wipe does to the rides, as the engine counts them from the holders,
+ * each ride in one fate: back from intervals.icu, back from Garmin, back from
+ * the phone's health store, recorded here and kept, or deleted for good.
+ * `imported` counts the rides an imported file holds besides.
  */
 export interface WipeRides {
   returning: number;
+  fromGarmin: number;
+  fromHealthStore: number;
+  recorded: number;
   forGood: number;
   imported: number;
 }
@@ -164,15 +168,31 @@ export function wipeLineText(line: WipeLine, t: TFunction): string {
   return LINE[line](t);
 }
 
-/** The activities line of one heading: how many return, or how many are deleted for good. */
+/**
+ * The activity lines of one heading: how many come back from each source, how
+ * many are kept because they were recorded here, or how many are deleted for good.
+ */
 function activitiesLine(fate: WipeFate, t: TFunction, rides?: WipeRides): string[] {
-  if (fate === 'returns' && rides && rides.returning > 0) {
-    return [`• ${t('alerts.wipeList.activitiesReturn', { count: rides.returning })}`];
+  if (!rides) return [];
+  const lines: string[] = [];
+  if (fate === 'returns') {
+    if (rides.returning > 0) {
+      lines.push(t('alerts.wipeList.activitiesReturn', { count: rides.returning }));
+    }
+    if (rides.fromGarmin > 0) {
+      lines.push(t('alerts.wipeList.activitiesFromGarmin', { count: rides.fromGarmin }));
+    }
+    if (rides.fromHealthStore > 0) {
+      lines.push(t('alerts.wipeList.activitiesFromHealthStore', { count: rides.fromHealthStore }));
+    }
+  } else if (fate === 'kept') {
+    if (rides.recorded > 0) {
+      lines.push(t('alerts.wipeList.activitiesRecorded', { count: rides.recorded }));
+    }
+  } else if (rides.forGood > 0) {
+    lines.push(t('alerts.wipeList.activitiesDeleted', { count: rides.forGood }));
   }
-  if (fate === 'deleted' && rides && rides.forGood > 0) {
-    return [`• ${t('alerts.wipeList.activitiesDeleted', { count: rides.forGood })}`];
-  }
-  return [];
+  return lines.map((line) => `• ${line}`);
 }
 
 /** One fate as the confirm shows it: its heading, the counted activities, then each of its lines. */
@@ -189,21 +209,47 @@ export function wipeListText(
   ].join('\n');
 }
 
+/** An off-phone place a backup can sit in after the wipe, as the confirm names it. */
+export type SavedPlace = 'webdav' | 'folder' | 'googleDrive' | 'icloud';
+
+const SAVED_LINE: Record<SavedPlace, (t: TFunction) => string> = {
+  webdav: (t) => t('alerts.wipeList.savedWebdav'),
+  folder: (t) => t('alerts.wipeList.savedFolder'),
+  googleDrive: (t) => t('alerts.wipeList.savedGoogleDrive'),
+  icloud: (t) => t('alerts.wipeList.savedIcloud'),
+};
+
+/**
+ * The block of the confirm naming the off-phone places that already hold a
+ * backup. The wipe leaves those copies where they are, so the block sits under
+ * a heading of its own, apart from the lists the wipe carries out.
+ */
+function savedElsewhereText(t: TFunction, saved: readonly SavedPlace[]): string {
+  return [
+    t('alerts.wipeList.keptElsewhere'),
+    ...saved.map((place) => `• ${SAVED_LINE[place](t)}`),
+  ].join('\n');
+}
+
 /**
  * The message of the Delete library confirm: what it does, then each
  * fate under its heading with every line of it, for the library's `sources`
  * and the engine's counts of `rides`. Without counts no activity line is shown.
- * `names` are the connected sources, named as the ones the wipe removes.
+ * `names` are the connected sources, named as the ones the wipe removes. `saved`
+ * are the off-phone places holding a backup, read before the wipe forgets their
+ * stamps; the block for them is shown only when there is one.
  */
 export function wipeConfirmMessage(
   t: TFunction,
   sources?: WipeSources,
   rides?: WipeRides,
-  names?: string
+  names?: string,
+  saved?: readonly SavedPlace[]
 ): string {
   return [
     t('alerts.disconnectAndClearMessage'),
     ...(names ? [t('alerts.disconnectAndClearSources', { names })] : []),
     ...FATES.map((fate) => wipeListText(fate, t, sources, rides)),
+    ...(saved && saved.length > 0 ? [savedElsewhereText(t, saved)] : []),
   ].join('\n\n');
 }

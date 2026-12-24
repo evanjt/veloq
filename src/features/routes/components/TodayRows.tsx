@@ -5,23 +5,17 @@ import { FfiPlanTarget, type FfiPlannedEvent } from 'veloqrs';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { useTodayWorkout } from '@/features/home';
-import { formZoneColor, formZoneLabel } from '@/features/fitness';
-import type { TodayForm } from '@/types';
-import { formatDuration, formatLoad, isolateNumeric } from '@/shared/format/format';
+import { lineName } from '@/features/fitness';
+import { formatDuration, formatLoad } from '@/shared/format/format';
 import { SportIcon } from '@/shared/activity/SportIcon';
 import { WorkoutStepBar } from '@/shared/ui/WorkoutStepBar';
 import { colors, darkColors, iconSize, opacity, spacing, typography, stroke } from '@/theme';
-import { Dot, Row, Stack, Txt } from '@/shared/ui';
+import { Row, Txt } from '@/shared/ui';
 import { navigateTo } from '@/shared/app/navigation';
 import { Card } from '@/shared/ui/Card';
 import { RowDivider } from '@/shared/ui/RowGroup';
 
 interface TodayRowsProps {
-  /**
-   * The newest form reading from the same bundle, or null when the window
-   * holds no wellness row. Without one the readiness row is not drawn.
-   */
-  form: TodayForm | null;
   /** More rows follow on the same surface, so the last row here is closed by a hairline. */
   followed?: boolean;
   /** Nothing shares the surface, so the rows draw their own card, and none when they draw nothing. */
@@ -36,12 +30,12 @@ interface TodayRowsProps {
 }
 
 /**
- * The day's rows at the head of the Insights list: the readiness reading, then
- * the planned workout with its section highlights. Each is one row of its own,
- * and a day with neither draws nothing.
+ * The day's rows at the head of the Insights list: the planned workout with its
+ * section highlights, then the athlete's own plan lines. Each is one row of its
+ * own, and a day with neither draws nothing. Form is not repeated here: the
+ * Fitness page and the Feed show it.
  */
 export const TodayRows = React.memo(function TodayRows({
-  form: formLoads,
   followed = false,
   surface = false,
   recentPrCounts,
@@ -55,19 +49,13 @@ export const TodayRows = React.memo(function TodayRows({
   const prCount = (sportType ? recentPrCounts?.[sportType] : undefined) ?? 0;
 
   if (isLoading) return null;
-  if (!todayWorkout && !tomorrowWorkout && !formLoads && todayLines.length === 0) return null;
+  if (!todayWorkout && !tomorrowWorkout && todayLines.length === 0) return null;
 
   const isTomorrow = !todayWorkout && !!tomorrowWorkout;
   const workout = todayWorkout ?? tomorrowWorkout;
 
   const rows = (
     <>
-      {formLoads ? (
-        <View style={styles.row} testID="insights-form-row">
-          <ReadinessRow loads={formLoads} isTomorrow={isTomorrow} isDark={isDark} />
-        </View>
-      ) : null}
-      {formLoads && (workout || todayLines.length > 0) ? <RowDivider inset="edge" /> : null}
       {workout ? (
         <View style={styles.row} testID="insights-workout-row">
           <WorkoutCard workout={workout} isTomorrow={isTomorrow} isDark={isDark} />
@@ -94,7 +82,7 @@ export const TodayRows = React.memo(function TodayRows({
               size={iconSize.md}
               color={isDark ? darkColors.textPrimary : colors.textPrimary}
             />{' '}
-            {line.text !== '' ? line.text : (line.savedWorkoutName ?? line.sport)}
+            {lineName(line, t)}
           </Txt>
           <Txt role="caption" tone="secondary">
             {t('weekPlan.own')}
@@ -116,39 +104,6 @@ export const TodayRows = React.memo(function TodayRows({
       {rows}
       {followed ? <RowDivider inset="edge" /> : null}
     </>
-  );
-});
-
-/** Readiness header: the form zone and figure for one pair of loads */
-const ReadinessRow = React.memo(function ReadinessRow({
-  loads,
-  isTomorrow,
-  isDark,
-}: {
-  loads: TodayForm;
-  isTomorrow: boolean;
-  isDark: boolean;
-}) {
-  const { t } = useTranslation();
-  const { zone: formZone, text: formValue, asPercent } = loads;
-  const formColor = formZone ? formZoneColor(formZone, isDark) : 'transparent';
-  const formLabel = formZone ? formZoneLabel(formZone) : '';
-  const formFigure =
-    formValue !== null
-      ? `${t(asPercent ? 'metrics.form' : 'activity.stats.formTSB')} ${isolateNumeric(formValue)}`
-      : null;
-  const reading = [formFigure, formLabel].filter(Boolean).join(' \u00B7 ');
-
-  return (
-    <Stack row>
-      <Dot color={formColor} style={styles.formDot} />
-      {isTomorrow ? (
-        <Text style={[styles.readinessLabel, isDark && styles.textLight]}>
-          {t('routeIntelligence.tomorrow', 'Tomorrow')}
-        </Text>
-      ) : null}
-      <Txt role="captionBold">{reading}</Txt>
-    </Stack>
   );
 });
 
@@ -174,6 +129,11 @@ const WorkoutCard = React.memo(function WorkoutCard({
 
   return (
     <View style={[styles.workoutCard, isTomorrow && styles.dimmed]}>
+      {isTomorrow ? (
+        <Txt role="caption" tone="secondary" testID="insights-workout-tomorrow">
+          {t('routeIntelligence.tomorrow', 'Tomorrow')}
+        </Txt>
+      ) : null}
       <Txt role="bodyBold">
         <SportIcon
           type={workout.sport}
@@ -237,18 +197,6 @@ const styles = StyleSheet.create({
   row: {
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-  },
-  formDot: {
-    marginRight: spacing.xs,
-  },
-  readinessLabel: {
-    ...typography.label,
-    color: colors.textSecondary,
-    marginRight: spacing.sm,
-  },
-  // The zone is named in body text; the dot beside it carries the zone colour.
-  textLight: {
-    color: darkColors.textPrimary,
   },
   textSecondary: {
     color: darkColors.textSecondary,

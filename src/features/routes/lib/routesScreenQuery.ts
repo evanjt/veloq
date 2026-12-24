@@ -155,7 +155,7 @@ export function narrowingSortAfterWithin<S extends string>(
 const METRES_PER_KM = 1000;
 
 /** The climb bands offered, in metres: fixed, since the engine reports no bounds for them. */
-export const CLIMB_BANDS: readonly Range[] = [
+const CLIMB_BANDS: readonly Range[] = [
   { max: 50 },
   { min: 50, max: 200 },
   { min: 200, max: 500 },
@@ -163,7 +163,7 @@ export const CLIMB_BANDS: readonly Range[] = [
 ];
 
 /** The average grade bands offered, in per cent, signed: the left ones are descents. */
-export const GRADE_BANDS: readonly Range[] = [
+const GRADE_BANDS: readonly Range[] = [
   { max: -3 },
   { min: -3, max: 3 },
   { min: 3, max: 6 },
@@ -173,7 +173,7 @@ export const GRADE_BANDS: readonly Range[] = [
 export type ClimbMeasure = 'climbM' | 'gradePercent' | 'climbPerKm';
 
 /** The bounds the engine reports for climb per kilometre over the routes. */
-export interface ClimbPerKmBounds {
+interface ClimbPerKmBounds {
   climbPerKmMin?: number | undefined;
   climbPerKmMax?: number | undefined;
 }
@@ -311,7 +311,7 @@ export function sectionSortFor(option: SectionsSortOption): FfiSectionSort {
 }
 
 /** The window the Insights count of recent records is taken over, which the list must share. */
-export interface RecentRecordWindow {
+interface RecentRecordWindow {
   days: number;
   minOutings: number;
 }

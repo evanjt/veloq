@@ -23,6 +23,7 @@ import {
   dayTextOf,
   metricUnits,
   signedDuration,
+  climb,
 } from '../format';
 import { pointsOf as trackPoints } from '../preview';
 import { compareHref, compareSet, MAX_COMPARED, readIds, writeSelection } from '../compare';
@@ -486,7 +487,7 @@ function Header({
         typeName(t, section.sectionType),
         km(section.distanceMeters),
         section.avgGradePercent === null ? null : `${section.avgGradePercent.toFixed(1)} %`,
-        section.elevationGainM === null ? null : `${Math.round(section.elevationGainM)} m`,
+        section.elevationGainM === null ? null : climb(section.elevationGainM),
         t('sections.traversalsCount', { count: section.visitCount }),
       ]
         .filter(Boolean)

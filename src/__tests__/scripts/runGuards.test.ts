@@ -237,6 +237,25 @@ describe('runGuards', () => {
         expect(output).not.toMatch(/timed out/);
         expect(linesOf(log)).toHaveLength(1);
       });
+
+      it('reports a guard that could not run as not judged, still refuses, and blames no rule', () => {
+        const { status, output } = runStubs([
+          { name: 'no-compiler', bound: 2, body: `echo 'cargo is missing'\nexit 75` },
+        ]);
+        expect(status).toBe(75);
+        expect(output).toContain('--- no-compiler not judged');
+        expect(output).not.toMatch(/--- no-compiler failed/);
+      });
+
+      it('keeps a rule failure at status 1 when another guard was not judged', () => {
+        const { status, output } = runStubs([
+          { name: 'no-compiler', bound: 2, body: 'exit 75' },
+          { name: 'rule-broken', bound: 2, body: 'exit 1' },
+        ]);
+        expect(status).toBe(1);
+        expect(output).toContain('--- rule-broken failed');
+        expect(output).toContain('--- no-compiler not judged');
+      });
     });
   });
 
@@ -640,6 +659,69 @@ describe('check-name-lists', () => {
     const root = mkdtempSync(join(tmpdir(), 'name-lists-'));
     dirs.push(root);
     expect(run(root, 'no such pair').status).toBe(2);
+  });
+});
+
+describe('check-name-lists on the nested widget snapshot objects', () => {
+  const guard = join(ROOT, 'scripts/check-name-lists.mjs');
+  const sources = [
+    'modules/veloqrs/rust/veloqrs/src/widget_snapshot.rs',
+    'widget/android/java/WidgetSnapshot.kt',
+    'widget/ios/VeloqWidget/WidgetSnapshotModel.swift',
+    'widget/ios/VeloqWidget/StrengthWidgetModel.swift',
+    'widget/ios/VeloqWidget/InsightsWidgetModel.swift',
+  ];
+
+  function copyOf(edit: (file: string, text: string) => string): string {
+    const root = mkdtempSync(join(tmpdir(), 'name-lists-'));
+    dirs.push(root);
+    for (const file of sources) {
+      put(root, file, edit(file, readFileSync(join(ROOT, file), 'utf8')));
+    }
+    return root;
+  }
+
+  const run = (root: string) => runScript(guard, ['--root', root, '--filter', 'widget snapshot']);
+
+  it('agrees on the tree as it stands', () => {
+    expect(run(copyOf((_, text) => text)).status).toBe(0);
+  });
+
+  it('names a nested field the Kotlin stops reading', () => {
+    const root = copyOf((file, text) =>
+      file.endsWith('WidgetSnapshot.kt')
+        ? text.replace('tintHex = l.optString("tintHex", ""),', '')
+        : text
+    );
+    const result = run(root);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('latest activity: the Kotlin reads');
+    expect(result.output).toContain('tintHex');
+  });
+
+  it('names a nested field the Swift decode drops', () => {
+    const root = copyOf((file, text) =>
+      file.endsWith('WidgetSnapshotModel.swift')
+        ? text.replace('  let formAfterZone: String?\n', '')
+        : text
+    );
+    const result = run(root);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('impact: the Swift decode');
+    expect(result.output).toContain('formAfterZone');
+  });
+
+  it('names a nested field the engine adds that neither platform reads', () => {
+    const root = copyOf((file, text) =>
+      file.endsWith('widget_snapshot.rs')
+        ? text.replace('pub struct Weekly {', 'pub struct Weekly {\n    pub best_day: u32,')
+        : text
+    );
+    const result = run(root);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('weekly: the Swift decode');
+    expect(result.output).toContain('weekly: the Kotlin reads');
+    expect(result.output).toContain('bestDay');
   });
 });
 

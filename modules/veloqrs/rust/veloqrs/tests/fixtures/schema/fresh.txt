@@ -60,6 +60,7 @@ table activity_edits
   column activity_id type=TEXT notnull=0 default=<none> pk=1
   column description type=TEXT notnull=0 default=<none> pk=0
   column edited_at type=INTEGER notnull=1 default=<none> pk=0
+  column joined type=INTEGER notnull=1 default=0 pk=0
   column name type=TEXT notnull=0 default=<none> pk=0
   column rpe type=INTEGER notnull=0 default=<none> pk=0
   column source_description type=TEXT notnull=0 default=<none> pk=0
@@ -163,6 +164,8 @@ table activity_stream_backfill
 table activity_streams
   column activity_id type=TEXT notnull=1 default=<none> pk=1
   column data type=BLOB notnull=1 default=<none> pk=0
+  column filled_from type=TEXT notnull=0 default=<none> pk=0
+  column filled_lag type=INTEGER notnull=0 default=<none> pk=0
   column kind type=TEXT notnull=1 default=<none> pk=2
   column sample_count type=INTEGER notnull=1 default=<none> pk=0
   column updated_at type=INTEGER notnull=1 default=strftime('%s', 'now') pk=0
@@ -260,6 +263,7 @@ table exercise_sets
   column repetitions type=INTEGER notnull=0 default=<none> pk=0
   column set_order type=INTEGER notnull=1 default=<none> pk=2
   column set_type type=INTEGER notnull=1 default=<none> pk=0
+  column side type=TEXT notnull=0 default=<none> pk=0
   column start_time type=INTEGER notnull=0 default=<none> pk=0
   column weight_kg type=REAL notnull=0 default=<none> pk=0
   index idx_exercise_sets_activity unique=0 origin=c partial=0 cols=[activity_id]
@@ -330,6 +334,7 @@ table import_entries
   column activity_id type=TEXT notnull=0 default=<none> pk=0
   column adds type=TEXT notnull=0 default=<none> pk=0
   column class type=TEXT notnull=0 default=<none> pk=0
+  column copy_of type=INTEGER notnull=0 default=<none> pk=0
   column distance_m type=REAL notnull=0 default=<none> pk=0
   column elapsed_s type=INTEGER notnull=0 default=<none> pk=0
   column idx type=INTEGER notnull=1 default=<none> pk=2
@@ -337,6 +342,7 @@ table import_entries
   column outcome type=TEXT notnull=0 default=<none> pk=0
   column path type=TEXT notnull=1 default=<none> pk=0
   column reason type=TEXT notnull=0 default=<none> pk=0
+  column reason_kind type=TEXT notnull=0 default=<none> pk=0
   column rivals type=TEXT notnull=0 default=<none> pk=0
   column run_id type=INTEGER notnull=1 default=<none> pk=1
   column sha256 type=TEXT notnull=0 default=<none> pk=0
@@ -355,6 +361,7 @@ table import_runs
   column attempts type=INTEGER notnull=1 default=0 pk=0
   column collection_digest type=TEXT notnull=0 default=<none> pk=0
   column confirmed_at type=INTEGER notnull=0 default=<none> pk=0
+  column copies type=INTEGER notnull=1 default=0 pk=0
   column ended_at type=INTEGER notnull=0 default=<none> pk=0
   column folder_id type=TEXT notnull=0 default=<none> pk=0
   column halt_reason type=TEXT notnull=0 default=<none> pk=0
@@ -375,6 +382,8 @@ table import_runs
   column unsupported type=INTEGER notnull=1 default=0 pk=0
   column walk_starts type=INTEGER notnull=1 default=0 pk=0
   column wellness_days type=INTEGER notnull=1 default=0 pk=0
+  column wellness_found type=INTEGER notnull=1 default=0 pk=0
+  column wellness_unread type=INTEGER notnull=1 default=0 pk=0
   index import_runs_by_collection unique=0 origin=c partial=0 cols=[collection_digest,id]
 table import_seen
   column activity_id type=TEXT notnull=0 default=<none> pk=0
@@ -385,6 +394,7 @@ table import_seen
   column meta_json type=TEXT notnull=0 default=<none> pk=0
   column outcome type=TEXT notnull=1 default=<none> pk=0
   column reason type=TEXT notnull=0 default=<none> pk=0
+  column reason_kind type=TEXT notnull=0 default=<none> pk=0
   column run_id type=INTEGER notnull=0 default=<none> pk=0
   column seen_at type=INTEGER notnull=1 default=<none> pk=0
   column sha256 type=TEXT notnull=1 default=<none> pk=1
@@ -444,6 +454,36 @@ table kept_lap_means
 table lap_backfill_owed
   column activity_id type=TEXT notnull=1 default=<none> pk=1
   index auto(activity_id) unique=1 origin=pk partial=0 cols=[activity_id]
+table library_rebuilds
+  column at_ms type=INTEGER notnull=1 default=<none> pk=0
+  column build type=TEXT notnull=1 default=<none> pk=0
+  column cause type=TEXT notnull=1 default=<none> pk=0
+  column geometry type=INTEGER notnull=1 default=0 pk=0
+  column geometry_unread type=INTEGER notnull=1 default=0 pk=0
+  column history type=INTEGER notnull=1 default=0 pk=0
+  column history_unread type=INTEGER notnull=1 default=0 pk=0
+  column id type=INTEGER notnull=0 default=<none> pk=1
+  column intents type=INTEGER notnull=1 default=0 pk=0
+  column intents_unread type=INTEGER notnull=1 default=0 pk=0
+  column message type=TEXT notnull=1 default='' pk=0
+  column migration type=TEXT notnull=0 default=<none> pk=0
+  column old_schema_version type=INTEGER notnull=0 default=<none> pk=0
+  column old_user_version type=INTEGER notnull=0 default=<none> pk=0
+  column pins type=INTEGER notnull=1 default=0 pk=0
+  column pins_unread type=INTEGER notnull=1 default=0 pk=0
+  column quarantined_file type=TEXT notnull=1 default=<none> pk=0
+  column recordings type=INTEGER notnull=1 default=0 pk=0
+  column recordings_unread type=INTEGER notnull=1 default=0 pk=0
+  column rides_carried type=INTEGER notnull=1 default=0 pk=0
+  column rides_lost type=INTEGER notnull=1 default=0 pk=0
+  column route_names type=INTEGER notnull=1 default=0 pk=0
+  column route_names_unread type=INTEGER notnull=1 default=0 pk=0
+  column sections type=INTEGER notnull=1 default=0 pk=0
+  column sections_unread type=INTEGER notnull=1 default=0 pk=0
+  column settings type=INTEGER notnull=1 default=0 pk=0
+  column settings_unread type=INTEGER notnull=1 default=0 pk=0
+  column sqlite_code type=INTEGER notnull=0 default=<none> pk=0
+  column taken type=INTEGER notnull=1 default=0 pk=0
 table library_sources
   column account_ref type=TEXT notnull=0 default=<none> pk=0
   column added_at type=INTEGER notnull=1 default=<none> pk=0
@@ -456,6 +496,7 @@ table library_sources
   column scheme type=TEXT notnull=0 default=<none> pk=0
   index auto(kind) unique=1 origin=pk partial=0 cols=[kind]
 table lift_pairs
+  column carried type=TEXT notnull=0 default=<none> pk=0
   column parted_at type=INTEGER notnull=0 default=<none> pk=0
   column partner_sets type=BLOB notnull=0 default=<none> pk=0
   column recording_id type=TEXT notnull=0 default=<none> pk=1
@@ -537,6 +578,11 @@ table manual_entries
   column utc_offset_s type=INTEGER notnull=0 default=<none> pk=0
   index idx_manual_entries_recording unique=0 origin=c partial=0 cols=[recording_id]
   index auto(activity_id) unique=1 origin=pk partial=0 cols=[activity_id]
+table merged_rides
+  column gone_key type=TEXT notnull=0 default=<none> pk=1
+  column kept_key type=TEXT notnull=1 default=<none> pk=0
+  index merged_rides_kept unique=0 origin=c partial=0 cols=[kept_key]
+  index auto(gone_key) unique=1 origin=pk partial=0 cols=[gone_key]
 table original_absent
   column activity_id type=TEXT notnull=0 default=<none> pk=1
   column checked_at type=INTEGER notnull=1 default=<none> pk=0
@@ -577,6 +623,9 @@ table pack_state
   column rides type=INTEGER notnull=1 default=<none> pk=0
   column stamp type=BLOB notnull=0 default=<none> pk=0
   index auto(month) unique=1 origin=pk partial=0 cols=[month]
+table phone_series_checked
+  column activity_id type=TEXT notnull=1 default=<none> pk=1
+  index auto(activity_id) unique=1 origin=pk partial=0 cols=[activity_id]
 table pool_swims
   column activity_id type=TEXT notnull=0 default=<none> pk=1
   column pool_length_m type=REAL notnull=0 default=<none> pk=0
@@ -620,10 +669,16 @@ table push_claims
 table push_runs
   column activity_id type=TEXT notnull=1 default=<none> pk=0
   column detail type=TEXT notnull=0 default=<none> pk=0
+  column fetch_ms type=REAL notnull=0 default=<none> pk=0
   column id type=INTEGER notnull=0 default=<none> pk=1
+  column index_ms type=REAL notnull=0 default=<none> pk=0
+  column ladder_ms type=REAL notnull=0 default=<none> pk=0
   column outcome type=TEXT notnull=1 default=<none> pk=0
   column posted_body type=TEXT notnull=0 default=<none> pk=0
   column posted_title type=TEXT notnull=0 default=<none> pk=0
+  column regroup_ms type=REAL notnull=0 default=<none> pk=0
+  column sections_ms type=REAL notnull=0 default=<none> pk=0
+  column started_ms type=INTEGER notnull=0 default=<none> pk=0
   column ts type=INTEGER notnull=1 default=<none> pk=0
   index idx_push_runs_ts unique=0 origin=c partial=0 cols=[ts,id]
 table recorded_climbs
@@ -710,6 +765,7 @@ table ride_identity
   column created_unix type=INTEGER notnull=0 default=<none> pk=0
   column device_serial type=INTEGER notnull=0 default=<none> pk=0
   column elapsed_secs type=INTEGER notnull=0 default=<none> pk=0
+  column multisport type=INTEGER notnull=0 default=<none> pk=0
   column sport type=TEXT notnull=0 default=<none> pk=0
   column start_local type=INTEGER notnull=1 default=<none> pk=0
   column start_utc type=INTEGER notnull=0 default=<none> pk=0
@@ -747,6 +803,7 @@ table ride_parts
   column origin type=TEXT notnull=1 default=<none> pk=0
   column part type=TEXT notnull=1 default=<none> pk=2
   column stamped_at type=INTEGER notnull=1 default=<none> pk=0
+  index idx_ride_parts_part_origin unique=0 origin=c partial=0 cols=[part,origin,activity_id]
   index auto(activity_id,part) unique=1 origin=pk partial=0 cols=[activity_id,part]
 table ride_sources
   column account_ref type=TEXT notnull=1 default='' pk=2
@@ -763,6 +820,7 @@ table ride_uploads
   column attempts type=INTEGER notnull=1 default=0 pk=0
   column confirmed_at type=INTEGER notnull=0 default=<none> pk=0
   column effort_sent type=INTEGER notnull=1 default=0 pk=0
+  column held type=INTEGER notnull=1 default=0 pk=0
   column in_doubt type=INTEGER notnull=1 default=0 pk=0
   column last_attempt_at type=INTEGER notnull=0 default=<none> pk=0
   column last_error type=TEXT notnull=0 default=<none> pk=0
@@ -817,6 +875,11 @@ table schema_info
   column key type=TEXT notnull=0 default=<none> pk=1
   column value type=TEXT notnull=1 default=<none> pk=0
   index auto(key) unique=1 origin=pk partial=0 cols=[key]
+table schema_migrations
+  column applied_at type=INTEGER notnull=0 default=<none> pk=0
+  column checksum type=INTEGER notnull=1 default=<none> pk=0
+  column name type=TEXT notnull=1 default=<none> pk=1
+  index auto(name) unique=1 origin=pk partial=0 cols=[name]
 table section_activities
   column activity_id type=TEXT notnull=1 default=<none> pk=2
   column avg_hr type=REAL notnull=0 default=<none> pk=0
@@ -919,6 +982,7 @@ table section_rank_inputs
   column improvement_basis type=INTEGER notnull=0 default=<none> pk=0
   column improvement_change type=REAL notnull=0 default=<none> pk=0
   column improvement_score type=REAL notnull=1 default=<none> pk=0
+  column improvement_since type=REAL notnull=0 default=<none> pk=0
   column last_date type=INTEGER notnull=1 default=<none> pk=0
   column median_recent_secs type=REAL notnull=1 default=<none> pk=0
   column section_id type=TEXT notnull=1 default=<none> pk=1
@@ -1092,14 +1156,21 @@ table strength_sessions
   column created_at type=INTEGER notnull=1 default=<none> pk=0
   column current_exercise type=INTEGER notnull=0 default=<none> pk=0
   column current_set type=INTEGER notnull=0 default=<none> pk=0
+  column description_sent type=TEXT notnull=0 default=<none> pk=0
+  column description_sent_notes type=TEXT notnull=0 default=<none> pk=0
   column ended_at type=INTEGER notnull=0 default=<none> pk=0
+  column file_replace_attempts type=INTEGER notnull=1 default=0 pk=0
+  column file_replace_next_at type=INTEGER notnull=0 default=<none> pk=0
   column file_replace_owed type=INTEGER notnull=1 default=0 pk=0
+  column file_replace_parked type=TEXT notnull=0 default=<none> pk=0
   column id type=TEXT notnull=0 default=<none> pk=1
   column intervals_id type=TEXT notnull=0 default=<none> pk=0
   column kind type=TEXT notnull=1 default=<none> pk=0
   column last_used_at type=INTEGER notnull=0 default=<none> pk=0
+  column line_id type=TEXT notnull=0 default=<none> pk=0
   column name type=TEXT notnull=0 default=<none> pk=0
   column notes type=TEXT notnull=0 default=<none> pk=0
+  column paired_event_id type=INTEGER notnull=0 default=<none> pk=0
   column rest_started_at type=INTEGER notnull=0 default=<none> pk=0
   column rest_target_secs type=INTEGER notnull=0 default=<none> pk=0
   column started_at type=INTEGER notnull=0 default=<none> pk=0
@@ -1113,8 +1184,12 @@ table strength_signatures
   index idx_strength_signatures_group unique=0 origin=c partial=0 cols=[signature,done_at]
   index auto(activity_id) unique=1 origin=pk partial=0 cols=[activity_id]
 table strength_watch_link
+  column address_no type=INTEGER notnull=1 default=0 pk=0
+  column addresses type=TEXT notnull=1 default='[]' pk=0
+  column heard_at type=INTEGER notnull=0 default=<none> pk=0
   column last_seq type=INTEGER notnull=1 default=0 pk=0
   column owed type=INTEGER notnull=1 default=0 pk=0
+  column paused_at type=INTEGER notnull=0 default=<none> pk=0
   column place type=TEXT notnull=1 default='{}' pk=0
   column place_no type=INTEGER notnull=1 default=0 pk=0
   column plan type=TEXT notnull=1 default='[]' pk=0
@@ -1204,6 +1279,7 @@ table wellness_intervals
   column body_fat type=REAL notnull=0 default=<none> pk=0
   column ctl type=REAL notnull=0 default=<none> pk=0
   column date type=TEXT notnull=0 default=<none> pk=1
+  column departed_at type=INTEGER notnull=0 default=<none> pk=0
   column fatigue type=INTEGER notnull=0 default=<none> pk=0
   column hrv type=REAL notnull=0 default=<none> pk=0
   column mood type=INTEGER notnull=0 default=<none> pk=0
@@ -1284,6 +1360,7 @@ index idx_ride_identity_device :: CREATE INDEX idx_ride_identity_device ON ride_
 index idx_ride_identity_start :: CREATE INDEX idx_ride_identity_start ON ride_identity(start_local)
 index idx_ride_identity_start_utc :: CREATE INDEX idx_ride_identity_start_utc ON ride_identity(start_utc) WHERE start_utc IS NOT NULL
 index idx_ride_originals_lost :: CREATE INDEX idx_ride_originals_lost ON ride_originals(activity_id) WHERE lost_at IS NOT NULL
+index idx_ride_parts_part_origin :: CREATE INDEX idx_ride_parts_part_origin ON ride_parts(part, origin, activity_id)
 index idx_ride_sources_activity :: CREATE INDEX idx_ride_sources_activity ON ride_sources(activity_id)
 index idx_ride_uploads_state :: CREATE INDEX idx_ride_uploads_state ON ride_uploads(target, state)
 index idx_route_groups_chosen :: CREATE INDEX idx_route_groups_chosen ON route_groups (id, representative_id) WHERE representative_chosen = 1
@@ -1322,6 +1399,7 @@ index import_entries_by_class :: CREATE INDEX import_entries_by_class ON import_
 index import_entries_by_outcome :: CREATE INDEX import_entries_by_outcome ON import_entries (run_id, outcome, idx)
 index import_entries_by_start :: CREATE INDEX import_entries_by_start ON import_entries (run_id, class, start_utc)
 index import_runs_by_collection :: CREATE INDEX import_runs_by_collection ON import_runs (collection_digest, id)
+index merged_rides_kept :: CREATE INDEX merged_rides_kept ON merged_rides (kept_key)
 trigger activity_edits_body_changed :: CREATE TRIGGER activity_edits_body_changed AFTER UPDATE OF raw ON activity_bodies WHEN json_valid(NEW.raw) AND EXISTS (SELECT 1 FROM activity_edits WHERE activity_id = NEW.activity_id) BEGIN UPDATE activity_edits SET source_name = CASE WHEN name IS NOT NULL AND json_extract(NEW.raw, '$.name') IS name THEN source_name ELSE json_extract(NEW.raw, '$.name') END, source_sport = CASE WHEN sport IS NOT NULL AND json_extract(NEW.raw, '$.type') IS sport THEN source_sport ELSE json_extract(NEW.raw, '$.type') END, source_description = CASE WHEN description IS NOT NULL AND json_extract(NEW.raw, '$.description') IS description THEN source_description ELSE json_extract(NEW.raw, '$.description') END, source_rpe = CASE WHEN rpe IS NOT NULL AND json_extract(NEW.raw, '$.icu_rpe') = rpe THEN source_rpe ELSE json_extract(NEW.raw, '$.icu_rpe') END WHERE activity_id = NEW.activity_id; UPDATE activity_bodies SET raw =(SELECT json_patch(NEW.raw, json_object('name', COALESCE(e.name, json_extract(NEW.raw, '$.name')), 'type', COALESCE(e.sport, json_extract(NEW.raw, '$.type')), 'description', COALESCE(e.description, json_extract(NEW.raw, '$.description')), 'icu_rpe', COALESCE(e.rpe, json_extract(NEW.raw, '$.icu_rpe')))) FROM activity_edits e WHERE e.activity_id = NEW.activity_id) WHERE activity_id = NEW.activity_id; UPDATE ride_identity SET sport =(SELECT source_sport FROM activity_edits WHERE activity_id = NEW.activity_id) WHERE activity_id = NEW.activity_id; END
 trigger activity_edits_body_inserted :: CREATE TRIGGER activity_edits_body_inserted AFTER INSERT ON activity_bodies WHEN json_valid(NEW.raw) AND EXISTS (SELECT 1 FROM activity_edits WHERE activity_id = NEW.activity_id) BEGIN UPDATE activity_edits SET source_name = CASE WHEN name IS NOT NULL AND json_extract(NEW.raw, '$.name') IS name THEN source_name ELSE json_extract(NEW.raw, '$.name') END, source_sport = CASE WHEN sport IS NOT NULL AND json_extract(NEW.raw, '$.type') IS sport THEN source_sport ELSE json_extract(NEW.raw, '$.type') END, source_description = CASE WHEN description IS NOT NULL AND json_extract(NEW.raw, '$.description') IS description THEN source_description ELSE json_extract(NEW.raw, '$.description') END, source_rpe = CASE WHEN rpe IS NOT NULL AND json_extract(NEW.raw, '$.icu_rpe') = rpe THEN source_rpe ELSE json_extract(NEW.raw, '$.icu_rpe') END WHERE activity_id = NEW.activity_id; UPDATE activity_bodies SET raw =(SELECT json_patch(NEW.raw, json_object('name', COALESCE(e.name, json_extract(NEW.raw, '$.name')), 'type', COALESCE(e.sport, json_extract(NEW.raw, '$.type')), 'description', COALESCE(e.description, json_extract(NEW.raw, '$.description')), 'icu_rpe', COALESCE(e.rpe, json_extract(NEW.raw, '$.icu_rpe')))) FROM activity_edits e WHERE e.activity_id = NEW.activity_id) WHERE activity_id = NEW.activity_id; UPDATE ride_identity SET sport =(SELECT source_sport FROM activity_edits WHERE activity_id = NEW.activity_id) WHERE activity_id = NEW.activity_id; END
 trigger activity_edits_metrics_changed :: CREATE TRIGGER activity_edits_metrics_changed AFTER UPDATE OF name, sport_type ON activity_metrics WHEN EXISTS (SELECT 1 FROM activity_edits WHERE activity_id = NEW.activity_id AND (name IS NOT NULL OR sport IS NOT NULL)) BEGIN UPDATE activity_metrics SET name = COALESCE((SELECT name FROM activity_edits WHERE activity_id = NEW.activity_id), name), sport_type = COALESCE((SELECT sport FROM activity_edits WHERE activity_id = NEW.activity_id), sport_type) WHERE activity_id = NEW.activity_id; END
@@ -1589,5 +1667,7 @@ trigger shown_names_stamp_numbers_au :: CREATE TRIGGER shown_names_stamp_numbers
 trigger shown_names_stamp_sections_ad :: CREATE TRIGGER shown_names_stamp_sections_ad AFTER DELETE ON sections WHEN NOT EXISTS (SELECT 1 FROM schema_info WHERE key = 'section_summary_bulk') AND (EXISTS (SELECT 1 FROM activity_indicators WHERE target_id = OLD.id) OR EXISTS (SELECT 1 FROM section_intents WHERE kind = 'named')) BEGIN UPDATE schema_info SET value = hex(randomblob(8)) WHERE key = 'shown_names_stamp'; END
 trigger shown_names_stamp_sections_ai :: CREATE TRIGGER shown_names_stamp_sections_ai AFTER INSERT ON sections WHEN NOT EXISTS (SELECT 1 FROM schema_info WHERE key = 'section_summary_bulk') AND EXISTS (SELECT 1 FROM section_intents WHERE kind = 'named') BEGIN UPDATE schema_info SET value = hex(randomblob(8)) WHERE key = 'shown_names_stamp'; END
 trigger shown_names_stamp_sections_au :: CREATE TRIGGER shown_names_stamp_sections_au AFTER UPDATE OF name, disabled, polyline_blob ON sections WHEN OLD.name IS NOT NEW.name OR OLD.disabled IS NOT NEW.disabled OR (OLD.polyline_blob IS NOT NEW.polyline_blob AND EXISTS (SELECT 1 FROM section_intents WHERE kind = 'named')) BEGIN UPDATE schema_info SET value = hex(randomblob(8)) WHERE key = 'shown_names_stamp'; END
+trigger stored_again_activities :: CREATE TRIGGER stored_again_activities AFTER INSERT ON activities BEGIN DELETE FROM removed_rides WHERE activity_id = NEW.id; DELETE FROM merged_rides WHERE gone_key = NEW.id; END
+trigger stored_again_bodies :: CREATE TRIGGER stored_again_bodies AFTER INSERT ON activity_bodies BEGIN DELETE FROM removed_rides WHERE activity_id = NEW.activity_id; DELETE FROM merged_rides WHERE gone_key = NEW.activity_id; END
 view ride_holders :: CREATE VIEW ride_holders AS SELECT h.activity_id, h.kind, h.kind AS source_kind, h.account_ref, h.upstream_ref, h.first_seen, h.gone_at, CASE WHEN h.gone_at IS NULL AND ls.enabled AND (h.account_ref = '' OR ls.account_ref = h.account_ref) THEN 1 ELSE 0 END AS connected FROM ride_sources h LEFT JOIN library_sources ls ON ls.kind = h.kind
-user_version 208
+user_version 235

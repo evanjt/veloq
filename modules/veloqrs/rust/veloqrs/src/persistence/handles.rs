@@ -299,10 +299,13 @@ impl DerivedClearHandle {
 /// the calling thread is the wait.
 pub fn clear_derived_background() -> DerivedClearHandle {
     let install = engine_install();
+    let refills = crate::net::sync::credentials_held();
     let (tx, rx) = mpsc::channel();
     crate::threads::spawn_named("veloq-clear", move || {
         let result = wipe_with_persistent_engine_for(install, |engine| {
-            engine.clear_derived().map_err(|e| format!("{}", e))
+            engine
+                .clear_derived_for(refills)
+                .map_err(|e| format!("{}", e))
         })
         .unwrap_or_else(|| Err("Engine is not initialised".to_string()));
         tx.send(result).ok();

@@ -29,9 +29,9 @@ import { requireOptionalNativeModule } from 'expo';
 import { AppState } from 'react-native';
 import { create } from 'zustand';
 
-import type { DeviceUnlockResult } from '@/features/settings/lib/deviceAuthentication';
+import type { DeviceUnlockResult } from '@/shared/app/deviceAuthentication';
 
-export interface AppLockSettings {
+interface AppLockSettings {
   on: boolean;
   /** How long Veloq may stay in the background before it asks again; 0 asks every time. */
   askAfterMs: number;
@@ -135,7 +135,7 @@ function readSettings(): AppLockSettings {
 }
 
 /** The monotonic clock, counting sleep; the wall clock only where there is no native module. */
-export function monotonicNow(): number {
+function monotonicNow(): number {
   try {
     return native?.monotonicMs() ?? Date.now();
   } catch {
@@ -145,7 +145,7 @@ export function monotonicNow(): number {
 
 export const useAppLock = create<LockState>(() => initialLockState(readSettings()));
 
-export interface NativeMirror {
+interface NativeMirror {
   settings: AppLockSettings | null;
   locked: boolean | null;
 }
@@ -155,12 +155,18 @@ export interface NativeMirror {
  * verdict when it changed or when the app has just come back with the lock on. The native cover
  * holds on return until that verdict arrives, so it is sent even when nothing changed.
  */
-export function nativeMirror(before: LockState, after: LockState, event: LockEvent): NativeMirror {
+export function nativeMirror(
+  before: LockState,
+  after: LockState,
+  event: LockEvent,
+  signedIn = true
+): NativeMirror {
   const settingsChanged = after.on !== before.on || after.askAfterMs !== before.askAfterMs;
   const returned = event.type === 'active' && after.on;
   return {
     settings: settingsChanged ? { on: after.on, askAfterMs: after.askAfterMs } : null,
-    locked: after.locked !== before.locked || returned ? after.locked : null,
+    // With nobody signed in no lock screen is drawn, so native is never told to wait for one.
+    locked: after.locked !== before.locked || returned ? after.locked && signedIn : null,
   };
 }
 
@@ -168,7 +174,7 @@ function dispatch(event: LockEvent): void {
   const before = useAppLock.getState();
   const after = reduceLock(before, event);
   if (after !== before) useAppLock.setState(after, true);
-  const mirror = nativeMirror(before, after, event);
+  const mirror = nativeMirror(before, after, event, useCoverInputs.getState().signedIn);
   try {
     if (mirror.settings) native?.setSettings(mirror.settings.on, mirror.settings.askAfterMs);
     if (mirror.locked !== null) native?.setLocked(mirror.locked);
@@ -197,7 +203,7 @@ export function isRecorderInFront(pathname: string, screenPath: string): boolean
 }
 
 /** What the lock screen's cover depends on besides the verdict. */
-export interface CoverInputs {
+interface CoverInputs {
   /** Anyone signed in, demo included. The login screen of an empty phone is never covered. */
   signedIn: boolean;
   /** Null until the root layout has said where the athlete is, which counts as not in front. */
@@ -255,7 +261,14 @@ export function reportRecorderInFront(inFront: boolean): void {
 }
 
 export function reportSignedIn(signedIn: boolean): void {
+  const changed = useCoverInputs.getState().signedIn !== signedIn;
   useCoverInputs.setState({ signedIn });
+  if (!changed) return;
+  try {
+    native?.setLocked(useAppLock.getState().locked && signedIn);
+  } catch {
+    // The native copy catches up on the next change.
+  }
 }
 
 /** The lock screen is drawn, or gone: the native cover in front holds for it until it is drawn. */
@@ -321,11 +334,6 @@ export function onAbsence(listener: () => void): () => void {
 
 export function setAppLockSettings(settings: AppLockSettings): void {
   dispatch({ type: 'settings', settings });
-}
-
-/** The phone's screen lock was found removed. */
-export function noteScreenLockRemoved(): void {
-  dispatch({ type: 'screenLockRemoved' });
 }
 
 /** The athlete has been told the lock turned itself off. */

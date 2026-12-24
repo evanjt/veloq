@@ -5,6 +5,7 @@ import {
   FfiSourceKind,
   type FfiAccountScreenData,
   FfiNotifyTiming,
+  FfiUpdateTiming,
   type FfiProvider,
   type FfiProviderRemoval,
   type FfiRemovedProvider,
@@ -19,7 +20,9 @@ export function provider(kind: FfiSourceKind, more: Partial<FfiProvider> = {}): 
     labelKey: SOURCE_NAME_KEY[kind],
     state: FfiProviderState.Connected.new(),
     actions: [FfiProviderAction.Remove],
-    removal: { shared: [], onlyHere: 0, forgetsProfile: false },
+    removal: removal([], 0),
+    brings: [],
+    updates: FfiUpdateTiming.None,
     ...more,
   };
 }
@@ -28,9 +31,14 @@ export function provider(kind: FfiSourceKind, more: Partial<FfiProvider> = {}): 
 export function removal(
   shared: [FfiSourceKind, number][],
   onlyHere: number,
-  forgetsProfile = false
+  forgetsProfile = false,
+  stopped: Partial<Pick<FfiProviderRemoval, 'stops' | 'hiddenPlanned' | 'waitingUploads'>> = {}
 ): FfiProviderRemoval {
   return {
+    stops: [],
+    hiddenPlanned: 0,
+    waitingUploads: 0,
+    ...stopped,
     shared: shared.map(([kind, rides]) => ({ kind, labelKey: SOURCE_NAME_KEY[kind], rides })),
     onlyHere,
     forgetsProfile,

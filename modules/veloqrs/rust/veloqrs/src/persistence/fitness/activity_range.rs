@@ -6,14 +6,11 @@
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
+use veloq_import::fit::FitSample;
 
-use super::ride_metrics::{Judged, Samples, compute, time_axis};
-use crate::GpsPoint;
+use super::ride_metrics::{range_normalised_power, time_axis};
 use crate::net::types::StreamDto;
-
-/// The longest gap between two samples that counts as time passing in a part.
-/// A longer one is a stop of the recorder.
-const MAX_GAP_SECONDS: f64 = 10.0;
+use crate::{FfiCadenceUnit, GpsPoint};
 
 /// A speed read as a pace, in both unit systems, for a sport read that way.
 #[derive(Debug, Clone, PartialEq, Serialize, uniffi::Record)]
@@ -47,7 +44,12 @@ pub struct FfiActivityRange {
     /// Metres per second over the moving time.
     pub average_speed: Option<f64>,
     pub pace: Option<FfiRangePace>,
+    /// Average cadence in `cadence_unit`: steps a minute on foot, where
+    /// intervals.icu stores strides
+    /// Unit: FfiCadenceUnit.
     pub average_cadence: Option<f64>,
+    /// The unit `average_cadence` is written in.
+    pub cadence_unit: FfiCadenceUnit,
 }
 
 fn mean(values: &[Option<f64>]) -> Option<f64> {
@@ -139,21 +141,22 @@ pub(crate) fn activity_range(
         .optional()
         .ok()
         .flatten();
-    let moving_speed = veloq_import::fit::moving_speed_floor(
-        sport.as_deref().map(|sport| crate::sport::to_fit(sport).0),
-    );
-    let moving = covered_by(&speed).then(|| {
-        time.windows(2)
-            .enumerate()
-            .filter(|(i, pair)| {
-                let gap = pair[1] - pair[0];
-                gap > 0.0
-                    && gap <= MAX_GAP_SECONDS
-                    && reading(&speed, *i).is_some_and(|v| v >= moving_speed)
-            })
-            .map(|(_, pair)| pair[1] - pair[0])
-            .sum::<f64>()
-    });
+    let fit_sport = sport.as_deref().map(|sport| crate::sport::to_fit(sport).0);
+    let moving = covered_by(&speed)
+        .then(|| {
+            let samples: Vec<FitSample> = time
+                .iter()
+                .enumerate()
+                .map(|(i, &at)| FitSample {
+                    timestamp: at.round() as i64,
+                    distance: reading(&distance, from + i),
+                    speed: reading(&speed, i),
+                    ..FitSample::default()
+                })
+                .collect();
+            veloq_import::fit::moving_seconds(&samples, fit_sport)
+        })
+        .flatten();
     let travelled = match (reading(&distance, from), reading(&distance, to)) {
         (Some(start), Some(end)) if end >= start => Some(end - start),
         _ => None,
@@ -189,20 +192,10 @@ pub(crate) fn activity_range(
             .map(|(metric, imperial)| FfiRangePace { metric, imperial })
     });
     let normalised_power = covered_by(&watts)
-        .then(|| {
-            compute(
-                &Samples {
-                    time: time.to_vec(),
-                    watts: watts.clone(),
-                    heart_rate: Vec::new(),
-                    speed: Vec::new(),
-                },
-                &Judged::default(),
-            )
-            .normalised_power
-        })
+        .then(|| range_normalised_power(time, &watts))
         .flatten();
 
+    let cadence_sport = sport.as_deref().unwrap_or("");
     Some(FfiActivityRange {
         samples: (to - from + 1) as u32,
         elapsed_seconds: Some(elapsed),
@@ -218,7 +211,9 @@ pub(crate) fn activity_range(
         normalised_power,
         average_speed,
         pace,
-        average_cadence: mean(&cadence),
+        average_cadence: mean(&cadence)
+            .map(|stored| crate::sport::cadence_per_minute(cadence_sport, stored)),
+        cadence_unit: crate::sport::cadence_unit(cadence_sport),
     })
 }
 

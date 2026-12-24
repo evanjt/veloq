@@ -1,6 +1,6 @@
 //! Screen reads for the trends family.
 
-use super::insights::strided;
+use super::insights::{load_comparable, strided};
 
 /// History points a trend carries. The graphic is a strip a few dozen pixels
 /// wide, and a trend's series is read whole for its own arithmetic anyway, so
@@ -129,7 +129,11 @@ pub(crate) fn summary_comparison(
             previous.total_duration,
         ),
         distance: stat_trend("weekDistance", (km, prev_km), km, prev_km),
-        load: stat_trend("weekTss", (load, prev_load), load, prev_load),
+        load: if load_comparable(&current, &previous) {
+            stat_trend("weekTss", (load, prev_load), load, prev_load)
+        } else {
+            None
+        },
         current_stats: current,
         previous_stats: previous,
         current_coverage,

@@ -418,8 +418,8 @@ describe('review discard guard', () => {
     it('leaves with no prompt once a save put the edits in the library', async () => {
       const { view, route, back } = await openReview();
       await fireEvent.changeText(view.getByTestId('review-notes'), 'Headwind the whole way out');
-      const { athleteId, startTime } = useRecordingStore.getState();
-      await act(() => useRecordingStore.getState().markSavedToLibrary(athleteId!, startTime!));
+      const { athleteId, sessionId } = useRecordingStore.getState();
+      await act(() => useRecordingStore.getState().markSavedToLibrary(athleteId!, sessionId!));
 
       await back();
 
@@ -429,8 +429,8 @@ describe('review discard guard', () => {
 
     it('asks for an edit made after the save landed', async () => {
       const { view, route, back } = await openReview();
-      const { athleteId, startTime } = useRecordingStore.getState();
-      await act(() => useRecordingStore.getState().markSavedToLibrary(athleteId!, startTime!));
+      const { athleteId, sessionId } = useRecordingStore.getState();
+      await act(() => useRecordingStore.getState().markSavedToLibrary(athleteId!, sessionId!));
       await fireEvent.changeText(view.getByTestId('review-notes'), 'Tailwind home');
 
       await back();
@@ -516,6 +516,7 @@ describe('review edits held through a forced sign-out', () => {
       athleteId: 'i1',
       activityType: 'Ride',
       mode: 'gps',
+      sessionId: START,
       startTime: START,
       stopTime: START + 5_000,
       pausedDuration: 0,

@@ -523,6 +523,19 @@ impl PersistentEngine {
         self.save_provisional_activity_inner(id, coords, body, true, None)
     }
 
+    /// [`Self::save_file_activity`] that gives up at once on a busy database,
+    /// for the caller that retries: a recording saved on the phone with the
+    /// series its own file holds.
+    pub(crate) fn try_save_file_activity(
+        &mut self,
+        id: &str,
+        coords: &[GpsPoint],
+        body: &crate::FfiActivityBody,
+        series: &FileSeries<'_>,
+    ) -> SqlResult<()> {
+        self.save_provisional_activity_inner(id, coords, body, true, Some(series))
+    }
+
     /// Store an activity read from a file: its row, its track and its series
     /// in one transaction, so a failure leaves nothing of it behind. Storing a
     /// key already stored changes nothing.
@@ -618,6 +631,58 @@ impl PersistentEngine {
         self.store_body_fields(id, &before, raw)
     }
 
+    /// Follow the name and sport Garmin's list gives the Garmin row `id`. The
+    /// name is taken when it differs from the source's last one, which the
+    /// athlete's own name does not count as. The sport is taken when `type_key`
+    /// differs from the one the list last gave, and only then, since the row's
+    /// sport may come from a file that says more than the list's type. The
+    /// athlete's edit stays over either. False when nothing changes or the row
+    /// is not held.
+    pub(crate) fn follow_listed_fields(
+        &mut self,
+        id: &str,
+        name: Option<&str>,
+        type_key: Option<&str>,
+    ) -> SqlResult<bool> {
+        let Some(held) = self.get_activity_body(id) else {
+            return Ok(false);
+        };
+        let invalid = |e: serde_json::Error| rusqlite::Error::ToSqlConversionFailure(Box::new(e));
+        let mut raw: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(&held).map_err(invalid)?;
+        let before = raw.clone();
+        let source = crate::persistence::activity_edits::of(&self.db, id)?.source;
+        if let Some(listed) = name.map(str::trim).filter(|n| !n.is_empty())
+            && source.name.as_deref() != Some(listed)
+        {
+            raw.insert("name".to_string(), listed.into());
+        }
+        if let Some(type_key) = type_key {
+            let last = raw
+                .get(crate::net::garmin::ingest::LISTED_TYPE)
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned);
+            if last.as_deref().is_some_and(|last| last != type_key) {
+                raw.insert(
+                    "type".to_string(),
+                    crate::sport::from_type_key(type_key).into(),
+                );
+            }
+            if last.as_deref() != Some(type_key) {
+                raw.insert(
+                    crate::net::garmin::ingest::LISTED_TYPE.to_string(),
+                    type_key.into(),
+                );
+            }
+        }
+        let retyped = raw.get("type") != before.get("type");
+        let stored = self.store_body_fields(id, &before, raw)?;
+        if stored && retyped {
+            self.settle_after_retype(id);
+        }
+        Ok(stored)
+    }
+
     /// Store `raw` as the body of `id`, with the metrics row it makes, in one
     /// transaction, when it differs from `before`. False when it does not, or
     /// the ride has no metrics row.
@@ -663,6 +728,101 @@ impl PersistentEngine {
         self.cache_metrics(metrics);
         self.invalidate_perf_cache();
         Ok(true)
+    }
+
+    /// Give the stored body of `id` what a file says of the ride when its
+    /// source outranks the one that gave the body: the figures it measured, the
+    /// device, and the name and notes its source listed. With `series_replaced`
+    /// set, a measured figure the file does not hold is taken out rather than
+    /// kept from the source it replaces, since the series it was measured from
+    /// are gone. The key, sport and start stay the row's, a name the file's
+    /// source did not give leaves the held one, and a name or notes the athlete
+    /// edited stay theirs. False when nothing changes, or the ride has no body
+    /// or metrics row.
+    pub(crate) fn take_file_body(
+        &mut self,
+        id: &str,
+        body: &crate::FfiActivityBody,
+        listed: (Option<&str>, Option<&str>),
+        series_replaced: bool,
+    ) -> SqlResult<bool> {
+        let Some(held) = self.get_activity_body(id) else {
+            return Ok(false);
+        };
+        let invalid = |e: serde_json::Error| rusqlite::Error::ToSqlConversionFailure(Box::new(e));
+        let mut raw: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(&held).map_err(invalid)?;
+        let offered: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(&body.raw).map_err(invalid)?;
+        let before = raw.clone();
+        if series_replaced {
+            for field in crate::net::garmin::ingest::MEASURED_FIELDS {
+                raw.remove(field);
+            }
+        }
+        for field in crate::net::garmin::ingest::MEASURED_FIELDS {
+            if let Some(value) = offered.get(field) {
+                raw.insert(field.to_string(), value.clone());
+            }
+        }
+        let given: Vec<&str> = crate::net::garmin::ingest::MEASURED_FIELDS
+            .iter()
+            .copied()
+            .filter(|field| offered.contains_key(*field))
+            .collect();
+        crate::net::garmin::ingest::note_file_figures(&mut raw, &given, series_replaced);
+        let edited: (bool, bool) = self
+            .db
+            .query_row(
+                "SELECT name IS NOT NULL, description IS NOT NULL
+                 FROM activity_edits WHERE activity_id = ?1",
+                params![id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .unwrap_or((false, false));
+        let (name, description) = listed;
+        if let Some(name) = name.map(str::trim).filter(|n| !n.is_empty())
+            && !edited.0
+        {
+            raw.insert("name".to_string(), name.into());
+        }
+        if let Some(description) = description.map(str::trim).filter(|d| !d.is_empty())
+            && !edited.1
+        {
+            raw.insert("description".to_string(), description.into());
+        }
+        self.store_body_fields(id, &before, raw)
+    }
+
+    /// Give the stored body of `id` the measured figures of `fields` it lacks
+    /// that a file holds, as the figures of the series the file supplied. A
+    /// figure the body holds stays. False when nothing is added, or the ride
+    /// has no body.
+    pub(crate) fn fill_file_figures(
+        &mut self,
+        id: &str,
+        body: &crate::FfiActivityBody,
+        fields: &[&str],
+    ) -> SqlResult<bool> {
+        let Some(held) = self.get_activity_body(id) else {
+            return Ok(false);
+        };
+        let invalid = |e: serde_json::Error| rusqlite::Error::ToSqlConversionFailure(Box::new(e));
+        let mut raw: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(&held).map_err(invalid)?;
+        let offered: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(&body.raw).map_err(invalid)?;
+        let before = raw.clone();
+        for &field in fields {
+            if !raw.contains_key(field)
+                && let Some(value) = offered.get(field)
+            {
+                raw.insert(field.to_string(), value.clone());
+            }
+        }
+        crate::net::garmin::ingest::note_file_figures(&mut raw, fields, false);
+        self.store_body_fields(id, &before, raw)
     }
 
     /// Whether a body and a metrics row are stored under `id`.
@@ -928,6 +1088,124 @@ impl PersistentEngine {
             }
         };
         self.publish_written_track(id, coords, Some(series), written, false);
+        Ok(true)
+    }
+
+    /// Give a ride that holds a track and no series the series and clock of
+    /// its own file, placed on the track it holds. `true` when they were
+    /// written.
+    ///
+    /// The track stays as stored. The file's series index its own track of
+    /// `points` points, so they are placed only when the held track has as
+    /// many: then each reading belongs to the held point at its index. The
+    /// clock is written when it has one second per held point. A ride with
+    /// any series, a ride with no track, a track of another length and a file
+    /// that gives neither series nor clock write nothing.
+    pub(crate) fn store_file_series_on_track(
+        &mut self,
+        id: &str,
+        points: usize,
+        series: &FileSeries<'_>,
+    ) -> SqlResult<bool> {
+        let held = self.get_gps_track(id).map_or(0, |track| track.len());
+        if held == 0 || held != points {
+            return Ok(false);
+        }
+        let holds_series: bool = self.db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM activity_streams WHERE activity_id = ?1)",
+            params![id],
+            |row| row.get(0),
+        )?;
+        let clock = series.clock.len() == held;
+        if holds_series || (!clock && series.streams.is_empty()) {
+            return Ok(false);
+        }
+        crate::persistence::begin_write_txn(&self.db)?;
+        let result = (|| {
+            if clock {
+                self.store_time_stream(id, series.clock)?;
+            }
+            if !series.streams.is_empty() {
+                self.write_activity_streams(
+                    id,
+                    series.streams,
+                    SeriesIndex::Track,
+                    Some(series.origin),
+                )?;
+            }
+            crate::persistence::commit_write_txn(&self.db)
+        })();
+        if let Err(error) = result {
+            crate::persistence::rollback_write_txn(&self.db);
+            return Err(error);
+        }
+        if clock {
+            self.time_streams.put(id.to_owned(), series.clock.to_vec());
+        }
+        self.invalidate_perf_cache();
+        Ok(true)
+    }
+
+    /// Give a stored ride the track and series of a file whose source
+    /// outranks what gave the ones it holds, as the join's choice of supplier
+    /// says. `true` when they were written.
+    ///
+    /// Every series held is replaced, so no reading of one thing is blended
+    /// from two sources, and the track is written whatever its length, with
+    /// what a replaced track owes its routes and sections. The row and its
+    /// body are not touched: the caller writes the body the file gives. A file
+    /// with no track writes nothing, since its series could not index the
+    /// track the ride keeps, and neither does a ride with no body.
+    pub(crate) fn replace_file_series_for_row(
+        &mut self,
+        id: &str,
+        coords: &[GpsPoint],
+        series: &FileSeries<'_>,
+    ) -> SqlResult<bool> {
+        if coords.is_empty() {
+            return Ok(false);
+        }
+        let Some(body) = self.get_activity_body(id) else {
+            return Ok(false);
+        };
+        let held_points = self.get_gps_track(id).map_or(0, |track| track.len());
+        let sport = serde_json::from_str::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|raw| raw.get("type")?.as_str().map(str::to_owned))
+            .or_else(|| self.activity_metrics.get(id).map(|m| m.sport_type.clone()))
+            .unwrap_or_else(|| crate::sport::UNKNOWN.to_string());
+        crate::persistence::begin_write_txn(&self.db)?;
+        let result = (|| {
+            self.db.execute(
+                "DELETE FROM activity_streams WHERE activity_id = ?1",
+                params![id],
+            )?;
+            let written = self.write_activities_batch(
+                &[(id.to_owned(), coords.to_vec(), sport)],
+                series.origin,
+            )?;
+            self.record_elevation_source(&[(
+                id.to_owned(),
+                elevation_source_of(coords, ElevationSeries::Recorded),
+            )])?;
+            self.write_file_series(id, coords, series)?;
+            super::climb_bests::refresh(&self.db, id)?;
+            crate::persistence::commit_write_txn(&self.db)?;
+            Ok::<_, rusqlite::Error>(written)
+        })();
+        let written = match result {
+            Ok(written) => written,
+            Err(error) => {
+                crate::persistence::rollback_write_txn(&self.db);
+                return Err(error);
+            }
+        };
+        let track_replaced = held_points > 0;
+        self.publish_written_track(id, coords, Some(series), written, track_replaced);
+        if track_replaced {
+            // The visits held address the old track's points.
+            self.attach_after_store(id, true);
+        }
         Ok(true)
     }
 
@@ -1719,10 +1997,6 @@ mod given_up_tracks_tests;
 mod feed_cards_tests;
 
 #[cfg(test)]
-#[path = "../tests/activity_neighbours.rs"]
-mod activity_neighbours_tests;
-
-#[cfg(test)]
 mod tests {
     use super::super::commit_counter;
     use super::*;
@@ -2257,6 +2531,53 @@ mod tests {
         );
     }
 
+    /// Scenario: an imported file's upload answers with the id of a copy the
+    /// sync already stored, so the file's row goes and the copy stays.
+    ///
+    /// Expected behaviour: the copy is still held by the file and keeps its
+    /// bytes.
+    #[test]
+    fn an_upload_meeting_its_synced_copy_keeps_the_file_and_its_source() {
+        use crate::persistence::SourceKind;
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        track_of(&mut engine, "src-file-ab");
+        track_of(&mut engine, "i900");
+        crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
+        crate::persistence::originals::keep_original(
+            &engine.db,
+            "src-file-ab",
+            SourceKind::Files,
+            "fit",
+            b"athlete file",
+            1,
+        )
+        .unwrap();
+        crate::persistence::ride_sources::record(
+            &engine.db,
+            "src-file-ab",
+            SourceKind::Files,
+            "",
+            "digest-ab",
+            1,
+        )
+        .unwrap();
+
+        assert!(engine.record_upload("src-file-ab", "i900").unwrap());
+
+        assert_eq!(held_ids(&engine), vec!["i900"]);
+        assert_eq!(
+            crate::persistence::originals::original_of(&engine.db, "i900").unwrap(),
+            Some(b"athlete file".to_vec())
+        );
+        let holders = crate::persistence::ride_sources::holders_of(&engine.db, "i900").unwrap();
+        assert!(
+            holders
+                .iter()
+                .any(|h| h.kind == SourceKind::Files && h.upstream_ref == "digest-ab"),
+            "{holders:?}"
+        );
+    }
+
     /// Scenario: a recording's row is absorbed into the server's copy, which
     /// is the row that remains.
     ///
@@ -2280,6 +2601,93 @@ mod tests {
         assert_eq!(
             recording_original_holder(&engine, b"phone fit"),
             vec!["local-recording-r1"]
+        );
+    }
+
+    fn body_of(engine: &mut PersistentEngine, key: &str) {
+        engine
+            .upsert_activity_bodies(&[(
+                key.to_string(),
+                1_736_940_000,
+                format!(r#"{{"id":"{key}","type":"Ride"}}"#),
+            )])
+            .unwrap();
+    }
+
+    fn record_id(engine: &PersistentEngine, address: &str) -> Option<String> {
+        super::pooled::activity_record(&engine.db, address)
+            .unwrap()
+            .map(|record| record.id)
+    }
+
+    /// Scenario: the server's copy is absorbed into a row that stays under
+    /// another key, and an alert posted for the copy's key is opened.
+    ///
+    /// Expected behaviour: the read answers the row that stays, and so does
+    /// the neighbour read.
+    #[test]
+    fn a_key_absorbed_into_another_opens_the_row_that_stays() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        track_of(&mut engine, "src-garmin-7001");
+        track_of(&mut engine, "i900");
+        body_of(&mut engine, "src-garmin-7001");
+        body_of(&mut engine, "i900");
+        crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
+        assert!(
+            engine
+                .absorb_server_copy("src-garmin-7001", "i900", "i900", None)
+                .unwrap()
+        );
+
+        assert_eq!(
+            record_id(&engine, "i900").as_deref(),
+            Some("src-garmin-7001")
+        );
+        assert!(
+            super::pooled::activity_neighbours(&engine.db, "i900")
+                .unwrap()
+                .newer
+                .is_none()
+        );
+        assert_eq!(record_id(&engine, "i901"), None);
+    }
+
+    /// Scenario: an upload's answer names a copy the sync stored first, so the
+    /// local key goes and the copy stays.
+    ///
+    /// Expected behaviour: the local key opens the copy.
+    #[test]
+    fn a_local_key_merged_by_an_upload_opens_the_row_that_stays() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        track_of(&mut engine, "local-ab12");
+        track_of(&mut engine, "i900");
+        body_of(&mut engine, "local-ab12");
+        body_of(&mut engine, "i900");
+        crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
+
+        assert!(engine.record_upload("local-ab12", "i900").unwrap());
+
+        assert_eq!(record_id(&engine, "local-ab12").as_deref(), Some("i900"));
+    }
+
+    /// Scenario: a key that joined another is stored again.
+    ///
+    /// Expected behaviour: it reads as its own row, not as the one it joined.
+    #[test]
+    fn a_merged_key_stored_again_opens_its_own_row() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        track_of(&mut engine, "local-ab12");
+        track_of(&mut engine, "i900");
+        body_of(&mut engine, "local-ab12");
+        body_of(&mut engine, "i900");
+        crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
+        assert!(engine.record_upload("local-ab12", "i900").unwrap());
+
+        body_of(&mut engine, "local-ab12");
+
+        assert_eq!(
+            record_id(&engine, "local-ab12").as_deref(),
+            Some("local-ab12")
         );
     }
 
@@ -2971,6 +3379,8 @@ mod tests {
         // ledger is kept past a removal, and the index follows its rows.
         // `evidence_cluster_members` goes with the whole evidence cache, which
         // the removal of any activity with a track clears.
+        // `removed_rides` is the tombstone a delete writes on purpose, so the
+        // delete list must not empty it. Sign-out and clear all empty it.
         let cascaded = [
             "gps_tracks",
             "signatures",
@@ -2991,6 +3401,7 @@ mod tests {
             "activity_terrain_pose",
             "section_history_activity",
             "evidence_cluster_members",
+            "removed_rides",
         ];
         let uncovered: Vec<&String> = tables
             .iter()

@@ -66,24 +66,39 @@ object ActivityChannels {
   /**
    * Create the channel of every kind, then delete the retired ones. Creating
    * a channel that exists renames it and changes nothing the athlete set, so
-   * this runs again when the language changes. The importance is read from the
-   * single channel before it goes, so the order is what keeps a mute.
+   * this runs again when the language changes. The single channel is read
+   * before it goes, so the order is what keeps a mute and a custom sound.
    */
   @JvmStatic
   @JvmOverloads
   fun ensure(context: Context, names: Map<String, String> = emptyMap()) {
     val manager = context.getSystemService(NotificationManager::class.java)
-    val old = manager.getNotificationChannel(SINGLE_CHANNEL_ID)?.importance
+    val old = manager.getNotificationChannel(SINGLE_CHANNEL_ID)
     for (type in TYPES) {
       val id = channelFor(type)
       val channel = NotificationChannel(
         id,
         names[type]?.takeIf { it.isNotBlank() } ?: appString(context, nameResource(type)) ?: id,
-        importanceToCopy(old)
+        importanceToCopy(old?.importance)
       )
+      if (old != null) carryOver(old, channel)
       manager.createNotificationChannel(channel)
     }
     for (id in RETIRED_CHANNEL_IDS) manager.deleteNotificationChannel(id)
+  }
+
+  /**
+   * Copy the sound, vibration, lights and badge the athlete set. Lock screen
+   * visibility is set in the system's settings, which an app cannot read or
+   * write for a channel, so the release notes ask the athlete to set it again.
+   */
+  private fun carryOver(from: NotificationChannel, to: NotificationChannel) {
+    to.setSound(from.sound, from.audioAttributes)
+    to.enableVibration(from.shouldVibrate())
+    from.vibrationPattern?.let { to.vibrationPattern = it }
+    to.enableLights(from.shouldShowLights())
+    to.lightColor = from.lightColor
+    to.setShowBadge(from.canShowBadge())
   }
 
   /** Whether the system's settings have this kind's channel muted. */

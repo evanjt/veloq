@@ -55,6 +55,7 @@ const UPLOAD_TEXT = {
 const STOPPED_TEXT: Record<string, ParseKeys> = {
   unreadable: 'connectPage.import.stoppedUnreadable',
   unstorable: 'connectPage.import.stoppedUnstorable',
+  storage: 'connectPage.import.stoppedStorage',
 };
 
 /** The line an upload reads as, in the import pane and in the tray. */

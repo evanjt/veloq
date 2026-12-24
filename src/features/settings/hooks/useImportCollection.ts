@@ -8,6 +8,7 @@ import {
   FfiImportPhase,
   FfiImportRunState,
   type FfiArchiveImport,
+  type FfiWriterHolder,
   type FfiImportHalt,
   type FfiImportHistoryRun,
   type FfiImportSummary,
@@ -59,6 +60,7 @@ import {
 } from '@/shared/native/importFolder';
 import { pickDirectory } from '@/shared/native/pickDirectory';
 import { IMPORT_STAGING_DIR } from '@/shared/storage/cacheFiles';
+import { IMPORT_PICK_TYPES, readableRow } from '@/shared/native/readable';
 
 /** How often a running import is read again, in milliseconds. */
 const FOLLOW_MS = 1000;
@@ -113,6 +115,7 @@ function exportProgress(
     ambiguous: 0,
     failed: imported.ridesRefused,
     notActivity: 0,
+    copies: 0,
     otherFormat: 0,
     skipped: 0,
     failures: [],
@@ -121,6 +124,12 @@ function exportProgress(
 
 /** Why an archive import did not go in, as the line the screen shows. */
 type ImportFailure = ReturnType<typeof describeBackupFailure>;
+
+/**
+ * The name a picked archive is copied under. The copy is read through a URI, which takes a `%` or
+ * a `#` in a picked name as an escape or the end of the path, so the picker's name never reaches it.
+ */
+const STAGED_ARCHIVE_NAME = 'archive.zip';
 
 /** A fresh directory under the staging directory for one pick, as a `file://` uri. */
 function stagingDir(): string {
@@ -136,7 +145,12 @@ function stagingDir(): string {
  * and after the scan, so a scan that ends as Cancel is pressed leaves no run behind.
  */
 async function stageAndScan(
-  target: { dir: string; scanUri: string; origin: FfiImportOrigin },
+  target: {
+    dir: string;
+    scanUri: string;
+    origin: FfiImportOrigin;
+    displayName?: string | undefined;
+  },
   sources: StageSource[],
   cancel: ScanInHand['cancel']
 ): Promise<ScanOutcome> {
@@ -150,7 +164,7 @@ async function stageAndScan(
   if (cancel.requested) return { kind: 'cancelled' };
   let scanned: FfiImportScan | undefined;
   try {
-    scanned = await scanCollectionImport(target.scanUri, target.origin);
+    scanned = await scanCollectionImport(target.scanUri, target.origin, target.displayName);
   } catch {
     scanned = undefined;
   }
@@ -187,18 +201,32 @@ async function listFolder(uri: string): Promise<string[] | null> {
 /**
  * The files under a folder picked on Android that the engine reads, found depth first, each named
  * by its path below the folder so two files of one name in different subfolders stay apart, with
- * their sizes. Nothing is copied here: a folder holding maps or music is walked by name only.
+ * their sizes. Nothing is copied here: a folder holding maps or music is walked by name only. The
+ * walk stops at the next listing once `cancel` is set, and answers what it has found by then.
  */
-async function readableFiles(uri: string, prefix = ''): Promise<FolderFile[]> {
-  return readableChildren(await FileSystem.StorageAccessFramework.readDirectoryAsync(uri), prefix);
+async function readableFiles(
+  uri: string,
+  cancel: ScanInHand['cancel'],
+  prefix = ''
+): Promise<FolderFile[]> {
+  return readableChildren(
+    await FileSystem.StorageAccessFramework.readDirectoryAsync(uri),
+    prefix,
+    cancel
+  );
 }
 
-async function readableChildren(children: string[], prefix: string): Promise<FolderFile[]> {
+async function readableChildren(
+  children: string[],
+  prefix: string,
+  cancel: ScanInHand['cancel']
+): Promise<FolderFile[]> {
   const found: FolderFile[] = [];
   for (const child of children) {
+    if (cancel.requested) break;
     const name = `${prefix}${lastSegment(child)}`;
     const below = await listFolder(child);
-    if (below) found.push(...(await readableChildren(below, `${name}/`)));
+    if (below) found.push(...(await readableChildren(below, `${name}/`, cancel)));
     else if (importReadsName(lastSegment(child))) {
       const info = await FileSystem.getInfoAsync(child);
       found.push({ uri: child, name, size: info.exists ? (info.size ?? 0) : 0 });
@@ -232,9 +260,12 @@ function readableTreeFiles(dir: Directory, prefix = ''): FolderFile[] {
   return found;
 }
 
-/** A walk of a folder's tree, with the folder it walks as the athlete will see and keep it. */
+/**
+ * A walk of a folder's tree, with the folder it walks as the athlete will see and keep it. A walk
+ * that is cancelled answers what it had found; the caller reads `cancel` and stages nothing.
+ */
 interface FolderWalk {
-  walk: () => Promise<FolderFile[]>;
+  walk: (cancel: ScanInHand['cancel']) => Promise<FolderFile[]>;
   uri: string;
   name: string;
 }
@@ -255,7 +286,7 @@ async function pickFolderWalk(initialUri?: string): Promise<FolderWalk | null> {
     await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync(initialUri);
   return granted.granted
     ? {
-        walk: () => readableFiles(granted.directoryUri),
+        walk: (cancel) => readableFiles(granted.directoryUri, cancel),
         uri: granted.directoryUri,
         name: folderDisplayName(granted.directoryUri),
       }
@@ -288,7 +319,11 @@ async function keptFolderWalk(kept: KeptImportFolder): Promise<FolderWalk | null
     // empty-on-error: a revoked or missing grant is "the folder is gone", which the caller answers by asking for a pick.
     return null;
   }
-  return { walk: () => readableFiles(kept.reference), uri: kept.uri, name: kept.name };
+  return {
+    walk: (cancel) => readableFiles(kept.reference, cancel),
+    uri: kept.uri,
+    name: kept.name,
+  };
 }
 
 /**
@@ -321,8 +356,12 @@ export function useImportCollection(openedRunId?: number) {
   const [copy, setCopy] = useState<StageProgress | undefined>();
   const [scanRead, setScanRead] = useState<ScanRead | undefined>(opening.reading);
   const [refused, setRefused] = useState(false);
+  // The writer that held the library when the import was refused, absent when none was named.
+  const [refusedBy, setRefusedBy] = useState<FfiWriterHolder | undefined>();
   const [lowSpace, setLowSpace] = useState(false);
   const [noFiles, setNoFiles] = useState(false);
+  // The name of a picked folder that could not be read, which the screen says.
+  const [folderUnreadable, setFolderUnreadable] = useState<string | null>(null);
   const [recordPlaced, setRecordPlaced] = useState<number | undefined>();
   const [failure, setFailure] = useState<ImportFailure | null>(null);
   const [preview, setPreview] = useState<ImportPreview | undefined>(() =>
@@ -335,6 +374,8 @@ export function useImportCollection(openedRunId?: number) {
   const [keptFolderGone, setKeptFolderGone] = useState(false);
   // The folder the running import reads, kept once the import has seen a file.
   const folderInUse = useRef<{ uri: string; name: string } | null>(null);
+  // The cancel flag of the copy, walk or scan this screen is preparing, if it is preparing one.
+  const preparingCancel = useRef<ScanInHand['cancel'] | null>(null);
   const copies = useRef<string[]>([]);
   const openedRun = useRef<number | undefined>(openedRunId);
   const openSheet = useSheetOpener();
@@ -429,8 +470,10 @@ export function useImportCollection(openedRunId?: number) {
   const reset = useCallback((owned: string[]) => {
     copies.current = owned;
     setRefused(false);
+    setRefusedBy(undefined);
     setLowSpace(false);
     setNoFiles(false);
+    setFolderUnreadable(null);
     setFailure(null);
     setRecordPlaced(undefined);
     setPreview(undefined);
@@ -476,6 +519,7 @@ export function useImportCollection(openedRunId?: number) {
         follow();
       } else {
         setRunning(false);
+        setRefusedBy(imported.refusedBy);
         setRefused(true);
         await deleteCopies();
       }
@@ -573,24 +617,34 @@ export function useImportCollection(openedRunId?: number) {
 
   /**
    * Copy `sources` into a fresh staging directory and scan them, unless the device has no room for
-   * them. `archive` is one zip, scanned where it lands.
+   * them or Cancel was pressed while the space was checked. `archive` is one zip, scanned where it
+   * lands.
    */
   const stageAndOpen = useCallback(
     async (
       sources: StageSource[],
       origin: FfiImportOrigin,
       archive: boolean,
-      folder: ScanInHand['folder']
+      folder: ScanInHand['folder'],
+      cancel: ScanInHand['cancel']
     ) => {
-      if (!(await hasSpaceFor(sources.reduce((sum, source) => sum + source.size, 0)))) {
+      const fits = await hasSpaceFor(sources.reduce((sum, source) => sum + source.size, 0));
+      if (cancel.requested) {
+        reset([]);
+        return;
+      }
+      if (!fits) {
         reset([]);
         setLowSpace(true);
         return;
       }
       const dir = stagingDir();
       reset([dir]);
-      const scanUri = archive && sources[0] ? `${dir}/${sources[0].name}` : dir;
-      const cancel = { requested: false };
+      const stage = archive
+        ? sources.map((source) => ({ ...source, name: STAGED_ARCHIVE_NAME }))
+        : sources;
+      const scanUri = archive && stage[0] ? `${dir}/${stage[0].name}` : dir;
+      const displayName = archive ? sources[0]?.name : (folder?.name ?? undefined);
       const hand: ScanInHand = {
         dir,
         scanUri,
@@ -598,7 +652,7 @@ export function useImportCollection(openedRunId?: number) {
         archive,
         folder,
         cancel,
-        outcome: stageAndScan({ dir, scanUri, origin }, sources, cancel),
+        outcome: stageAndScan({ dir, scanUri, origin, displayName }, stage, cancel),
       };
       holdScan(hand);
       await settleScan(hand);
@@ -607,15 +661,19 @@ export function useImportCollection(openedRunId?: number) {
   );
 
   /**
-   * Hold the service from before the copy until the scan ends, with the screen preparing
-   * throughout. The hold is let go once the scan has ended, whichever screen settles it.
+   * Hold the service from before the walk or copy until the scan ends, with the screen preparing
+   * throughout. The hold is let go once the scan has ended, whichever screen settles it. The
+   * cancel flag is made here, before `work` starts, so Cancel reaches a walk as well as a copy.
    */
-  const preparing = useCallback(async (work: () => Promise<void>) => {
+  const preparing = useCallback(async (work: (cancel: ScanInHand['cancel']) => Promise<void>) => {
+    const cancel = { requested: false };
+    preparingCancel.current = cancel;
     setScanning(true);
     keepImportRunning(true);
     try {
-      await work();
+      await work(cancel);
     } finally {
+      if (preparingCancel.current === cancel) preparingCancel.current = null;
       releaseImportPreparing();
       if (mounted.current && !scanInHand()) setScanning(false);
     }
@@ -623,11 +681,14 @@ export function useImportCollection(openedRunId?: number) {
 
   const confirm = useCallback(() => {
     if (!preview) return;
-    if (!confirmCollectionImport(preview.runId)) {
+    const confirmed = confirmCollectionImport(preview.runId);
+    if (!confirmed.started) {
+      setRefusedBy(confirmed.heldBy);
       setRefused(true);
       return;
     }
     setRefused(false);
+    setRefusedBy(undefined);
     setPreview(undefined);
     setProgress(undefined);
     follow();
@@ -653,49 +714,64 @@ export function useImportCollection(openedRunId?: number) {
 
   const busy = running || scanning;
 
-  const pick = useCallback(
-    async (options: DocumentPicker.DocumentPickerOptions, gather: boolean) => {
-      if (busy) return;
-      // The pick is read where it lies: copying it is the app's own step, drawn as it goes.
-      const result = await DocumentPicker.getDocumentAsync({
-        ...options,
-        copyToCacheDirectory: false,
-      });
-      if (result.canceled || !result.assets?.length) return;
-      const assets = result.assets;
-      const [firstAsset] = assets;
-      if (!firstAsset) return;
-      // A lone set list is no recording: its own sheet asks what it becomes.
-      if (gather && assets.length === 1 && STRENGTH_FILE.test(firstAsset.name)) {
-        await openStrengthImport(openSheet, firstAsset);
-        return;
-      }
-      const sources = assets.map((a) => ({ uri: a.uri, name: a.name, size: a.size ?? 0 }));
-      await preparing(() => stageAndOpen(sources, FfiImportOrigin.Picker, !gather, null));
-    },
-    [busy, openSheet, preparing, stageAndOpen]
-  );
-
-  const pickFiles = useCallback(() => pick({ multiple: true, type: '*/*' }, true), [pick]);
-  const pickArchive = useCallback(
-    () =>
-      pick({ multiple: false, type: ['application/zip', 'application/x-zip-compressed'] }, false),
-    [pick]
-  );
+  /**
+   * One pick for every file the import reads, rides and archives together. A lone strength
+   * document goes to its own sheet. A lone zip that scans to no recording is a library export or a
+   * record, which the archive import restores.
+   */
+  const pickFiles = useCallback(async () => {
+    if (busy) return;
+    // The pick is read where it lies: copying it is the app's own step, drawn as it goes.
+    const result = await DocumentPicker.getDocumentAsync({
+      multiple: true,
+      type: [...IMPORT_PICK_TYPES],
+      copyToCacheDirectory: false,
+    });
+    if (result.canceled || !result.assets?.length) return;
+    const assets = result.assets;
+    const [firstAsset] = assets;
+    if (!firstAsset) return;
+    const alone = assets.length === 1;
+    // A lone set list is no recording: its own sheet asks what it becomes.
+    if (alone && STRENGTH_FILE.test(firstAsset.name)) {
+      await openStrengthImport(openSheet, firstAsset);
+      return;
+    }
+    const archive = alone && readableRow(firstAsset.name)?.format === 'Zip';
+    const sources = assets.map((a) => ({ uri: a.uri, name: a.name, size: a.size ?? 0 }));
+    await preparing((cancel) =>
+      stageAndOpen(sources, FfiImportOrigin.Picker, archive, null, cancel)
+    );
+  }, [busy, openSheet, preparing, stageAndOpen]);
 
   const scanFolder = useCallback(
     (found: FolderWalk) =>
-      preparing(async () => {
-        const files = await found.walk();
+      preparing(async (cancel) => {
+        let files: FolderFile[];
+        try {
+          files = await found.walk(cancel);
+        } catch {
+          // empty-on-error: a folder whose listing fails is named, and nothing is staged from it.
+          reset([]);
+          if (!cancel.requested) setFolderUnreadable(found.name);
+          return;
+        }
+        if (cancel.requested) {
+          reset([]);
+          return;
+        }
         if (!files.length) {
           reset([]);
           setNoFiles(true);
           return;
         }
-        await stageAndOpen(files, FfiImportOrigin.Folder, false, {
-          uri: found.uri,
-          name: found.name,
-        });
+        await stageAndOpen(
+          files,
+          FfiImportOrigin.Folder,
+          false,
+          { uri: found.uri, name: found.name },
+          cancel
+        );
       }),
     [preparing, reset, stageAndOpen]
   );
@@ -744,6 +820,7 @@ export function useImportCollection(openedRunId?: number) {
    */
   const cancelPrepare = useCallback(() => {
     const hand = scanInHand();
+    if (preparingCancel.current) preparingCancel.current.requested = true;
     if (hand) hand.cancel.requested = true;
     if (readStageProgress()) cancelStageImport();
     else cancelCollectionImport();
@@ -763,14 +840,15 @@ export function useImportCollection(openedRunId?: number) {
     copy,
     scanRead,
     refused,
+    refusedBy,
     lowSpace,
     noFiles,
+    folderUnreadable,
     failure,
     recordPlaced,
     preview,
     history,
     pickFiles,
-    pickArchive,
     pickFolder: () => pickFolder(),
     keptFolder,
     keptFolderGone,

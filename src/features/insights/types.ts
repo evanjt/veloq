@@ -3,18 +3,6 @@ import type { FfiImprovementBasis } from 'veloqrs';
 import type { InsightTone } from '@/theme';
 import type { TrendDirection, TrendVerdict } from '@/shared/format/trend';
 import type { LatLngShort } from '@/shared/geo/distance';
-import type { FormZone } from '@/types';
-
-/**
- * The newest day's form as the engine stated it: the zone, the printed figure
- * and whether that figure is a percentage of fitness. Zone and text are null
- * where the engine could not read the day in the athlete's unit.
- */
-export interface TodayForm {
-  zone: FormZone | null;
-  text: string | null;
-  asPercent: boolean;
-}
 
 export type InsightCategory =
   | 'section_pr'
@@ -81,6 +69,11 @@ export interface SectionRankingScores {
   improvementChange?: number | undefined;
   /** What `improvementChange` compares. Absent when it is. */
   improvementBasis?: FfiImprovementBasis | undefined;
+  /**
+   * The date of the oldest effort `improvementChange` compares, epoch seconds.
+   * Absent when the change is, or when the engine did not give it.
+   */
+  improvementSince?: number | undefined;
 }
 
 export interface SupportingSection {
@@ -140,7 +133,18 @@ export interface SupportingTrend {
   verdict: TrendVerdict;
 }
 
-export type HistoryMark = { date: number } | { from: number; to: number };
+/**
+ * A dated mark names the sample it stands on by its activity when it has one,
+ * since two samples can share a date; the date alone picks the first.
+ */
+export type HistoryMark = { date: number; activityId?: string } | { from: number; to: number };
+
+/** A block's mean level, drawn as a segment at `value` over the dates `from` to `to`. */
+export interface HistoryLevel {
+  from: number;
+  to: number;
+  value: number;
+}
 
 export interface HistorySeries {
   label: string;
@@ -167,6 +171,15 @@ export type InsightHistory =
       kind: 'timeline' | 'sparkline' | 'bars';
       series: HistorySeries[];
       mark?: HistoryMark;
+      /**
+       * Whether the points are separate efforts, drawn as dots with no line joining them,
+       * or a continuous series. A timeline is separate efforts unless it says otherwise.
+       */
+      efforts?: boolean;
+      /** A lower value is better, so it is drawn higher, as the section card draws it. */
+      inverted?: boolean;
+      /** The level of each compared block, drawn over the dates it was read from. */
+      levels?: HistoryLevel[];
       target: RoutePath;
     }
   | {
@@ -392,6 +405,10 @@ export interface FtpTrend {
   sampleCount?: number | undefined;
   /** Those days, oldest first, for the insight's history. */
   history?: SeriesPoint[] | undefined;
+  /** The newest day's eFTP is Veloq's own estimate rather than a connector's. */
+  latestComputed?: boolean | undefined;
+  /** The compared-against day's eFTP is Veloq's own estimate. */
+  previousComputed?: boolean | undefined;
 }
 
 export interface PaceTrend {
@@ -457,3 +474,11 @@ export interface SectionTrendData {
 
 /** Translation function signature (react-i18next-compatible). */
 export type TFunc = (key: string, params?: Record<string, string | number>) => string;
+
+/** Whether a history's points are separate efforts, which draw as dots and no joining line. */
+export function historyIsEfforts(history: {
+  kind: string;
+  efforts?: boolean | undefined;
+}): boolean {
+  return history.efforts ?? history.kind === 'timeline';
+}

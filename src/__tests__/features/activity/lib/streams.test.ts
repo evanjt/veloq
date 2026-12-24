@@ -56,6 +56,7 @@ function buffers(overrides: Partial<ActivityStreamBuffers>): ActivityStreamBuffe
     wbal: NONE,
     gap: NONE,
     noElevation: false,
+    elevationOwed: false,
     ...overrides,
   };
 }
@@ -78,6 +79,13 @@ describe('streams', () => {
    */
 
   describe('streamsFromBuffers', () => {
+    it("carries the engine's owed-elevation answer apart from its no-elevation one", () => {
+      const owed = streamsFromBuffers(buffers({ elevationOwed: true }));
+      expect(owed.elevationOwed).toBe(true);
+      expect(owed.noElevation).toBeUndefined();
+      expect(streamsFromBuffers(buffers({})).elevationOwed).toBeUndefined();
+    });
+
     it('reads each series under the name the charts use', () => {
       const streams = streamsFromBuffers(
         buffers({

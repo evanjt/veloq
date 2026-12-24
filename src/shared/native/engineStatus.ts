@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { FfiQuarantineReport, FfiStorageShortfall, FfiInitOutcome } from 'veloqrs';
+import type { FfiStorageShortfall, FfiInitOutcome } from 'veloqrs';
 
 /**
  * Why the library is not usable: the engine's own outcome, or a launch wipe
@@ -21,6 +21,13 @@ interface EngineStatusState {
   /** The bytes an upgrade needed when the reason is a full volume, else null. */
   storageShortfall: FfiStorageShortfall | null;
   setStorageShortfall: (v: FfiStorageShortfall | null) => void;
+  /**
+   * Whether a library open is running for a signed-in athlete. An open that
+   * has a schema upgrade to run takes seconds, and the login screen is what the
+   * athlete sees until it ends, so it says so while this is true.
+   */
+  libraryOpening: boolean;
+  setLibraryOpening: (v: boolean) => void;
   /** Whether the user dismissed the engine init failure banner */
   /**
    * Bumped by the failure banner's retry button. The root layout's init
@@ -38,13 +45,13 @@ interface EngineStatusState {
    */
   readyNonce: number;
   markEngineReady: () => void;
-  quarantineReport: FfiQuarantineReport | null;
-  setQuarantineReport: (report: FfiQuarantineReport | null) => void;
 }
 
 export const useEngineStatus = create<EngineStatusState>((set) => ({
   initFailed: false,
   setInitFailed: (v: boolean) => set({ initFailed: v }),
+  libraryOpening: false,
+  setLibraryOpening: (v: boolean) => set({ libraryOpening: v }),
   initFailureReason: null,
   setInitFailureReason: (v: EngineInitReason | null) => set({ initFailureReason: v }),
   storageShortfall: null,
@@ -53,6 +60,4 @@ export const useEngineStatus = create<EngineStatusState>((set) => ({
   requestRetry: () => set((s) => ({ retryNonce: s.retryNonce + 1 })),
   readyNonce: 0,
   markEngineReady: () => set((s) => ({ readyNonce: s.readyNonce + 1 })),
-  quarantineReport: null,
-  setQuarantineReport: (report: FfiQuarantineReport | null) => set({ quarantineReport: report }),
 }));

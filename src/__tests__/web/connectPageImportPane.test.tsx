@@ -18,7 +18,7 @@ import {
 } from 'react-test-renderer';
 
 import { ImportPane } from '../../../web/connect/ImportPane';
-import { bundleSize, type DroppedEntry } from '../../../web/connect/importFiles';
+import { READABLE_ACCEPT, bundleSize, type DroppedEntry } from '../../../web/connect/importFiles';
 import {
   EMPTY_QUEUE,
   queueFiles,
@@ -114,7 +114,7 @@ describe('the import pane', () => {
     );
     const file = { name: 'rides.zip', size: 10 } as File;
     const input = root.root.find((n) => n.type === 'input' && n.props.id === 'import-file');
-    expect(input.props.accept).toBe('.zip,.gz,.tar,.tgz,.fit,.gpx,.tcx');
+    expect(input.props.accept).toBe(READABLE_ACCEPT);
     await act(async () => {
       input.props.onChange({ currentTarget: { files: [file], value: 'x' } });
     });
@@ -216,8 +216,8 @@ describe('the import pane', () => {
       years: [2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017, 2016].map(year),
       undated: { new: 0, enhances: 0, held: 0 },
       refusals: [
-        { kind: 'unsupported', reason: 'a spreadsheet', count: 5, names: ['a.csv'] },
-        { kind: 'notActivity', reason: 'no records in the file', count: 3, names: ['b.fit'] },
+        { kind: 'unsupported', reason: null, count: 5, names: ['a.csv'] },
+        { kind: 'notActivity', reason: 'route', count: 3, names: ['b.gpx'] },
       ],
     };
     const entries = [
@@ -236,9 +236,9 @@ describe('the import pane', () => {
         rivals: [],
       },
     ];
-    const phone = () =>
+    const phone = (sum: typeof summary = summary) =>
       fakePhone((method, params) => {
-        if (method === 'import.summary') return { summary };
+        if (method === 'import.summary') return { summary: sum };
         if (method === 'import.entries') {
           const { filter } = params as { filter: { kind: string } };
           const held = filter.kind === 'enhances' ? entries : [];
@@ -248,8 +248,8 @@ describe('the import pane', () => {
         }
         return null;
       });
-    async function mountPreview(confirmImport = jest.fn()) {
-      const stand = phone();
+    async function mountPreview(confirmImport = jest.fn(), sum: typeof summary = summary) {
+      const stand = phone(sum);
       let root!: ReactTestRenderer;
       await act(async () => {
         root = createBare(
@@ -259,7 +259,7 @@ describe('the import pane', () => {
                 phase: 'previewed',
                 done: 4_000_000,
                 importId: 9,
-                summary: summary as unknown as ImportSummary,
+                summary: sum as unknown as ImportSummary,
               })}
               notice={null}
               importArchive={jest.fn()}
@@ -288,7 +288,23 @@ describe('the import pane', () => {
         (n) => n.type === 'li' && n.props.className === 'import-refusal'
       );
       expect(reasons).toHaveLength(2);
-      expect(textOf(reasons[0]!)).toContain('a spreadsheet');
+      expect(textOf(reasons[0]!)).toContain('connectPage.import.refusalNoReason');
+      expect(textOf(reasons[1]!)).toContain('importReasons.route');
+    });
+
+    it('says a file fills in only the parts it supplies, where the preview adds to rides', async () => {
+      const { root } = await mountPreview();
+      expect(textOf(root.root.findByProps({ id: 'import-fills-in-only' }))).toContain(
+        'connectPage.import.fillsInOnly'
+      );
+    });
+
+    it('says nothing of filling in when no file would add to a ride in the library', async () => {
+      const { root } = await mountPreview(jest.fn(), {
+        ...summary,
+        totals: { ...totals, enhances: 0 },
+      });
+      expect(root.root.findAllByProps({ id: 'import-fills-in-only' })).toHaveLength(0);
     });
 
     it('expands a year to its months, newest first', async () => {
@@ -547,9 +563,11 @@ describe('the import pane', () => {
       possibleDuplicates: 2,
       failed: 403,
       failures: [
-        { reason: 'no records in the file', count: 400, names: ['a.fit', 'b.fit', 'c.fit'] },
-        { reason: 'the file is cut short', count: 3, names: ['d.fit'] },
+        { reason: 'didNotDecode', count: 400, names: ['a.fit', 'b.fit', 'c.fit'] },
+        { reason: 'unreadable', count: 3, names: ['d.fit'] },
       ],
+      notActivity: 6,
+      copies: 0,
       skipped: 0,
     };
     const stored = (n: number) => ({
@@ -559,14 +577,16 @@ describe('the import pane', () => {
       // The engine answers the stored rides newest start first.
       start: 1_700_000_000 - n * 86_400,
       reason: null,
+      detail: null,
       rivals: n < 2 ? [`held-${n}`] : [],
     });
-    const failedFile = (reason: string, n: number) => ({
+    const failedFile = (reason: string | null, n: number) => ({
       index: n,
-      name: `${reason === '' ? 'none' : 'f'}-${n}.fit`,
+      name: `${reason === null ? 'none' : 'f'}-${n}.fit`,
       rideId: null,
       start: null,
       reason,
+      detail: null,
       rivals: [],
     });
     /** Answers the pages the way the phone does: a slice of 700 stored and of each failed reason. */
@@ -665,6 +685,7 @@ describe('the import pane', () => {
         'connectPage.import.outcomeDuplicate 2',
         'connectPage.import.classEnhances 20',
         'connectPage.import.classHeld 5',
+        'connectPage.import.classNotActivity 6',
         'connectPage.import.outcomeFailed 403',
       ]);
     });
@@ -716,8 +737,8 @@ describe('the import pane', () => {
     it('lists the failures as one row per reason with its count', async () => {
       const { root } = await mountResult();
       const panel = textOf(root.root.findByProps({ id: 'import-failed-panel' }));
-      expect(panel).toContain('no records in the file');
-      expect(panel).toContain('the file is cut short');
+      expect(panel).toContain('importReasons.didNotDecode');
+      expect(panel).toContain('importReasons.unreadable');
       expect(
         root.root.findAll((n) => n.type === 'li' && n.props.className === 'import-failure-group')
       ).toHaveLength(2);
@@ -735,7 +756,7 @@ describe('the import pane', () => {
         .callsOf('import.resultPage')
         .map((call) => call.params as { filter: string; reason: string | null });
       expect(asked).toContainEqual(
-        expect.objectContaining({ filter: 'failed', reason: 'the file is cut short' })
+        expect.objectContaining({ filter: 'failed', reason: 'unreadable' })
       );
       expect(
         root.root.findAllByProps({ className: 'import-result-entries' }).length
@@ -765,8 +786,8 @@ describe('the import pane', () => {
         await press(root, 'import-copy-failures');
         const text = (writeText.mock.calls as unknown as string[][])[0][0];
         const lines = text.split('\n');
-        expect(lines[0]).toBe('no records in the file\t400');
-        expect(lines).toContain('the file is cut short\t3');
+        expect(lines[0]).toBe('importReasons.didNotDecode\t400');
+        expect(lines).toContain('importReasons.unreadable\t3');
         // 400 + 3 files, a line each, and a header per reason.
         expect(lines).toHaveLength(403 + 2);
       } finally {

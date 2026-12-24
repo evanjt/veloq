@@ -491,11 +491,18 @@ impl PersistentEngine {
             //
             // Only the passes that may stand for a record are judged: an
             // estimated pass is the best only in a direction with no other.
+            // Copies of one outing are one entry, so neither is the other's rival.
+            let outings = crate::persistence::ride_identity::outings_among(
+                tx,
+                passes.iter().map(|(id, _, _)| id.as_str()),
+            );
             let mut record_times: HashMap<&str, f64> = HashMap::new();
             for (activity_id, time, _) in
                 crate::persistence::records::standing_tier(passes.iter().collect(), |p| p.2)
             {
-                let fastest = record_times.entry(activity_id.as_str()).or_insert(*time);
+                let fastest = record_times
+                    .entry(outings.key(activity_id.as_str()))
+                    .or_insert(*time);
                 *fastest = fastest.min(*time);
             }
             let (best_time, second_best_time) =
@@ -506,7 +513,7 @@ impl PersistentEngine {
             // Compute running-average trend for each traversal
             let mut running_sum = 0.0f64;
             for (count, (activity_id, lap_time)) in traversals.iter().enumerate() {
-                let record_time = record_times.get(activity_id.as_str()).copied();
+                let record_time = record_times.get(outings.key(activity_id.as_str())).copied();
                 let is_pr = record_time.is_some_and(|time| {
                     let rival =
                         crate::persistence::records::rival_of(time, best_time, second_best_time);

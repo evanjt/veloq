@@ -2,9 +2,7 @@ package com.veloq.recording
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.os.PowerManager
 import android.graphics.Color
 import android.util.Log
@@ -54,6 +52,10 @@ class VeloqRecordingNotificationModule : Module() {
   }
   private var pendingRetry: ScheduledFuture<*>? = null
 
+  // The last payload posted, so a service that reaches the foreground after the post was made, or
+  // after the post gave up waiting for it, is given the recording again.
+  private var lastPayload: JSONObject? = null
+
   private val actionRoute = ActionRoute { action, session ->
     sendEvent("onAction", mapOf("action" to action, "session" to session))
   }
@@ -82,6 +84,7 @@ class VeloqRecordingNotificationModule : Module() {
       LiveRide.reported = true
       onWorker {
         val payload = JSONObject(json)
+        lastPayload = payload
         armInterruptedRide(payload)
         post(payload, 0)
         if (payload.optBoolean("vibrate")) vibrateOnce()
@@ -94,6 +97,7 @@ class VeloqRecordingNotificationModule : Module() {
     Function("clear") {
       LiveRide.reported = false
       onWorker {
+        lastPayload = null
         cancelRetry()
         cancelNotification()
         InterruptedRideNotifier.of(context).disarmed()
@@ -122,8 +126,19 @@ class VeloqRecordingNotificationModule : Module() {
       power?.isIgnoringBatteryOptimizations(context.packageName) == true
     }
 
+    // The title and session the service's first notification names, and the buttons it carries.
     Function("startIndoorService") { json: String ->
-      IndoorRecordingService.start(context, JSONObject(json).optString("title"))
+      val request = JSONObject(json)
+      val actions = request.optJSONArray("actions")
+      IndoorRecordingService.start(
+        context,
+        request.optString("title"),
+        request.optLong("session"),
+        List(actions?.length() ?: 0) {
+          val action = actions!!.getJSONObject(it)
+          ServiceAction(action.optString("id"), action.optString("label"))
+        }
+      )
     }
 
     Function("stopIndoorService") { IndoorRecordingService.stop(context) }
@@ -183,7 +198,7 @@ class VeloqRecordingNotificationModule : Module() {
    * it, and an uncaught throw on an executor takes the process down, so the one
    * that matters, a react context lost mid-ride, is caught here instead.
    */
-  private fun onWorker(block: () -> Unit) {
+  internal fun onWorker(block: () -> Unit) {
     try {
       worker.execute {
         try {
@@ -212,9 +227,12 @@ class VeloqRecordingNotificationModule : Module() {
     )
   }
 
-  private fun post(payload: JSONObject, attempt: Int) {
+  internal fun post(payload: JSONObject, attempt: Int) {
     cancelRetry()
     val manager = context.getSystemService(NotificationManager::class.java) ?: return
+    // A held payload speaks for a service kept up after the workout stopped, so with no service
+    // there is nothing for it to say and the workout's own notification must not outlive it.
+    if (payload.optBoolean("held")) manager.cancel(STRENGTH_NOTIFICATION_ID)
     val service = serviceNotification()?.let { PostTarget(it.id, it.notification.channelId) }
     val target = postTarget(service, ownChannel(payload))
     if (target == null) {
@@ -281,7 +299,11 @@ class VeloqRecordingNotificationModule : Module() {
     for (i in 0 until (actions?.length() ?: 0)) {
       val action = actions!!.getJSONObject(i)
       val id = action.optString("id")
-      builder.addAction(0, action.optString("label"), broadcast(id, i, payload.optLong("session")))
+      builder.addAction(
+        0,
+        action.optString("label"),
+        ServiceNotice.actionIntent(context, id, i, payload.optLong("session"))
+      )
     }
 
     trace(payload)?.let { bitmap ->
@@ -310,28 +332,6 @@ class VeloqRecordingNotificationModule : Module() {
     return RecordingTrace.render(flat, parseColor(payload.optString("traceColor")))
   }
 
-  /**
-   * `session` is the ride the button belongs to. The notification outlives the
-   * process that drew it, so without it a press on a stale notification is
-   * replayed against whichever ride is live when the queue is next drained.
-   *
-   * `FLAG_UPDATE_CURRENT` is what keeps the session current: the same request
-   * code is reused across posts, so the extras of the live intent are rewritten
-   * each time the notification is updated rather than a new one being made.
-   */
-  private fun broadcast(action: String, requestCode: Int, session: Long): PendingIntent {
-    val intent = Intent(context, RecordingActionReceiver::class.java)
-      .setAction(BROADCAST_ACTION)
-      .putExtra(ACTION_EXTRA, action)
-      .putExtra(SESSION_EXTRA, session)
-    return PendingIntent.getBroadcast(
-      context,
-      requestCode,
-      intent,
-      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-    )
-  }
-
   private fun smallIcon(): Int {
     val id = context.resources.getIdentifier("notification_icon", "drawable", context.packageName)
     return if (id != 0) id else context.applicationInfo.icon
@@ -352,6 +352,16 @@ class VeloqRecordingNotificationModule : Module() {
     private var live: VeloqRecordingNotificationModule? = null
 
     /** True when a JavaScript subscriber was attached and took the press. */
+    /**
+     * The service has reached the foreground, so the last payload is posted onto its notification.
+     * A post made before that waited on timed retries, and one that ran out of them left the
+     * service's first notification standing.
+     */
+    fun serviceReachedForeground() {
+      val module = live ?: return
+      module.onWorker { module.lastPayload?.let { module.post(it, 0) } }
+    }
+
     fun dispatch(action: String, session: Long): Boolean {
       val module = live ?: return false
       return module.actionRoute.dispatch(action, session)

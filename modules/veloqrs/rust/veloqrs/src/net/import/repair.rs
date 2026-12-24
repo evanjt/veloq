@@ -50,6 +50,8 @@ pub enum Repaired {
     Redownloaded,
     /// Nothing holds it; the ride is marked as having lost it.
     Lost,
+    /// The source could not be reached; the part stays owed for the next pass.
+    Owed,
 }
 
 /// What a pass did, the counts its run row carries.
@@ -64,7 +66,8 @@ pub struct Pass {
     pub from_source: u32,
     pub redownloaded: u32,
     pub lost: u32,
-    /// Parts a storage error left owed, which the next pass meets again.
+    /// Parts a storage error or an unreachable source left owed, which the
+    /// next pass meets again.
     pub failed: u32,
 }
 
@@ -85,6 +88,7 @@ impl Pass {
             Repaired::FromSource => self.from_source += 1,
             Repaired::Redownloaded => self.redownloaded += 1,
             Repaired::Lost => self.lost += 1,
+            Repaired::Owed => self.failed += 1,
         }
     }
 
@@ -130,30 +134,48 @@ impl Pass {
 }
 
 /// Whether the ride's stored track and series were read from its kept
-/// original: a ride a file, Garmin, the phone or a health store holds, with an
-/// original kept, was stored from it, and a synced row whose file's track
-/// stood in for the download holds the file's.
+/// original: a file, Garmin, the phone or a health store still holds the ride,
+/// and the original it keeps came from the source `ride_parts` names for the
+/// track or the series, so a copy kept beside parts another source gave is
+/// never what they are rebuilt from. A ride with neither stamped is read as
+/// before stamps: such a source holds it and an original is kept. A synced row
+/// whose file's track stood in for the download holds the file's.
 pub(crate) fn parts_from_original(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
     use crate::persistence::SourceKind;
-    let held_with_original: bool = conn
+    let kinds = params![
+        id,
+        SourceKind::Files,
+        SourceKind::Garmin,
+        SourceKind::Phone,
+        SourceKind::HealthConnect,
+        SourceKind::AppleHealth
+    ];
+    let (stamped, from_original): (bool, bool) = conn
         .prepare_cached(
+            "SELECT EXISTS (SELECT 1 FROM ride_parts p
+                             WHERE p.activity_id = ?1 AND p.part IN ('track', 'series')),
+                    EXISTS (SELECT 1 FROM ride_parts p
+                            JOIN ride_originals o ON o.activity_id = p.activity_id
+                                                  AND o.source = p.origin
+                            JOIN ride_sources rs ON rs.activity_id = p.activity_id
+                                                 AND rs.kind = o.source
+                             WHERE p.activity_id = ?1 AND p.part IN ('track', 'series')
+                               AND rs.gone_at IS NULL
+                               AND rs.kind IN (?2, ?3, ?4, ?5, ?6))",
+        )?
+        .query_row(kinds, |row| Ok((row.get(0)?, row.get(1)?)))?;
+    let from_original = if stamped {
+        from_original
+    } else {
+        conn.prepare_cached(
             "SELECT EXISTS (SELECT 1 FROM ride_sources rs
                              WHERE rs.activity_id = ?1 AND rs.gone_at IS NULL
                                AND rs.kind IN (?2, ?3, ?4, ?5, ?6))
                 AND EXISTS (SELECT 1 FROM ride_originals o WHERE o.activity_id = ?1)",
         )?
-        .query_row(
-            params![
-                id,
-                SourceKind::Files,
-                SourceKind::Garmin,
-                SourceKind::Phone,
-                SourceKind::HealthConnect,
-                SourceKind::AppleHealth
-            ],
-            |row| row.get(0),
-        )?;
-    if held_with_original {
+        .query_row(kinds, |row| row.get(0))?
+    };
+    if from_original {
         return Ok(true);
     }
     Ok(conn
@@ -307,22 +329,36 @@ fn from_source(engine: &mut PersistentEngine, id: &str, part: &Part) -> rusqlite
     Ok(true)
 }
 
+/// What the fourth rung for a kept original did.
+enum Download {
+    Done,
+    /// The source does not serve it, or says it holds none.
+    Gone,
+    /// The download could not be made; the source may still hold the file.
+    Unreachable,
+}
+
 /// The fourth rung for a kept original: download it again from its source.
-/// False when the ride's source does not serve originals or refuses the
-/// download, which is logged.
+/// `Gone` when the ride's source does not serve originals or refuses the
+/// download, which is logged, and `Unreachable` when the download could not be
+/// made at all, so the part stays owed.
 fn downloaded_again(
     engine: &mut PersistentEngine,
     id: &str,
     source: &dyn OriginalSource,
     now: i64,
-) -> rusqlite::Result<bool> {
+) -> rusqlite::Result<Download> {
     match redownload_original(&engine.db, id, source, now)? {
-        Redownloaded::Downloaded => Ok(true),
+        Redownloaded::Downloaded => Ok(Download::Done),
         Redownloaded::Refused(reason) => {
             log::warn!("veloqrs: [repair] the original of {id} was not downloaded again: {reason}");
-            Ok(false)
+            Ok(Download::Gone)
         }
-        Redownloaded::Intact | Redownloaded::NotServed => Ok(false),
+        Redownloaded::Unavailable(reason) => {
+            log::warn!("veloqrs: [repair] the original of {id} could not be reached: {reason}");
+            Ok(Download::Unreachable)
+        }
+        Redownloaded::Intact | Redownloaded::NotServed => Ok(Download::Gone),
     }
 }
 
@@ -344,15 +380,20 @@ fn repair_one(
         Repaired::FromPack
     } else if from_source(engine, id, part)? {
         Repaired::FromSource
-    } else if matches!(part, Part::Original) && downloaded_again(engine, id, source, now)? {
-        Repaired::Redownloaded
     } else {
-        Repaired::Lost
+        match matches!(part, Part::Original)
+            .then(|| downloaded_again(engine, id, source, now))
+            .transpose()?
+        {
+            Some(Download::Done) => Repaired::Redownloaded,
+            Some(Download::Unreachable) => Repaired::Owed,
+            Some(Download::Gone) | None => Repaired::Lost,
+        }
     };
-    if outcome == Repaired::Lost {
-        part_repairs::mark_lost(&engine.db, id, part, now)?;
-    } else {
-        part_repairs::settle(&engine.db, id, part)?;
+    match outcome {
+        Repaired::Lost => part_repairs::mark_lost(&engine.db, id, part, now)?,
+        Repaired::Owed => {}
+        _ => part_repairs::settle(&engine.db, id, part)?,
     }
     Ok(outcome)
 }
@@ -574,7 +615,6 @@ pub fn start_pass() -> crate::persistence::start::FfiStartOutcome {
 
 fn spawn_pass() -> crate::persistence::start::FfiStartOutcome {
     use crate::persistence::start::FfiStartOutcome;
-    use std::sync::atomic::Ordering;
     let owed = crate::error::with_reader(|conn| {
         Ok::<_, rusqlite::Error>(
             part_repairs::owed_count(conn)? > 0
@@ -587,12 +627,9 @@ fn spawn_pass() -> crate::persistence::start::FfiStartOutcome {
         Ok(Ok(true)) => {}
         _ => return FfiStartOutcome::NotReady,
     }
-    if RUNNING
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
+    let Some(slot) = crate::threads::JobSlot::claim(&RUNNING) else {
         return FfiStartOutcome::Busy;
-    }
+    };
     let install = crate::persistence::engine_install();
     crate::threads::spawn_named("veloq-repair", move || {
         let _mark = crate::persistence::job_now::begin(
@@ -624,7 +661,8 @@ fn spawn_pass() -> crate::persistence::start::FfiStartOutcome {
         if walk.total.repaired() {
             crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
         }
-        RUNNING.store(false, Ordering::SeqCst);
+        // Released here and not at the end: the follow-up below claims it again.
+        drop(slot);
         // A note taken after the last batch wrote its notes found the pass
         // running and started nothing, so it is picked up here.
         let noted = crate::error::with_reader(|conn| {

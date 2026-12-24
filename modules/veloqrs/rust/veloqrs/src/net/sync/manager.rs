@@ -203,6 +203,44 @@ impl SyncManager {
         SYNC_SERVICE.note_signed_out(&governor::GOVERNOR);
     }
 
+    /// Development builds only: connect the sources `kinds`, intervals.icu
+    /// under `athlete_id` and Garmin under a seed account, and store one ride
+    /// every one of them holds. Returns the ride's key.
+    ///
+    /// The app signs in afterwards with a placeholder credential, so first the
+    /// sync service's transport is pointed at a closed port on this device for
+    /// the rest of the process: nothing the seeded session sends leaves the
+    /// phone, and no real 401 parks it. A kind other than intervals.icu and
+    /// Garmin is refused and nothing is written.
+    pub(super) fn debug_seed_sources(
+        &self,
+        kinds: Vec<crate::persistence::library_sources::FfiSourceKind>,
+        athlete_id: String,
+    ) -> Result<String, VeloqError> {
+        use crate::persistence::library_sources::FfiSourceKind;
+        if let Some(kind) = kinds
+            .iter()
+            .find(|kind| !matches!(kind, FfiSourceKind::Intervals | FfiSourceKind::Garmin))
+        {
+            return Err(VeloqError::ParseError {
+                msg: format!(
+                    "a seed holds intervals.icu and Garmin, not {}",
+                    kind.as_str()
+                ),
+            });
+        }
+        route_session_to(Some(SEED_UNREACHABLE_BASE));
+        let now = chrono::Utc::now().timestamp();
+        crate::error::with_engine_try(|engine| engine.debug_seed_sources(&kinds, &athlete_id, now))
+    }
+
+    /// Development builds only: park the sync service as a credential the
+    /// profile confirmed rejected parks it, so the app takes the same way out
+    /// a real refusal sends it.
+    pub(super) fn debug_reject_session(&self) {
+        SYNC_SERVICE.park_auth_expired_now();
+    }
+
     /// Lift the backfill's day cap, or put it back. Refused unless the held
     /// credential is a personal key.
     pub(super) fn set_backfill_cap_lifted(&self, lifted: bool) -> Result<(), VeloqError> {
@@ -235,6 +273,14 @@ impl SyncManager {
         crate::net::garmin_key::connect_garmin(key).await
     }
 
+    /// The replacement the last accepted key made on the Garmin source, read
+    /// once. `None` when it joined the account the source already named.
+    pub(super) fn take_garmin_replacement(
+        &self,
+    ) -> Option<crate::persistence::library_sources::FfiSourceAdd> {
+        crate::net::garmin_key::take_garmin_replacement()
+    }
+
     /// The account behind the key Garmin accepted: the name on it. `None` when
     /// no key is held.
     pub(super) async fn garmin_account(&self) -> Option<crate::net::garmin_account::GarminAccount> {
@@ -265,39 +311,45 @@ impl SyncManager {
     }
 
     /// Import the FIT files at `path`: a file, a directory, a zip or a zip of
-    /// zips the app can read. Runs on a thread of its own. Returns whether a
-    /// job started; it does not while another import or the Garmin pass runs.
-    pub(super) fn start_import(&self, path: String) -> bool {
+    /// zips the app can read. Runs on a thread of its own. Returns the
+    /// writer that refused it, `None` when a job started; another import or a
+    /// record restore refuses, and a Garmin pass is waited out.
+    pub(super) fn start_import(&self, path: String) -> Option<crate::net::writer::FfiWriterHolder> {
         crate::net::import::start(
             crate::persistence::engine_install(),
             std::path::PathBuf::from(path),
             crate::net::import::Origin::Picker,
         )
+        .err()
     }
 
     /// Scan the collection at `path`, handed over through `origin`, off the JS
     /// thread, storing nothing: each entry is classed new, enhances, held, not
     /// an activity, unsupported or unreadable, for the preview to read and
     /// `confirm_import` to store. A single file opened or shared from another
-    /// app that scans as new is stored straight away.
+    /// app that scans as new is stored straight away. `display_name` is the
+    /// name the athlete picked it under, which labels the run.
     pub(super) async fn scan_import(
         &self,
         path: String,
         origin: crate::ffi_types::FfiImportOrigin,
+        display_name: Option<String>,
     ) -> crate::ffi_types::FfiImportScan {
         use crate::ffi_types::{FfiImportHalt, FfiImportScan};
         use crate::net::import::Halt;
         let install = crate::persistence::engine_install();
         let scanned = crate::runtime::ASYNC_RUNTIME
             .spawn_blocking(move || {
-                crate::net::import::scan_collection(
+                crate::net::import::scan_collection_labelled(
                     install,
                     std::path::Path::new(&path),
                     origin.into(),
+                    display_name.as_deref().filter(|name| !name.is_empty()),
+                    &mut |_| std::ops::ControlFlow::Continue(()),
                 )
             })
             .await
-            .unwrap_or_else(|e| Err(Halt::Unreadable(e.to_string())));
+            .unwrap_or_else(|e| Err(Halt::unreadable(e.to_string())));
         match scanned {
             Ok(scanned) => {
                 if scanned.imported {
@@ -314,8 +366,9 @@ impl SyncManager {
                 run_id: None,
                 halt: Some(match halt {
                     Halt::Cancelled => FfiImportHalt::Cancelled,
-                    Halt::Unreadable(reason) => FfiImportHalt::Unreadable { reason },
+                    Halt::Unreadable(unread) => FfiImportHalt::unreadable(unread),
                     Halt::Unstorable => FfiImportHalt::Unstorable,
+                    Halt::Storage => FfiImportHalt::Storage,
                 }),
                 totals: crate::ffi_types::FfiImportTotals::default(),
                 imported: false,
@@ -349,7 +402,7 @@ impl SyncManager {
         &self,
         run_id: u32,
         filter: crate::ffi_types::FfiImportOutcomeFilter,
-        reason: Option<String>,
+        reason: Option<crate::ffi_types::FfiImportReason>,
         offset: u32,
         limit: u32,
     ) -> Vec<crate::ffi_types::FfiImportResultEntry> {
@@ -422,10 +475,13 @@ impl SyncManager {
 
     /// Store what the scanned import `run_id` classed new or enhances, on a
     /// thread of its own, from where an earlier confirm of it stopped. Returns
-    /// whether a job started; it does not while another import or the Garmin
-    /// pass runs.
-    pub(super) fn confirm_import(&self, run_id: u32) -> bool {
-        crate::net::import::confirm(crate::persistence::engine_install(), i64::from(run_id))
+    /// the writer that refused it, `None` when a job started; another import
+    /// or a record restore refuses, and a Garmin pass is waited out.
+    pub(super) fn confirm_import(
+        &self,
+        run_id: u32,
+    ) -> Option<crate::net::writer::FfiWriterHolder> {
+        crate::net::import::confirm(crate::persistence::engine_install(), i64::from(run_id)).err()
     }
 
     /// Go on with an import a kill left running, with nothing picked, as launch

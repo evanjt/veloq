@@ -11,7 +11,7 @@ import { Sparkline, SPARK_HEIGHT } from './charts/Sparkline';
 import { activityExportItems } from './activityExportItems';
 import { courseMenu } from './pages/CourseExports';
 import { useSingleExport } from './useSingleExport';
-import { dayText, elapsed, km } from './format';
+import { dayText, elapsed, km, climb as climbText } from './format';
 import { useSportName } from './names';
 import { Trend } from './pages/SectionParts';
 import { TraceMap } from './map/TraceMap';
@@ -112,7 +112,7 @@ function ActivityBody({ data, compact }: { data: FfiLinkActivityPreview; compact
           label={t('connectPage.facts.movingTime')}
           value={elapsed(data.movingTimeSecs * 1000)}
         />
-        <Fact label={t('connectPage.facts.climbing')} value={whole(data.elevationGainM, 'm')} />
+        <Fact label={t('connectPage.facts.climbing')} value={climbText(data.elevationGainM)} />
         {compact ? null : (
           <>
             <Fact label={t('connectPage.facts.averageHr')} value={whole(data.avgHr, 'bpm')} />
@@ -304,7 +304,7 @@ function StandingBody({
       {data.sportType ? <p className="meta">{sportName(data.sportType)}</p> : null}
       <dl className="facts">
         <Fact label={t('connectPage.facts.distance')} value={km(data.distanceMeters)} />
-        <Fact label={t('connectPage.facts.climbing')} value={whole(climb, 'm')} />
+        <Fact label={t('connectPage.facts.climbing')} value={climbText(climb)} />
         <Fact label={t('connectPage.preview.activities')} value={String(count)} />
         <BestTime label={t('connectPage.preview.bestTime')} best={data.best.forward} />
         <BestTime label={t('connectPage.preview.bestTimeReverse')} best={data.best.reverse} />

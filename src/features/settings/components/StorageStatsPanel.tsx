@@ -10,6 +10,7 @@ import { mapCacheTotal } from '../lib/mapCacheTotal';
 import { navigateTo } from '@/shared/app/navigation';
 import { ROUTES_LIST_ROUTE, SECTIONS_LIST_ROUTE } from '../lib/insightsListRoutes';
 import { libraryCaption } from '../lib/libraryCaption';
+import { useScreenLock } from '../hooks/useScreenLock';
 import { storageSegments } from '../lib/storageSegments';
 import {
   type StorageLabelKey,
@@ -21,7 +22,14 @@ import {
   typography,
 } from '@/theme';
 
-import { composeAccessibilityLabel, Divider, progressValue, Row, SwitchRow, Txt } from '@/shared/ui';
+import {
+  composeAccessibilityLabel,
+  Divider,
+  progressValue,
+  Row,
+  SwitchRow,
+  Txt,
+} from '@/shared/ui';
 import { ChartKey } from '@/shared/charts';
 
 interface StackPart {
@@ -116,6 +124,26 @@ const MAP_CACHE_KEYS: ReadonlySet<StorageLabelKey> = new Set([
   'settings.storageGround',
   'settings.storagePreviews',
 ]);
+
+/**
+ * Says whether the phone has a screen lock, which is what keeps Veloq's library from anyone who
+ * picks the phone up. Nothing shows while the lock cannot be read, rather than a guess.
+ */
+function DeviceLockLine() {
+  const { t } = useTranslation();
+  const lock = useScreenLock();
+  if (lock === null || lock === 'unknown') return null;
+  return (
+    <Txt
+      testID="storage-device-lock"
+      role="caption"
+      tone="secondary"
+      style={styles.storageLegendText}
+    >
+      {t(lock === 'none' ? 'settings.storageDeviceNoLock' : 'settings.storageDeviceLock')}
+    </Txt>
+  );
+}
 
 /** Segment names are keys, never literals: this is the only chart on the screen
  * and its legend was the one thing on it that stayed in English. */
@@ -262,6 +290,7 @@ function StorageBreakdownBar({
       >
         {t('settings.storageLayersNote')}
       </Txt>
+      <DeviceLockLine />
       {usage ? (
         <>
           <View style={styles.deviceUsageBar}>

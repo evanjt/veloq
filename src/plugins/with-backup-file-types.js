@@ -1,5 +1,8 @@
 const { withInfoPlist, withAndroidManifest, AndroidConfig } = require('expo/config-plugins');
 
+/** Every name the import's walk reads, generated from its table in `veloq-import`. */
+const READABLE = require('../shared/native/readable.generated.json');
+
 /**
  * Expo config plugin that declares the app's backup files to the system, so a
  * backup opened from mail, Files or a file manager is offered to the app.
@@ -9,10 +12,12 @@ const { withInfoPlist, withAndroidManifest, AndroidConfig } = require('expo/conf
  * alternate for every zip archive and every gzip file rather than their owner.
  * An opened file is copied into the app, never edited where it lies.
  *
- * Activity files (FIT, GPX, TCX) belong to no app, so their types are imported
+ * Activity files (FIT, GPX, TCX) and the archive formats the system does not
+ * declare (xz, 7z, Zstandard) belong to no app, so their types are imported
  * rather than exported: an exported declaration claims the extension for every
  * app on the device, while an imported one gives way to any app that exports
- * its own. The app opens them as an alternate, beside the apps that own them.
+ * its own. The app opens every type the import reads as an alternate, beside
+ * the apps that own them. The types and extensions come from the walk's table.
  *
  * Android gets a VIEW filter for the activity and archive types and one for each extension, in any case and after any number of dots. A
  * content provider rarely names the file in its path, so the extension filter
@@ -46,47 +51,61 @@ const SEALED_BACKUP_TYPE = {
   UTTypeTagSpecification: { 'public.filename-extension': ['sealed'] },
 };
 
+/** The identifiers the system declares, which the app opens but never declares again. */
+const SYSTEM_TYPES = new Set([
+  'public.zip-archive',
+  'public.tar-archive',
+  'public.bzip2-archive',
+  'org.gnu.gnu-zip-archive',
+  'org.gnu.gnu-zip-tar-archive',
+]);
+
+/** What a type the app imports is called, and what it conforms to, by the walk's format. */
+const FORMAT_TYPES = {
+  // No system type and no shared identifier covers FIT. `public.content` lets AirDrop carry it.
+  Fit: { description: 'FIT Activity', conformsTo: ['public.data', 'public.content'] },
+  Gpx: { description: 'GPX Activity', conformsTo: ['public.xml'] },
+  Tcx: { description: 'TCX Activity', conformsTo: ['public.xml'] },
+  Xz: { description: 'XZ Archive', conformsTo: ['public.data', 'public.archive'] },
+  SevenZip: { description: '7-Zip Archive', conformsTo: ['public.data', 'public.archive'] },
+  Zstd: { description: 'Zstandard Archive', conformsTo: ['public.data', 'public.archive'] },
+};
+
 /**
- * A FIT activity file. No system type and no shared identifier covers it, so
- * the identifier is the app's own. `public.content` lets AirDrop carry it.
+ * One imported declaration for each identifier the walk's table names that the system does not,
+ * carrying every extension and MIME type of the rows that name it.
  */
-const FIT_TYPE = {
-  UTTypeIdentifier: 'com.veloq.app.fit-activity',
-  UTTypeDescription: 'FIT Activity',
-  UTTypeConformsTo: ['public.data', 'public.content'],
-  UTTypeTagSpecification: {
-    'public.filename-extension': ['fit'],
-    'public.mime-type': ['application/vnd.ant.fit'],
-  },
-};
-
-/** A GPX track, an XML document under the identifier its format's authors use. */
-const GPX_TYPE = {
-  UTTypeIdentifier: 'com.topografix.gpx',
-  UTTypeDescription: 'GPX Activity',
-  UTTypeConformsTo: ['public.xml'],
-  UTTypeTagSpecification: {
-    'public.filename-extension': ['gpx'],
-    'public.mime-type': ['application/gpx+xml'],
-  },
-};
-
-/** A TCX activity file, an XML document. */
-const TCX_TYPE = {
-  UTTypeIdentifier: 'com.veloq.app.tcx-activity',
-  UTTypeDescription: 'TCX Activity',
-  UTTypeConformsTo: ['public.xml'],
-  UTTypeTagSpecification: {
-    'public.filename-extension': ['tcx'],
-    'public.mime-type': ['application/vnd.garmin.tcx+xml'],
-  },
-};
+function importedTypes(rows) {
+  const byType = new Map();
+  for (const row of rows) {
+    for (const uti of row.uttypes) {
+      if (SYSTEM_TYPES.has(uti)) continue;
+      const kind = FORMAT_TYPES[row.format];
+      if (!kind) throw new Error(`no type description for the ${row.format} format`);
+      const held = byType.get(uti) ?? { kind, extensions: [], mimeTypes: [] };
+      held.extensions.push(row.suffix.slice(1));
+      held.mimeTypes.push(...row.mimeTypes.filter((mime) => !held.mimeTypes.includes(mime)));
+      byType.set(uti, held);
+    }
+  }
+  return [...byType].map(([uti, { kind, extensions, mimeTypes }]) => ({
+    UTTypeIdentifier: uti,
+    UTTypeDescription: kind.description,
+    UTTypeConformsTo: kind.conformsTo,
+    UTTypeTagSpecification: {
+      'public.filename-extension': extensions,
+      'public.mime-type': mimeTypes,
+    },
+  }));
+}
 
 /** The types the app declares as its own, which it alone defines. */
 const EXPORTED_TYPES = [BACKUP_TYPE, DATABASE_BACKUP_TYPE, SEALED_BACKUP_TYPE];
 
-/** The activity types the app reads but does not own. */
-const IMPORTED_TYPES = [FIT_TYPE, GPX_TYPE, TCX_TYPE];
+/** The activity and archive types the app reads but does not own. */
+const IMPORTED_TYPES = importedTypes(READABLE);
+
+const uniqueTypes = (rows) => [...new Set(rows.flatMap((row) => row.uttypes))];
 
 const DOCUMENT_TYPES = [
   {
@@ -108,34 +127,16 @@ const DOCUMENT_TYPES = [
     LSItemContentTypes: [SEALED_BACKUP_TYPE.UTTypeIdentifier],
   },
   {
-    CFBundleTypeName: 'Zip Archive',
+    CFBundleTypeName: 'Activity Archive',
     CFBundleTypeRole: 'Viewer',
     LSHandlerRank: 'Alternate',
-    LSItemContentTypes: ['public.zip-archive'],
+    LSItemContentTypes: uniqueTypes(READABLE.filter((row) => row.container)),
   },
   {
-    CFBundleTypeName: 'Gzip Archive',
+    CFBundleTypeName: 'Activity File',
     CFBundleTypeRole: 'Viewer',
     LSHandlerRank: 'Alternate',
-    LSItemContentTypes: ['org.gnu.gnu-zip-archive'],
-  },
-  {
-    CFBundleTypeName: FIT_TYPE.UTTypeDescription,
-    CFBundleTypeRole: 'Viewer',
-    LSHandlerRank: 'Alternate',
-    LSItemContentTypes: [FIT_TYPE.UTTypeIdentifier],
-  },
-  {
-    CFBundleTypeName: TCX_TYPE.UTTypeDescription,
-    CFBundleTypeRole: 'Viewer',
-    LSHandlerRank: 'Alternate',
-    LSItemContentTypes: [TCX_TYPE.UTTypeIdentifier],
-  },
-  {
-    CFBundleTypeName: GPX_TYPE.UTTypeDescription,
-    CFBundleTypeRole: 'Viewer',
-    LSHandlerRank: 'Alternate',
-    LSItemContentTypes: [GPX_TYPE.UTTypeIdentifier],
+    LSItemContentTypes: uniqueTypes(READABLE.filter((row) => !row.container)),
   },
 ];
 
@@ -183,7 +184,7 @@ const endingIn = (extension) => `.*\\\\.${extension}`;
 const anyCase = (extension) =>
   extension
     .split('')
-    .map((c) => `[${c}${c.toUpperCase()}]`)
+    .map((c) => (/[a-z]/.test(c) ? `[${c}${c.toUpperCase()}]` : c))
     .join('');
 
 /**
@@ -199,20 +200,17 @@ function endingInAnyDepth(extension) {
   return patterns;
 }
 
-/** The types a mail or cloud-drive link carries when its path names no file. */
+/**
+ * The types a mail or cloud-drive link carries when its path names no file, and that a shared
+ * file comes as: every type the walk's table names, and the bare data type a provider gives a
+ * file it does not know.
+ */
 const ACTIVITY_MIME_TYPES = [
-  'application/vnd.ant.fit',
-  'application/fit',
-  'application/gpx+xml',
-  'application/vnd.garmin.tcx+xml',
-  'application/gzip',
-  'application/x-gzip',
-  'application/zip',
-  'application/octet-stream',
+  ...new Set([...READABLE.flatMap((row) => row.mimeTypes), 'application/octet-stream']),
 ];
 
 const OWN_EXTENSIONS = ['veloq', 'veloqdb', 'sealed'];
-const ACTIVITY_EXTENSIONS = ['fit', 'gpx', 'tcx', 'gz', 'zip'];
+const ACTIVITY_EXTENSIONS = READABLE.map((row) => row.suffix.slice(1));
 
 const pathPatterns = [
   ...OWN_EXTENSIONS.map(endingIn),
@@ -265,3 +263,4 @@ function withBackupFileTypes(config) {
 }
 
 module.exports = withBackupFileTypes;
+module.exports.ACTIVITY_MIME_TYPES = ACTIVITY_MIME_TYPES;

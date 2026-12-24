@@ -35,7 +35,12 @@ const DEFAULT = [
 describe('fitness layout', () => {
   it('gives each page its own cards in the engine order', () => {
     expect(fitnessBlocksOnPage(DEFAULT, 'fitness')).toEqual(['chart', 'wellness']);
-    expect(fitnessBlocksOnPage(DEFAULT, 'calendar')).toEqual(['plan', 'week', 'calendar', 'season']);
+    expect(fitnessBlocksOnPage(DEFAULT, 'calendar')).toEqual([
+      'plan',
+      'week',
+      'calendar',
+      'season',
+    ]);
     expect(fitnessBlocksOnPage(DEFAULT, 'performance')).toEqual(['performance']);
     expect(fitnessBlocksOnPage(DEFAULT, 'trends')).toEqual(['trends']);
   });
@@ -106,5 +111,25 @@ describe('fitness layout', () => {
       'wellness'
     );
     expect(editableFitnessBlocks(DEFAULT, { wellness: true })).toEqual(DEFAULT);
+  });
+
+  it('leaves the fitness chart off a library whose sources bring no fitness, keeping the other cards', () => {
+    const none = { wellness: true, fitness: false };
+    expect(fitnessBlocksOnPage(DEFAULT, 'fitness', none)).toEqual(['wellness']);
+    expect(fitnessBlocksOnPage(DEFAULT, 'fitness', { wellness: true, fitness: true })).toEqual([
+      'chart',
+      'wellness',
+    ]);
+    expect(fitnessBlocksOnPage(DEFAULT, 'calendar', none)).toEqual([
+      'plan',
+      'week',
+      'calendar',
+      'season',
+    ]);
+  });
+
+  it('offers the layout editor no chart card in a library whose sources bring no fitness', () => {
+    const ids = editableFitnessBlocks(DEFAULT, { wellness: true, fitness: false }).map((b) => b.id);
+    expect(ids).not.toContain('chart');
   });
 });

@@ -18,11 +18,12 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Keyboard, StyleSheet, Text, View, type ViewInstance } from 'react-native';
+import { AppState, Keyboard, StyleSheet, View, type ViewInstance } from 'react-native';
+import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
-import { sessionReturnRoute, useRecordingStore } from '@/features/recording';
-import { appUnlock, type DeviceUnlockResult } from '@/features/settings/lib/deviceAuthentication';
+import { useSessionReturnRoute } from '@/features/recording';
+import { appUnlock, type DeviceUnlockResult } from '@/shared/app/deviceAuthentication';
 import {
   acknowledgeTurnedOff,
   moveAppToBack,
@@ -40,7 +41,7 @@ import { useAnnounceOnAppear } from '@/shared/ui/useAnnounceOnAppear';
 import { useFocusOnAppear } from '@/shared/ui/useFocusOnAppear';
 import { spacing, themePalette, typography } from '@/theme';
 
-export interface AppLockGateProps {
+interface AppLockGateProps {
   /** Whether the lock screen covers the app, from `useAppLockFeed`. */
   covered: boolean;
   /** The phone's own lock. */
@@ -60,9 +61,7 @@ export function AppLockGate({
   const { isDark } = useTheme();
   const palette = themePalette(isDark);
   const turnedOffNotice = useAppLock((s) => s.turnedOffNotice);
-  const status = useRecordingStore((s) => s.status);
-  const activityType = useRecordingStore((s) => s.activityType);
-  const returnRoute = sessionReturnRoute({ status, activityType });
+  const returnRoute = useSessionReturnRoute(covered);
   const [failed, setFailed] = useState(false);
   const asking = useRef(false);
   const unlockButton = useRef<ViewInstance>(null);

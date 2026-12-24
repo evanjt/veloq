@@ -77,7 +77,7 @@ fn a_refused_download_leaves_the_ride_unchanged_and_says_so() {
     let junk =
         redownload_original(&engine.db, key, &Serves(Ok(Some(b"not a fit".to_vec()))), 9).unwrap();
 
-    assert!(matches!(refused, Redownloaded::Refused(_)));
+    assert!(matches!(refused, Redownloaded::Unavailable(_)));
     assert!(matches!(none, Redownloaded::Refused(_)));
     assert!(matches!(junk, Redownloaded::Refused(_)));
     assert_eq!(original_of(&engine.db, key).unwrap(), None);

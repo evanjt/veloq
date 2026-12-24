@@ -15,7 +15,9 @@ import {
   failuresText,
   nextResultSort,
   outcomeCounts,
+  reasonKey,
   sortedEntries,
+  type RefusalReason,
   type ResultEntry,
   type ResultFilter,
   type ResultSort,
@@ -37,6 +39,7 @@ const FILTER_KEY = {
   possibleDuplicate: 'connectPage.import.outcomeDuplicate',
   linked: 'connectPage.import.classEnhances',
   held: 'connectPage.import.classHeld',
+  notActivity: 'connectPage.import.classNotActivity',
   failed: 'connectPage.import.outcomeFailed',
 } as const satisfies Record<ResultFilter, ParseKeys>;
 
@@ -45,6 +48,7 @@ const FILTER_TONE = {
   possibleDuplicate: 'warning',
   linked: 'good',
   held: 'neutral',
+  notActivity: 'neutral',
   failed: 'bad',
 } as const satisfies Record<ResultFilter, BadgeTone>;
 
@@ -65,17 +69,21 @@ export function ImportResultPanel({ importId }: { importId: number }) {
   if (!result) return null;
   const counts = outcomeCounts(result);
   const copyFailures = async () => {
-    const text = await failuresText(result.failures, async (reason, offset, limit) => {
-      const page = (await queries.ask('import.resultPage', {
-        importId,
-        runId: null,
-        filter: 'failed',
-        reason,
-        offset,
-        limit,
-      })) as Page;
-      return page.entries;
-    });
+    const text = await failuresText(
+      result.failures,
+      async (reason, offset, limit) => {
+        const page = (await queries.ask('import.resultPage', {
+          importId,
+          runId: null,
+          filter: 'failed',
+          reason,
+          offset,
+          limit,
+        })) as Page;
+        return page.entries;
+      },
+      (reason) => t(reasonKey(reason))
+    );
     await globalThis.navigator?.clipboard?.writeText(text);
   };
   return (
@@ -98,9 +106,25 @@ export function ImportResultPanel({ importId }: { importId: number }) {
           {t('connectPage.import.wellnessDaysAdded', { count: result.wellnessDays })}
         </p>
       ) : null}
+      {result.wellnessFound > result.wellnessDays ? (
+        <p id="import-wellness-not-stored" className="note">
+          {t('connectPage.import.wellnessNotStored', {
+            count: result.wellnessFound - result.wellnessDays,
+          })}
+        </p>
+      ) : result.wellnessUnread ? (
+        <p id="import-wellness-unread" className="note">
+          {t('connectPage.import.wellnessUnread')}
+        </p>
+      ) : null}
       {result.possibleDuplicates > 0 ? (
         <p id="import-possible-duplicates" className="note">
           {t('connectPage.import.possibleDuplicates', { count: result.possibleDuplicates })}
+        </p>
+      ) : null}
+      {result.copies > 0 ? (
+        <p id="import-copies" className="note">
+          {t('connectPage.import.copies')} {result.copies}
         </p>
       ) : null}
       {result.failures.length > 0 ? (
@@ -155,23 +179,21 @@ function Headline({ result }: { result: Result }) {
 /** The failed files as one row per reason, each opening its files. */
 function Failures({ importId, failures }: { importId: number; failures: Result['failures'] }) {
   const { t } = useTranslation();
-  const [opened, setOpened] = useState<string | null>(null);
+  const [opened, setOpened] = useState<RefusalReason | undefined>(undefined);
   return (
     <aside id="import-failed-panel">
       <h3>{t('connectPage.import.outcomeFailed')}</h3>
       <ul>
         {failures.map((group) => (
-          <li key={group.reason} className="import-failure-group">
+          <li key={group.reason ?? ''} className="import-failure-group">
             <Button
               className="import-failure-toggle"
               variant="ghost"
               size="sm"
               aria-expanded={opened === group.reason}
-              onClick={() => setOpened(opened === group.reason ? null : group.reason)}
+              onClick={() => setOpened(opened === group.reason ? undefined : group.reason)}
             >
-              <span className="import-failed-why">
-                {group.reason || t('connectPage.import.refusalNoReason')}
-              </span>{' '}
+              <span className="import-failed-why">{t(reasonKey(group.reason))}</span>{' '}
               <span className="import-failed-count">
                 {t('connectPage.import.refusalCount', { count: group.count })}
               </span>
@@ -203,7 +225,7 @@ function Entries({
 }: {
   importId: number;
   filter: ResultFilter;
-  reason: string | null;
+  reason: RefusalReason;
   total: number;
 }) {
   const { t } = useTranslation();
@@ -286,7 +308,9 @@ function Line({ entry, filter }: { entry: ResultEntry; filter: ResultFilter }) {
         <Badge tone={FILTER_TONE[filter]}>{t(FILTER_KEY[filter])}</Badge>
       </td>
       <td>
-        {entry.reason ? <span className="import-reason">{entry.reason}</span> : null}
+        {entry.reason !== null ? (
+          <span className="import-reason">{t(reasonKey(entry.reason))}</span>
+        ) : null}
         {entry.rivals.map((rival) => (
           <a
             key={rival}

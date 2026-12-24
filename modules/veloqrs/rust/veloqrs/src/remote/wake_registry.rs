@@ -269,6 +269,7 @@ impl HttpRelay {
             reqwest::Client::builder()
                 .timeout(std::time::Duration::from_secs(RELAY_TIMEOUT_SECS))
                 .https_only(true)
+                .redirect(crate::net::client::no_redirect())
                 .build()
                 .ok()
         });

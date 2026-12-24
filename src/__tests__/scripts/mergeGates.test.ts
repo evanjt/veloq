@@ -7,6 +7,7 @@ import {
   rmSync,
   writeFileSync,
   copyFileSync,
+  symlinkSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -194,6 +195,23 @@ describe('where the bitwise gates find their data', () => {
     expect(detectCorpora(shell(), repo)).toEqual({
       private: join(tree, 'corpus'),
       geolife: join(tree, 'corpus', GEOLIFE_SUBDIR),
+    });
+  });
+
+  it('reads a relative entry against the directory the symlinked config points into', () => {
+    const real = join(tree, 'shared');
+    mkdirSync(join(real, '.cargo'), { recursive: true });
+    writeFileSync(
+      join(real, '.cargo', 'config.toml'),
+      '[env]\nTRACEMATCH_CORPUS = { value = "corpus", relative = true }\n'
+    );
+    mkdirSync(join(real, 'corpus', GEOLIFE_SUBDIR), { recursive: true });
+    mkdirSync(join(repo, '.cargo'), { recursive: true });
+    symlinkSync(join(real, '.cargo', 'config.toml'), join(repo, '.cargo', 'config.toml'));
+
+    expect(detectCorpora(shell(), repo)).toEqual({
+      private: join(real, 'corpus'),
+      geolife: join(real, 'corpus', GEOLIFE_SUBDIR),
     });
   });
 

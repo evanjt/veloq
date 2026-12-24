@@ -5,6 +5,7 @@
  * its activity.
  */
 
+import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
 import { useMetricSystem } from '@/shared/app';
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -78,7 +79,13 @@ export function PerformanceAttemptRows({
             behaviour="navigate"
             inset="none"
             testID={`performance-attempt-row-${point.activityId}`}
-            accessibilityLabel={`${t('sections.attemptOpen')}, ${point.activityName ?? ''}`}
+            accessibilityLabel={composeAccessibilityLabel(
+              t('sections.attemptOpen'),
+              point.activityName,
+              formatShortDateWithYear(point.date),
+              figure,
+              standing
+            )}
             onPress={() => openDetail({ kind: 'activity', id: point.activityId })}
           >
             <Txt style={styles.date}>{formatShortDateWithYear(point.date)}</Txt>

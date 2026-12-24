@@ -15,6 +15,9 @@ import {
 } from '@/features/settings/stores/MapPreferencesContext';
 import { getSetting, setSetting } from '@/shared/storage';
 
+jest.mock('@/features/settings/hooks/useGarminSignInUseful', () => ({
+  useGarminSignInUseful: () => true,
+}));
 jest.mock('@/features/settings/hooks/useGarminOffer', () => ({ useUsesGarmin: () => false }));
 
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub'));

@@ -127,7 +127,11 @@ function set(
   };
 }
 
-function sessionOf(sets: ReturnType<typeof set>[], phoneRecorded = false) {
+function sessionOf(
+  sets: ReturnType<typeof set>[],
+  phoneRecorded = false,
+  intervals: { uploaded?: boolean; replacementOwed?: boolean; replacementParked?: string } = {}
+) {
   const groups: {
     name: string;
     exerciseCategory: number;
@@ -161,6 +165,10 @@ function sessionOf(sets: ReturnType<typeof set>[], phoneRecorded = false) {
     totalVolumeKg: 0,
     totalDurationSecs: 0,
     phoneRecorded,
+    uploaded: false,
+    replacementOwed: false,
+    replacementParked: undefined,
+    ...intervals,
   };
 }
 
@@ -280,6 +288,24 @@ describe('ExerciseTable', () => {
       engine.revertExerciseCorrections.mockReturnValue(sessionOf(watchSets));
     });
 
+    describe('a set row for a screen reader', () => {
+      it('speaks the reps and weight, and selects through an accessibility action', async () => {
+        await mount();
+        const row = await screen.findByTestId('exercise-set-0');
+
+        expect(row.props.accessibilityLabel).toContain('8');
+        expect(row.props.accessibilityLabel).toContain('40');
+        expect(row.props.accessibilityLabel).not.toBe('Select sets');
+        const actions = row.props.accessibilityActions as { name: string; label: string }[];
+        expect(actions).toEqual([{ name: 'select', label: 'Select sets' }]);
+
+        await fireEvent(row, 'accessibilityAction', { nativeEvent: { actionName: 'select' } });
+        await waitFor(() =>
+          expect(screen.getByTestId('exercise-selection-change')).toHaveTextContent('Change 1 set')
+        );
+      });
+    });
+
     describe('changing the exercise of watch sets', () => {
       it('corrects every set of a group with one pick', async () => {
         await mount();
@@ -351,6 +377,58 @@ describe('ExerciseTable', () => {
         await fireEvent.press(await screen.findByText('Revert'));
 
         expect(engine.revertExerciseCorrections).toHaveBeenCalledWith('lift1', [0]);
+      });
+    });
+
+    describe('where a correction goes', () => {
+      const lift = [set(0, 1, 1, 'Press')];
+      const caption = async () => {
+        await mount();
+        await screen.findByTestId('exercise-session-line');
+      };
+
+      it('says an uploaded phone lift updates the activity at intervals.icu', async () => {
+        engine.getExerciseSets.mockReturnValue(sessionOf(lift, true, { uploaded: true }));
+        await caption();
+        expect(screen.getByTestId('exercise-edit-destination')).toHaveTextContent(
+          'Changes also update this activity at intervals.icu'
+        );
+        expect(screen.queryByTestId('exercise-edit-pending')).toBeNull();
+      });
+
+      it('says a lift not yet uploaded stays in Veloq', async () => {
+        engine.getExerciseSets.mockReturnValue(sessionOf(lift, true));
+        await caption();
+        expect(screen.getByTestId('exercise-edit-destination')).toHaveTextContent(
+          'Changes stay in Veloq'
+        );
+        expect(screen.queryByTestId('exercise-edit-pending')).toBeNull();
+      });
+
+      it('says a watch lift stays in Veloq', async () => {
+        engine.getExerciseSets.mockReturnValue(sessionOf(lift));
+        await caption();
+        expect(screen.getByTestId('exercise-edit-destination')).toHaveTextContent(
+          'Changes stay in Veloq'
+        );
+      });
+
+      it('shows a pending line while a replacement is owed', async () => {
+        engine.getExerciseSets.mockReturnValue(
+          sessionOf(lift, true, { uploaded: true, replacementOwed: true })
+        );
+        await caption();
+        expect(screen.getByTestId('exercise-edit-pending')).toBeTruthy();
+        expect(screen.queryByTestId('exercise-edit-parked')).toBeNull();
+      });
+
+      it('shows why a parked replacement stopped, and no pending line', async () => {
+        engine.getExerciseSets.mockReturnValue(
+          sessionOf(lift, true, { uploaded: true, replacementParked: 'not allowed' })
+        );
+        await caption();
+        expect(screen.getByTestId('exercise-edit-parked')).toHaveTextContent(/not allowed/);
+        expect(screen.queryByTestId('exercise-edit-pending')).toBeNull();
       });
     });
 

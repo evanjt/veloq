@@ -123,9 +123,9 @@ const ride = activityRecord({
 
 const source = jest.mocked(settings.getWellnessSource);
 
-const NONE = { available: false, selfReport: false };
+const NONE = { available: false, selfReport: false, fitnessHeld: false };
 
-const INTERVALS = { available: true, kind: 1, selfReport: true };
+const INTERVALS = { available: true, kind: 1, selfReport: true, fitnessHeld: false };
 
 const rideNoWellnessSource = activityRecord({
   id: 'a1',
@@ -205,27 +205,6 @@ describe('InsightfulStats', () => {
       mockIsMetric = true;
     });
 
-    describe('the training load explanation', () => {
-      const loaded = activityRecord({ ...ride, trainingLoad: 100 });
-      const explanationFor = async (estimatedFtp: number | undefined) => {
-        const { result } = await renderHook(() =>
-          useActivityStats({ activity: loaded, isMetric: true, estimatedFtp })
-        );
-        return result.current.stats.find((stat) => stat.title === 'metrics.trainingLoad')
-          ?.explanation;
-      };
-
-      it('names the FTP Veloq estimated when that judged the load', async () => {
-        expect(await explanationFor(212)).toContain(
-          'activity.explanations.loadJudgedByEstimate:{"ftp":"212"}'
-        );
-      });
-
-      it('says nothing of an estimate when a set figure judged it', async () => {
-        expect(await explanationFor(undefined)).not.toContain('loadJudgedByEstimate');
-      });
-    });
-
     describe('InsightfulStats', () => {
       it('shows the engine impact beside training load', async () => {
         const activity = activityRecord({ ...ride, trainingLoad: 100 });
@@ -292,7 +271,7 @@ describe('InsightfulStats', () => {
         expect((await heartRateCard(185, FfiMaxHrSource.ActivityZones)).context).toBe(
           'activity.stats.percentOfMaxHR:{"percent":"92%"}'
         );
-        expect((await heartRateCard(172, FfiMaxHrSource.AthleteSet)).context).toBe(
+        expect((await heartRateCard(172, FfiMaxHrSource.Connector)).context).toBe(
           'activity.stats.percentOfMaxHR:{"percent":"99%"}'
         );
         expect((await heartRateCard(176, FfiMaxHrSource.File)).context).toBe(

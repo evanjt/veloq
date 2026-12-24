@@ -1,7 +1,9 @@
 import '@/composition/lifecycleRegistrations';
 import { Alert, type AlertButton } from 'react-native';
 import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
+import GarminConnectorScreen from '@/app/garmin-connector';
 import { GarminConnector } from '@/features/settings/components/GarminConnector';
+import { SourceDetail } from '@/features/settings/components/SourcesList';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import {
   GARMIN_KEY_STORAGE_KEY,
@@ -10,7 +12,10 @@ import {
   type CredentialKeychainIo,
 } from '@/shared/app/credentialKeychain';
 import * as engineKey from '@/shared/native/garminKey';
+import { accountScreen, provider, removal } from '../__shared__/accountScreen';
 import {
+  FfiProviderAction,
+  FfiProviderState,
   FfiSourceKind,
   FfiSourceRun,
   FfiSourceState,
@@ -31,6 +36,20 @@ import {
   restoreGarminKey,
 } from '../../features/settings/lib/garmin/garminConnector';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
+
+jest.mock('@tanstack/react-query', () => ({
+  ...jest.requireActual('@tanstack/react-query'),
+  useQueryClient: () => ({ invalidateQueries: jest.fn() }),
+}));
+jest.mock('@/features/auth', () => ({
+  ...jest.requireActual('@/features/auth'),
+  useOAuthLogin: () => ({ handleOAuthLogin: jest.fn(), isLoading: false }),
+}));
+jest.mock('@/shared/app/TopSafeAreaContext', () => ({
+  ...jest.requireActual('@/shared/app/TopSafeAreaContext'),
+  useTopSafeArea: () => ({ hasTopBanner: false, topInset: 0, screenEdges: [] }),
+  useScreenSafeAreaEdges: () => [],
+}));
 
 jest.mock('veloqrs', () =>
   require('../__shared__/moduleVariants').variants('veloqrs', [
@@ -203,15 +222,37 @@ function lastDialogButton(style: 'cancel' | 'destructive'): AlertButton {
 }
 
 function disconnectAndConfirm(screen: Awaited<ReturnType<typeof connectedScreen>>) {
-  fireEvent.press(screen.getByTestId('garmin-disconnect'));
+  fireEvent.press(screen.getByTestId('source-remove-garmin'));
   act(() => lastDialogButton('destructive').onPress?.());
+}
+
+/** The page as the route draws it: the source's status and removal around the connector. */
+function GarminPage() {
+  return (
+    <SourceDetail kind={FfiSourceKind.Garmin}>
+      <GarminConnector />
+    </SourceDetail>
+  );
+}
+
+/** The engine's account read lists Garmin as connected, which is what offers its removal row. */
+function listGarminConnected() {
+  jest.mocked(settings.getAccountScreenData).mockImplementation((offers) =>
+    accountScreen(offers, [
+      provider(FfiSourceKind.Garmin, {
+        scheme: FfiSourceScheme.PersonalKey,
+        removal: removal([], 0),
+      }),
+    ])
+  );
 }
 
 async function connectedScreen(syncsActivities: boolean | undefined) {
   mockProfile.data =
     syncsActivities === undefined ? {} : { garminSyncsActivities: syncsActivities };
   mockKeychain.set(GARMIN_KEY_STORAGE_KEY, 'kept-key');
-  const screen = await render(<GarminConnector />);
+  listGarminConnected();
+  const screen = await render(<GarminPage />);
   await waitFor(() => expect(screen.getByTestId('garmin-more-options')).toBeTruthy());
   fireEvent.press(screen.getByTestId('garmin-more-options'));
   return screen;
@@ -279,6 +320,7 @@ function mockRemoveSource(implementation: typeof storeRemoveSource = storeRemove
 afterEach(() => {
   useAuthStore.setState({ removeSource: storeRemoveSource });
   jest.mocked(settings.getLibrarySources).mockReturnValue(undefined);
+  jest.mocked(settings.getAccountScreenData).mockReturnValue(undefined);
 });
 
 afterAll(settleVariants);
@@ -362,7 +404,7 @@ describe('GarminConnector', () => {
       it('asks before disconnecting and removes nothing until the dialog is confirmed', async () => {
         restoredGarminSource();
         const screen = await connectedScreen(true);
-        fireEvent.press(screen.getByTestId('garmin-disconnect'));
+        fireEvent.press(screen.getByTestId('source-remove-garmin'));
         expect(alertSpy).toHaveBeenCalledWith(
           'sources.removeTitle',
           'sources.removeMessage\n\ngarmin.removeKey',
@@ -378,9 +420,9 @@ describe('GarminConnector', () => {
 
       it('stays connected, with the key kept, when the disconnect dialog is cancelled', async () => {
         const screen = await connectedScreen(true);
-        fireEvent.press(screen.getByTestId('garmin-disconnect'));
+        fireEvent.press(screen.getByTestId('source-remove-garmin'));
         act(() => lastDialogButton('cancel').onPress?.());
-        expect(screen.getByTestId('garmin-disconnect')).toBeTruthy();
+        expect(screen.getByTestId('source-remove-garmin')).toBeTruthy();
         expect(mockKeychain.has(GARMIN_KEY_STORAGE_KEY)).toBe(true);
         expect(engineKey.clearGarminKey).not.toHaveBeenCalled();
       });
@@ -401,7 +443,7 @@ describe('GarminConnector', () => {
         (removeSetting as jest.Mock).mockRejectedValueOnce(new Error('invented storage failure'));
         disconnectAndConfirm(screen);
         await waitFor(() => expect(screen.getByTestId('garmin-add-key')).toBeTruthy());
-        expect(screen.queryByTestId('garmin-disconnect')).toBeNull();
+        expect(screen.queryByTestId('garmin-feed-switch')).toBeNull();
         expect(mockKeychain.has(GARMIN_KEY_STORAGE_KEY)).toBe(false);
         await new Promise((resolve) => setTimeout(resolve, 0));
         process.off('unhandledRejection', unhandled);
@@ -416,7 +458,7 @@ describe('GarminConnector', () => {
           .mockRejectedValueOnce(new Error('invented keychain failure'));
         disconnectAndConfirm(screen);
         await waitFor(() => expect(engineKey.clearGarminKey).toHaveBeenCalledTimes(1));
-        await waitFor(() => expect(screen.getByTestId('garmin-disconnect')).toBeTruthy());
+        await waitFor(() => expect(screen.getByTestId('garmin-feed-switch')).toBeTruthy());
         expect(mockKeychain.has(GARMIN_KEY_STORAGE_KEY)).toBe(true);
       });
     });
@@ -436,7 +478,85 @@ describe('GarminConnector', () => {
         const screen = await render(<GarminConnector />);
         await waitFor(() => expect(screen.getByTestId('garmin-key-needed')).toBeTruthy());
         expect(screen.getByTestId('garmin-add-key')).toBeTruthy();
+        expect(screen.queryByTestId('garmin-feed-switch')).toBeNull();
+      });
+    });
+
+    describe('the Garmin page', () => {
+      beforeEach(() => {
+        mockKeychain.clear();
+        mockSettings.clear();
+        jest.clearAllMocks();
+        useAuthStore.setState({ authMethod: 'garmin', athleteId: 'garmin:8841' });
+      });
+
+      afterEach(() => {
+        useAuthStore.setState({ authMethod: null, athleteId: null });
+        jest.mocked(settings.getAccountScreenData).mockReturnValue(undefined);
+      });
+
+      function holds(state: FfiProviderState) {
+        jest.mocked(settings.getAccountScreenData).mockImplementation((offers) =>
+          accountScreen(offers, [
+            provider(FfiSourceKind.Garmin, {
+              scheme: FfiSourceScheme.PersonalKey,
+              state,
+              actions: [FfiProviderAction.Remove],
+              removal: removal([[FfiSourceKind.Intervals, 340]], 12),
+            }),
+          ])
+        );
+      }
+
+      /** Where a test id first appears in what the page draws, so one is read as above another. */
+      function position(screen: ReturnType<typeof render>, testID: string): number {
+        return JSON.stringify(screen.toJSON()).indexOf(`"testID":"${testID}"`);
+      }
+
+      it('draws one state line and one remove row with its effects when connected', async () => {
+        mockKeychain.set(GARMIN_KEY_STORAGE_KEY, 'kept-key');
+        restoredGarminSource();
+        holds(FfiProviderState.Connected.new());
+        const screen = await render(<GarminConnectorScreen />);
+        await waitFor(() => expect(screen.getByTestId('garmin-more-options')).toBeTruthy());
+
+        expect(screen.getAllByText('sources.connected')).toHaveLength(1);
+        expect(screen.queryByText('garmin.statusConnected')).toBeNull();
+        expect(screen.getAllByTestId('source-remove-garmin')).toHaveLength(1);
+        expect(screen.getByTestId('source-removal-garmin')).toBeTruthy();
         expect(screen.queryByTestId('garmin-disconnect')).toBeNull();
+        expect(position(screen, 'garmin-more-options')).toBeLessThan(
+          position(screen, 'source-remove-garmin')
+        );
+      });
+
+      it('puts the key notice and its button before Remove when a key is needed', async () => {
+        restoredGarminSource({ besideIntervals: false });
+        holds(FfiProviderState.KeyNeeded.new());
+        const screen = await render(<GarminConnectorScreen />);
+        await waitFor(() => expect(screen.getByTestId('garmin-key-needed')).toBeTruthy());
+
+        const remove = position(screen, 'source-remove-garmin');
+        expect(remove).toBeGreaterThan(-1);
+        expect(position(screen, 'garmin-key-needed')).toBeLessThan(remove);
+        expect(position(screen, 'garmin-add-key')).toBeLessThan(remove);
+        expect(screen.queryByTestId('garmin-disconnect')).toBeNull();
+      });
+
+      it('removes Garmin through the one row, after one confirm', async () => {
+        mockKeychain.set(GARMIN_KEY_STORAGE_KEY, 'kept-key');
+        restoredGarminSource({ besideIntervals: false });
+        holds(FfiProviderState.Connected.new());
+        const removeSource = mockRemoveSource(async () => ({ remoteAccessEnded: true }));
+        const screen = await render(<GarminConnectorScreen />);
+        fireEvent.press(await screen.findByTestId('source-remove-garmin'));
+        expect(removeSource).not.toHaveBeenCalled();
+        act(() => lastDialogButton('destructive').onPress?.());
+        await waitFor(() =>
+          expect(removeSource).toHaveBeenCalledWith(FfiSourceKind.Garmin, {
+            endRemoteAccess: false,
+          })
+        );
       });
     });
 
@@ -454,11 +574,14 @@ describe('GarminConnector', () => {
       it('offers Disconnect in a Garmin session, which removes Garmin through the store', async () => {
         useAuthStore.setState({ authMethod: 'garmin', athleteId: 'garmin:8841' });
         mockKeychain.set(GARMIN_KEY_STORAGE_KEY, 'kept-key');
-        const removeSource = mockRemoveSource(async () => {});
-        const screen = render(<GarminConnector />);
-        await waitFor(() => expect(screen.getByTestId('garmin-disconnect')).toBeTruthy());
+        const removeSource = mockRemoveSource(async () => ({ remoteAccessEnded: true }));
+        listGarminConnected();
+        const screen = render(<GarminPage />);
+        await waitFor(() => expect(screen.getByTestId('source-remove-garmin')).toBeTruthy());
         disconnectAndConfirm(screen);
-        await waitFor(() => expect(removeSource).toHaveBeenCalledWith(FfiSourceKind.Garmin));
+        await waitFor(() =>
+          expect(removeSource).toHaveBeenCalledWith(FfiSourceKind.Garmin, expect.anything())
+        );
       });
 
       it('removes Garmin through the store on Disconnect in an intervals.icu session too', async () => {
@@ -466,11 +589,27 @@ describe('GarminConnector', () => {
         mockKeychain.set(GARMIN_KEY_STORAGE_KEY, 'kept-key');
         restoredGarminSource();
         const removeSource = mockRemoveSource();
-        const screen = render(<GarminConnector />);
-        await waitFor(() => expect(screen.getByTestId('garmin-disconnect')).toBeTruthy());
+        listGarminConnected();
+        const screen = render(<GarminPage />);
+        await waitFor(() => expect(screen.getByTestId('source-remove-garmin')).toBeTruthy());
         disconnectAndConfirm(screen);
-        await waitFor(() => expect(removeSource).toHaveBeenCalledWith(FfiSourceKind.Garmin));
+        await waitFor(() =>
+          expect(removeSource).toHaveBeenCalledWith(FfiSourceKind.Garmin, expect.anything())
+        );
         expect(settings.removeLibrarySource).toHaveBeenCalledWith(FfiSourceKind.Garmin);
+      });
+
+      it('shows the same error as the source screen when the removal is rejected', async () => {
+        useAuthStore.setState({ authMethod: 'garmin', athleteId: 'garmin:8841' });
+        mockKeychain.set(GARMIN_KEY_STORAGE_KEY, 'kept-key');
+        mockRemoveSource(async () => {
+          throw new Error('invented removal failure');
+        });
+        listGarminConnected();
+        const screen = render(<GarminPage />);
+        await waitFor(() => expect(screen.getByTestId('source-remove-garmin')).toBeTruthy());
+        disconnectAndConfirm(screen);
+        await waitFor(() => expect(screen.getByText('errorState.defaultTitle')).toBeTruthy());
       });
     });
 
@@ -631,7 +770,7 @@ describe('GarminConnector', () => {
         const screen = await render(<GarminConnector />);
         await pasteInSheet(screen, 'invented-key');
         await waitFor(() => expect(screen.getByText('garmin.statusSaveFailed')).toBeTruthy());
-        expect(screen.queryByTestId('garmin-disconnect')).toBeNull();
+        expect(screen.queryByTestId('garmin-feed-switch')).toBeNull();
         expect(screen.getByTestId('garmin-sheet-input')).toBeTruthy();
         expect(mockKeychain.size).toBe(0);
         expect(engineKey.clearGarminKey).toHaveBeenCalledTimes(1);
@@ -673,7 +812,7 @@ describe('GarminConnector', () => {
       const screen = await render(<GarminConnector />);
       await pasteInSheet(screen, 'invented-key');
 
-      await waitFor(() => expect(screen.getByTestId('garmin-disconnect')).toBeTruthy());
+      await waitFor(() => expect(screen.getByTestId('garmin-feed-switch')).toBeTruthy());
       expect(screen.queryByTestId('garmin-key-sheet')).toBeNull();
       expect(mockKeychain.get(GARMIN_KEY_STORAGE_KEY)).toBe('invented-key');
     });
@@ -685,7 +824,7 @@ describe('GarminConnector', () => {
 
       await waitFor(() => expect(screen.getByText('garmin.statusRejected')).toBeTruthy());
       expect(screen.getByTestId('garmin-key-sheet')).toBeTruthy();
-      expect(screen.queryByTestId('garmin-disconnect')).toBeNull();
+      expect(screen.queryByTestId('garmin-feed-switch')).toBeNull();
       expect(mockKeychain.size).toBe(0);
     });
 
@@ -809,6 +948,36 @@ describe('GarminConnector', () => {
         expect(await connectGarminKey('   ', { io, engine: e })).toBe(GarminKeyStatus.Malformed);
         expect(e.connectGarmin).not.toHaveBeenCalled();
         expect(io.write).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('a key of another account pasted in a Garmin-only session', () => {
+      afterEach(() => {
+        useAuthStore.setState({ athleteId: null, isAuthenticated: false, authMethod: null });
+      });
+
+      it('rewrites the session to the account the key belongs to', async () => {
+        useAuthStore.setState({
+          athleteId: 'garmin:first',
+          isAuthenticated: true,
+          authMethod: 'garmin',
+        });
+        const { io } = keychain();
+        const e = engine(GarminKeyStatus.Connected, { accountId: 'second' });
+        await connectGarminKey('abc', { io, engine: e, setEnabled: jest.fn(), pull: jest.fn() });
+        expect(useAuthStore.getState().athleteId).toBe('garmin:second');
+      });
+
+      it('leaves an intervals.icu session as it is', async () => {
+        useAuthStore.setState({
+          athleteId: 'i1',
+          isAuthenticated: true,
+          authMethod: 'oauth',
+        });
+        const { io } = keychain();
+        const e = engine(GarminKeyStatus.Connected, { accountId: 'second' });
+        await connectGarminKey('abc', { io, engine: e, setEnabled: jest.fn(), pull: jest.fn() });
+        expect(useAuthStore.getState().athleteId).toBe('i1');
       });
     });
 

@@ -11,9 +11,10 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { fileText } from '../__shared__/scriptFixture';
 
 const SCRIPT = resolve(__dirname, '../../../scripts/join-site.mjs');
 
@@ -29,7 +30,7 @@ function hashTree(dir: string): Manifest {
   const file = join(dir, '..', `${Math.random().toString(36).slice(2)}.json`);
   made.push(file);
   expect(run('manifest', dir, file).status).toBe(0);
-  return JSON.parse(readFileSync(file, 'utf8'));
+  return JSON.parse(fileText(file));
 }
 
 function joinSite(args: {
@@ -60,7 +61,11 @@ afterEach(() => {
   made = [];
 });
 
-const docs = () => ({ 'index.html': 'home', 'docs/index.html': 'docs' });
+const docs = () => ({
+  'index.html': 'home',
+  'docs/index.html': 'docs',
+  '.well-known/security.txt': 'Contact: mailto:security@example.com',
+});
 const connect = () => ({ 'index.html': 'page', 'assets/app-1.js': 'code' });
 
 function join3(docsFiles: Record<string, string>, connectFiles: Record<string, string>) {
@@ -74,10 +79,10 @@ describe('joinSite', () => {
   it('puts the connect files under connect/ beside the docs output', () => {
     const { docsDir, connectDir, manifest, out } = join3(docs(), connect());
     joinSite({ docsDir, connectDir, manifest, out });
-    expect(readFileSync(join(out, 'index.html'), 'utf8')).toBe('home');
-    expect(readFileSync(join(out, 'docs/index.html'), 'utf8')).toBe('docs');
-    expect(readFileSync(join(out, 'connect/index.html'), 'utf8')).toBe('page');
-    expect(readFileSync(join(out, 'connect/assets/app-1.js'), 'utf8')).toBe('code');
+    expect(fileText(join(out, 'index.html'))).toBe('home');
+    expect(fileText(join(out, 'docs/index.html'))).toBe('docs');
+    expect(fileText(join(out, 'connect/index.html'))).toBe('page');
+    expect(fileText(join(out, 'connect/assets/app-1.js'))).toBe('code');
   });
 
   it.each(['connect/index.html', 'connect', 'Connect/x.js', 'CONNECT/index.html'])(
@@ -97,7 +102,7 @@ describe('joinSite', () => {
       connect()
     );
     joinSite({ docsDir, connectDir, manifest, out });
-    expect(readFileSync(join(out, 'connect-x/index.html'), 'utf8')).toBe('other');
+    expect(fileText(join(out, 'connect-x/index.html'))).toBe('other');
   });
 
   it('refuses a connect file with one byte changed', () => {
@@ -124,12 +129,20 @@ describe('joinSite', () => {
     expect(() => joinSite({ docsDir, connectDir, manifest: {}, out })).toThrow(/empty/);
   });
 
+  it('refuses docs output with no /.well-known/security.txt', () => {
+    const { docsDir, connectDir, manifest, out } = join3(
+      { 'index.html': 'home', 'docs/index.html': 'docs' },
+      connect()
+    );
+    expect(() => joinSite({ docsDir, connectDir, manifest, out })).toThrow(/security\.txt/);
+  });
+
   it('writes nothing when a check fails', () => {
     const { docsDir, connectDir, manifest, out } = join3(
       { ...docs(), 'connect/index.html': 'foreign' },
       connect()
     );
     expect(() => joinSite({ docsDir, connectDir, manifest, out })).toThrow();
-    expect(() => readFileSync(join(out, 'index.html'))).toThrow();
+    expect(() => fileText(join(out, 'index.html'))).toThrow();
   });
 });

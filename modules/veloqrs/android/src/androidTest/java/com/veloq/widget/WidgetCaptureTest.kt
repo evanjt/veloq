@@ -21,6 +21,7 @@ import com.veloq.test.R
 import com.veloq.test.widget.InsightsWidgetRenderer
 import com.veloq.test.widget.StrengthWidget
 import com.veloq.test.widget.StrengthWidgetRenderer
+import com.veloq.test.widget.SummaryGeometry
 import com.veloq.test.widget.SummaryPlacement
 import com.veloq.test.widget.SummarySize
 import com.veloq.test.widget.SummaryWidget
@@ -113,10 +114,9 @@ class WidgetCaptureTest {
   }
 
   /**
-   * The words a Summary placement draws with its charts from the sample library: from Medium up
-   * the training load on the hero's line, each reading's name and value, and the chart's two
-   * series and their span where [SummaryWidget.captionsChart] gives it a legend; on Large the
-   * form chart's zone and span.
+   * The words a Summary placement draws beside its plot from the sample library: from Medium up
+   * the list names fitness and fatigue, since the sample's headline is form, and on Large the form
+   * chart's span.
    */
   private fun chartWords(
     widget: String,
@@ -128,20 +128,15 @@ class WidgetCaptureTest {
     val (w, h) = widthAndReportedHeight(cells)
     val size = SummaryWidget.sizeFor(w, h)
     if (size != SummarySize.MEDIUM && size != SummarySize.LARGE) return emptyList()
-    // The sample's hero is form, so its line carries all three readings of training load.
-    val load =
-      listOf("fitness", "fatigue", "form").mapNotNull { snap.metricLabels[it] } +
-        listOf(snap.fitness, snap.fatigue, snap.form).map { it.display() }
-    val legend =
-      if (SummaryWidget.captionsChart(size, h)) {
-        listOfNotNull(
-          snap.metricLabels["fitness"], snap.metricLabels["fatigue"], snap.chartSpans.fitness)
-      } else {
-        emptyList()
-      }
-    val words = load + legend
-    if (size == SummarySize.MEDIUM) return words
-    return words + listOfNotNull(snap.formZoneLabel, snap.chartSpans.form)
+    val fatigue = listOfNotNull(snap.metricLabels["fatigue"], snap.fatigue.display())
+    if (size == SummarySize.LARGE) return fatigue + listOfNotNull(snap.chartSpans.form)
+    return fatigue + listOfNotNull(snap.metricLabels["fitness"], snap.fitness.display())
+  }
+
+  /** The size rule's answer for a box at [at]'s font scale, which says where refresh and record are drawn. */
+  private fun geometry(snap: WidgetSnapshot, w: Int, h: Int, at: Context = context): SummaryGeometry {
+    val card = SummaryWidget.card(snap, SummaryPlacement())
+    return WidgetRenderer.summaryGeometry(at, snap, card, w, h)
   }
 
   private fun snapshot(fixture: String): WidgetSnapshot {
@@ -344,7 +339,10 @@ class WidgetCaptureTest {
       for (busy in listOf(false, true)) {
         setBusy(busy)
         val withControl =
-          placements(widget.info).filter { SummaryWidget.showsRefresh(widthAndReportedHeight(it).first) }
+          placements(widget.info).filter {
+            val (w, h) = widthAndReportedHeight(it)
+            geometry(snap, w, h, fontScaled(themed(false), 2f)).actions
+          }
         for (cells in withControl) {
           val name = "summary-${cells.cols}x${cells.rows}-${if (busy) "busy" else "idle"}"
           InstrumentationRegistry.getInstrumentation().runOnMainSync {
@@ -382,11 +380,12 @@ class WidgetCaptureTest {
    * Scenario: the Summary widget is placed at every size its provider info allows, with the
    * sample library and at the largest font scale.
    *
-   * Expected behaviour: from Medium up it shows the record button, a 48dp square target that
-   * says what it does and opens recording; Small and Short show none.
+   * Expected behaviour: wherever the size rule draws the actions beside the age, and on the wide
+   * and large sizes, it shows the record button, a 48dp square target that says what it does and
+   * opens recording; one row tall, and a square too low for it, show none.
    */
   @Test
-  fun summaryCarriesTheRecordButtonFromMediumUp() {
+  fun summaryCarriesTheRecordButtonWhereTheSizeRuleDrawsIt() {
     val widget = widgets.first { it.name == "summary" }
     val failures = mutableListOf<String>()
     for (fixture in listOf("demo", "long-text")) {
@@ -399,8 +398,9 @@ class WidgetCaptureTest {
           val host = place(widget.render(themed, snap, w, h), themed, cells)
           val button = host.findViewById<View>(R.id.sum_record)
           val shown = button != null && shown(host).contains(button)
-          val size = SummaryWidget.sizeFor(w, h)
-          val wanted = size == SummarySize.MEDIUM || size == SummarySize.LARGE
+          val g = geometry(snap, w, h, themed)
+          val size = g.size
+          val wanted = g.actions && size != SummarySize.SHORT && !(size == SummarySize.SMALL && g.actionsTop)
           if (shown != wanted) {
             failures += "$name: $size ${if (wanted) "shows no" else "shows a"} record button"
             return@runOnMainSync
@@ -426,17 +426,18 @@ class WidgetCaptureTest {
    * Scenario: the Summary widget is placed two cells square, and one row tall at two and at four
    * cells wide, with the sample library and with the longest words the locales have.
    *
-   * Expected behaviour: the hero's name is drawn on the line its value is drawn on, so the number
-   * never stands alone, and the refresh control is drawn only where the row has room for it and
-   * the numbers are the athlete's own.
+   * Expected behaviour: the hero's name is drawn whole on a line of its own above its value, so
+   * the number never stands alone and the name never breaks, and the refresh control is drawn only
+   * where the size rule gives it room, the numbers are the athlete's own and a refresh can run.
    */
   @Test
-  fun smallAndShortSummaryNameTheirHeroBesideItsValue() {
+  fun smallAndShortSummaryNameTheirHeroAboveItsValue() {
     val widget = widgets.first { it.name == "summary" }
     val failures = mutableListOf<String>()
     for (fixture in listOf("demo", "long-text", "no-wellness")) {
       val snap = snapshot(fixture)
-      val label = SummaryWidget.card(snap, SummaryPlacement()).hero.label
+      val card = SummaryWidget.card(snap, SummaryPlacement())
+      val label = SummaryWidget.hero(snap, card).name
       for (cells in listOf(Cells(2, 2), Cells(2, 1), Cells(3, 1), Cells(4, 1))) {
         val name = "summary-${cells.cols}x${cells.rows}-$fixture"
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
@@ -450,14 +451,16 @@ class WidgetCaptureTest {
           }
           val a = bounds(drawn, host)
           val b = bounds(value, host)
-          if (a.bottom <= b.top || b.bottom <= a.top) {
-            failures += "$name: \"$label\" is not on the value's line"
+          if (a.bottom > b.top) {
+            failures += "$name: \"$label\" is not on a line of its own above the value"
           }
+          if (drawn.lineCount != 1) failures += "$name: \"$label\" takes ${drawn.lineCount} lines"
           inspect(host, name, failures)
           val control = host.findViewById<View>(R.id.widget_refresh)
           val showsControl = control != null && control in shown(host)
-          val sample = snap.demoLabel != null || snap.emptyLibrary
-          if (showsControl != (SummaryWidget.showsRefresh(w) && !sample)) {
+          val library = snap.demoLabel == null && !snap.emptyLibrary
+          val offered = com.veloq.NativeWidgetSnapshot.offersRefresh(context, library)
+          if (showsControl != (geometry(snap, w, h).actions && library && offered)) {
             failures += "$name: refresh control shown is $showsControl"
           }
         }
@@ -555,7 +558,13 @@ class WidgetCaptureTest {
         found += "$name: ${label(view)} leaves its parent"
       }
     }
-    if (view is TextView) cutOff(view)?.let { found += "$name: ${label(view)} $it" }
+    // The Summary hero's name is the one line the size rule lets ellipsise, so it never breaks.
+    val ellipsisAllowed = view.id == R.id.sum_label
+    if (view is TextView) {
+      cutOff(view)
+        ?.takeUnless { ellipsisAllowed && it.startsWith(ELLIPSISED) }
+        ?.let { found += "$name: ${label(view)} $it" }
+    }
     if (view is ViewGroup) {
       for (i in 0 until view.childCount) inspect(view.getChildAt(i), name, found)
     }
@@ -567,7 +576,7 @@ class WidgetCaptureTest {
     val layout = view.layout ?: return "has no room to lay out \"${view.text}\""
     val shown = min(layout.lineCount, view.maxLines)
     for (line in 0 until shown) {
-      if (layout.getEllipsisCount(line) > 0) return "is ellipsised: \"${view.text}\""
+      if (layout.getEllipsisCount(line) > 0) return "$ELLIPSISED: \"${view.text}\""
     }
     if (layout.lineCount > view.maxLines) return "needs more lines than it shows: \"${view.text}\""
     val room = view.height - view.compoundPaddingTop - view.compoundPaddingBottom
@@ -589,5 +598,6 @@ class WidgetCaptureTest {
 
   private companion object {
     const val GRID = 4
+    const val ELLIPSISED = "is ellipsised"
   }
 }

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material Symbols "keyboard_arrow_down", the mark that says the label can be pressed. The layout tints it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="12dp"
+  android:height="12dp"
+  android:viewportWidth="960"
+  android:viewportHeight="960">
+  <path
+    android:fillColor="#FFFFFFFF"
+    android:pathData="M480,616L240,376L296,320L480,504L664,320L720,376Z" />
+</vector>

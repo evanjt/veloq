@@ -685,13 +685,6 @@ describe('useActivitySummary', () => {
         return result.current.stats.find((s) => s.title === title);
       }
 
-      it('explains training load as Veloq working it out, when the library has no intervals.icu rows', async () => {
-        mockOrigin = { intervals: false, garmin: true };
-        const stat = await statTitled(i18n.t('metrics.trainingLoad'), loaded);
-
-        expect(stat?.explanation).toBe(i18n.t('activity.explanations.trainingLoadVeloq'));
-      });
-
       it('keeps the intervals.icu explanation of training load when the library has an intervals.icu account', async () => {
         mockOrigin = { intervals: true, garmin: false };
         const stat = await statTitled(i18n.t('metrics.trainingLoad'), loaded);

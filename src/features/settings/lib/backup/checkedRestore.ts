@@ -10,8 +10,10 @@ import type { TFunction } from 'i18next';
 import * as FileSystem from 'expo-file-system/legacy';
 
 import { formatDateTime } from '@/shared/format/format';
+import { SOURCE_NAME_KEY } from '@/shared/format/syncErrorReason';
 import { restoreCopyUri } from '@/shared/storage/cacheFiles';
 import { confirmAction } from '@/shared/ui/dialog';
+import { FfiRecordAccount } from 'veloqrs';
 import {
   SignInRequiredError,
   checkLegacyBackup,
@@ -26,6 +28,7 @@ import {
 import { RestoreRefusedError } from './restoreRefusal';
 import type { RestoreReport } from './restoreNotice';
 import { HEAD_BYTES, backupExtension, headFitsName, isSealedBackupName } from './backupFileKind';
+import { thisDeviceName } from './backupEntryLabel';
 
 /** What a restore placed and what it gave up on. */
 interface CheckedRestoreOutcome extends RestoreReport {
@@ -35,6 +38,8 @@ interface CheckedRestoreOutcome extends RestoreReport {
 /** A checked backup, restored only when `restore` is called. `release` deletes any copy it made. */
 interface CheckedBackup {
   check: RestoreCheck;
+  /** The file is an older database copy, converted to a record before the check. */
+  databaseCopy: boolean;
   restore: () => Promise<CheckedRestoreOutcome>;
   release: () => Promise<void>;
 }
@@ -76,6 +81,7 @@ export async function checkBackupFile(
     await requireNameFitsContent(fileUri, fileName);
     return {
       check: await checkRecordBackup(fileUri, age),
+      databaseCopy: false,
       restore: () => restoreRecordBackup(fileUri, age),
       release: async () => {},
     };
@@ -87,6 +93,7 @@ export async function checkBackupFile(
     });
     return {
       check: await checkLegacyBackup(json),
+      databaseCopy: false,
       restore: async () => {
         const restored = await restoreBackup(json);
         if ('refusal' in restored) throw new RestoreRefusedError(restored.refusal);
@@ -102,7 +109,11 @@ export async function checkBackupFile(
     await convertLegacyDatabaseFile(fileUri, recordUri);
     return {
       check: await checkRecordBackup(recordUri, age),
-      restore: () => restoreRecordBackup(recordUri, age),
+      databaseCopy: true,
+      restore: async () => ({
+        ...(await restoreRecordBackup(recordUri, age)),
+        databaseCopy: true,
+      }),
       release,
     };
   } catch (error) {
@@ -112,25 +123,59 @@ export async function checkBackupFile(
 }
 
 /**
+ * The line that says whose account a backup names, from the engine's answer.
+ * A backup written for a source this library does not hold names that source,
+ * so the athlete can tell whether the file is theirs.
+ */
+function accountLine(check: RestoreCheck, t: TFunction): string {
+  if (check.account === FfiRecordAccount.Matched) return t('backup.checkedAccount');
+  if (check.account === FfiRecordAccount.Unmatched) {
+    const source = check.accountKinds.map((kind) => t(SOURCE_NAME_KEY[kind])).join(' and ');
+    return t('backup.checkedUnmatched', { source });
+  }
+  return t('backup.checkedNoAccount');
+}
+
+/**
+ * The line that says which phone wrote a backup, from the record itself, so a
+ * file from a place that lists no device still says whose it is. None for a
+ * record that names no phone.
+ */
+function deviceLines(check: RestoreCheck, t: TFunction, thisDevice: string | null): string[] {
+  if (!check.deviceName) return [];
+  return [
+    check.deviceName === thisDevice
+      ? t('backup.checkedThisPhone')
+      : t('backup.checkedDevice', { device: check.deviceName }),
+  ];
+}
+
+/**
  * Ask before a backup replaces stored settings and names, saying what it
  * holds. `check` is null for a backup held for sign-in, which the engine
  * cannot read until then. `plainFromDestination` says the record is not
  * encrypted and was listed by a destination, where anyone with access to the
- * place could have changed it, so the question says so.
+ * place could have changed it, so the question says so. `databaseCopy` says the file is an
+ * older database, whose activities the restore does not bring in. `thisDevice`
+ * is the name this phone gives itself, so its own backup reads as this phone's.
  */
 export function confirmRestore(
   check: RestoreCheck | null,
   t: TFunction,
-  plainFromDestination = false
+  plainFromDestination = false,
+  databaseCopy = false,
+  thisDevice: string | null = thisDeviceName()
 ): Promise<boolean> {
   const described = [
     ...(plainFromDestination ? [t('backup.checkedPlainFromDestination')] : []),
+    ...(databaseCopy ? [t('backup.checkedDatabaseCopy')] : []),
     ...(check
       ? [
           check.writtenAt
             ? t('backup.checkedWritten', { date: formatDateTime(check.writtenAt) })
             : t('backup.checkedUndated'),
-          t(check.namesAccount ? 'backup.checkedAccount' : 'backup.checkedNoAccount'),
+          ...deviceLines(check, t, thisDevice),
+          accountLine(check, t),
           t('backup.checkedNames', { value: check.names }),
           t('backup.checkedSettings', { value: check.settings }),
           t('backup.checkedDecisions', { value: check.decisions }),
@@ -167,7 +212,13 @@ export async function restoreCheckedFile(
   const checked = await checkBackupFile(fileUri, fileName, age);
   try {
     const plainFromDestination = fromDestination && !checked.check.sealed;
-    if (!(await confirmRestore(checked.check, t, plainFromDestination))) return 'declined';
+    const asked = await confirmRestore(
+      checked.check,
+      t,
+      plainFromDestination,
+      checked.databaseCopy
+    );
+    if (!asked) return 'declined';
     return await checked.restore();
   } finally {
     await checked.release();

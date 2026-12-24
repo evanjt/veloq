@@ -472,3 +472,68 @@ fn a_health_original_is_stored_as_columns_and_reads_back_exactly() {
         .unwrap();
     assert!(columns < super::deflate(text.as_bytes()).unwrap().len() as i64);
 }
+
+/// A FIT file of messages, each a global number, its field definitions as
+/// (number, size, base type) and its data rows.
+fn fit_of_messages(messages: &[(u16, &[(u8, u8, u8)], &[&[u8]])]) -> Vec<u8> {
+    let mut data = Vec::new();
+    for (local, (global, fields, rows)) in messages.iter().enumerate() {
+        data.extend([0x40 | local as u8, 0, 0]);
+        data.extend(global.to_le_bytes());
+        data.push(fields.len() as u8);
+        for (number, size, base) in *fields {
+            data.extend([*number, *size, *base]);
+        }
+        for row in *rows {
+            data.push(local as u8);
+            data.extend(*row);
+        }
+    }
+    veloq_import::testkit::fit_wrap(&data)
+}
+
+/// Scenario: two FIT files for one ride are compared by the messages and
+/// fields each holds.
+///
+/// Expected behaviour: the offered file replaces the held one when it holds
+/// every message and field of it, or more of them; never when it holds fewer,
+/// when the bytes are the same, or when either is not FIT. A field a device
+/// wrote as invalid is not held.
+#[test]
+fn replaces_compares_the_messages_and_fields_of_two_files() {
+    const U8: u8 = 0x02;
+    let three: &[(u8, u8, u8)] = &[(0, 1, U8), (1, 1, U8), (2, 1, U8)];
+    let two = &three[..2];
+    let record = |fields: &[(u8, u8, u8)], row: &[u8]| fit_of_messages(&[(20, fields, &[row])]);
+    let base = record(three, &[1, 2, 3]);
+    let one_more_field = record(
+        &[(0, 1, U8), (1, 1, U8), (2, 1, U8), (3, 1, U8)],
+        &[1, 2, 3, 4],
+    );
+    let fewer_fields = record(two, &[1, 2]);
+    let invalid_field = record(three, &[1, 2, 0xFF]);
+    let one_more_message = fit_of_messages(&[(20, three, &[&[1, 2, 3]]), (21, two, &[&[1, 2]])]);
+    let other_values = record(three, &[9, 9, 9]);
+    let junk = vec![0u8; 64];
+
+    use super::replaces;
+    assert!(replaces(&base, &one_more_field), "one more field");
+    assert!(replaces(&base, &one_more_message), "one more message");
+    assert!(replaces(&base, &fewer_fields) == false, "a subset");
+    assert!(replaces(&one_more_field, &base) == false, "fewer fields");
+    assert!(
+        replaces(&invalid_field, &base),
+        "a value where it was invalid"
+    );
+    assert!(
+        replaces(&base, &invalid_field) == false,
+        "invalid where it was a value"
+    );
+    assert!(
+        replaces(&base, &other_values),
+        "same fields, other values, is a subset"
+    );
+    assert!(replaces(&base, &base.clone()) == false, "the same bytes");
+    assert!(replaces(&base, &junk) == false, "offered is not FIT");
+    assert!(replaces(&junk, &base) == false, "held is not FIT");
+}

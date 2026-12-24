@@ -18,7 +18,7 @@ The page is at veloq.fit/connect, and you link it by scanning a code with your p
 
 - [Linking a computer](linking-a-computer/): scan a code, choose what the computer may do, and take the link away again.
 - [A tour of Connect](a-tour-of-connect/): the pages, what a wide screen adds, and what stays on the phone.
-- [Import and export on a computer](import-and-export-on-a-computer/): drop a folder of rides in, or take the library out.
+- [Import and export on a computer](import-and-export-on-a-computer/): drop a folder of activities in, or take the library out.
 - [When the link does not form](when-the-link-does-not-form/): what each message means.
 
 ## The detail

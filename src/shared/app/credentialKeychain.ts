@@ -1,4 +1,5 @@
 import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
 
 import { readCredentialKeys } from './credentialRead';
 
@@ -157,6 +158,9 @@ export interface AppKeychainVault {
  * left none. The value is written before anything is deleted, so a failure at any
  * step leaves a copy, and an error propagates so the next launch moves it again.
  *
+ * Android has no access groups, so there is one entry: read, write and remove
+ * are one call each and nothing is moved or deleted after a write.
+ *
  * A read with no access group matches every group the app holds, and the order
  * it answers in is not promised, so no read here relies on it while a shared copy
  * may still exist. A write removes the shared copy after it lands, so a newer
@@ -166,6 +170,8 @@ export interface AppKeychainVault {
 export function appKeychainVault(io: CredentialKeychainIo, key: string): AppKeychainVault {
   return {
     async read() {
+      if (Platform.OS !== 'ios') return io.read(key, APP_KEYCHAIN_OPTIONS);
+
       const shared = await io.read(key, SHARED_KEYCHAIN_OPTIONS);
       if (shared === null) return io.read(key, APP_KEYCHAIN_OPTIONS);
 
@@ -178,6 +184,9 @@ export function appKeychainVault(io: CredentialKeychainIo, key: string): AppKeyc
     },
     async write(value) {
       await io.write(key, value, APP_KEYCHAIN_OPTIONS);
+      // Only iOS has access groups. Elsewhere a delete by key removes the one entry,
+      // which is the value just written.
+      if (Platform.OS !== 'ios') return;
       await io.remove(key, SHARED_KEYCHAIN_OPTIONS);
     },
     remove: () => io.remove(key, APP_KEYCHAIN_OPTIONS),

@@ -54,7 +54,7 @@ interface ViewProps {
   onDiscard: () => void;
 }
 
-export function HeldKeyCardView({ waiting, onEnterKey, onDiscard }: ViewProps) {
+function HeldKeyCardView({ waiting, onEnterKey, onDiscard }: ViewProps) {
   const { t } = useTranslation();
   const text = useWaitingText(waiting);
   return (
@@ -82,7 +82,7 @@ export function HeldKeyRow() {
   return <HeldKeyRowView waiting={waiting} onEnterKey={enterKey} onDiscard={discard} />;
 }
 
-export function HeldKeyRowView({ waiting, onEnterKey, onDiscard }: ViewProps) {
+function HeldKeyRowView({ waiting, onEnterKey, onDiscard }: ViewProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const text = useWaitingText(waiting);

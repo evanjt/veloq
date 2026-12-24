@@ -217,6 +217,57 @@ fn test_feed_filter_bounds_answer_figure_extremes_and_facets() {
     );
 }
 
+/// Scenario: a run stored at 88 strides a minute and a ride at 90 revolutions,
+/// whose cards show 176 steps and 90 revolutions.
+///
+/// Expected behaviour: a Cadence minimum of 160 lists the run, the bounds read
+/// 90 to 176, and the highest-first order puts the run before the ride, since
+/// the filter, the range and the sort all use the figure the card shows.
+#[test]
+fn test_feed_cadence_filter_bounds_and_sort_use_the_shown_unit() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    store(
+        &mut engine,
+        &[
+            (
+                "ride",
+                NOW,
+                r#"{"id":"ride","type":"Ride","average_cadence":90.0}"#,
+            ),
+            (
+                "run",
+                NOW - DAY,
+                r#"{"id":"run","type":"Run","average_cadence":88.0}"#,
+            ),
+        ],
+    );
+    let mut q = query("", 0, None);
+    q.filters.figures = vec![crate::FfiFeedFigureRange {
+        figure: crate::FfiFeedFigure::Cadence,
+        min: Some(160.0),
+        max: None,
+    }];
+    assert_eq!(card_ids(&engine, &q), ["run"]);
+
+    let bounds =
+        crate::persistence::screens::pooled::feed_filter_bounds(&engine.db, &[]).expect("bounds");
+    let cadence = bounds
+        .figures
+        .iter()
+        .find(|f| f.figure == crate::FfiFeedFigure::Cadence)
+        .map(|f| (f.min, f.max));
+    assert_eq!(cadence, Some((90.0, 176.0)));
+
+    for (descending, want) in [(true, ["run", "ride"]), (false, ["ride", "run"])] {
+        let mut q = query("", 0, None);
+        q.sort = Some(crate::FfiFeedSort {
+            key: crate::FfiFeedSortKey::Cadence,
+            descending,
+        });
+        assert_eq!(card_ids(&engine, &q), want);
+    }
+}
+
 /// Scenario: a table orders the feed by a figure the card shows, and one
 /// activity carries no such figure.
 ///
@@ -364,7 +415,7 @@ fn test_feed_card_carries_the_further_figures() {
     assert_eq!(run.max_power, Some(900.0));
     assert_eq!(run.normalised_power, Some(250.0));
     assert_eq!(run.intensity, Some(0.81));
-    assert_eq!(run.cadence, Some(88.0));
+    assert_eq!(run.cadence, Some(176.0));
     assert_eq!(run.cadence_unit.as_deref(), Some("spm"));
     assert_eq!(run.elapsed_time, Some(3700.0));
     assert_eq!(run.effort, Some(6.0));

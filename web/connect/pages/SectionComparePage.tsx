@@ -196,7 +196,7 @@ export function SectionComparePage({ route }: PageProps) {
                 <CardHeader title={section.name ?? t(NO_NAME)} />
                 <div className="section-compare-chart" data-section={section.id}>
                   <Chart
-                    kind="line"
+                    kind="scatter"
                     categories={points.map((p) => dayText(p.date))}
                     x={{ values: points.map((p) => p.date * 1000), kind: 'time' }}
                     series={[

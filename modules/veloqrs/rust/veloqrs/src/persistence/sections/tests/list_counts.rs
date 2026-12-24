@@ -1,10 +1,9 @@
 //! The routes screen's totals and counters are stored rows the section and
 //! route group triggers keep, so reading them never scans either catalogue.
 //!
-//! Expected behaviour: after any insert, accept, disable, supersession, restore
-//! or delete of a section, and any write to a group's member count, the stored
-//! counts equal a count of the rows; and after the triggers are lost to a
-//! rebuild and the database is opened again, they are reseeded.
+//! Expected behaviour: opening a database whose stored counts have drifted
+//! reseeds them from the rows, so the stored counts equal a count of the rows
+//! afterwards.
 
 use rusqlite::params;
 

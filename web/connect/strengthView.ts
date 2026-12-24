@@ -11,7 +11,10 @@ import type { OrderValue } from './tableOrder';
 type Screen = Methods['strength.screen']['result'];
 
 export type ExerciseRow = {
+  /** The exercise's route id. */
+  id: string;
   category: number;
+  nameId: number | null;
   name: string;
   sets: number;
   reps: number;
@@ -25,15 +28,21 @@ export type ExerciseRow = {
  * a row gathers those muscles, and `muscle` keeps only the exercises listed under it.
  */
 export function exerciseRows(groups: Screen['exercises'], muscle: string | null): ExerciseRow[] {
-  const rows = new Map<number, ExerciseRow>();
+  const rows = new Map<string, ExerciseRow>();
   for (const group of groups) {
     for (const exercise of group.exercises) {
-      const held = rows.get(exercise.exerciseCategory);
+      const id = exerciseId({
+        category: exercise.exerciseCategory,
+        name: exercise.exerciseNameId,
+      });
+      const held = rows.get(id);
       if (held) {
         held.muscles.push(group.muscleSlug);
       } else {
-        rows.set(exercise.exerciseCategory, {
+        rows.set(id, {
+          id,
           category: exercise.exerciseCategory,
+          nameId: exercise.exerciseNameId,
           name: exercise.exerciseName,
           sets: exercise.totalSets,
           reps: exercise.totalReps,
@@ -54,10 +63,13 @@ export function exerciseRows(groups: Screen['exercises'], muscle: string | null)
  */
 export function exerciseMuscles(
   groups: Screen['exercises'],
-  category: number
+  identity: ExerciseIdentity
 ): { slug: string; primary: boolean }[] {
   const worked = groups.flatMap((group) => {
-    const hit = group.exercises.find((exercise) => exercise.exerciseCategory === category);
+    const hit = group.exercises.find(
+      (exercise) =>
+        exercise.exerciseCategory === identity.category && exercise.exerciseNameId === identity.name
+    );
     return hit ? [{ slug: group.muscleSlug, primary: hit.isPrimary }] : [];
   });
   return [...worked.filter((m) => m.primary), ...worked.filter((m) => !m.primary)];
@@ -96,12 +108,27 @@ export function chosenMuscle(
   return asked !== null && volumes.some((volume) => volume.slug === asked) ? asked : null;
 }
 
-/** The exercise category a route or query names, or null when it is not one. */
-export function exerciseOf(id: string | null): number | null {
-  const category = Number(id);
-  return id !== null && Number.isInteger(category) && category >= 0 && category <= 65535
-    ? category
-    : null;
+/** One exercise: its category and its name within the category, absent for sets with none. */
+export type ExerciseIdentity = { category: number; name: number | null };
+
+/** The id a route or query carries for an exercise: `category`, or `category.name`. */
+export function exerciseId({ category, name }: ExerciseIdentity): string {
+  return name === null ? String(category) : `${category}.${name}`;
+}
+
+const identifier = (text: string): number | null => {
+  const value = Number(text);
+  return /^\d+$/.test(text) && value <= 65535 ? value : null;
+};
+
+/** The exercise a route or query id names, or null when it names none. */
+export function exerciseOf(id: string | null): ExerciseIdentity | null {
+  if (id === null) return null;
+  const [first, second, ...rest] = id.split('.');
+  const category = identifier(first);
+  const name = second === undefined ? null : identifier(second);
+  if (category === null || rest.length > 0 || (second !== undefined && name === null)) return null;
+  return { category, name };
 }
 
 /** The muscle a week trained most, by weighted sets; none when the week trained nothing. */

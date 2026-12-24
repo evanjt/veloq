@@ -41,5 +41,6 @@ pub(super) async fn restore_record_payload(
         not_restored,
         names_not_restored,
         export_home_left_out: result.export_home_left_out,
+        wider_scopes: result.wider_scopes.into_iter().map(Into::into).collect(),
     })
 }

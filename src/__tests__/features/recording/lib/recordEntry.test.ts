@@ -4,14 +4,27 @@ import {
   lineStrengthStart,
   recordingEntryHref,
   startableLines,
+  startableWorkouts,
   resolveEntryGps,
 } from '@/features/recording/lib/recordEntry';
 import { planRecordingStart } from '@/features/recording/lib/armCountdown';
 import { locationGrant } from '@/shared/app/permissions/locationGrant';
 import type { LocationPermissionResponse } from 'expo-location';
-import type { FfiWeekPlanLine } from 'veloqrs';
+import type { FfiPlannedEvent, FfiWeekPlanLine } from 'veloqrs';
+import { plannedEvent } from '@/__tests__/__shared__/plannedEvent';
 
 const TODAY = '2026-01-06';
+
+describe('the source workouts the record screen offers', () => {
+  it('leaves out a workout an activity has answered and keeps one still open', () => {
+    const events: FfiPlannedEvent[] = [
+      plannedEvent({ id: 1, name: 'Answered', day: TODAY, pairedActivityId: 'i1' }),
+      plannedEvent({ id: 2, name: 'Open', day: TODAY }),
+    ];
+    expect(startableWorkouts(events).map((e) => e.id)).toEqual([2]);
+    expect(startableWorkouts([])).toEqual([]);
+  });
+});
 
 function line(patch: Partial<FfiWeekPlanLine>): FfiWeekPlanLine {
   return {

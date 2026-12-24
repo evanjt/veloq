@@ -34,8 +34,8 @@ export function launchIdentityAction(
 interface LaunchIdentitySteps {
   /** Empty the library and re-open it. Resolves once the wipe has finished. */
   wipe: () => Promise<void>;
-  /** Re-open the database. Returns whether it opened. */
-  reopen: () => boolean;
+  /** Re-open the database, off the JavaScript thread. Resolves to whether it opened. */
+  reopen: () => Promise<boolean>;
   /**
    * Everything launch does once the library's identity is settled: the sync,
    * the backfill, the cutover, and the stores seeded from the engine.
@@ -53,7 +53,7 @@ export async function completeLaunchIdentity(
 ): Promise<boolean> {
   if (action === 'wipe-then-proceed') {
     await steps.wipe();
-    if (!steps.reopen()) return false;
+    if (!(await steps.reopen())) return false;
   }
   steps.proceed();
   return true;

@@ -19,6 +19,7 @@ use crate::persistence::origin::{FILE_KEY_PREFIX, garmin_source_key};
 use crate::persistence::ride_door::{self, Arrival, Placed};
 use crate::persistence::ride_identity::{self, RideIdentity};
 use crate::persistence::ride_sources;
+use crate::persistence::ride_supply::{self, Supply};
 use crate::persistence::{Origin, PersistentEngine, SourceKind};
 use crate::{FfiActivityBody, GpsPoint};
 
@@ -39,7 +40,11 @@ pub enum Ingested {
 pub enum IngestError {
     /// The file did not decode, or holds no start time.
     Fit(FitParseError),
-    /// The engine would not store the row.
+    /// The file decoded no further than its bytes: its streams do not decode,
+    /// or its list entry has no start time. Asking again gives the same answer.
+    Undecodable(String),
+    /// The engine would not store the row, which a full or failing disk does
+    /// for any row alike.
     Storage(String),
     /// The engine this was started on has closed.
     EngineClosed,
@@ -49,6 +54,7 @@ impl std::fmt::Display for IngestError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             IngestError::Fit(e) => write!(f, "the original did not decode: {e}"),
+            IngestError::Undecodable(e) => write!(f, "the original did not decode: {e}"),
             IngestError::Storage(e) => write!(f, "the activity did not store: {e}"),
             IngestError::EngineClosed => write!(f, "the engine closed"),
         }
@@ -95,6 +101,11 @@ pub struct Prepared {
     pub watch_lift: Option<crate::fit::FitWatchLift>,
 }
 
+/// The body field holding the type key Garmin's list last gave the ride, so a
+/// later listing that names another one is a retype on Garmin, and one that
+/// names the same leaves the sport the file gave.
+pub(crate) const LISTED_TYPE: &str = "garmin_type_key";
+
 /// The wall clock minus UTC in seconds from a list entry's two start times.
 fn listed_offset(listed: &ListedActivity) -> Option<i64> {
     let parse = |text: &str| {
@@ -103,6 +114,131 @@ fn listed_offset(listed: &ListedActivity) -> Option<i64> {
             .map(|t| t.and_utc().timestamp())
     };
     Some(parse(listed.start_time_local.as_deref()?)? - parse(listed.start_time_gmt.as_deref()?)?)
+}
+
+/// The fields of a stored body [`body_of`] measures from a file or its
+/// source's list entry, which a join takes from the source that supplies the
+/// ride's body.
+pub(crate) const MEASURED_FIELDS: [&str; 15] = [
+    "moving_time",
+    "elapsed_time",
+    "distance",
+    "total_elevation_gain",
+    "average_speed",
+    "max_speed",
+    "average_heartrate",
+    "max_heartrate",
+    "icu_average_watts",
+    "device_max_power",
+    "average_cadence",
+    "calories",
+    "average_temp",
+    "device_name",
+    "stream_types",
+];
+
+/// The measured figures a body intervals.icu serves may lack, because the
+/// recording that was uploaded had no sensor for them, and which a file
+/// joined to the ride fills. A body served again keeps them
+/// ([`carry_file_figures`]).
+pub(crate) const CARRIED_FIGURES: [&str; 7] = [
+    "average_heartrate",
+    "max_heartrate",
+    "calories",
+    "icu_average_watts",
+    "device_max_power",
+    "average_cadence",
+    "average_temp",
+];
+
+/// The body key listing the figures of [`CARRIED_FIGURES`] a file gave the
+/// stored body. A sync keeps a figure only while it is listed, so one the
+/// server withdrew, with no file behind it, goes.
+pub(crate) const FILE_FIGURES_KEY: &str = "veloq_file_figures";
+
+/// List `fields` that are in [`CARRIED_FIGURES`] as given by a file, in `raw`.
+/// With `reset` the list starts again, for a body whose figures were cleared.
+pub(crate) fn note_file_figures(
+    raw: &mut serde_json::Map<String, serde_json::Value>,
+    fields: &[&str],
+    reset: bool,
+) {
+    let mut listed: Vec<String> = if reset {
+        Vec::new()
+    } else {
+        file_figures_of(raw)
+    };
+    for field in fields {
+        if CARRIED_FIGURES.contains(field) && !listed.iter().any(|f| f == field) {
+            listed.push((*field).to_string());
+        }
+    }
+    listed.retain(|f| raw.get(f).is_some_and(|v| !v.is_null()));
+    if listed.is_empty() {
+        raw.remove(FILE_FIGURES_KEY);
+    } else {
+        raw.insert(FILE_FIGURES_KEY.to_string(), listed.into());
+    }
+}
+
+fn file_figures_of(raw: &serde_json::Map<String, serde_json::Value>) -> Vec<String> {
+    raw.get(FILE_FIGURES_KEY)
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// `incoming`, a body intervals.icu served, with each figure of
+/// [`CARRIED_FIGURES`] it lacks taken from `stored`, the body the row held,
+/// when a file is recorded as where the figure came from
+/// ([`FILE_FIGURES_KEY`]). A figure the served body carries is never replaced,
+/// and one the file did not give is not kept. A body that does not parse as an
+/// object is returned as it came.
+pub(crate) fn carry_file_figures(stored: &str, incoming: &str) -> String {
+    carry_file_figures_from(stored, incoming, false)
+}
+
+/// [`carry_file_figures`], where `file_stamped` says the ride's body is
+/// recorded as a file's. A stored body with no [`FILE_FIGURES_KEY`] at all was
+/// written before the marker existed, so with `file_stamped` every figure it
+/// holds is kept as the file's rather than dropped: no source's data is lost.
+pub(crate) fn carry_file_figures_from(stored: &str, incoming: &str, file_stamped: bool) -> String {
+    let (Ok(serde_json::Value::Object(held)), Ok(serde_json::Value::Object(mut offered))) = (
+        serde_json::from_str::<serde_json::Value>(stored),
+        serde_json::from_str::<serde_json::Value>(incoming),
+    ) else {
+        return incoming.to_string();
+    };
+    let from_file = if file_stamped && !held.contains_key(FILE_FIGURES_KEY) {
+        CARRIED_FIGURES.iter().map(|f| (*f).to_string()).collect()
+    } else {
+        file_figures_of(&held)
+    };
+    let mut carried = Vec::new();
+    for field in CARRIED_FIGURES {
+        if from_file.iter().any(|f| f == field)
+            && !offered.get(field).is_some_and(|v| !v.is_null())
+            && let Some(value) = held.get(field).filter(|v| !v.is_null())
+        {
+            offered.insert(field.to_string(), value.clone());
+            carried.push(field);
+        }
+    }
+    let had_marker = offered.remove(FILE_FIGURES_KEY).is_some();
+    if carried.is_empty() {
+        // Nothing to add or strip: keep the served text, key order and all.
+        return if had_marker {
+            serde_json::Value::Object(offered).to_string()
+        } else {
+            incoming.to_string()
+        };
+    }
+    note_file_figures(&mut offered, &carried, true);
+    serde_json::Value::Object(offered).to_string()
 }
 
 /// The intervals.icu activity body the row is stored with. A figure neither
@@ -147,6 +283,9 @@ fn body_of(
             .into(),
     );
     raw.insert("type".into(), sport.into());
+    if let Some(kind) = listed.and_then(|l| l.activity_type.as_ref()) {
+        raw.insert(LISTED_TYPE.into(), kind.type_key.as_str().into());
+    }
     if let Some(description) = listed
         .and_then(|l| l.description.as_deref())
         .map(str::trim)
@@ -233,16 +372,43 @@ fn prepare_with(
     let activity = parse_fit_activity(fit).map_err(IngestError::Fit)?;
     let mut prepared = prepare_activity(key, &activity, listed, "fit")?;
     // Only a strength file can name a lift, so no other sport is read twice.
-    if prepared.sport == "WeightTraining" {
-        prepared.watch_lift = crate::fit::parse::parse_fit_watch_lift(fit).unwrap_or_else(|e| {
-            log::warn!(
-                "veloqrs: [garmin] the lift {} names was not read: {e}",
-                prepared.key
-            );
-            None
-        });
-    }
+    prepared.watch_lift = watch_lift_of(fit, &prepared.sport, &prepared.key);
     Ok(prepared)
+}
+
+/// The lift a FIT file of the sport `sport` names. Only a strength file can name
+/// one, so no other sport is read twice.
+pub fn watch_lift_of(fit: &[u8], sport: &str, key: &str) -> Option<crate::fit::FitWatchLift> {
+    if sport != "WeightTraining" {
+        return None;
+    }
+    crate::fit::parse::parse_fit_watch_lift(fit).unwrap_or_else(|e| {
+        log::warn!("veloqrs: [garmin] the lift {key} names was not read: {e}");
+        None
+    })
+}
+
+/// The track a file's samples make, from their positions alone: the points
+/// [`prepare_activity`] stores as `coords`, which it takes through the same
+/// reduction, with no elevation since none is read. Empty for a file with no
+/// usable track, and an error where the prepare's is.
+pub fn track_of_positions(
+    key: &str,
+    positions: &[Option<(f64, f64)>],
+) -> Result<Vec<GpsPoint>, IngestError> {
+    let Some(latlng) = crate::fit::latlng_stream(positions) else {
+        return Ok(Vec::new());
+    };
+    let result = crate::net::tracks::fetcher::track_from_streams(key, vec![latlng], false);
+    match crate::net::tracks::run::usable_track(&result) {
+        Ok(points) => Ok(points),
+        Err(refusal) if crate::net::tracks::run::counts_as_failure(&refusal) => {
+            Err(IngestError::Undecodable(format!(
+                "the original's streams did not decode: {refusal:?}"
+            )))
+        }
+        Err(_) => Ok(Vec::new()),
+    }
 }
 
 /// Build what a decoded activity stores, whichever file format it was read
@@ -285,7 +451,7 @@ pub fn prepare_activity(
                 clock = result.times;
             }
             Err(refusal) if crate::net::tracks::run::counts_as_failure(&refusal) => {
-                return Err(IngestError::Storage(format!(
+                return Err(IngestError::Undecodable(format!(
                     "the original's streams did not decode: {refusal:?}"
                 )));
             }
@@ -303,6 +469,7 @@ pub fn prepare_activity(
         offset_secs: start_wall - activity.start_unix,
         sport: sport_number,
         sub_sport,
+        multisport: activity.multisport,
         device_serial: activity.serial_number,
         created_unix: activity.time_created,
         elapsed_secs: activity.totals.elapsed_secs.map(|s| s.round() as i64),
@@ -336,6 +503,8 @@ pub struct FileRide {
     pub offset_secs: i64,
     pub sport: Option<u8>,
     pub sub_sport: Option<u8>,
+    /// Whether the file's sessions name more than one sport.
+    pub multisport: bool,
     pub device_serial: Option<u64>,
     pub created_unix: Option<i64>,
     /// The seconds the file says the ride lasted on the clock.
@@ -353,6 +522,7 @@ impl FileRide {
             start_utc: Some(self.start_unix),
             sport: crate::sport::from_fit(self.sport, self.sub_sport).to_string(),
             elapsed_secs: self.elapsed_secs,
+            multisport: self.multisport,
         }
     }
 }
@@ -391,9 +561,9 @@ fn own_source(key: &str, fit: &[u8]) -> Option<(SourceKind, String)> {
 /// to store takes a kept original back out, and an original that cannot be
 /// kept stores no row.
 ///
-/// The curves, the fitness series and the ride's scores are not worked out
-/// here: they fold in every ride, so a caller storing a batch calls
-/// [`finish_batch`] once after it.
+/// The curves and the ride's zone times are not worked out here: the curves
+/// take in every ride, so a caller storing a batch calls [`finish_batch`] once
+/// after it.
 pub fn store(
     engine: &mut PersistentEngine,
     prepared: &Prepared,
@@ -480,6 +650,7 @@ pub fn store(
             let kept = prepared.thresholds.as_ref().map(|found| {
                 crate::persistence::fitness::sport_settings::record_file_thresholds(
                     &engine.db,
+                    kept.source(),
                     &prepared.sport,
                     prepared.start_wall,
                     found,
@@ -525,9 +696,9 @@ pub(crate) fn reset_finished_batches() {
 }
 
 /// What the stored rides of a batch owe the library, worked out once for the
-/// whole batch: each ride's scores, against the thresholds every file of the
-/// batch has recorded by now, then the local curves and the fitness series,
-/// which fold in every ride and so grow with the library.
+/// whole batch: each ride's zone times, against the zones and thresholds every
+/// file of the batch has recorded by now, then the local curves, which take in
+/// every ride and so grow with the library.
 ///
 /// A batch of one is a push or a swap; a window of rides or a whole import is
 /// one batch.
@@ -535,8 +706,8 @@ pub fn finish_batch(engine: &mut PersistentEngine, keys: &[String]) {
     #[cfg(test)]
     FINISHED_BATCHES.with(|n| n.set(n.get() + 1));
     for key in keys {
-        if let Err(e) = engine.settle_ride_metrics(key) {
-            log::warn!("veloqrs: [garmin] metrics of {key} not worked out: {e}");
+        if let Err(e) = engine.settle_zone_times(key) {
+            log::warn!("veloqrs: [garmin] zone times of {key} not worked out: {e}");
         }
     }
     if let Err(e) = crate::persistence::fitness::curves_local::refresh(
@@ -545,15 +716,6 @@ pub fn finish_batch(engine: &mut PersistentEngine, keys: &[String]) {
     ) {
         log::warn!(
             "veloqrs: [garmin] curves after a batch of {} not worked out: {e}",
-            keys.len()
-        );
-    }
-    if let Err(e) = crate::persistence::fitness::fitness_series::refresh(
-        &engine.db,
-        &crate::persistence::wellness::today_iso(),
-    ) {
-        log::warn!(
-            "veloqrs: [garmin] fitness after a batch of {} not worked out: {e}",
             keys.len()
         );
     }
@@ -570,8 +732,9 @@ pub fn finish_batch_for(install: u64, keys: &[String]) -> bool {
 /// and a failed read of the library places it nowhere.
 ///
 /// A file that names a Veloq session is the same ride as the row that session
-/// is held under, whatever their starts, unless the library already holds the
-/// file itself.
+/// is held under when their spans lie within a few hours of each other, unless
+/// the library already holds the file itself. A file that names an old session
+/// on another day is placed by its start alone.
 pub fn place_file(
     engine: &PersistentEngine,
     prepared: &Result<Prepared, IngestError>,
@@ -592,7 +755,34 @@ pub fn place_file(
     match (placed, named_row(engine, prepared)) {
         (held @ Placed::Held(_), _) => held,
         (_, Some(row)) => Placed::Same(row),
+        (Placed::Same(row), None) if kind == SourceKind::Files => {
+            apart_from_track(engine, prepared, row)
+        }
         (placed, None) => placed,
+    }
+}
+
+/// A file that joined a row by its start alone, not by a device pair, is
+/// another ride when both hold a track and the two are not one path: two people who start together share a
+/// start and not a route. The row it resembled is named as its rival, so the
+/// file is stored beside it as a possible duplicate. A file or a row with no
+/// track has nothing to disagree with.
+fn apart_from_track(
+    engine: &PersistentEngine,
+    prepared: &Result<Prepared, IngestError>,
+    row: String,
+) -> Placed {
+    let Ok(prepared) = prepared else {
+        return Placed::Same(row);
+    };
+    if ride_identity::names_device(&engine.db, &prepared.identity, &row).unwrap_or(false) {
+        return Placed::Same(row);
+    }
+    let held = ride_supply::held_track(&engine.db, &row);
+    if ride_supply::apart_tracks(&held, &prepared.coords) {
+        Placed::New { rivals: vec![row] }
+    } else {
+        Placed::Same(row)
     }
 }
 
@@ -601,31 +791,68 @@ fn named_row(
     engine: &PersistentEngine,
     prepared: &Result<Prepared, IngestError>,
 ) -> Option<String> {
-    let lift = prepared.as_ref().ok()?.watch_lift.as_ref()?;
-    engine
-        .row_of_finished_session(&lift.session_id)
-        .unwrap_or_else(|e| {
-            log::warn!(
-                "veloqrs: [garmin] the row of the session {} was not read: {e}",
-                lift.session_id
-            );
+    let prepared = prepared.as_ref().ok()?;
+    named_row_on(
+        &engine.db,
+        prepared.watch_lift.as_ref(),
+        prepared.start_unix,
+        prepared.identity.elapsed_secs,
+    )
+}
+
+/// [`named_row`] for a lift read from a file that began at `start` and ran
+/// `elapsed_secs`, on any connection: the preview asks the library the
+/// question the store asks.
+pub(crate) fn named_row_on(
+    conn: &rusqlite::Connection,
+    lift: Option<&crate::fit::FitWatchLift>,
+    start: i64,
+    elapsed_secs: Option<i64>,
+) -> Option<String> {
+    let lift = lift?;
+    let row = crate::persistence::strength_sessions::row_of_finished_session_on(
+        conn,
+        &lift.session_id,
+        start,
+        elapsed_secs.unwrap_or(0),
+    )
+    .unwrap_or_else(|e| {
+        log::warn!(
+            "veloqrs: [garmin] the row of the session {} was not read: {e}",
+            lift.session_id
+        );
+        None
+    })?;
+    // A phone lift the athlete parted is paired with nothing by itself again,
+    // and a file that names its session is no exception.
+    match crate::persistence::lift_pairing::holds_parted(conn, &row) {
+        Ok(false) => Some(row),
+        Ok(true) => None,
+        Err(e) => {
+            log::warn!("veloqrs: [garmin] the parting of {row} was not read: {e}");
             None
-        })
+        }
+    }
 }
 
 /// A file whose ride the library holds as the row `row`: no row is stored.
 /// `known_as` is the kind and reference the file's source is recorded under.
-/// The file becomes that row's original when it keeps none, or when it holds
-/// every message and field the kept one does and more. A file and a kept one
-/// that each hold something the other lacks are both kept.
 ///
-/// A row that holds no track and no series takes the file's, so the ride is not
-/// owed a download of what the athlete has just handed over, when the file's
-/// record count is the server's. The intervals of a stored body address the
-/// server's samples and the last of them ends at its record count, so a file
-/// with any other count is not that recording and its series stay owed. With no
-/// interval body there is no count to contradict, and the file is taken; an
-/// interval body that arrives later is held against it.
+/// [`ride_supply::choose`] says which parts the file gives the row, in
+/// whichever order the two arrived: a device's file outranks a health store's
+/// copy for the name, notes, measured totals, track, series and laps, and what
+/// intervals.icu serves stays. A row that holds no track and no series takes the
+/// file's, so the ride is not owed a download of what the athlete has just
+/// handed over, when the file's record count is the server's. The intervals of
+/// a stored body address the server's samples and the last of them ends at its
+/// record count, so a file with any other count is not that recording and its
+/// series stay owed. With no interval body there is no count to contradict, and
+/// the file is taken; an interval body that arrives later is held against it.
+/// A row that took anything is scored again.
+///
+/// The file is kept by [`ride_supply::keep_offered`]: a health store's copy that
+/// gave nothing is held beside the original, and a device's file that gave the
+/// parts replaces a health copy as the original.
 pub fn link_to_row(
     engine: &mut PersistentEngine,
     row: &str,
@@ -634,41 +861,127 @@ pub fn link_to_row(
     prepared: &Result<Prepared, IngestError>,
     known_as: (SourceKind, &str),
 ) -> Result<Ingested, IngestError> {
+    let mut owed = Vec::new();
+    let linked = link_to_row_owing(engine, row, source, fit, prepared, known_as, &mut owed);
+    if !owed.is_empty() {
+        finish_batch(engine, &owed);
+    }
+    linked
+}
+
+/// [`link_to_row`] for a caller with a batch of its own: the row, when it took
+/// anything that owes the library its work, is added to `owed` and the caller
+/// passes every such key to its one [`finish_batch`].
+pub fn link_to_row_owing(
+    engine: &mut PersistentEngine,
+    row: &str,
+    source: SourceKind,
+    fit: &[u8],
+    prepared: &Result<Prepared, IngestError>,
+    known_as: (SourceKind, &str),
+    owed: &mut Vec<String>,
+) -> Result<Ingested, IngestError> {
     let storage = |e: rusqlite::Error| IngestError::Storage(e.to_string());
+    let now = chrono::Utc::now().timestamp();
+    let supply = match prepared {
+        Ok(prepared) => {
+            let held_track = engine.get_gps_track(row).unwrap_or_default();
+            ride_supply::joining(
+                &engine.db,
+                row,
+                source,
+                !prepared.coords.is_empty(),
+                ride_supply::tracks_agree(&held_track, &prepared.coords),
+                prepared.identity.elapsed_secs,
+            )
+            .map_err(storage)?
+        }
+        Err(_) => Supply::default(),
+    };
     // A file that did not decode names no format; it is kept only when its
     // header says it is a FIT file.
     let format = match prepared {
         Ok(prepared) => Some(prepared.format),
         Err(_) => crate::fit::file_type(fit).map(|_| "fit"),
     };
-    if let Some(format) = format {
-        crate::persistence::originals::keep_fuller(
-            &engine.db,
-            row,
-            source,
-            format,
-            fit,
-            chrono::Utc::now().timestamp(),
-        )
-        .map_err(storage)?;
+    if let Some(format) = format
+        && !fit.is_empty()
+    {
+        ride_supply::keep_offered(&engine.db, row, source, format, fit, supply.any(), now)
+            .map_err(storage)?;
     }
     let account = ride_sources::account_for(&engine.db, known_as.0).map_err(storage)?;
-    ride_sources::record(
-        &engine.db,
-        row,
-        known_as.0,
-        &account,
-        known_as.1,
-        chrono::Utc::now().timestamp(),
-    )
-    .map_err(storage)?;
-    if let Ok(prepared) = prepared
-        && supply_series(engine, row, prepared, Origin::from(source))
-        && let Some(laps) = &prepared.laps
-        && let Err(e) =
-            engine.store_file_laps(row, laps, file_records_of(prepared), Origin::from(source))
+    ride_sources::record(&engine.db, row, known_as.0, &account, known_as.1, now)
+        .map_err(storage)?;
+    if let Ok(prepared) = prepared {
+        let origin = Origin::from(source);
+        // A health store's copy fills no gap in a row: what it holds of the
+        // ride a device or intervals.icu holds better, and the download a
+        // gap is owed stays owed.
+        let given = if !source.is_health_store() || supply.track {
+            supply_series(engine, row, prepared, origin, supply.track)
+        } else {
+            SeriesGiven::default()
+        };
+        let series = given.whole;
+        if series && let Some(laps) = &prepared.laps {
+            if let Err(e) = engine.store_file_laps(row, laps, file_records_of(prepared), origin) {
+                log::warn!("veloqrs: [garmin] laps of {row} not kept: {e}");
+            }
+        } else if supply.track
+            && let Err(e) = drop_outranked_laps(engine, row, source)
+        {
+            log::warn!("veloqrs: [garmin] laps of {row} not let go: {e}");
+        }
+        let filled_fields: Vec<&str> = given
+            .filled
+            .iter()
+            .flat_map(|kind| fields_of_reading(kind).iter().copied())
+            .collect();
+        let fields: &[&str] = if series {
+            &MEASURED_FIELDS
+        } else {
+            &filled_fields
+        };
+        if supply.body {
+            take_body(engine, row, prepared, origin, supply.track);
+        } else if !fields.is_empty() {
+            // A body intervals.icu serves keeps every figure it gave, and takes
+            // from the file only the measured figures it can lack.
+            let served = ride_supply::served(&engine.db, row).map_err(storage)?;
+            let fields: Vec<&str> = fields
+                .iter()
+                .copied()
+                .filter(|field| !served || CARRIED_FIGURES.contains(field))
+                .collect();
+            if !fields.is_empty()
+                && let Err(e) = engine.fill_file_figures(row, &prepared.body, &fields)
+            {
+                log::warn!("veloqrs: [garmin] the figures of {row} not filled from its file: {e}");
+            }
+        }
+        if !source.is_health_store()
+            && let Some(found) = &prepared.thresholds
+            && let Err(e) = crate::persistence::fitness::sport_settings::record_file_thresholds(
+                &engine.db,
+                source,
+                &prepared.sport,
+                prepared.start_wall,
+                found,
+            )
+        {
+            log::warn!("veloqrs: [garmin] thresholds of {row} not kept: {e}");
+        }
+        if supply.any() || series || !given.filled.is_empty() {
+            owed.push(row.to_string());
+        }
+    }
+    // A file of a sport that reads its file gives the held row the sets or
+    // lengths it has no verdict on yet.
+    if format == Some("fit")
+        && let Err(e) = engine.settle_joined_fit(row, fit, Origin::from(source))
     {
-        log::warn!("veloqrs: [garmin] laps of {row} not kept: {e}");
+        log::warn!("veloqrs: [garmin] sets of {row} not kept: {e}");
     }
     // A watch's file of a lift the phone followed fills the sets it missed.
     if let Ok(Prepared {
@@ -684,17 +997,79 @@ pub fn link_to_row(
     })
 }
 
-/// Store the track and series of a file for the row that holds the same ride,
-/// when the row has none and the file's record count is the server's. The
-/// check is recorded on the row either way. A failure is logged: the row stays
-/// as it was and the download stays owed. True when the row's series are now
-/// the file's.
+/// Give the row the body a file that outranks its source says of the ride, and
+/// stamp the body as the file's source's. A failure is logged and the row keeps
+/// the body it had.
+fn take_body(
+    engine: &mut PersistentEngine,
+    row: &str,
+    prepared: &Prepared,
+    origin: Origin,
+    series_replaced: bool,
+) {
+    let listed = (
+        prepared.listed_name.as_deref(),
+        prepared.listed_description.as_deref(),
+    );
+    let taken = engine
+        .take_file_body(row, &prepared.body, listed, series_replaced)
+        .and_then(|_| {
+            crate::persistence::ride_parts::stamp_now(
+                &engine.db,
+                row,
+                crate::persistence::ride_parts::Part::Body,
+                origin,
+            )
+        });
+    if let Err(e) = taken {
+        log::warn!("veloqrs: [garmin] the body of {row} not taken from its file: {e}");
+    }
+}
+
+/// Let the laps of `row` go when the series they addressed have just been
+/// replaced by a source of `source` that holds none and outranks what gave the
+/// laps. The laps intervals.icu serves are its own and stay.
+fn drop_outranked_laps(
+    engine: &mut PersistentEngine,
+    row: &str,
+    source: SourceKind,
+) -> rusqlite::Result<()> {
+    use crate::persistence::ride_parts::{self, Part};
+    let held = ride_parts::origin_of(&engine.db, row, Part::Laps)?;
+    if held.is_some() && ride_supply::outranks(source, held) {
+        engine.drop_file_laps(row)?;
+    }
+    Ok(())
+}
+
+/// What a file's series gave the row that holds the same ride.
+#[derive(Debug, Default)]
+struct SeriesGiven {
+    /// The row's track and series are now the file's, so the file's laps
+    /// address them.
+    whole: bool,
+    /// The readings the row held none of that the file filled, laid on the
+    /// row's own samples, whose laps stay.
+    filled: Vec<&'static str>,
+}
+
+/// Store the track and series of a file for the row that holds the same ride:
+/// in place of the row's own with `replace` set, which the join's choice of
+/// supplier decides, else when the row has none and the file's record count is
+/// the server's. A row that holds a track or series of its own keeps them and
+/// takes from the file only the readings it holds none of, lined up by
+/// [`ride_supply::fill`].
+///
+/// The check is recorded on the row, unless an earlier file supplied the row's
+/// series and this one did not, whose check stands. A failure is logged: the
+/// row stays as it was and the download stays owed.
 fn supply_series(
     engine: &mut PersistentEngine,
     row: &str,
     prepared: &Prepared,
     origin: Origin,
-) -> bool {
+    replace: bool,
+) -> SeriesGiven {
     let file_records = file_records_of(prepared);
     let server_records = engine
         .get_interval_body(row)
@@ -707,30 +1082,88 @@ fn supply_series(
         server_records,
         supplied: false,
     };
-    if check.mismatched() {
+    let series = FileSeries {
+        streams: &prepared.streams,
+        clock: &prepared.clock,
+        origin,
+    };
+    let mut given = SeriesGiven::default();
+    let holds = ride_supply::holds_track(&engine.db, row).unwrap_or_else(|e| {
+        log::warn!("veloqrs: [garmin] the series of {row} were not read: {e}");
+        true
+    });
+    if replace {
+        match engine.replace_file_series_for_row(row, &prepared.coords, &series) {
+            Ok(stored) => given.whole = stored,
+            Err(e) => log::warn!("veloqrs: [garmin] the file's series of {row} not stored: {e}"),
+        }
+    } else if holds {
+        let offered = ride_supply::Offered {
+            streams: &prepared.streams,
+            clock: &offered_clock(prepared),
+            start_unix: prepared.start_unix,
+            origin,
+        };
+        match engine.fill_missing_readings(row, &offered) {
+            Ok(filled) => given.filled = filled,
+            Err(e) => log::warn!("veloqrs: [garmin] the readings of {row} not filled: {e}"),
+        }
+    } else if check.mismatched() {
         log::info!(
             "veloqrs: [garmin] the file of {row} holds {file_records} records and the server {}, so its series stay owed",
             server_records.unwrap_or_default()
         );
     } else {
-        let series = FileSeries {
-            streams: &prepared.streams,
-            clock: &prepared.clock,
-            origin,
-        };
         match engine.store_file_series_for_row(row, &prepared.coords, &series) {
-            Ok(stored) => check.supplied = stored,
+            Ok(stored) => given.whole = stored,
             Err(e) => log::warn!("veloqrs: [garmin] the file's series of {row} not stored: {e}"),
         }
     }
-    // A row whose track a file supplied earlier keeps that mark.
-    check.supplied |= engine
+    check.supplied = given.whole;
+    let earlier_supplied = engine
         .file_track_check(row)
         .is_some_and(|earlier| earlier.supplied);
-    if let Err(e) = engine.record_file_track_check(row, &check) {
+    if (given.whole || !earlier_supplied)
+        && let Err(e) = engine.record_file_track_check(row, &check)
+    {
         log::warn!("veloqrs: [garmin] the file check of {row} not recorded: {e}");
     }
-    check.supplied
+    given
+}
+
+/// The seconds of each sample of a prepared file's series: the track's clock,
+/// else the `time` its series carry with no track.
+fn offered_clock(prepared: &Prepared) -> Vec<u32> {
+    if !prepared.coords.is_empty() {
+        return prepared.clock.clone();
+    }
+    prepared
+        .streams
+        .iter()
+        .find(|s| s.kind == "time")
+        .map(|time| {
+            time.data
+                .iter()
+                .map(|t| {
+                    t.filter(|t| t.is_finite() && *t >= 0.0)
+                        .map_or(u32::MAX, |t| t.round() as u32)
+                })
+                .collect()
+        })
+        .filter(|clock: &Vec<u32>| !clock.contains(&u32::MAX))
+        .unwrap_or_default()
+}
+
+/// The body fields measured from a reading, which a fill of that reading
+/// gives a body lacking them.
+fn fields_of_reading(kind: &str) -> &'static [&'static str] {
+    match kind {
+        "heartrate" => &["average_heartrate", "max_heartrate"],
+        "watts" => &["icu_average_watts", "device_max_power"],
+        "cadence" => &["average_cadence"],
+        "temp" => &["average_temp"],
+        _ => &[],
+    }
 }
 
 fn file_records_of(prepared: &Prepared) -> u32 {
@@ -740,7 +1173,8 @@ fn file_records_of(prepared: &Prepared) -> u32 {
 /// A Garmin original placed by the door. A ride the library holds under its
 /// Garmin id is already stored. A ride another row holds by identity is that
 /// row's, which keeps its key and gains the Garmin id. A row intervals.icu
-/// holds, whether it names the Garmin id or matches by identity, or no row at
+/// holds by more than the phone's own upload of a lift, whether it names the
+/// Garmin id or matches by identity, or no row at
 /// all, leaves the original to be stored, and the Garmin link then decides
 /// whether the copy joins it under the original's key. `None` is that case.
 /// A row the original names by its Veloq session is that row's whoever holds
@@ -790,10 +1224,12 @@ fn placed_original(
     }
 }
 
-/// Whether intervals.icu holds the row `row`. A failed read is taken as held,
-/// which stores the original and leaves the pairing to the Garmin link.
+/// Whether intervals.icu holds the row `row` by more than the phone's own
+/// upload of a lift, which is no copy of the watch's ride. A failed read is
+/// taken as held, which stores the original and leaves the pairing to the
+/// Garmin link.
 fn held_by_intervals(engine: &PersistentEngine, row: &str) -> bool {
-    ride_door::held_by(&engine.db, row, SourceKind::Intervals).unwrap_or_else(|e| {
+    ride_door::held_from_elsewhere(&engine.db, row, SourceKind::Intervals).unwrap_or_else(|e| {
         log::warn!("veloqrs: [garmin] the holders of {row} were not read: {e}");
         true
     })
@@ -811,7 +1247,7 @@ pub fn settle(
     let outcome = prepared.and_then(|prepared| store(engine, &prepared, fit, kept));
     match &outcome {
         Ok(_) => crate::persistence::activity_sync_failures::clear(&engine.db, key),
-        Err(e @ (IngestError::Fit(_) | IngestError::Storage(_))) => {
+        Err(e @ (IngestError::Fit(_) | IngestError::Undecodable(_) | IngestError::Storage(_))) => {
             crate::persistence::activity_sync_failures::record(
                 &engine.db,
                 key,
@@ -854,6 +1290,175 @@ pub fn ingest_into(
         finish_batch(engine, &[key]);
     }
     Ok(ingested)
+}
+
+/// Build what an activity typed in on Garmin stores, from its list record
+/// alone: it has no original to download. The sport is the list's type, and the
+/// ride is compared by its start, sport and elapsed time as any other is.
+pub fn prepare_typed(listed: &ListedActivity) -> Result<Prepared, IngestError> {
+    let parse = |text: Option<&str>| {
+        text.and_then(|t| chrono::NaiveDateTime::parse_from_str(t, "%Y-%m-%d %H:%M:%S").ok())
+            .map(|t| t.and_utc().timestamp())
+    };
+    let start_unix = parse(listed.start_time_gmt.as_deref())
+        .ok_or_else(|| IngestError::Undecodable("the list entry has no start time".into()))?;
+    let offset = listed_offset(listed).unwrap_or(0);
+    let key = garmin_source_key(listed.activity_id);
+    let sport = listed
+        .activity_type
+        .as_ref()
+        .map_or(crate::sport::UNKNOWN, |kind| {
+            crate::sport::from_type_key(&kind.type_key)
+        });
+    let utc = |unix: i64| {
+        chrono::DateTime::from_timestamp(unix, 0)
+            .unwrap_or_default()
+            .naive_utc()
+    };
+    let mut raw = serde_json::Map::new();
+    raw.insert("id".into(), key.as_str().into());
+    raw.insert(
+        "name".into(),
+        listed
+            .activity_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .unwrap_or(sport)
+            .into(),
+    );
+    raw.insert("type".into(), sport.into());
+    if let Some(kind) = &listed.activity_type {
+        raw.insert(LISTED_TYPE.into(), kind.type_key.as_str().into());
+    }
+    if let Some(description) = listed
+        .description
+        .as_deref()
+        .map(str::trim)
+        .filter(|d| !d.is_empty())
+    {
+        raw.insert("description".into(), description.into());
+    }
+    raw.insert(
+        "start_date".into(),
+        utc(start_unix)
+            .format("%Y-%m-%dT%H:%M:%SZ")
+            .to_string()
+            .into(),
+    );
+    raw.insert(
+        "start_date_local".into(),
+        utc(start_unix + offset)
+            .format("%Y-%m-%dT%H:%M:%S")
+            .to_string()
+            .into(),
+    );
+    for (name, seconds) in [
+        ("moving_time", listed.duration),
+        ("elapsed_time", listed.elapsed_duration),
+    ] {
+        if let Some(seconds) = seconds.filter(|s| s.is_finite()) {
+            raw.insert(name.into(), (seconds.round() as i64).into());
+        }
+    }
+    if let Some(distance) = listed.distance.filter(|d| d.is_finite() && *d > 0.0) {
+        raw.insert("distance".into(), distance.into());
+    }
+    raw.insert("stream_types".into(), serde_json::json!([]));
+    let body = FfiActivityBody {
+        activity_id: key.clone(),
+        date: (start_unix + offset) as f64,
+        raw: serde_json::Value::Object(raw).to_string(),
+    };
+    let identity = RideIdentity {
+        device_serial: None,
+        created_unix: None,
+        start_local: start_unix + offset,
+        start_utc: Some(start_unix),
+        sport: sport.to_string(),
+        elapsed_secs: listed
+            .elapsed_duration
+            .filter(|s| s.is_finite())
+            .map(|s| s.round() as i64),
+        multisport: false,
+    };
+    Ok(Prepared {
+        key,
+        listed_name: listed.activity_name.clone(),
+        listed_description: listed.description.clone(),
+        body,
+        identity,
+        samples: 0,
+        coords: Vec::new(),
+        streams: Vec::new(),
+        clock: Vec::new(),
+        sport: sport.to_string(),
+        start_wall: start_unix + offset,
+        start_unix,
+        laps: None,
+        thresholds: None,
+        format: "typed",
+        watch_lift: None,
+    })
+}
+
+/// Store an activity typed in on Garmin from its list record, through the door
+/// every other ride arrives by: a ride the library already holds, from Garmin
+/// or another source, is not stored again.
+pub fn ingest_typed_into(
+    engine: &mut PersistentEngine,
+    listed: &ListedActivity,
+) -> Result<Ingested, IngestError> {
+    let key = garmin_source_key(listed.activity_id);
+    if engine.has_stored_activity(&key) {
+        return Ok(Ingested::AlreadyStored);
+    }
+    let prepared = prepare_typed(listed);
+    let id = listed.activity_id.to_string();
+    match place_file(engine, &prepared, SourceKind::Garmin, &id, &[]) {
+        Placed::Held(_) => return Ok(Ingested::AlreadyStored),
+        Placed::Same(row) => return Ok(Ingested::Linked { to: row }),
+        Placed::Declared(_) | Placed::New { .. } => {}
+    }
+    let kept = Kept::Nowhere {
+        source: SourceKind::Garmin,
+    };
+    settle(engine, &key, kept, &[], prepared)
+}
+
+/// [`ingest_typed_into`] on the library open at `install`, left for the caller
+/// to settle with [`finish_batch_for`].
+pub fn ingest_typed(install: u64, listed: &ListedActivity) -> Result<Ingested, IngestError> {
+    crate::persistence::with_persistent_engine_for(install, |e| ingest_typed_into(e, listed))
+        .ok_or(IngestError::EngineClosed)?
+}
+
+/// Follow what Garmin's list says now of the activities the library holds under
+/// their Garmin keys: the name, and the sport when Garmin's own type for the
+/// activity has changed since it was last listed. What the athlete set in
+/// Veloq stays theirs, and an activity not held is not stored. Answers how many
+/// rows changed.
+pub fn follow_listed_into(engine: &mut PersistentEngine, listed: &[&ListedActivity]) -> usize {
+    let mut changed = 0;
+    for ride in listed {
+        let key = garmin_source_key(ride.activity_id);
+        let type_key = ride
+            .activity_type
+            .as_ref()
+            .map(|kind| kind.type_key.as_str());
+        match engine.follow_listed_fields(&key, ride.activity_name.as_deref(), type_key) {
+            Ok(true) => changed += 1,
+            Ok(false) => {}
+            Err(e) => log::warn!("veloqrs: [garmin] {key} did not follow its listing: {e}"),
+        }
+    }
+    changed
+}
+
+/// [`follow_listed_into`] on the library open at `install`.
+pub fn follow_listed(install: u64, listed: &[&ListedActivity]) {
+    let _ =
+        crate::persistence::with_persistent_engine_for(install, |e| follow_listed_into(e, listed));
 }
 
 /// Store the original of one listed activity in the library open at

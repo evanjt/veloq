@@ -6,6 +6,7 @@ import { remote, type FfiLiveConnection } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
 import { formatDurationHuman } from '@/shared/format';
+import { runSettingCommand } from '@/shared/storage/settingsStorage';
 import { Button, Stack } from '@/shared/ui';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import { linkedDeviceRoute } from '../lib/deviceLink/linkedDeviceRoute';
@@ -45,8 +46,7 @@ export function LiveConnections({
           key={connection.id}
           connection={connection}
           onDisconnect={() => {
-            remote.disconnectLinkedConnection(connection.id);
-            ended();
+            if (runSettingCommand(() => remote.disconnectLinkedConnection(connection.id))) ended();
           }}
         />
       ))}
@@ -54,8 +54,7 @@ export function LiveConnections({
         <Button
           label={t('remoteLink.disconnectDevice', { name: deviceName })}
           onPress={() => {
-            remote.disconnectLinkedDevice(deviceId);
-            ended();
+            if (runSettingCommand(() => remote.disconnectLinkedDevice(deviceId))) ended();
           }}
           variant="ghost"
           testID={`live-connections-disconnect-${deviceId}`}
