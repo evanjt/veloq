@@ -258,6 +258,10 @@ const ANDROID_STRINGS = [
     path: 'notifications.settings.slowerThanUsual',
   },
   {
+    name: 'notification_channel_newSection_name',
+    path: 'notifications.settings.newSection',
+  },
+  {
     name: 'notification_channel_strengthSession_name',
     path: 'notifications.settings.strengthSession',
   },

@@ -1035,6 +1035,7 @@ fn notification_agreement_measure() {
             fitness_milestone: false,
             slower_than_usual: false,
             faster_than_usual: false,
+            new_section: false,
             strength_session: false,
         },
     );

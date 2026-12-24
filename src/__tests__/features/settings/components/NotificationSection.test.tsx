@@ -650,6 +650,7 @@ describe('NotificationSection', () => {
           fitnessMilestone: true,
           slowerThanUsual: true,
           fasterThanUsual: true,
+          newSection: true,
           strengthSession: true,
         },
       });
@@ -926,6 +927,7 @@ describe('the notification kind pages', () => {
         fitnessMilestone: true,
         slowerThanUsual: true,
         fasterThanUsual: true,
+        newSection: true,
         strengthSession: true,
       },
       options: {
@@ -1188,6 +1190,7 @@ describe('the notification kind pages', () => {
           fitnessMilestone: false,
           slowerThanUsual: true,
           fasterThanUsual: true,
+          newSection: true,
           strengthSession: true,
         },
       });

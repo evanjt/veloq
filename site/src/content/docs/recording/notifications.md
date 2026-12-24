@@ -26,7 +26,7 @@ Open **{{label navigation.settings}}**, then **{{label notifications.settings.ti
 
 {{walk settings-notifications}}
 
-Choose **{{label notifications.settings.enable}}**. With a source that pushes, the privacy notice comes first and the phone asks its own permission after it. Five more switches, **{{label notifications.settings.sectionPr}}**, **{{label notifications.settings.fasterThanUsual}}**, **{{label notifications.settings.fitnessMilestone}}**, **{{label notifications.settings.slowerThanUsual}}** and **{{label notifications.settings.strengthSession}}**, choose which findings are worth a message. A kind that is off falls back to the plain activity entry.
+Choose **{{label notifications.settings.enable}}**. With a source that pushes, the privacy notice comes first and the phone asks its own permission after it. Six more switches, **{{label notifications.settings.sectionPr}}**, **{{label notifications.settings.fasterThanUsual}}**, **{{label notifications.settings.fitnessMilestone}}**, **{{label notifications.settings.slowerThanUsual}}**, **{{label notifications.settings.newSection}}** and **{{label notifications.settings.strengthSession}}**, choose which findings are worth a message. A kind that is off falls back to the plain activity entry.
 
 Faster and slower than usual compare the activity with the three efforts before it on the same route or section, in the same direction. An effort more than {{fact routes.trendReachDays}} days older than the activity is not counted, so an activity after a long break, with fewer than three efforts left to compare, sends no such message.
 

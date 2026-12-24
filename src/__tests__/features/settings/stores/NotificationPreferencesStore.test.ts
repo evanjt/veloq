@@ -127,6 +127,7 @@ describe('NotificationPreferencesStore.notificationConsentBeforeToken', () => {
         fitnessMilestone: true,
         slowerThanUsual: true,
         fasterThanUsual: true,
+        newSection: true,
         strengthSession: true,
       },
       isLoaded: true,
@@ -200,6 +201,7 @@ describe('NotificationPreferencesStore.consentOnHydration', () => {
         fitnessMilestone: true,
         slowerThanUsual: true,
         fasterThanUsual: true,
+        newSection: true,
         strengthSession: true,
       },
       isLoaded: false,
@@ -501,6 +503,7 @@ describe('parseNotificationPreferences', () => {
       fitnessMilestone: true,
       slowerThanUsual: true,
       fasterThanUsual: true,
+      newSection: true,
       strengthSession: true,
     });
   });

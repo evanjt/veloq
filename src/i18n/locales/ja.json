@@ -1944,6 +1944,8 @@
       "familyRunPace": "ランニングペース",
       "familySwimPace": "スイムペース",
       "alsoAnnounced": "アクティビティ後にも通知",
+      "newSection": "新しいセクションの発見",
+      "newSectionDescription": "アクティビティで見つかった新しいセクション",
       "strengthSession": "筋トレセッション",
       "strengthSessionDescription": "筋トレで鍛えた筋肉グループ",
       "offFootnote": "オフにした種類は、通常のアクティビティ通知になります。",

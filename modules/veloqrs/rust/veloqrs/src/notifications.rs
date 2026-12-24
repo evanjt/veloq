@@ -349,7 +349,8 @@ impl Highlight {
                 Kind::SlowerThanUsual.id()
             }
             Highlight::StrengthMuscles { .. } => Kind::StrengthSession.id(),
-            Highlight::NewSection { .. } | Highlight::None => RECORDED_TYPE,
+            Highlight::NewSection { .. } => Kind::NewSection.id(),
+            Highlight::None => RECORDED_TYPE,
         }
     }
 
@@ -1267,7 +1268,11 @@ pub fn pick_highlight(
         }
     }
 
-    if let Some((name, named)) = &sections.new_section {
+    if let Some((name, named)) = sections
+        .new_section
+        .as_ref()
+        .filter(|_| gate.allows(NotificationType::NewSection))
+    {
         return Highlight::NewSection {
             section_name: name.clone(),
             named: *named,

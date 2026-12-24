@@ -1313,6 +1313,12 @@ export const settings = {
       defaultOn: true,
     },
     {
+      id: 'newSection',
+      labelKey: 'notifications.settings.newSection',
+      descriptionKey: 'notifications.settings.newSectionDescription',
+      defaultOn: true,
+    },
+    {
       id: 'strengthSession',
       labelKey: 'notifications.settings.strengthSession',
       descriptionKey: 'notifications.settings.strengthSessionDescription',

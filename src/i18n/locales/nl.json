@@ -1944,6 +1944,8 @@
       "familyRunPace": "Looptempo",
       "familySwimPace": "Zwemtempo",
       "alsoAnnounced": "Ook gemeld na een activiteit",
+      "newSection": "Nieuwe secties gevonden",
+      "newSectionDescription": "Een nieuwe sectie die de activiteit heeft gevonden",
       "strengthSession": "Krachttrainingen",
       "strengthSessionDescription": "De spiergroepen die een krachttraining heeft getraind",
       "offFootnote": "Een uitgeschakeld type valt terug op de gewone activiteitsmelding.",

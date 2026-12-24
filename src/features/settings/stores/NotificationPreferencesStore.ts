@@ -52,6 +52,7 @@ const DEFAULT_PREFERENCES: NotificationPreferences = {
     fitnessMilestone: true,
     slowerThanUsual: true,
     fasterThanUsual: true,
+    newSection: true,
     strengthSession: true,
   },
   options: {

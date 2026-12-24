@@ -1944,6 +1944,8 @@
       "familyRunPace": "Løbetempo",
       "familySwimPace": "Svømmetempo",
       "alsoAnnounced": "Meddeles også efter en aktivitet",
+      "newSection": "Nye sektioner fundet",
+      "newSectionDescription": "En sektion, aktiviteten fandt, som du ikke havde kørt før",
       "strengthSession": "Styrkepas",
       "strengthSessionDescription": "De muskelgrupper, et styrkepas trænede",
       "offFootnote": "En slået-fra type falder tilbage til den almindelige aktivitetsnotifikation.",

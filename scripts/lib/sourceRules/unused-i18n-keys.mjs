@@ -38,6 +38,8 @@ const DYNAMIC_KEYS = [
   'notifications.settings.slowerThanUsualDescription',
   'notifications.settings.fasterThanUsual',
   'notifications.settings.fasterThanUsualDescription',
+  'notifications.settings.newSection',
+  'notifications.settings.newSectionDescription',
   'notifications.settings.strengthSession',
   'notifications.settings.strengthSessionDescription',
   // `strengthImport.${value}` and `strengthImport.refused.${reason}` in StrengthImportSheet.tsx,

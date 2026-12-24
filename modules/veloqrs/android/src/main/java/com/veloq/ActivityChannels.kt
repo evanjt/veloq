@@ -38,6 +38,7 @@ object ActivityChannels {
     "fasterThanUsual",
     "fitnessMilestone",
     "slowerThanUsual",
+    "newSection",
     "strengthSession",
     "recorded"
   )

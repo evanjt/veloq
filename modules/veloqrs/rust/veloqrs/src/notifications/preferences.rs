@@ -27,17 +27,21 @@ pub enum NotificationType {
     /// The faster-than-usual rung, a route ridden quicker than the athlete's
     /// usual.
     FasterThanUsual,
+    /// The line naming a section the ride found, as the rung after the slower
+    /// findings.
+    NewSection,
     /// The line naming the muscle groups a strength session worked.
     StrengthSession,
 }
 
 /// Every kind, in the order the ladder reaches them and the settings screen
 /// lists them.
-pub const NOTIFICATION_TYPES: [NotificationType; 5] = [
+pub const NOTIFICATION_TYPES: [NotificationType; 6] = [
     NotificationType::SectionPr,
     NotificationType::FasterThanUsual,
     NotificationType::FitnessMilestone,
     NotificationType::SlowerThanUsual,
+    NotificationType::NewSection,
     NotificationType::StrengthSession,
 ];
 
@@ -50,6 +54,7 @@ impl NotificationType {
             NotificationType::FitnessMilestone => "fitnessMilestone",
             NotificationType::SlowerThanUsual => "slowerThanUsual",
             NotificationType::FasterThanUsual => "fasterThanUsual",
+            NotificationType::NewSection => "newSection",
             NotificationType::StrengthSession => "strengthSession",
         }
     }
@@ -61,6 +66,7 @@ impl NotificationType {
             NotificationType::FitnessMilestone => "notifications.settings.fitnessMilestone",
             NotificationType::SlowerThanUsual => "notifications.settings.slowerThanUsual",
             NotificationType::FasterThanUsual => "notifications.settings.fasterThanUsual",
+            NotificationType::NewSection => "notifications.settings.newSection",
             NotificationType::StrengthSession => "notifications.settings.strengthSession",
         }
     }
@@ -78,6 +84,7 @@ impl NotificationType {
             NotificationType::FasterThanUsual => {
                 "notifications.settings.fasterThanUsualDescription"
             }
+            NotificationType::NewSection => "notifications.settings.newSectionDescription",
             NotificationType::StrengthSession => {
                 "notifications.settings.strengthSessionDescription"
             }
@@ -91,6 +98,7 @@ impl NotificationType {
             | NotificationType::FitnessMilestone
             | NotificationType::SlowerThanUsual
             | NotificationType::FasterThanUsual
+            | NotificationType::NewSection
             | NotificationType::StrengthSession => true,
         }
     }
@@ -110,6 +118,8 @@ pub struct NotificationTypes {
     #[uniffi(default = true)]
     pub faster_than_usual: bool,
     #[uniffi(default = true)]
+    pub new_section: bool,
+    #[uniffi(default = true)]
     pub strength_session: bool,
 }
 
@@ -120,6 +130,7 @@ impl Default for NotificationTypes {
             fitness_milestone: NotificationType::FitnessMilestone.default_on(),
             slower_than_usual: NotificationType::SlowerThanUsual.default_on(),
             faster_than_usual: NotificationType::FasterThanUsual.default_on(),
+            new_section: NotificationType::NewSection.default_on(),
             strength_session: NotificationType::StrengthSession.default_on(),
         }
     }
@@ -132,6 +143,7 @@ impl NotificationTypes {
             NotificationType::FitnessMilestone => self.fitness_milestone,
             NotificationType::SlowerThanUsual => self.slower_than_usual,
             NotificationType::FasterThanUsual => self.faster_than_usual,
+            NotificationType::NewSection => self.new_section,
             NotificationType::StrengthSession => self.strength_session,
         }
     }
@@ -142,6 +154,7 @@ impl NotificationTypes {
             NotificationType::FitnessMilestone => self.fitness_milestone = on,
             NotificationType::SlowerThanUsual => self.slower_than_usual = on,
             NotificationType::FasterThanUsual => self.faster_than_usual = on,
+            NotificationType::NewSection => self.new_section = on,
             NotificationType::StrengthSession => self.strength_session = on,
         }
     }
@@ -693,6 +706,7 @@ mod tests {
                     fitness_milestone: true,
                     slower_than_usual: false,
                     faster_than_usual: false,
+                    new_section: true,
                     strength_session: true,
                 },
                 options: NotificationOptions {
@@ -807,6 +821,7 @@ mod tests {
                 fitness_milestone: true,
                 slower_than_usual: true,
                 faster_than_usual: false,
+                new_section: true,
                 strength_session: false,
             }
         );

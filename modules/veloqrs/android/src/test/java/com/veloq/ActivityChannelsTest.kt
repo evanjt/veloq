@@ -10,6 +10,7 @@ class ActivityChannelsTest {
     "fasterThanUsual",
     "fitnessMilestone",
     "slowerThanUsual",
+    "newSection",
     "strengthSession"
   )
 

@@ -27,6 +27,7 @@ export const ACTIVITY_CHANNEL_NAME_KEYS: Record<string, string> = {
   fasterThanUsual: 'notifications.settings.fasterThanUsual',
   fitnessMilestone: 'notifications.settings.fitnessMilestone',
   slowerThanUsual: 'notifications.settings.slowerThanUsual',
+  newSection: 'notifications.settings.newSection',
   strengthSession: 'notifications.settings.strengthSession',
   recorded: 'notifications.activityRecorded.title',
 };

@@ -1972,6 +1972,8 @@
       "familyRunPace": "Ritmo di corsa",
       "familySwimPace": "Ritmo di nuoto",
       "alsoAnnounced": "Annunciato anche dopo un'attività",
+      "newSection": "Nuove sezioni trovate",
+      "newSectionDescription": "Una sezione nuova trovata dall'attività",
       "strengthSession": "Sessioni di forza",
       "strengthSessionDescription": "I gruppi muscolari lavorati in una sessione di forza",
       "offFootnote": "Un tipo disattivato torna alla notifica semplice dell'attività.",

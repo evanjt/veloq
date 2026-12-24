@@ -1944,6 +1944,8 @@
       "familyRunPace": "跑步配速",
       "familySwimPace": "游泳配速",
       "alsoAnnounced": "活动结束后也会通知",
+      "newSection": "发现新路段",
+      "newSectionDescription": "活动中发现的新路段",
       "strengthSession": "力量训练",
       "strengthSessionDescription": "一次力量训练锻炼的肌肉群",
       "offFootnote": "关闭的类型会退回为普通的活动通知。",

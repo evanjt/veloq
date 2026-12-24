@@ -1946,6 +1946,8 @@
       "familyRunPace": "Run pace",
       "familySwimPace": "Swim pace",
       "alsoAnnounced": "Also announced after an activity",
+      "newSection": "New sections found",
+      "newSectionDescription": "A section the activity found that you had not ridden before",
       "strengthSession": "Strength sessions",
       "strengthSessionDescription": "The muscle groups a strength session worked",
       "offFootnote": "A kind that is off falls back to the plain activity entry.",

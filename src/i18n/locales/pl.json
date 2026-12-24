@@ -2084,6 +2084,8 @@
       "familyRunPace": "Tempo biegu",
       "familySwimPace": "Tempo pływania",
       "alsoAnnounced": "Ogłaszane także po aktywności",
+      "newSection": "Znaleziono nowe odcinki",
+      "newSectionDescription": "Nowy odcinek znaleziony w aktywności",
       "strengthSession": "Treningi siłowe",
       "strengthSessionDescription": "Grupy mięśniowe, które pracowały podczas treningu siłowego",
       "offFootnote": "Wyłączony rodzaj wraca do zwykłego powiadomienia o aktywności.",

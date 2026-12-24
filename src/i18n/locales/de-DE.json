@@ -1944,6 +1944,8 @@
       "familyRunPace": "Lauftempo",
       "familySwimPace": "Schwimmtempo",
       "alsoAnnounced": "Wird auch nach einer Aktivität gemeldet",
+      "newSection": "Neue Abschnitte gefunden",
+      "newSectionDescription": "Ein Abschnitt, den die Aktivität neu gefunden hat",
       "strengthSession": "Krafttraining",
       "strengthSessionDescription": "Die Muskelgruppen, die eine Krafteinheit trainiert hat",
       "offFootnote": "Eine ausgeschaltete Art fällt auf die einfache Aktivitätsmeldung zurück.",

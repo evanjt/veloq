@@ -51,6 +51,7 @@ beforeEach(() => {
       fitnessMilestone: true,
       slowerThanUsual: true,
       fasterThanUsual: true,
+      newSection: true,
       strengthSession: true,
     },
     isLoaded: true,

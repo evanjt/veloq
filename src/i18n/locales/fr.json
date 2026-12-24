@@ -1972,6 +1972,8 @@
       "familyRunPace": "Allure de course",
       "familySwimPace": "Allure de nage",
       "alsoAnnounced": "Aussi annoncé après une activité",
+      "newSection": "Nouvelles sections trouvées",
+      "newSectionDescription": "Une section nouvelle trouvée par l'activité",
       "strengthSession": "Séances de force",
       "strengthSessionDescription": "Les groupes musculaires travaillés lors d'une séance de force",
       "offFootnote": "Un type désactivé revient à la notification d'activité simple.",

@@ -535,6 +535,7 @@ fn faster_summary_is_written_only_while_the_faster_kind_is_on() {
         fitness_milestone: false,
         slower_than_usual: false,
         faster_than_usual: false,
+        new_section: false,
         strength_session: false,
     });
     let faster_only = against_usual(7, 3, 0, None);
@@ -637,6 +638,22 @@ fn the_rungs_come_in_the_owners_order() {
         pick_highlight(None, &sections, &without_slower(), None),
         Highlight::None
     );
+}
+
+/// Scenario: a ride that found a new section and has nothing else to say.
+///
+/// Expected behaviour: the new-section line follows its own switch. With it
+/// off the ride falls through to the plain entry, and the finding names the
+/// kind that gates it.
+#[test]
+fn new_section_off_falls_through_to_the_plain_entry() {
+    let mut sections = SectionFindings::default();
+    sections.new_section = Some(("Quarry Lane".into(), true));
+    let on = gate_without_kind(|_| {});
+    let found = pick_highlight(None, &sections, &on, None);
+    assert_eq!(found.notification_type(), "newSection");
+    let off = gate_without_kind(|types| types.new_section = false);
+    assert_eq!(pick_highlight(None, &sections, &off, None), Highlight::None);
 }
 
 #[test]
