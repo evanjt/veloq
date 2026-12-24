@@ -478,6 +478,7 @@ fn settle_local_climbs(install: u64) {
 /// Answers whether a pass was started.
 pub fn autostart_original_backfill() -> bool {
     autostart_reencode();
+    crate::net::garmin::redownload::autostart_backfill();
     if RUNNING.load(Ordering::SeqCst) || crate::net::connectivity::is_offline() {
         return false;
     }

@@ -82,7 +82,7 @@ fn stored(power: bool) -> (TempDir, PersistentEngine, String) {
 fn stored_ride(activity: &Activity) -> (TempDir, PersistentEngine, String) {
     let dir = TempDir::new().unwrap();
     let mut engine = PersistentEngine::new(dir.path().join("routes.db").to_str().unwrap()).unwrap();
-    ingest_into(&mut engine, false, &listed(), &activity.to_fit()).expect("stored");
+    ingest_into(&mut engine, &listed(), &activity.to_fit()).expect("stored");
     (dir, engine, garmin_source_key(GARMIN_ID))
 }
 

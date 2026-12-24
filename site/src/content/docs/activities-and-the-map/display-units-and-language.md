@@ -4,8 +4,6 @@ description: Light and dark, metric and imperial, how form is shown, your main s
 sidebar:
   order: 9
 claims:
-  - says: Every Purpose choice gives the same screen layout today.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/screen_layout.rs
   - says: Appearance is System, Light or Dark.
     proof: src/features/settings/components/DisplaySettings.tsx
   - says: Units are Auto, Metric or Imperial, and Auto follows intervals.icu's setting when there is one and the phone's otherwise.
@@ -39,10 +37,6 @@ claims:
 ## Primary sport
 
 **{{label settings.primarySport}}**: cycling, running or swimming. The sport Veloq treats as yours.
-
-## Purpose
-
-Below the main card is **Purpose**, which suggests a starting point from what is in your library. Today every choice gives the same screens, so there is nothing yet to choose between. Change a screen by hand in [making the screens yours](../making-the-screens-yours/).
 
 ## Language
 

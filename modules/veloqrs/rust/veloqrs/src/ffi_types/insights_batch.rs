@@ -201,9 +201,9 @@ pub struct FfiInsightsData {
     pub week_against_chronic: Option<FfiPeriodComparison>,
     /// HRV over the trailing window, or `None` under five valid days
     pub hrv_trend: Option<FfiHrvTrend>,
-    /// The date of the newest stored wellness row when `hrv_trend` is absent
-    /// because the window is stale. `None` when the window is fresh or no
-    /// wellness was ever synced.
+    /// The date of the newest day holding an HRV reading when `hrv_trend` is
+    /// absent because the window is stale. `None` when the window is fresh or
+    /// HRV was never stored.
     pub hrv_withheld_since: Option<String>,
     /// Re-cuts, splits, restores and reverts inside the requested window
     pub recent_section_changes: Vec<FfiSectionChange>,

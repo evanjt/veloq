@@ -21,7 +21,7 @@ use std::sync::{LazyLock, Mutex};
 use crate::net::source::{ListedUpload, ManualEntry, WriteSet};
 use crate::net::sync::{FfiCallKind, FfiCallOutcome};
 use crate::observer::{Announcement, notify};
-use crate::persistence::originals::{original_from, original_of, release_kept_files};
+use crate::persistence::originals::{original_from, original_of};
 use crate::persistence::recordings::UploadTransition;
 use crate::persistence::ride_uploads::{self, INTERVALS, RideUpload, UploadKey, UploadStatus};
 use crate::persistence::{
@@ -1830,35 +1830,14 @@ fn confirm_landed(
     changed
 }
 
-/// Drop the Garmin file kept for `key` and promote the files held beside it, in
-/// one write. Files from any other source stay kept, and a ride with no Garmin
-/// row left is not rewritten.
-fn drop_garmin_file(conn: &rusqlite::Connection, key: &str) -> rusqlite::Result<()> {
-    let tx = crate::persistence::WriteTxn::begin(conn)?;
-    let held: bool = tx
-        .prepare_cached(
-            "SELECT EXISTS (SELECT 1 FROM ride_originals WHERE activity_id = ?1 AND source = ?2)
-                 OR EXISTS (SELECT 1 FROM ride_original_extras WHERE activity_id = ?1 AND source = ?2)",
-        )?
-        .query_row(rusqlite::params![key, SourceKind::Garmin], |row| row.get(0))?;
-    if held {
-        release_kept_files(&tx, key, |kind| kind == SourceKind::Garmin)?;
-    }
-    tx.commit()
-}
-
 /// Delete a confirmed ride's recording, if it has one, and then the files its
 /// row named. The row goes first: a file left behind by a failed removal is an
 /// orphan, while a row left pointing at a deleted file would read as a ride
 /// whose FIT went missing.
 ///
-/// `ride` is the entry as it was read before the confirmation, since a ride
-/// that was never recorded here stops being listed once it is confirmed. Its
-/// Garmin file goes with it: the upload was that file's only use, and the
-/// activity intervals.icu now holds is its copy. A file the athlete imported
-/// beside it is not Garmin's and stays.
+/// A Garmin file kept for the ride stays: every Garmin activity keeps its
+/// original, as the intervals.icu pass keeps every one it serves.
 fn delete_confirmed(install: u64, ride: &FfiRecordingEntry) -> bool {
-    let resolution = Resolution::of(install, ride);
     match under(install, |e| e.delete_recording(&ride.id)) {
         Some(Ok(_)) => {}
         Some(Err(err)) => {
@@ -1882,12 +1861,6 @@ fn delete_confirmed(install: u64, ride: &FfiRecordingEntry) -> bool {
                 path.display()
             );
         }
-    }
-    if let Some(key) = ride.engine_activity_id.as_deref()
-        && garmin_upload_id(install, key, &resolution).is_some()
-        && let Some(Err(err)) = under(install, |e| drop_garmin_file(&e.db, key))
-    {
-        log::warn!("veloqrs: [upload] could not drop the Garmin file of {key}: {err}");
     }
     log::info!(
         "veloqrs: [upload] confirmed and deleted recording {}",

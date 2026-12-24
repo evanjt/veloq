@@ -8,7 +8,7 @@ import {
   type ThemePreference,
 } from '@/shared/app/ThemeProvider';
 import { useUnitPreference, type UnitPreference } from '@/shared/app/UnitPreferenceStore';
-import { DisplaySettings, PurposeChooser, SettingsScreen } from '@/features/settings';
+import { DisplaySettings, SettingsScreen } from '@/features/settings';
 import { useFormDisplay, type FormDisplay } from '@/features/settings/light';
 import { useAthlete } from '@/shared/app/useAthlete';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
@@ -40,7 +40,6 @@ function DisplaySettingsScreenContent() {
           onSportChange={(v) => setPrimarySport(v as PrimarySport)}
           language={language ?? 'en-GB'}
         />
-        <PurposeChooser />
       </SettingsScreen>
     </ScreenSafeAreaView>
   );

@@ -40,7 +40,7 @@ fn listed() -> ListedActivity {
 
 /// The watch's file of the ride, stored as the library's own row.
 fn import_ride(engine: &mut PersistentEngine) -> String {
-    ingest_into(engine, true, &listed(), &outdoor_ride().to_fit()).expect("stored");
+    ingest_into(engine, &listed(), &outdoor_ride().to_fit()).expect("stored");
     garmin_source_key(GARMIN_ID)
 }
 
@@ -645,7 +645,7 @@ fn a_veloq_binned_activitys_zones_follow_its_edited_sport() {
     engine
         .set_sport_settings(r#"[{"types":["Ride"],"power_zones":[55,75,90,105,120,150,999]}]"#)
         .unwrap();
-    ingest_into(&mut engine, false, &listed(), &pedalled_hour().to_fit()).expect("stored");
+    ingest_into(&mut engine, &listed(), &pedalled_hour().to_fit()).expect("stored");
     let key = garmin_source_key(GARMIN_ID);
     assert_eq!(power_zone_four(&engine, &key), Some(3600.0));
 

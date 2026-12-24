@@ -963,6 +963,9 @@ impl PersistentEngine {
              DELETE FROM retired_ground_lines;
              DELETE FROM retired_ground_pairs;
              DELETE FROM route_group_sizes;
+             DELETE FROM route_members;
+             DELETE FROM route_catalogue_figures;
+             DELETE FROM route_counted_sports;
              DELETE FROM linked_devices;
              DELETE FROM removed_links;
              DELETE FROM removed_rides;

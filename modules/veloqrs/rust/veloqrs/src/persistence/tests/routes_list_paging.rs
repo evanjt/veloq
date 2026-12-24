@@ -1616,3 +1616,185 @@ fn a_kind_or_a_gain_or_grade_order_is_walked() {
         assert!(super::paged_section_page(&engine.db, &query).is_none());
     }
 }
+
+/// What the figures table holds for one route: its usual time and length, and
+/// the sports its counted attempts were in.
+fn stored_figures(
+    engine: &PersistentEngine,
+    route: &str,
+) -> (Option<f64>, Option<f64>, Vec<String>) {
+    let (usual, length) = engine
+        .db
+        .query_row(
+            "SELECT usual_time_s, length_m FROM route_catalogue_figures WHERE route_id = ?1",
+            params![route],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap_or((None, None));
+    let mut sports = engine
+        .db
+        .prepare("SELECT sport_type FROM route_counted_sports WHERE route_id = ?1")
+        .unwrap();
+    let sports = sports
+        .query_map(params![route], |row| row.get::<_, String>(0))
+        .unwrap()
+        .flatten()
+        .collect::<Vec<_>>();
+    let mut sports = sports;
+    sports.sort();
+    (usual, length, sports)
+}
+
+/// Scenario: a route's attempts are written, one is excluded, one is let back
+/// in, one is retimed and one is changed to another sport, then the route is
+/// removed.
+///
+/// Expected behaviour: the stored usual time, length and sports follow every
+/// write, so the filter ranges are read from them and never from the attempts.
+#[test]
+fn the_stored_route_figures_follow_every_write_to_what_they_come_from() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    add_group(&engine, "loop", 3, "Ride");
+    assert_eq!(stored_figures(&engine, "loop"), (None, None, vec![]));
+
+    set_attempt(&engine, "loop", 0, ("Ride", day(2025, 4, 1), 600), false);
+    set_attempt(&engine, "loop", 1, ("Run", day(2025, 4, 2), 900), false);
+    set_attempt(&engine, "loop", 2, ("Ride", day(2025, 4, 3), 1_200), false);
+    assert_eq!(
+        stored_figures(&engine, "loop"),
+        (
+            Some(900.0),
+            Some(1_000.0),
+            vec!["Ride".into(), "Run".into()]
+        )
+    );
+
+    // The run is taken out of the route: an even count takes the middle two.
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_matches (route_id, activity_id, match_percentage,
+                                           direction, excluded)
+             VALUES ('loop', 'loop_a1', 100, 'same', 1)",
+            [],
+        )
+        .unwrap();
+    assert_eq!(
+        stored_figures(&engine, "loop"),
+        (Some(900.0), Some(1_000.0), vec!["Ride".into()])
+    );
+
+    // And let back in.
+    engine
+        .db
+        .execute("UPDATE activity_matches SET excluded = 0", [])
+        .unwrap();
+    assert_eq!(stored_figures(&engine, "loop").2, ["Ride", "Run"]);
+
+    // A retimed attempt, a zero time that no longer counts, and another sport.
+    engine
+        .db
+        .execute(
+            "UPDATE activity_metrics SET moving_time = 0 WHERE activity_id = 'loop_a2'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(stored_figures(&engine, "loop").0, Some(750.0));
+    engine
+        .db
+        .execute(
+            "UPDATE activity_metrics SET sport_type = 'Run' WHERE activity_id = 'loop_a0'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(stored_figures(&engine, "loop").2, ["Run"]);
+
+    // The representative's distance is the route's length.
+    engine
+        .db
+        .execute(
+            "UPDATE activity_metrics SET distance = 5000 WHERE activity_id = 'loop_a0'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(stored_figures(&engine, "loop").1, Some(5_000.0));
+
+    // A different member list is read again, and a removed route has none.
+    engine
+        .db
+        .execute(
+            "UPDATE route_groups SET activity_ids = '[\"loop_a0\"]' WHERE id = 'loop'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(stored_figures(&engine, "loop").0, Some(600.0));
+    engine
+        .db
+        .execute("DELETE FROM route_groups WHERE id = 'loop'", [])
+        .unwrap();
+    assert_eq!(stored_figures(&engine, "loop"), (None, None, vec![]));
+    let members: i64 = engine
+        .db
+        .query_row("SELECT COUNT(*) FROM route_members", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(members, 0);
+}
+
+/// Scenario: a route's stored list of members is not JSON.
+///
+/// Expected behaviour: the write that stored it still succeeds and the route
+/// has no figures.
+#[test]
+fn a_route_with_an_unreadable_member_list_is_written_and_has_no_figures() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    engine
+        .db
+        .execute(
+            "INSERT INTO route_groups (id, representative_id, activity_ids, sport_type)
+             VALUES ('bad', 'x', 'not json', 'Ride')",
+            [],
+        )
+        .unwrap();
+    assert_eq!(stored_figures(&engine, "bad"), (None, None, vec![]));
+}
+
+/// Scenario: routes of two sports and sizes, read at a minimum that takes the
+/// small ones out.
+///
+/// Expected behaviour: the ranges and families are drawn over the routes the
+/// minimum leaves only.
+#[test]
+fn the_bounds_are_drawn_over_the_routes_the_minimum_leaves() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    add_group(&engine, "big", 3, "Ride");
+    add_group(&engine, "small", 1, "Run");
+    for n in 0..3 {
+        set_attempt(
+            &engine,
+            "big",
+            n,
+            ("Ride", day(2025, 4, 1 + n), 600 + 100 * i64::from(n)),
+            false,
+        );
+    }
+    set_attempt(&engine, "small", 0, ("Run", day(2025, 4, 9), 60), false);
+    let data = super::routes_screen_data(
+        &engine.db,
+        FfiRoutesScreenQuery {
+            min_group_activity_count: 2,
+            ..base()
+        },
+        false,
+    );
+    assert_eq!(data.route_sport_families, [FfiSportFamily::Ride]);
+    assert_eq!(data.route_usual_time_min_s, Some(700.0));
+    assert_eq!(data.route_usual_time_max_s, Some(700.0));
+    assert_eq!(data.route_length_min_m, Some(1_000.0));
+    let all = super::routes_screen_data(&engine.db, base(), false);
+    assert_eq!(all.route_usual_time_min_s, Some(60.0));
+    assert_eq!(all.route_usual_time_max_s, Some(700.0));
+    assert_eq!(
+        all.route_sport_families,
+        [FfiSportFamily::Ride, FfiSportFamily::Run]
+    );
+}

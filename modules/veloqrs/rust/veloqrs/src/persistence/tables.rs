@@ -576,6 +576,21 @@ static TABLES: &[Table] = &[
         "how many route groups have each member count, kept by triggers on the route groups table",
     ).feeds_none(),
     t(
+        "route_members",
+        Derived,
+        "which activities each route holds, from its stored list, kept by triggers on the route groups table",
+    ).feeds_none(),
+    t(
+        "route_catalogue_figures",
+        Derived,
+        "each route's usual time and length, which the route filters are drawn over, kept by triggers",
+    ).feeds_none(),
+    t(
+        "route_counted_sports",
+        Derived,
+        "the sports each route's counted attempts were in, kept by triggers",
+    ).feeds_none(),
+    t(
         "route_line_layer",
         Derived,
         "every route's line encoded for the map, rebuilt by every group write",

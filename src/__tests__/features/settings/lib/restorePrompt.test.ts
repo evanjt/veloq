@@ -208,6 +208,16 @@ describe('restorePrompt', () => {
       expect(restorePromptDue(0, true)).toBe(false);
     });
 
+    it('is due on a library that holds activities when a sealed record from another library waits', () => {
+      expect(restorePromptDue(40, true, true)).toBe(true);
+    });
+
+    it('is not due for another library’s record once answered, or when nothing was found', () => {
+      expect(restorePromptDue(40, false, true)).toBe(false);
+      mockSettings.set('__platform_record_answered', '1');
+      expect(restorePromptDue(40, true, true)).toBe(false);
+    });
+
     it('never returns once it is dismissed', () => {
       expect(restorePromptDue(0, true)).toBe(true);
       answerRestorePrompt();

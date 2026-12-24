@@ -108,27 +108,12 @@ pub(crate) struct RouteBounds {
     families: Vec<crate::FfiSportFamily>,
 }
 
-/// The routes the minimum leaves, with each one's counted attempts: members
-/// that are not excluded from it and have a moving time. A route whose count
-/// was never stored is counted from its members. Answered in SQL so that no
-/// route or attempt row reaches Rust.
-const CATALOGUE_ATTEMPTS: &str = "
-    WITH routes AS (
-        SELECT id, representative_id FROM route_groups
-        WHERE COALESCE(activity_count,
-                       CASE WHEN json_valid(activity_ids)
-                            THEN json_array_length(activity_ids) END) >= ?1),
-    counted AS (
-        SELECT r.id AS route_id, m.sport_type, m.moving_time,
-               ROW_NUMBER() OVER (PARTITION BY r.id ORDER BY m.moving_time) AS place,
-               COUNT(*) OVER (PARTITION BY r.id) AS total
-        FROM routes r
-        JOIN route_groups g ON g.id = r.id AND json_valid(g.activity_ids)
-        JOIN json_each(g.activity_ids) j
-        JOIN activity_metrics m ON m.activity_id = j.value AND m.moving_time > 0
-        WHERE NOT EXISTS (SELECT 1 FROM activity_matches x
-                          WHERE x.route_id = r.id AND x.activity_id = j.value
-                            AND x.excluded = 1))";
+/// Whether a route has at least the minimum of attempts, over the alias `g`
+/// of the route groups table. A route whose count was never stored is counted
+/// from its members.
+const ROUTE_LEAVES_MINIMUM: &str = "COALESCE(g.activity_count,
+                       CASE WHEN json_valid(g.activity_ids)
+                            THEN json_array_length(g.activity_ids) END) >= ?1";
 
 /// A route's climb per kilometre, read from its representative: none under a
 /// kilometre, where the figure means nothing. The filter and the bounds it is
@@ -140,31 +125,26 @@ fn route_climb_per_km(climb: f64, distance: Option<f64>) -> Option<f64> {
 }
 
 fn route_catalogue_bounds(conn: &Connection, min_group_activity_count: u32) -> RouteBounds {
-    let range = |sql: &str| -> Option<(f64, f64)> {
-        conn.query_row(sql, params![min_group_activity_count], |row| {
-            Ok((row.get::<_, Option<f64>>(0)?, row.get::<_, Option<f64>>(1)?))
-        })
+    // Each end is the first row of an index in order, so the read steps past
+    // only the routes the minimum takes out, whatever the library holds.
+    let end = |column: &str, index: &str, order: &str| -> Option<f64> {
+        conn.query_row(
+            &format!(
+                "SELECT f.{column} FROM route_catalogue_figures f INDEXED BY {index}
+                 CROSS JOIN route_groups g ON g.id = f.route_id
+                 WHERE f.{column} IS NOT NULL AND {ROUTE_LEAVES_MINIMUM}
+                 ORDER BY f.{column} {order} LIMIT 1"
+            ),
+            params![min_group_activity_count],
+            |row| row.get::<_, f64>(0),
+        )
         .ok()
-        .and_then(|(least, most)| least.zip(most))
     };
-    let length_m = range(
-        "WITH routes AS (
-            SELECT representative_id FROM route_groups
-            WHERE COALESCE(activity_count,
-                           CASE WHEN json_valid(activity_ids)
-                                THEN json_array_length(activity_ids) END) >= ?1)
-         SELECT MIN(m.distance), MAX(m.distance)
-         FROM routes r JOIN activity_metrics m ON m.activity_id = r.representative_id
-         WHERE m.distance > 0",
-    );
-    let usual_time_s = range(&format!(
-        "{CATALOGUE_ATTEMPTS},
-         usual AS (
-            SELECT AVG(moving_time) AS time FROM counted
-            WHERE place IN ((total + 1) / 2, (total + 2) / 2)
-            GROUP BY route_id)
-         SELECT MIN(time), MAX(time) FROM usual"
-    ));
+    let span = |column: &str, index: &str| -> Option<(f64, f64)> {
+        end(column, index, "ASC").zip(end(column, index, "DESC"))
+    };
+    let length_m = span("length_m", "idx_route_figures_length");
+    let usual_time_s = span("usual_time_s", "idx_route_figures_usual_time");
     let climb_per_km = {
         let representatives: Vec<String> = conn
             .prepare(
@@ -189,9 +169,22 @@ fn route_catalogue_bounds(conn: &Connection, min_group_activity_count: u32) -> R
             .reduce(f64::min)
             .zip(figures.iter().copied().reduce(f64::max))
     };
+    // The sports are the distinct keys of an index, walked one key at a time
+    // so the read steps once per sport and not once per route.
     let sports: Vec<String> = conn
         .prepare(&format!(
-            "{CATALOGUE_ATTEMPTS} SELECT DISTINCT sport_type FROM counted"
+            "WITH RECURSIVE walk(sport) AS (
+                SELECT (SELECT c.sport_type FROM route_counted_sports c
+                        CROSS JOIN route_groups g ON g.id = c.route_id
+                        WHERE {ROUTE_LEAVES_MINIMUM}
+                        ORDER BY c.sport_type LIMIT 1)
+                UNION ALL
+                SELECT (SELECT c.sport_type FROM route_counted_sports c
+                        CROSS JOIN route_groups g ON g.id = c.route_id
+                        WHERE c.sport_type > walk.sport AND {ROUTE_LEAVES_MINIMUM}
+                        ORDER BY c.sport_type LIMIT 1)
+                FROM walk WHERE walk.sport IS NOT NULL)
+             SELECT sport FROM walk WHERE sport IS NOT NULL"
         ))
         .and_then(|mut stmt| {
             stmt.query_map(params![min_group_activity_count], |row| row.get(0))

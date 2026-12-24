@@ -955,6 +955,64 @@ pub fn originals_linked_count(conn: &Connection) -> SqlResult<u64> {
     Ok(count.max(0) as u64)
 }
 
+/// An activity Garmin holds and the library keeps no original for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwedGarminOriginal {
+    pub activity_id: String,
+    /// Garmin's id for the activity, which names the request.
+    pub garmin_id: i64,
+}
+
+/// The `FROM` and `WHERE` of the Garmin queue, shared by
+/// [`garmin_originals_owed`] and [`garmin_originals_owed_count`]. A ride
+/// intervals.icu also holds is that pass's to ask for, so the two queues
+/// partition the library and neither asks twice for one ride.
+macro_rules! garmin_owed_from_sql {
+    () => {
+        concat!(
+            " FROM ride_sources g
+              JOIN activities a ON a.id = g.activity_id
+              WHERE g.kind = 'garmin' AND g.gone_at IS NULL
+                AND g.upstream_ref GLOB '[1-9]*' AND g.upstream_ref NOT GLOB '*[^0-9]*'
+                AND NOT ",
+            crate::persistence::ride_sources::intervals_linked_sql!("a.id"),
+            "
+                AND NOT EXISTS (SELECT 1 FROM ride_originals o WHERE o.activity_id = a.id)
+                AND NOT EXISTS (SELECT 1 FROM original_absent n WHERE n.activity_id = a.id)"
+        )
+    };
+}
+
+/// The stored activities Garmin holds that keep no original and that Garmin has
+/// not refused to serve, newest first.
+pub fn garmin_originals_owed(conn: &Connection) -> SqlResult<Vec<OwedGarminOriginal>> {
+    let mut statement = conn.prepare_cached(concat!(
+        "SELECT a.id, g.upstream_ref",
+        garmin_owed_from_sql!(),
+        " ORDER BY a.start_date DESC, a.id"
+    ))?;
+    let rows = statement.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    let mut owed = Vec::new();
+    for row in rows {
+        let (activity_id, upstream) = row?;
+        if let Ok(garmin_id) = upstream.parse::<i64>() {
+            owed.push(OwedGarminOriginal {
+                activity_id,
+                garmin_id,
+            });
+        }
+    }
+    Ok(owed)
+}
+
+/// How many activities [`garmin_originals_owed`] lists.
+pub fn garmin_originals_owed_count(conn: &Connection) -> SqlResult<u64> {
+    let count: i64 = conn
+        .prepare_cached(concat!("SELECT COUNT(*)", garmin_owed_from_sql!()))?
+        .query_row([], |r| r.get(0))?;
+    Ok(count.max(0) as u64)
+}
+
 /// Record that intervals.icu holds no file for `key`, so it is not asked again.
 pub fn mark_original_absent(conn: &Connection, key: &str, checked_at: i64) -> SqlResult<()> {
     conn.execute(

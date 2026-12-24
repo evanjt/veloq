@@ -125,6 +125,8 @@ mod migration_job_runs;
 
 mod migration_route_list_counts;
 
+mod migration_route_catalogue_figures;
+
 mod migration_metrics_caches;
 
 mod migration_pool_swims;

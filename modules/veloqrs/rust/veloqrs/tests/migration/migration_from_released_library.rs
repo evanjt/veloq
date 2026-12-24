@@ -1071,7 +1071,7 @@ fn a_garmin_original_of_a_ride_a_release_holds_joins_it_once_upgraded() {
 
             let (listed, fit) = garmin_original_of(&held);
             let mut engine = open_and_load(&path);
-            ingest_into(&mut engine, false, &listed, &fit)
+            ingest_into(&mut engine, &listed, &fit)
                 .unwrap_or_else(|e| panic!("{case}: the original did not store: {e:?}"));
             drop(engine);
 

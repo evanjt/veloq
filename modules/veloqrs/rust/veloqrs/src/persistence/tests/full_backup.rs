@@ -2361,7 +2361,6 @@ fn ingest_garmin_original(engine: &mut PersistentEngine) -> String {
         .unwrap();
     let ingested = crate::net::garmin::ingest::ingest_into(
         engine,
-        false,
         &listed,
         &crate::fit::synthetic::outdoor_ride().to_fit(),
     )

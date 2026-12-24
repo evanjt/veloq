@@ -1324,7 +1324,6 @@ pub fn settle(
 /// engine. A stored row is a batch of one.
 pub fn ingest_into(
     engine: &mut PersistentEngine,
-    keep: bool,
     listed: &ListedActivity,
     fit: &[u8],
 ) -> Result<Ingested, IngestError> {
@@ -1332,14 +1331,8 @@ pub fn ingest_into(
     if engine.has_stored_activity(&key) {
         return Ok(Ingested::AlreadyStored);
     }
-    let kept = if keep {
-        Kept::Table {
-            source: SourceKind::Garmin,
-        }
-    } else {
-        Kept::Nowhere {
-            source: SourceKind::Garmin,
-        }
+    let kept = Kept::Table {
+        source: SourceKind::Garmin,
     };
     let prepared = prepare(listed, fit);
     if let Some(linked) = placed_original(engine, &prepared, fit, listed.activity_id) {
@@ -1525,8 +1518,9 @@ pub fn follow_listed(install: u64, listed: &[&ListedActivity]) {
 /// Store the original of one listed activity in the library open at
 /// `install`, and queue section detection for a new row with a track.
 ///
-/// The original is kept only when `keep_for_upload` is set, which is the case
-/// for an upload that reads it back. Otherwise nothing is kept.
+/// The original is always kept, as the intervals.icu pass keeps every one.
+/// `offer_upload` says the athlete's upload reads it back, so a new ride is
+/// offered to it.
 ///
 /// The decode runs before the engine is taken, so the lock is held for the
 /// writes alone.
@@ -1534,9 +1528,9 @@ pub fn ingest_original(
     install: u64,
     listed: &ListedActivity,
     fit: &[u8],
-    keep_for_upload: bool,
+    offer_upload: bool,
 ) -> Result<Ingested, IngestError> {
-    ingest_original_in_batch(install, listed, fit, keep_for_upload, true)
+    ingest_original_in_batch(install, listed, fit, offer_upload, true)
 }
 
 /// [`ingest_original`] for a caller storing a batch of rides, which passes
@@ -1546,7 +1540,7 @@ pub fn ingest_original_in_batch(
     install: u64,
     listed: &ListedActivity,
     fit: &[u8],
-    keep_for_upload: bool,
+    offer_upload: bool,
     finish: bool,
 ) -> Result<Ingested, IngestError> {
     let key = garmin_source_key(listed.activity_id);
@@ -1558,14 +1552,8 @@ pub fn ingest_original_in_batch(
     }
     let prepared = prepare(listed, fit);
     let ingested = crate::persistence::with_persistent_engine_for(install, |e| {
-        let kept = if keep_for_upload {
-            Kept::Table {
-                source: SourceKind::Garmin,
-            }
-        } else {
-            Kept::Nowhere {
-                source: SourceKind::Garmin,
-            }
+        let kept = Kept::Table {
+            source: SourceKind::Garmin,
         };
         if let Some(linked) = placed_original(e, &prepared, fit, listed.activity_id) {
             return linked;
@@ -1577,7 +1565,7 @@ pub fn ingest_original_in_batch(
         Ok::<_, IngestError>(ingested)
     })
     .ok_or(IngestError::EngineClosed)??;
-    if keep_for_upload
+    if offer_upload
         && matches!(ingested, Ingested::Stored { .. })
         && let Some(athlete) = crate::net::sync::signed_in_athlete()
     {

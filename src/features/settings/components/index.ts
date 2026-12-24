@@ -17,7 +17,6 @@ export { AddSourceSheet } from './AddSourceSheet';
 export { WellnessConnectorOrder } from './WellnessConnectorOrder';
 export { AccountConnectionsSection } from './AccountConnectionsSection';
 export { DisplaySettings } from './DisplaySettings';
-export { PurposeChooser } from './PurposeChooser';
 export { EditScreensRow } from './EditScreensRow';
 export { DeveloperSection } from './DeveloperSection';
 export { FooterSection } from './FooterSection';

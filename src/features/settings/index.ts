@@ -111,7 +111,6 @@ export {
   AddSourceSheet,
   WellnessConnectorOrder,
   DisplaySettings,
-  PurposeChooser,
   EditScreensRow,
   DebugScreen,
   DeveloperSection,
@@ -158,7 +157,6 @@ export { ImportCollection } from './components/ImportCollection';
 export { ImportEntries, type EntryFilter } from './components/ImportEntries';
 export { importReasonFromToken } from './lib/importReasons';
 export type { TileCacheBudgetSheetInput } from './lib/tileCacheBudgetSheet';
-export { PURPOSES, writePurpose } from './lib/purposes';
 export { LicensesScreen } from './components/LicensesScreen';
 export { useAppStorageBytes } from './hooks/useAppStorageBytes';
 export { AccountInitials } from './components/AccountInitials';

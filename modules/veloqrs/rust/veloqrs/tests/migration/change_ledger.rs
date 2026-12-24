@@ -459,6 +459,24 @@ pub const CHANGES: &[Change] = &[
                  group accounts for is not kept",
     },
     Change {
+        table: "route_members",
+        kind: Kind::Cache,
+        by: By::Migration("m20261224_031119_route_catalogue_figures.sql"),
+        reason: "the members are kept by triggers from the route groups, so a row no group accounts for is not kept",
+    },
+    Change {
+        table: "route_catalogue_figures",
+        kind: Kind::Cache,
+        by: By::Migration("m20261224_031119_route_catalogue_figures.sql"),
+        reason: "the figures are kept by triggers from the routes, their matches and metrics, so a row no route accounts for is not kept",
+    },
+    Change {
+        table: "route_counted_sports",
+        kind: Kind::Cache,
+        by: By::Migration("m20261224_031119_route_catalogue_figures.sql"),
+        reason: "the sports are kept by triggers from the routes, their matches and metrics, so a row no route accounts for is not kept",
+    },
+    Change {
         table: "activity_indicators",
         kind: Kind::Cache,
         by: By::Hook("recompute_indicators_if_stale"),

@@ -89,7 +89,7 @@ fn thresholds() -> Thresholds {
 }
 
 fn store(engine: &mut PersistentEngine, ride: &Activity) -> String {
-    ingest_into(engine, false, &listed(GARMIN_ID), &ride.to_fit()).expect("stored");
+    ingest_into(engine, &listed(GARMIN_ID), &ride.to_fit()).expect("stored");
     garmin_source_key(GARMIN_ID)
 }
 
@@ -421,7 +421,7 @@ fn each_ride_is_binned_against_the_ftp_in_force_on_its_date() {
         (GARMIN_ID + 1, "2026-03-14", 1_773_471_600),
     ] {
         let (listing, ride) = on(id, day, start);
-        ingest_into(&mut engine, false, &listing, &ride.to_fit()).expect("stored");
+        ingest_into(&mut engine, &listing, &ride.to_fit()).expect("stored");
         keys.push(garmin_source_key(id));
     }
 
@@ -525,7 +525,7 @@ fn a_ride_before_intervals_icu_holds_any_figure_is_binned_against_the_dated_figu
         listing.start_time_gmt = Some(format!("{day} 07:00:00"));
         let mut ride = hour(true, Some(230), None);
         ride.start_unix = morning(day);
-        ingest_into(&mut engine, false, &listing, &ride.to_fit()).expect("stored");
+        ingest_into(&mut engine, &listing, &ride.to_fit()).expect("stored");
         keys.push(garmin_source_key(id));
     }
 
@@ -731,7 +731,6 @@ fn an_unserved_ride_has_its_zones_binned_in_a_library_that_also_holds_intervals_
     let bare_id = GARMIN_ID + 1;
     ingest_into(
         &mut engine,
-        false,
         &listed(bare_id),
         &hour(true, None, None).to_fit(),
     )

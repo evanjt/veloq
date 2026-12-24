@@ -4961,9 +4961,9 @@ export type FfiInsightsData = {
    */
   hrvTrend: FfiHrvTrend | null;
   /**
-   * The date of the newest stored wellness row when `hrv_trend` is absent
-   * because the window is stale. `None` when the window is fresh or no
-   * wellness was ever synced.
+   * The date of the newest day holding an HRV reading when `hrv_trend` is
+   * absent because the window is stale. `None` when the window is fresh or
+   * HRV was never stored.
    */
   hrvWithheldSince: string | null;
   /**

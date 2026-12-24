@@ -428,6 +428,59 @@ fn an_open_on_a_new_day_with_no_sync_writes_no_row_for_today() {
     assert_eq!(row(&engine, &day(3)).unwrap().ctl, Some(50.0));
 }
 
+/// A day intervals.icu served with its HRV, resting heart rate and weight, and
+/// with the loads it always carries.
+fn served_vitals(engine: &PersistentEngine, date: &str, hrv: f64, rhr: f64, weight: f64) {
+    crate::persistence::wellness_store::write_intervals_days(
+        &engine.db,
+        &[crate::persistence::wellness::WellnessRow {
+            date: date.to_string(),
+            ctl: Some(50.0),
+            atl: Some(40.0),
+            ramp_rate: None,
+            hrv: Some(hrv),
+            resting_hr: Some(rhr),
+            weight: Some(weight),
+            sleep_secs: None,
+            sleep_score: None,
+            soreness: None,
+            fatigue: None,
+            stress: None,
+            mood: None,
+            motivation: None,
+            raw: None,
+        }],
+    )
+    .unwrap();
+}
+
+/// Scenario: intervals.icu served HRV, resting heart rate and weight through
+/// day 3. Today's sync then answered the loads and no vitals, and the day roll
+/// ran at open.
+///
+/// Expected behaviour: the card reads each vital from the last day a source
+/// served it, so the three stay on day 3 and the HRV baseline is day 2's,
+/// rather than going blank until the next sync.
+#[test]
+fn the_vitals_stay_on_the_last_day_a_source_served_them_when_today_has_none() {
+    use crate::persistence::fitness::curves_local::settle_day;
+    use crate::persistence::wellness::pooled::widget_summary;
+
+    let engine = engine();
+    connect_intervals(&engine);
+    served_vitals(&engine, &day(2), 60.0, 52.0, 70.0);
+    served_vitals(&engine, &day(3), 62.0, 50.0, 71.0);
+    served(&engine, &day(4), (50.0, 40.0, 0.0));
+
+    settle_day(&engine.db, FIRST_DAY_AT + 4 * DAY).unwrap();
+
+    let s = widget_summary(&engine.db);
+    assert_eq!(s.hrv, Some(62.0));
+    assert_eq!(s.rhr, Some(50.0));
+    assert_eq!(s.weight, Some(71.0));
+    assert_eq!(s.hrv_previous, Some(60.0));
+}
+
 /// Scenario: a library with no intervals.icu account, whose earlier build
 /// folded its rides' loads, then removed.
 ///

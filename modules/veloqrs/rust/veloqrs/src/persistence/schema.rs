@@ -288,6 +288,7 @@ const MIGRATION_SQL: &[Migration] = &[
     include_str!("../migrations/m20261223_153346_library_rebuilds_unread.sql"),
     include_str!("../migrations/m20261223_173000_ride_parts_by_part.sql"),
     include_str!("../migrations/m20261224_030101_push_run_phases.sql"),
+    include_str!("../migrations/m20261224_031119_route_catalogue_figures.sql"),
 ];
 }
 

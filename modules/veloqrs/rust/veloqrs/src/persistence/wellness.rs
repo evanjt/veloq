@@ -900,12 +900,13 @@ pub(crate) mod pooled {
 
     /// The summary card's five numbers and five glyphs.
     ///
-    /// Each metric takes its baseline from its own nearest row, inside a
-    /// window of one lookback either side of the day it stands for: weight
-    /// moves too little day to day to read, so it looks back a week, and the
-    /// rest look back a day. A metric with no row in its window gets no arrow,
-    /// which is not the same as a flat move, and neither does one with fewer
-    /// than [`crate::stats::claim::MIN_PRIOR_READINGS`] earlier readings in its
+    /// Each metric is read off its own newest served day, the newest row
+    /// carrying it, and takes its baseline from inside a window of one lookback
+    /// before that day: weight moves too little day to day to read, so it
+    /// looks back a week, and the rest look back a day. A metric with no row
+    /// in its window gets no arrow, which is not the same as a flat move, and
+    /// neither does one with fewer than
+    /// [`crate::stats::claim::MIN_PRIOR_READINGS`] earlier readings in its
     /// evidence window: a week before the day, a fortnight for weight.
     pub(crate) fn summary(conn: &Connection) -> crate::FfiWellnessSummary {
         let as_percent = super::reads_form_as_percent(conn);
@@ -945,6 +946,12 @@ pub(crate) mod pooled {
             return crate::WidgetWellnessSummary::default();
         };
 
+        // Each vital is read off the last day a source served it, so a day
+        // a sync wrote with its loads and no vitals does not blank the card.
+        let hrv_day = served_day(&rows, |r| r.hrv);
+        let rhr_day = served_day(&rows, |r| r.resting_hr);
+        let weight_day = served_day(&rows, |r| r.weight);
+
         // One row answers for both loads: the newest day holding both, the
         // reading the sparkline's end names too. Form is a
         // difference, so mixing two days into it would compare a number
@@ -964,9 +971,12 @@ pub(crate) mod pooled {
         let prev_fatigue = load_baseline.and_then(|r| r.atl).map(f64::round);
         let prev_form = prev_fitness.zip(prev_fatigue).map(|(c, a)| c - a);
 
-        let hrv_baseline = baseline_on_or_before(&rows, &latest.date, DAY, |r| r.hrv);
-        let rhr_baseline = baseline_on_or_before(&rows, &latest.date, DAY, |r| r.resting_hr);
-        let weight_baseline = baseline_on_or_before(&rows, &latest.date, WEEK, |r| r.weight);
+        let hrv_baseline =
+            hrv_day.and_then(|d| baseline_on_or_before(&rows, &d.date, DAY, |r| r.hrv));
+        let rhr_baseline =
+            rhr_day.and_then(|d| baseline_on_or_before(&rows, &d.date, DAY, |r| r.resting_hr));
+        let weight_baseline =
+            weight_day.and_then(|d| baseline_on_or_before(&rows, &d.date, WEEK, |r| r.weight));
         let prev_hrv = hrv_baseline.and_then(|r| r.hrv);
         let prev_rhr = rhr_baseline.and_then(|r| r.resting_hr);
         let prev_weight = weight_baseline.and_then(|r| r.weight);
@@ -978,25 +988,25 @@ pub(crate) mod pooled {
         let fitness_basis = fitness.and(basis(&rows, load_date, DAY, |r| r.ctl));
         let fatigue_basis = fatigue.and(basis(&rows, load_date, DAY, |r| r.atl));
         let form_basis = form.and(basis(&rows, load_date, DAY, both_loads));
-        let hrv_basis = latest.hrv.and(basis(&rows, &latest.date, DAY, |r| r.hrv));
-        let rhr_basis = latest
-            .resting_hr
-            .and(basis(&rows, &latest.date, DAY, |r| r.resting_hr));
-        let weight_basis = latest
-            .weight
-            .and(basis(&rows, &latest.date, WEEK, |r| r.weight));
+        let hrv_basis = hrv_day.and_then(|d| basis(&rows, &d.date, DAY, |r| r.hrv));
+        let rhr_basis = rhr_day.and_then(|d| basis(&rows, &d.date, DAY, |r| r.resting_hr));
+        let weight_basis = weight_day.and_then(|d| basis(&rows, &d.date, WEEK, |r| r.weight));
+
+        let hrv = hrv_day.and_then(|r| r.hrv);
+        let rhr = rhr_day.and_then(|r| r.resting_hr);
+        let weight = weight_day.and_then(|r| r.weight);
 
         crate::WidgetWellnessSummary {
             fitness,
             fitness_trend: judged("fitness", fitness, prev_fitness, fitness_basis.as_ref()),
             form,
             form_trend: judged("form", form, prev_form, form_basis.as_ref()),
-            hrv: latest.hrv,
-            hrv_trend: judged("hrv", latest.hrv, prev_hrv, hrv_basis.as_ref()),
-            rhr: latest.resting_hr,
-            rhr_trend: judged("rhr", latest.resting_hr, prev_rhr, rhr_basis.as_ref()),
-            weight: latest.weight,
-            weight_trend: judged("weight", latest.weight, prev_weight, weight_basis.as_ref()),
+            hrv,
+            hrv_trend: judged("hrv", hrv, prev_hrv, hrv_basis.as_ref()),
+            rhr,
+            rhr_trend: judged("rhr", rhr, prev_rhr, rhr_basis.as_ref()),
+            weight,
+            weight_trend: judged("weight", weight, prev_weight, weight_basis.as_ref()),
             fatigue,
             fitness_previous: prev_fitness,
             fatigue_previous: prev_fatigue,
@@ -1108,6 +1118,15 @@ pub(crate) mod pooled {
         rows
     }
 
+    /// The newest row carrying `field`: the last day a source served it, which
+    /// is the day its value, baseline and arrow are read from.
+    fn served_day<'a>(
+        rows: &'a [WellnessRow],
+        field: impl Fn(&WellnessRow) -> Option<f64>,
+    ) -> Option<&'a WellnessRow> {
+        rows.iter().find(|r| field(r).is_some())
+    }
+
     /// The newest row carrying `field` inside the window one lookback before
     /// `latest`, and no older than two lookbacks. A row outside that window is
     /// not the day the arrow would stand for, so it is not a baseline.
@@ -1206,17 +1225,27 @@ pub(crate) mod pooled {
         conn.query_row("SELECT MAX(date) FROM wellness", [], |r| r.get(0))
     }
 
-    /// The newest stored wellness date when the `days`-long window ending on
-    /// `today` holds no row at all, which is the window going stale rather
-    /// than the athlete not recording. `None` when the window has a row, and
-    /// when no wellness was ever synced, so neither is dated as a gap.
+    /// The newest day holding an HRV reading, or `None` when HRV was never
+    /// stored. A day a sync wrote with no HRV is not a day HRV was served.
+    pub(crate) fn latest_hrv_date(conn: &Connection) -> SqlResult<Option<String>> {
+        conn.query_row(
+            "SELECT MAX(date) FROM wellness WHERE hrv IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )
+    }
+
+    /// The newest day HRV was served when the `days`-long window ending on
+    /// `today` holds no HRV reading, which is the window going stale rather
+    /// than the athlete not recording. `None` when the window holds one, and
+    /// when HRV was never stored, so neither is dated as a gap.
     pub(crate) fn hrv_withheld_since_to(
         conn: &Connection,
         days: u32,
         today: &str,
     ) -> SqlResult<Option<String>> {
         let oldest = iso_days_before(today, days.saturating_sub(1));
-        Ok(latest_date(conn)?.filter(|newest| *newest < oldest))
+        Ok(latest_hrv_date(conn)?.filter(|newest| *newest < oldest))
     }
 
     /// The rows inside a `days`-long window ending on `today`.

@@ -19,6 +19,7 @@ import {
   subscribeBackupPausedForKey,
   getRidePackProgress,
 } from '@/features/settings/lib/autobackup';
+import { markPlatformRecordAnswered } from '@/features/settings/lib/autobackup/autoBackup';
 import { askHealthBackupNotice } from '@/features/settings/lib/autobackup/healthNotice';
 import {
   DEVICE_FAILURE_ID,
@@ -2437,7 +2438,53 @@ describe('autoBackupRecordArchive', () => {
       mockSealedKeyId.mockClear();
     });
 
+    describe('a sealed record on the phone from another library', () => {
+      const OTHER_KEY_ID = new Uint8Array([9, 9, 9, 9]).buffer;
+
+      it('is not overwritten while the offer is unanswered, and the run records a device failure', async () => {
+        mockSealedKeyId.mockImplementationOnce(async () => OTHER_KEY_ID);
+        mockRunRecordBackupAutoBackupRecordArchive.mockClear();
+
+        await expect(performBackup(true)).rejects.toThrow(/another library/);
+
+        expect(mockRunRecordBackupAutoBackupRecordArchive).not.toHaveBeenCalled();
+        expect(uploadAutoBackupRecordArchive).not.toHaveBeenCalled();
+        expect(getRecordedFailures()[DEVICE_FAILURE_ID]).toBeDefined();
+        expect(isPlatformRecordAnswered()).toBe(false);
+      });
+
+      it('is overwritten once the offer is answered, and the run reads no key id first', async () => {
+        mockRunRecordBackupAutoBackupRecordArchive.mockClear();
+        markPlatformRecordAnswered();
+
+        await performBackup(true);
+
+        expect(mockRunRecordBackupAutoBackupRecordArchive).toHaveBeenCalledTimes(1);
+        expect(mockSealedKeyId).toHaveBeenCalledTimes(1);
+      });
+
+      it('is overwritten when it names this run’s key', async () => {
+        mockRunRecordBackupAutoBackupRecordArchive.mockClear();
+
+        await performBackup(true);
+
+        expect(mockRunRecordBackupAutoBackupRecordArchive).toHaveBeenCalledTimes(1);
+      });
+
+      it('is overwritten when no record can be read', async () => {
+        mockRunRecordBackupAutoBackupRecordArchive.mockClear();
+        mockSealedKeyId.mockImplementationOnce(async () => {
+          throw new Error('No such file or directory');
+        });
+
+        await performBackup(true);
+
+        expect(mockRunRecordBackupAutoBackupRecordArchive).toHaveBeenCalledTimes(1);
+      });
+    });
+
     it('sends nothing to any carrier, and records a device failure, when the record is not sealed', async () => {
+      markPlatformRecordAnswered();
       mockSealedKeyId.mockImplementationOnce(async () => undefined);
 
       await expect(performBackup(true)).rejects.toThrow(/not sealed under this run's key/);
@@ -2447,6 +2494,7 @@ describe('autoBackupRecordArchive', () => {
     });
 
     it('sends nothing to any carrier when the record is sealed under another run key', async () => {
+      markPlatformRecordAnswered();
       mockSealedKeyId.mockImplementationOnce(async () => new Uint8Array([9, 9, 9, 9]).buffer);
 
       await expect(performBackup(true)).rejects.toThrow(/not sealed under this run's key/);

@@ -1823,7 +1823,6 @@ pub(crate) mod tests {
                 .unwrap();
             crate::net::garmin::ingest::ingest_into(
                 engine,
-                false,
                 &listed,
                 &watch_fit_at(start, spacing),
             )
@@ -2135,7 +2134,7 @@ pub(crate) mod tests {
                     "activityType": {"typeKey": "strength_training"},
                 }))
                 .unwrap();
-            crate::net::garmin::ingest::ingest_into(engine, false, &listed, &fit).unwrap();
+            crate::net::garmin::ingest::ingest_into(engine, &listed, &fit).unwrap();
             let watch_row = crate::persistence::origin::garmin_source_key(9002);
             assert!(engine.has_stored_activity(&watch_row));
 

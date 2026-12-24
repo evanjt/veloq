@@ -4,7 +4,7 @@
 //! byte; a source that refuses, serves a non-FIT file or is not Garmin leaves
 //! the ride as it was.
 
-use super::{OriginalSource, Redownloaded, redownload_original};
+use super::{Backfilled, OriginalSource, Redownloaded, backfill_owed, redownload_original};
 use crate::persistence::PersistentEngine;
 use crate::persistence::originals::{keep_original, original_of};
 
@@ -123,4 +123,123 @@ fn a_linked_ride_names_its_garmin_activity_through_its_source_row() {
 
     assert_eq!(outcome, Redownloaded::Downloaded);
     assert_eq!(original_of(&engine.db, "i123").unwrap(), Some(fit));
+}
+
+/// A Garmin ride stored with no original, as one stored before every file was
+/// kept: the row and its Garmin source, no file.
+fn stored_without_original(engine: &mut PersistentEngine, garmin_id: i64) -> String {
+    let listed: crate::net::garmin::wire::ListedActivity =
+        serde_json::from_value(serde_json::json!({
+            "activityId": garmin_id,
+            "activityName": "Lake loop",
+            "startTimeLocal": "2026-03-14 09:00:00",
+            "startTimeGMT": "2026-03-14 07:00:00",
+            "activityType": {"typeKey": "cycling"},
+            "duration": 99.0,
+            "elapsedDuration": 99.0,
+            "distance": 1.0
+        }))
+        .unwrap();
+    let fit = crate::fit::synthetic::outdoor_ride().to_fit();
+    crate::net::garmin::ingest::ingest_into(engine, &listed, &fit).expect("stored");
+    let key = crate::persistence::origin::garmin_source_key(garmin_id);
+    crate::persistence::originals::drop_original(&engine.db, &key).unwrap();
+    key
+}
+
+/// Counts the requests it is asked, so a test can see what was not asked again.
+struct Counting {
+    answer: Result<Option<Vec<u8>>, String>,
+    asked: std::cell::RefCell<Vec<i64>>,
+}
+
+impl Counting {
+    fn new(answer: Result<Option<Vec<u8>>, String>) -> Self {
+        Self {
+            answer,
+            asked: Default::default(),
+        }
+    }
+}
+
+impl OriginalSource for Counting {
+    fn original(&self, garmin_id: i64) -> Result<Option<Vec<u8>>, String> {
+        self.asked.borrow_mut().push(garmin_id);
+        self.answer.clone()
+    }
+}
+
+#[test]
+fn a_stored_garmin_ride_with_no_original_is_asked_for_and_kept() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    let key = stored_without_original(&mut engine, 4242);
+    let fit = crate::fit::synthetic::outdoor_ride().to_fit();
+    let source = Counting::new(Ok(Some(fit.clone())));
+
+    let done = backfill_owed(&engine.db, &source, 10, 9).unwrap();
+
+    assert_eq!(
+        done,
+        Backfilled {
+            kept: 1,
+            refused: 0,
+            stopped: false
+        }
+    );
+    assert_eq!(original_of(&engine.db, &key).unwrap(), Some(fit));
+    let again = backfill_owed(&engine.db, &source, 10, 9).unwrap();
+    assert_eq!(again, Backfilled::default());
+    assert_eq!(*source.asked.borrow(), vec![4242]);
+}
+
+#[test]
+fn a_ride_garmin_refuses_is_marked_and_not_asked_for_again() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    let key = stored_without_original(&mut engine, 4242);
+    let source = Counting::new(Ok(None));
+
+    let first = backfill_owed(&engine.db, &source, 10, 9).unwrap();
+    let second = backfill_owed(&engine.db, &source, 10, 10).unwrap();
+
+    assert_eq!(first.refused, 1);
+    assert_eq!(second, Backfilled::default());
+    assert_eq!(*source.asked.borrow(), vec![4242]);
+    assert_eq!(original_of(&engine.db, &key).unwrap(), None);
+}
+
+#[test]
+fn a_download_that_cannot_be_made_stops_the_pass_and_marks_nothing() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    stored_without_original(&mut engine, 4242);
+    stored_without_original(&mut engine, 4243);
+    let source = Counting::new(Err("rate limited".into()));
+
+    let first = backfill_owed(&engine.db, &source, 10, 9).unwrap();
+    let after = Counting::new(Ok(None));
+    let second = backfill_owed(&engine.db, &after, 10, 10).unwrap();
+
+    assert!(first.stopped);
+    assert_eq!(source.asked.borrow().len(), 1);
+    assert_eq!(second.refused, 2);
+}
+
+#[test]
+fn a_ride_intervals_holds_is_left_to_its_own_backfill() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    let key = stored_without_original(&mut engine, 4242);
+    crate::persistence::ride_sources::record(
+        &engine.db,
+        &key,
+        crate::persistence::SourceKind::Intervals,
+        "",
+        "i77",
+        1,
+    )
+    .unwrap();
+    let source = Counting::new(Ok(None));
+
+    let done = backfill_owed(&engine.db, &source, 10, 9).unwrap();
+
+    assert_eq!(done, Backfilled::default());
+    assert!(source.asked.borrow().is_empty());
 }

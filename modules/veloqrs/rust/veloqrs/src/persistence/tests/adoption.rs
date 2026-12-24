@@ -85,7 +85,6 @@ fn garmin_only_library() -> (TempDir, PersistentEngine) {
     for (day, id) in RIDES.iter().enumerate() {
         ingest_into(
             &mut engine,
-            false,
             &listed(*id),
             &hour_at_ftp(day as i64).to_fit(),
         )
@@ -250,7 +249,7 @@ fn own_ride(engine: &mut PersistentEngine, source: Source) -> String {
     let fit = ride.to_fit();
     match source {
         Source::Garmin => {
-            ingest_into(engine, false, &listed(RIDES[0]), &fit).expect("stored");
+            ingest_into(engine, &listed(RIDES[0]), &fit).expect("stored");
             garmin_source_key(RIDES[0])
         }
         Source::File => stored_as(engine, SourceKind::Files, &file_source_key(&fit), &fit),

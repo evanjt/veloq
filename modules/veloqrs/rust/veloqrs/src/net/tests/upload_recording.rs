@@ -2407,7 +2407,7 @@ fn store_garmin_original(dir: &TempDir) -> Vec<u8> {
     .unwrap();
     let fit = crate::fit::synthetic::outdoor_ride().to_fit();
     with_persistent_engine(|e| {
-        crate::net::garmin::ingest::ingest_into(e, true, &listed, &fit).expect("stored")
+        crate::net::garmin::ingest::ingest_into(e, &listed, &fit).expect("stored")
     })
     .unwrap();
     fit
@@ -2593,10 +2593,10 @@ fn a_refused_run_leaves_the_running_rides_staged_file_alone() {
 
 /// Scenario: a Garmin original has uploaded, and intervals.icu answers the
 /// read-back first with nothing and then with the activity.
-/// Expected behaviour: the FIT stays until the read-back says present, then the
-/// queue row and the FIT go and the Garmin row keeps its activity.
+/// Expected behaviour: the queue row goes once the read-back says present, the
+/// Garmin row keeps its activity, and the original stays kept.
 #[test]
-fn a_garmin_fit_is_deleted_only_after_the_read_back_says_present() {
+fn a_garmin_fit_is_kept_after_the_read_back_says_present() {
     let _serial = serial_global_state();
     let dir = init_global_engine("upload_garmin_read_back.db");
     store_garmin_original(&dir);
@@ -2613,7 +2613,10 @@ fn a_garmin_fit_is_deleted_only_after_the_read_back_says_present() {
     let fake = Fake::answering(vec![]).reads("i77", present());
     sweep(&fake, &now);
 
-    assert!(!garmin_fit_on_disk());
+    assert!(
+        garmin_fit_on_disk(),
+        "the original is the athlete's to keep"
+    );
     assert!(!garmin_file_left_behind());
     assert!(!exists(&garmin_key()));
     assert!(with_persistent_engine(|e| e.has_stored_activity(&garmin_key())).unwrap());
@@ -2625,8 +2628,8 @@ fn a_garmin_fit_is_deleted_only_after_the_read_back_says_present() {
 
 /// Scenario: the athlete imported a file of a Garmin ride, which is held beside
 /// Garmin's original, and Garmin's file uploads and reads back present.
-/// Expected behaviour: the upload sends Garmin's bytes, and only Garmin's file
-/// goes once the read-back says present; the imported file stays kept.
+/// Expected behaviour: the upload sends Garmin's bytes, and both files stay
+/// kept once the read-back says present.
 #[test]
 fn a_garmin_upload_keeps_an_import_held_beside_its_file() {
     let _serial = serial_global_state();
@@ -2659,13 +2662,13 @@ fn a_garmin_upload_keeps_an_import_held_beside_its_file() {
 
     assert_eq!(
         kept_from(crate::persistence::SourceKind::Garmin),
-        None,
-        "Garmin's file is deleted once its read-back is present"
+        Some(garmin),
+        "Garmin's file stays kept once its read-back is present"
     );
     assert_eq!(
         kept_from(crate::persistence::SourceKind::Files),
         Some(imported),
-        "the import is not Garmin's to delete"
+        "the import stays beside it"
     );
     assert!(!exists(&garmin_key()));
 }
@@ -2674,10 +2677,10 @@ fn a_garmin_upload_keeps_an_import_held_beside_its_file() {
 /// Garmin's file held beside it, and Garmin's file uploads and reads back
 /// present.
 /// Expected behaviour: the upload sends Garmin's bytes rather than the import,
-/// and only Garmin's file goes once the read-back says present; the import is
-/// promoted to the original and stays.
+/// and both files stay kept once the read-back says present, the import still
+/// the original.
 #[test]
-fn a_garmin_upload_sends_and_deletes_only_garmin_s_file_when_an_import_is_the_original() {
+fn a_garmin_upload_sends_garmin_s_file_and_keeps_both_when_an_import_is_the_original() {
     let _serial = serial_global_state();
     let dir = init_global_engine("upload_garmin_import_original.db");
     let garmin = store_garmin_original(&dir);
@@ -2708,16 +2711,16 @@ fn a_garmin_upload_sends_and_deletes_only_garmin_s_file_when_an_import_is_the_or
 
     assert_eq!(
         kept_from(crate::persistence::SourceKind::Garmin),
-        None,
-        "Garmin's file is deleted once its read-back is present"
+        Some(garmin),
+        "Garmin's file stays kept once its read-back is present"
     );
     assert_eq!(
-        kept_under_garmin_key(),
-        vec![(
+        kept_under_garmin_key().first().cloned(),
+        Some((
             crate::persistence::SourceKind::Files.as_str().to_string(),
             imported
-        )],
-        "the import is promoted to the original and stays"
+        )),
+        "the import is still the original"
     );
     assert!(!exists(&garmin_key()));
 }
@@ -3105,7 +3108,7 @@ mod paired_lift {
                 "activityType": {"typeKey": "strength_training"},
             }))
             .unwrap();
-        crate::net::garmin::ingest::ingest_into(engine, false, &listed, &fit).unwrap();
+        crate::net::garmin::ingest::ingest_into(engine, &listed, &fit).unwrap();
     }
 
     /// The phone finishes a four-set lift at `start`, and the save runs its

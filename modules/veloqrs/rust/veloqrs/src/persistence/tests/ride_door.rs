@@ -447,7 +447,7 @@ mod every_source_in_every_order {
                 let mut entry = listed(id);
                 entry.start_time_local = Some(at_local.replace('T', " "));
                 let fit = shifted(device_ride(shape, 5)).to_fit();
-                ingest_into(engine, true, &entry, &fit).expect("garmin original");
+                ingest_into(engine, &entry, &fit).expect("garmin original");
             }
             Source::Served => {
                 let id = format!("i{}", 500 + offset);

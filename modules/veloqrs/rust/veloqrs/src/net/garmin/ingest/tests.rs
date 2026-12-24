@@ -54,7 +54,7 @@ fn an_outdoor_original_becomes_a_complete_activity() {
     let fit = outdoor_ride().to_fit();
     let key = garmin_source_key(GARMIN_ID);
 
-    let ingested = ingest_into(&mut engine, true, &listed(GARMIN_ID), &fit).expect("stored");
+    let ingested = ingest_into(&mut engine, &listed(GARMIN_ID), &fit).expect("stored");
 
     assert_eq!(ingested, Ingested::Stored { tracked: true });
     assert_eq!(key, "src-garmin-18342901776");
@@ -115,7 +115,7 @@ fn a_garmin_original_keeps_its_temperature_as_a_series_and_an_average() {
     ride.totals.avg_temperature = Some(19.0);
     let key = garmin_source_key(GARMIN_ID);
 
-    ingest_into(&mut engine, true, &listed(GARMIN_ID), &ride.to_fit()).expect("stored");
+    ingest_into(&mut engine, &listed(GARMIN_ID), &ride.to_fit()).expect("stored");
 
     let streams = engine.load_activity_streams(&key).unwrap();
     let temp = stream(&streams, "temp").expect("temperature");
@@ -146,7 +146,7 @@ fn a_garmin_original_with_no_session_average_stores_the_mean_of_its_readings() {
     }
     let key = garmin_source_key(GARMIN_ID);
 
-    ingest_into(&mut engine, true, &listed(GARMIN_ID), &ride.to_fit()).expect("stored");
+    ingest_into(&mut engine, &listed(GARMIN_ID), &ride.to_fit()).expect("stored");
 
     let average = body_of_row(&engine, &key)["average_temp"].as_f64().unwrap();
     assert!((average - 58.0 / 3.0).abs() < 1e-9, "{average}");
@@ -161,13 +161,7 @@ fn a_garmin_original_with_no_temperature_stores_neither_series_nor_average() {
     let (_dir, mut engine) = engine();
     let key = garmin_source_key(GARMIN_ID);
 
-    ingest_into(
-        &mut engine,
-        true,
-        &listed(GARMIN_ID),
-        &outdoor_ride().to_fit(),
-    )
-    .expect("stored");
+    ingest_into(&mut engine, &listed(GARMIN_ID), &outdoor_ride().to_fit()).expect("stored");
 
     let streams = engine.load_activity_streams(&key).unwrap();
     assert!(stream(&streams, "temp").is_none());
@@ -192,7 +186,7 @@ fn an_indoor_original_keeps_its_streams_and_has_no_track() {
     let fit = indoor_ride().to_fit();
     let key = garmin_source_key(GARMIN_ID);
 
-    let ingested = ingest_into(&mut engine, true, &listed(GARMIN_ID), &fit).expect("stored");
+    let ingested = ingest_into(&mut engine, &listed(GARMIN_ID), &fit).expect("stored");
 
     assert_eq!(ingested, Ingested::Stored { tracked: false });
     assert!(engine.get_gps_track(&key).is_none());
@@ -229,7 +223,7 @@ fn a_corrupt_original_stores_nothing_and_is_recorded_as_failed() {
     corrupt[last] ^= 0xFF;
 
     for bad in [corrupt, good[..good.len() / 2].to_vec(), Vec::new()] {
-        let error = ingest_into(&mut engine, true, &listed(GARMIN_ID), &bad).unwrap_err();
+        let error = ingest_into(&mut engine, &listed(GARMIN_ID), &bad).unwrap_err();
         assert!(matches!(error, IngestError::Fit(_)), "{error}");
         assert!(!engine.has_stored_activity(&key));
         assert!(engine.get_activity_body(&key).is_none());
@@ -246,7 +240,7 @@ fn a_corrupt_original_stores_nothing_and_is_recorded_as_failed() {
         );
     }
 
-    ingest_into(&mut engine, true, &listed(GARMIN_ID), &good).expect("the retry stores it");
+    ingest_into(&mut engine, &listed(GARMIN_ID), &good).expect("the retry stores it");
     assert!(engine.has_stored_activity(&key));
     assert!(
         crate::persistence::activity_sync_failures::of(&engine.db, &key)
@@ -265,16 +259,47 @@ fn storing_an_original_twice_changes_nothing() {
     let (_dir, mut engine) = engine();
     let fit = outdoor_ride().to_fit();
     let key = garmin_source_key(GARMIN_ID);
-    ingest_into(&mut engine, true, &listed(GARMIN_ID), &fit).expect("stored");
+    ingest_into(&mut engine, &listed(GARMIN_ID), &fit).expect("stored");
     let stored = engine.get_activity_body(&key);
 
     let mut other = outdoor_ride();
     other.totals.timer_secs = Some(5.0);
-    let again = ingest_into(&mut engine, true, &listed(GARMIN_ID), &other.to_fit()).unwrap();
+    let again = ingest_into(&mut engine, &listed(GARMIN_ID), &other.to_fit()).unwrap();
 
     assert_eq!(again, Ingested::AlreadyStored);
     assert_eq!(engine.get_activity_body(&key), stored);
     assert_eq!(original_of(&engine.db, &key).unwrap(), Some(fit));
+}
+
+/// Scenario: a Garmin ride arrives with no upload switched on.
+///
+/// Expected behaviour: the file the watch wrote is kept under the Garmin source
+/// byte for byte, and the FIT export hands that file out rather than a rebuilt
+/// one.
+#[test]
+fn a_new_garmin_ride_keeps_the_watch_file_and_exports_it() {
+    let (_dir, mut engine) = engine();
+    let fit = outdoor_ride().to_fit();
+    let key = garmin_source_key(GARMIN_ID);
+    engine
+        .set_setting(
+            crate::persistence::settings_keys::EXPORT_PRIVACY_RADIUS_M,
+            "0",
+        )
+        .unwrap();
+
+    ingest_into(&mut engine, &listed(GARMIN_ID), &fit).expect("stored");
+
+    assert_eq!(original_of(&engine.db, &key).unwrap(), Some(fit));
+    let sources = crate::persistence::export::activity_export_sources(&engine.db, &key);
+    assert_eq!(
+        sources.fit_source,
+        Some(crate::persistence::export::FitSource::Kept)
+    );
+    assert_eq!(
+        sources.fit_kept_from,
+        Some(crate::persistence::SourceKind::Garmin)
+    );
 }
 
 /// Scenario: the row cannot be stored after the original was written.
@@ -455,7 +480,7 @@ mod triathlon {
             LegsFrom::Garmin => {
                 let id = GARMIN_ID + index as i64;
                 let stored =
-                    ingest_into(engine, false, &listed(id), &leg_file(part)).expect("stored");
+                    ingest_into(engine, &listed(id), &leg_file(part)).expect("stored");
                 assert_eq!(stored, Ingested::Stored { tracked: true }, "{}", part.word);
             }
             LegsFrom::Intervals => {
@@ -532,7 +557,7 @@ mod triathlon {
                 key
             }
             RaceFrom::GarminParent => {
-                ingest_into(engine, false, &listed(PARENT_ID), &fit).expect("ingested");
+                ingest_into(engine, &listed(PARENT_ID), &fit).expect("ingested");
                 garmin_source_key(PARENT_ID)
             }
         }
@@ -788,10 +813,9 @@ fn a_ride_with_laps_stores_them_as_its_interval_body() {
             ..Default::default()
         })
         .collect();
-    ingest_into(&mut engine, false, &listed(GARMIN_ID), &ride.to_fit()).expect("stored");
+    ingest_into(&mut engine, &listed(GARMIN_ID), &ride.to_fit()).expect("stored");
     ingest_into(
         &mut engine,
-        false,
         &listed(GARMIN_ID + 1),
         &outdoor_ride().to_fit(),
     )
@@ -853,8 +877,7 @@ fn a_garmin_original_of_an_imported_ride_links_to_the_file_row() {
     }];
     let from_garmin = from_garmin.to_fit();
 
-    let ingested =
-        ingest_into(&mut engine, false, &listed(GARMIN_ID), &from_garmin).expect("linked");
+    let ingested = ingest_into(&mut engine, &listed(GARMIN_ID), &from_garmin).expect("linked");
 
     assert_eq!(
         ingested,
@@ -976,7 +999,7 @@ fn joined(engine: &PersistentEngine, row: &str) -> Joined {
 fn imported_then_garmin(first: &[u8], second: &[u8]) -> (TempDir, PersistentEngine, String) {
     let (dir, mut engine) = engine();
     let row = import_file(&mut engine, first);
-    let ingested = ingest_into(&mut engine, false, &listed(GARMIN_ID), second).expect("linked");
+    let ingested = ingest_into(&mut engine, &listed(GARMIN_ID), second).expect("linked");
     assert_eq!(ingested, Ingested::Linked { to: row.clone() });
     (dir, engine, row)
 }
@@ -1066,7 +1089,7 @@ fn a_phone_recording_keeps_its_heart_rate_when_a_file_without_one_joins() {
         )
         .expect("the phone's save");
 
-    let ingested = ingest_into(&mut engine, false, &listed(GARMIN_ID), &watch).expect("linked");
+    let ingested = ingest_into(&mut engine, &listed(GARMIN_ID), &watch).expect("linked");
 
     assert_eq!(
         ingested,
@@ -1217,7 +1240,7 @@ fn a_fuller_file_gives_a_cut_short_row_its_totals_and_track() {
     {
         let (_dir, mut engine) = engine();
         let row = import_file(&mut engine, &short);
-        let ingested = ingest_into(&mut engine, false, &listed(GARMIN_ID), &long).expect("linked");
+        let ingested = ingest_into(&mut engine, &listed(GARMIN_ID), &long).expect("linked");
         assert_eq!(ingested, Ingested::Linked { to: row.clone() });
         let body = body_of_row(&engine, &row);
         assert_eq!(body["elapsed_time"], 600);
@@ -1228,7 +1251,7 @@ fn a_fuller_file_gives_a_cut_short_row_its_totals_and_track() {
 
     let (_dir, mut engine) = engine();
     let row = import_file(&mut engine, &long);
-    let ingested = ingest_into(&mut engine, false, &listed(GARMIN_ID), &short).expect("linked");
+    let ingested = ingest_into(&mut engine, &listed(GARMIN_ID), &short).expect("linked");
     assert_eq!(ingested, Ingested::Linked { to: row.clone() });
     let body = body_of_row(&engine, &row);
     assert_eq!(body["elapsed_time"], 600);
@@ -1241,7 +1264,7 @@ fn files_of_similar_length_keep_the_held_figures() {
     let other = outdoor_ride_of(640).to_fit();
     let (_dir, mut engine) = engine();
     let row = import_file(&mut engine, &held);
-    ingest_into(&mut engine, false, &listed(GARMIN_ID), &other).expect("linked");
+    ingest_into(&mut engine, &listed(GARMIN_ID), &other).expect("linked");
     let body = body_of_row(&engine, &row);
     assert_eq!(body["elapsed_time"], 600);
     assert_eq!(engine.get_gps_track(&row).map(|t| t.len()), Some(600));
@@ -1279,13 +1302,7 @@ fn a_file_that_supplies_the_series_fills_the_figures_the_row_lacks() {
             .is_none()
     );
 
-    ingest_into(
-        &mut engine,
-        false,
-        &listed(GARMIN_ID),
-        &device_ride(5).to_fit(),
-    )
-    .expect("linked");
+    ingest_into(&mut engine, &listed(GARMIN_ID), &device_ride(5).to_fit()).expect("linked");
 
     let body = body_of_row(&engine, &row);
     assert_eq!(body["average_heartrate"].as_f64(), Some(135.0));
@@ -1301,7 +1318,7 @@ fn a_file_that_supplies_the_series_fills_the_figures_the_row_lacks() {
 fn a_device_original_fills_the_series_a_phone_recording_lacks() {
     let original = device_ride(5).to_fit();
     let (_scratch_dir, mut scratch) = engine();
-    ingest_into(&mut scratch, true, &listed(GARMIN_ID), &original).expect("stored");
+    ingest_into(&mut scratch, &listed(GARMIN_ID), &original).expect("stored");
     let track = scratch
         .get_gps_track(&garmin_source_key(GARMIN_ID))
         .expect("a track");
@@ -1325,7 +1342,7 @@ fn a_device_original_fills_the_series_a_phone_recording_lacks() {
     crate::persistence::ride_identity::record(&engine.db, row, &identity).unwrap();
     assert!(engine.load_activity_streams(row).unwrap().is_empty());
 
-    let ingested = ingest_into(&mut engine, false, &listed(GARMIN_ID), &original).expect("linked");
+    let ingested = ingest_into(&mut engine, &listed(GARMIN_ID), &original).expect("linked");
 
     assert_eq!(
         ingested,
@@ -1359,13 +1376,8 @@ fn a_garmin_ride_linked_into_a_file_row_is_held() {
     )
     .expect("imported");
 
-    let ingested = ingest_into(
-        &mut engine,
-        false,
-        &listed(GARMIN_ID),
-        &device_ride(5).to_fit(),
-    )
-    .expect("linked");
+    let ingested =
+        ingest_into(&mut engine, &listed(GARMIN_ID), &device_ride(5).to_fit()).expect("linked");
 
     assert_eq!(ingested, Ingested::Linked { to: file_key });
     let held = crate::net::garmin::pull::held_garmin_ids(&engine.db).unwrap();
@@ -1390,13 +1402,8 @@ fn a_garmin_original_of_a_synced_ride_is_still_stored() {
         .unwrap();
     crate::persistence::ride_sources::hold_for_test(&engine.db, "i9", "i9");
 
-    let ingested = ingest_into(
-        &mut engine,
-        false,
-        &listed(GARMIN_ID),
-        &device_ride(5).to_fit(),
-    )
-    .expect("stored");
+    let ingested =
+        ingest_into(&mut engine, &listed(GARMIN_ID), &device_ride(5).to_fit()).expect("stored");
 
     assert_eq!(ingested, Ingested::Stored { tracked: true });
 }
@@ -1582,13 +1589,8 @@ mod watch_lift {
         let session_id = lift_with_first_set_heard(&engine, heard_at);
         finish_on_phone(&mut engine, &dir, START + LATER + 400);
 
-        let ingested = ingest_into(
-            &mut engine,
-            false,
-            &strength_listed(),
-            &watch_file(3, &session_id),
-        )
-        .expect("linked");
+        let ingested = ingest_into(&mut engine, &strength_listed(), &watch_file(3, &session_id))
+            .expect("linked");
 
         assert_eq!(
             ingested,
@@ -1667,7 +1669,6 @@ mod watch_lift {
 
         ingest_into(
             &mut engine,
-            false,
             &strength_listed(),
             &watch_file_with_heart_rate(&session_id),
         )
@@ -1769,7 +1770,8 @@ mod watch_lift {
         let stored = r#"{"id":"i1","type":"Ride"}"#;
         assert_eq!(carry_file_figures(stored, served), served);
 
-        let withdrawn = r#"{"id":"i1","veloq_file_figures":["average_heartrate"],"average_heartrate":130}"#;
+        let withdrawn =
+            r#"{"id":"i1","veloq_file_figures":["average_heartrate"],"average_heartrate":130}"#;
         assert_eq!(carry_file_figures(withdrawn, served), served);
     }
 
@@ -1797,13 +1799,7 @@ mod watch_lift {
         let session_id = lift_with_first_set_heard(&engine, heard_at);
         finish_on_phone(&mut engine, &dir, START + LATER + 400);
 
-        ingest_into(
-            &mut engine,
-            false,
-            &strength_listed(),
-            &watch_file(2, &session_id),
-        )
-        .expect("linked");
+        ingest_into(&mut engine, &strength_listed(), &watch_file(2, &session_id)).expect("linked");
 
         let session = engine.get_strength_session(&session_id).unwrap().unwrap();
         assert_eq!(
@@ -1829,10 +1825,10 @@ mod watch_lift {
         let session_id = lift_with_first_set_heard(&engine, START + LATER + 41);
         finish_on_phone(&mut engine, &dir, START + LATER + 400);
         let fit = watch_file(3, &session_id);
-        ingest_into(&mut engine, false, &strength_listed(), &fit).expect("linked");
+        ingest_into(&mut engine, &strength_listed(), &fit).expect("linked");
         let first = engine.get_strength_session(&session_id).unwrap().unwrap();
 
-        let again = ingest_into(&mut engine, false, &strength_listed(), &fit).expect("held");
+        let again = ingest_into(&mut engine, &strength_listed(), &fit).expect("held");
 
         assert_eq!(again, Ingested::AlreadyStored);
         assert_eq!(
@@ -1853,13 +1849,8 @@ mod watch_lift {
         lift_with_first_set_heard(&engine, START + LATER + 41);
         finish_on_phone(&mut engine, &dir, START + LATER + 400);
 
-        let ingested = ingest_into(
-            &mut engine,
-            false,
-            &strength_listed(),
-            &watch_file(3, "elsewhere"),
-        )
-        .expect("stored");
+        let ingested = ingest_into(&mut engine, &strength_listed(), &watch_file(3, "elsewhere"))
+            .expect("stored");
 
         assert_eq!(ingested, Ingested::Stored { tracked: false });
         assert!(engine.has_stored_activity(&garmin_source_key(WATCH_ID)));
@@ -1879,7 +1870,6 @@ mod watch_lift {
 
         let ingested = ingest_into(
             &mut engine,
-            false,
             &strength_listed_at(later),
             &watch_file_at(3, &session_id, later),
         )
@@ -1911,7 +1901,6 @@ mod watch_lift {
 
         let ingested = ingest_into(
             &mut engine,
-            false,
             &strength_listed_at(earlier),
             &watch_file_at(3, &session_id, earlier),
         )
@@ -1944,7 +1933,7 @@ fn a_garmin_originals_threshold_is_stored_under_garmin_and_leaves_with_it() {
         });
         ride.to_fit()
     };
-    ingest_into(&mut engine, true, &listed(GARMIN_ID), &with_ftp(260, 5)).expect("garmin");
+    ingest_into(&mut engine, &listed(GARMIN_ID), &with_ftp(260, 5)).expect("garmin");
     let sources = |engine: &PersistentEngine| -> Vec<(String, f64)> {
         engine
             .db
@@ -2085,13 +2074,7 @@ fn a_listing_renames_a_held_activity_unless_the_athlete_did() {
 fn a_listing_that_names_the_same_type_keeps_the_files_sport() {
     let (_dir, mut engine) = engine();
     let key = garmin_source_key(GARMIN_ID);
-    ingest_into(
-        &mut engine,
-        false,
-        &listed(GARMIN_ID),
-        &outdoor_ride().to_fit(),
-    )
-    .unwrap();
+    ingest_into(&mut engine, &listed(GARMIN_ID), &outdoor_ride().to_fit()).unwrap();
     let before = body_of_row(&engine, &key)["type"].clone();
 
     assert_eq!(follow_listed_into(&mut engine, &[&listed(GARMIN_ID)]), 0);

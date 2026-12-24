@@ -934,7 +934,7 @@ fn store_watch_with_heart_rate(engine: &mut PersistentEngine, id: i64, start: i6
             "activityType": {"typeKey": "strength_training"},
         }))
         .unwrap();
-    crate::net::garmin::ingest::ingest_into(engine, false, &listed, &fit).unwrap();
+    crate::net::garmin::ingest::ingest_into(engine, &listed, &fit).unwrap();
 }
 
 /// The phone's four 16 kg sets, and whether the file holds a heart rate reading.

@@ -167,7 +167,11 @@ fn the_newest_day_with_one_load_reads_the_day_before_and_no_baseline_is_invented
     assert_eq!(s.form, Some(18.0));
     assert_eq!(s.fatigue_previous, None);
     assert_eq!(s.form_previous, None);
-    assert_eq!(s.hrv_previous, Some(66.0));
+    // HRV is read off the day 09-04 served it, and nothing stands before it
+    // on the day before that, so the arrow has no earlier reading.
+    assert_eq!(s.hrv, Some(66.0));
+    assert_eq!(s.hrv_previous, None);
+    assert_eq!(s.rhr_previous, None);
 }
 
 fn earlier_readings(population: u32) -> FfiClaimBasis {
@@ -250,11 +254,12 @@ fn a_day_without_the_metric_does_not_count_toward_its_floor() {
     assert_eq!(s.hrv_trend, None);
 }
 
-/// A metric with no reading today has nothing to disclose, and the loads are
-/// read off the newest day holding both, so their basis counts the days
-/// before that one.
+/// A metric with no reading today is read off the last day a source served
+/// it, and its basis counts the readings before that day. The loads are read
+/// off the newest day holding both, so their basis counts the days before
+/// that one. A metric no day ever served carries no basis.
 #[test]
-fn a_metric_with_no_reading_carries_no_basis() {
+fn a_metric_with_no_reading_today_is_read_off_its_last_served_day() {
     let s = summary(vec![
         day("2026-09-05", Some(60.0), None, None, None, None),
         earlier_day("2026-09-04"),
@@ -264,8 +269,9 @@ fn a_metric_with_no_reading_carries_no_basis() {
     assert_eq!(s.fitness_basis, Some(earlier_readings(1)));
     assert_eq!(s.fatigue_basis, Some(earlier_readings(1)));
     assert_eq!(s.form_basis, Some(earlier_readings(1)));
-    assert_eq!(s.hrv_basis, None);
-    assert_eq!(s.rhr_basis, None);
+    assert_eq!(s.hrv, Some(65.0));
+    assert_eq!(s.hrv_basis, Some(earlier_readings(1)));
+    assert_eq!(s.rhr_basis, Some(earlier_readings(1)));
     assert_eq!(s.weight_basis, None);
     assert_eq!(summary(vec![]).fitness_basis, None);
 }

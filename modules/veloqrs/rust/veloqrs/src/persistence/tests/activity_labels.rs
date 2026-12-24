@@ -37,7 +37,7 @@ fn listed() -> ListedActivity {
 /// The watch's file of a ride, stored as the library's own row with no
 /// source copy.
 fn import_ride(engine: &mut PersistentEngine) -> String {
-    ingest_into(engine, true, &listed(), &outdoor_ride().to_fit()).expect("stored");
+    ingest_into(engine, &listed(), &outdoor_ride().to_fit()).expect("stored");
     garmin_source_key(GARMIN_ID)
 }
 

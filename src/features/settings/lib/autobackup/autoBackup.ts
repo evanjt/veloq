@@ -388,6 +388,13 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
     const recordPath = platformRecordUri();
     const writtenUri = platformRecordUri(true);
     if (!recordPath || !writtenUri) throw new Error('Device documents directory not available');
+    // A sealed record from another library is the device's own, and a run would replace it before
+    // the athlete has been asked. Nothing is written until the offer is answered.
+    if (await holdsUnansweredForeignRecord(engine, toHex(seal.keyId))) {
+      throw new Error(
+        'The record on this phone belongs to another library and has not been answered, so nothing is written'
+      );
+    }
     // The engine seals the record, and the sealed file takes the `.sealed` name
     // and removes the plain zip, so every carrier is handed the sealed file.
     await inBackupSlot(() =>
@@ -867,6 +874,26 @@ export async function sendHeldObjects(): Promise<void> {
   if (inFlight) await inFlight.run.catch(() => undefined);
   // A failure is recorded by the run, and the objects stay owed.
   await performBackup().catch(() => undefined);
+}
+
+/**
+ * Whether the documents directory holds a sealed record whose key id is not `ownKeyId` (hex, or null
+ * when no key is held) while the offer for it is unanswered. Reads only the header, so it needs no
+ * secret; a record that cannot be read, or a plain one, is not foreign.
+ */
+export async function holdsUnansweredForeignRecord(
+  engine: NonNullable<ReturnType<typeof getEngine>>,
+  ownKeyId: string | null
+): Promise<boolean> {
+  if (isPlatformRecordAnswered()) return false;
+  const uri = platformRecordUri(true);
+  if (!uri) return false;
+  try {
+    const keyId = await engine.sealedKeyId(plainPath(uri));
+    return keyId !== undefined && toHex(keyId) !== ownKeyId;
+  } catch {
+    return false;
+  }
 }
 
 /**

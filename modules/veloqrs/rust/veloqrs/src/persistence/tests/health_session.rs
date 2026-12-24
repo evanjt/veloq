@@ -1612,8 +1612,7 @@ fn joined(engine: &PersistentEngine) -> Joined {
 }
 
 /// Scenario: a watch ride reaches the library twice, as its Garmin original
-/// and as the health store's copy, in either order, with the original kept or
-/// not.
+/// and as the health store's copy, in either order.
 ///
 /// Expected behaviour: one row, read the same whichever came first: the
 /// watch's name, notes, device, distance, calories, laps and load, named as
@@ -1622,9 +1621,9 @@ fn joined(engine: &PersistentEngine) -> Joined {
 #[test]
 fn a_health_copy_and_a_garmin_original_of_one_ride_read_the_same_in_either_order() {
     let (listed, fit) = watch_original();
-    let arrive = |engine: &mut PersistentEngine, garmin_first: bool, keep: bool| {
+    let arrive = |engine: &mut PersistentEngine, garmin_first: bool| {
         let garmin = |engine: &mut PersistentEngine| {
-            crate::net::garmin::ingest::ingest_into(engine, keep, &listed, &fit).unwrap();
+            crate::net::garmin::ingest::ingest_into(engine, &listed, &fit).unwrap();
         };
         let health = |engine: &mut PersistentEngine| {
             store_session(engine, SOURCE, &health_copy()).unwrap();
@@ -1637,13 +1636,13 @@ fn a_health_copy_and_a_garmin_original_of_one_ride_read_the_same_in_either_order
             garmin(engine);
         }
     };
-    for keep in [false, true] {
+    {
         let mut reads = Vec::new();
         for garmin_first in [true, false] {
             let mut engine = engine();
-            arrive(&mut engine, garmin_first, keep);
+            arrive(&mut engine, garmin_first);
             let read = joined(&engine);
-            assert_eq!(read.rows, 1, "keep {keep}, Garmin first {garmin_first}");
+            assert_eq!(read.rows, 1, "Garmin first {garmin_first}");
             assert_eq!(read.name.as_deref(), Some("Lake loop"), "{read:?}");
             assert_eq!(
                 read.description.as_deref(),
@@ -1658,14 +1657,11 @@ fn a_health_copy_and_a_garmin_original_of_one_ride_read_the_same_in_either_order
             assert_ne!(
                 repaired_from(&engine).as_deref(),
                 Some("health"),
-                "keep {keep}, Garmin first {garmin_first}"
+                "Garmin first {garmin_first}"
             );
             reads.push(read);
         }
-        assert_eq!(
-            reads[0], reads[1],
-            "keep {keep}: the order changed the ride"
-        );
+        assert_eq!(reads[0], reads[1], "the order changed the ride");
     }
 }
 
@@ -1803,7 +1799,7 @@ fn a_health_session_read_again_leaves_the_track_and_series_a_device_file_gave() 
     let (listed, fit) = watch_original();
     let mut engine = engine();
     store_session(&mut engine, SOURCE, &health_copy()).unwrap();
-    crate::net::garmin::ingest::ingest_into(&mut engine, true, &listed, &fit).unwrap();
+    crate::net::garmin::ingest::ingest_into(&mut engine, &listed, &fit).unwrap();
     let row = only_row(&engine);
     let before = parts_read(&engine, &row);
     assert_eq!(

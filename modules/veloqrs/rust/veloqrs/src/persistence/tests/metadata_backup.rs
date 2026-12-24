@@ -713,6 +713,21 @@ const GONE_WITH_THE_RIDES: &[Allowed] = &[
         ROWS,
         "the count of routes of one ride, which only the rides intervals.icu does not hold formed",
     ),
+    (
+        "route_members",
+        ROWS,
+        "the members of a route which only the rides intervals.icu does not hold formed",
+    ),
+    (
+        "route_catalogue_figures",
+        ROWS,
+        "the figures of a route which only the rides intervals.icu does not hold formed",
+    ),
+    (
+        "route_counted_sports",
+        ROWS,
+        "the sports of a route which only the rides intervals.icu does not hold formed",
+    ),
 ];
 
 /// Whether a value the library held names one of `lost`, as text or inside a

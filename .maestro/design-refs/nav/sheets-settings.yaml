@@ -1,4 +1,4 @@
-# The settings sheets: language, training purpose, tile cache budget and add a source.
+# The settings sheets: language, tile cache budget and add a source.
 appId: ${APP_ID}
 ---
 - runFlow:
@@ -16,21 +16,6 @@ appId: ${APP_ID}
 - runFlow:
     file: close.yaml
     env: { ID: "language-sheet" }
-
-- runFlow:
-    file: go.yaml
-    env: { LINK: "veloq://display-settings", TARGET: "display-settings-screen" }
-- scrollUntilVisible:
-    element: { id: "purpose-row" }
-    direction: DOWN
-    timeout: 10000
-- tapOn: { id: "purpose-row" }
-- runFlow:
-    file: shot.yaml
-    env: { NAME: "sheets-purpose", ID: "purpose-sheet" }
-- runFlow:
-    file: close.yaml
-    env: { ID: "purpose-sheet" }
 
 - runFlow:
     file: go.yaml
