@@ -12,7 +12,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { Directory } from 'expo-file-system';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Clipboard from 'expo-clipboard';
-import { Platform, ScrollView } from 'react-native';
+import { Dimensions, FlatList, Platform, ScrollView, StyleSheet } from 'react-native';
 import { settings, sync } from 'veloqrs';
 import {
   FfiImportAddition,
@@ -50,6 +50,7 @@ import { releaseScan, scanInHand } from '@/features/settings/lib/scanInHand';
 import { stagedPick, installImportModule } from '@/__tests__/__shared__/importModule';
 import { changeLanguage, initialiseI18n } from '@/i18n';
 import en from '@/i18n/locales/en-GB.json';
+import { typography } from '@/theme';
 import fr from '@/i18n/locales/fr.json';
 
 jest.mock('expo-document-picker', () =>
@@ -2186,6 +2187,45 @@ describe('ImportEntries', () => {
     );
     expect(screen.getByTestId('import-entries-row-title-1')).toHaveTextContent(/todo\.txt/);
     expect(screen.getByTestId('import-entries-undated')).toBeTruthy();
+  });
+
+  describe('at a system text size', () => {
+    function renderNewRidesAt(scale: number) {
+      const get = Dimensions.get.bind(Dimensions);
+      const spy = jest
+        .spyOn(Dimensions, 'get')
+        .mockImplementation((dim) => ({ ...get(dim), fontScale: scale }));
+      readPage.mockImplementation((_run, _filter, offset, limit) => pageOfNewRides(offset, limit));
+      render(<ImportEntries isDark={false} runId={7} filter="new" />);
+      spy.mockRestore();
+      return {
+        layout: screen.UNSAFE_getByType(FlatList).props.getItemLayout(undefined, 3),
+        row: StyleSheet.flatten(screen.getByTestId('import-entries-row-2').props.style).height,
+        header: StyleSheet.flatten(screen.getByTestId('import-entries-month-2024-12').props.style)
+          .height,
+      };
+    }
+
+    it.each([1.3, 1.5, 2])(
+      'gives a row and its header the height both lines need at scale %s',
+      (scale) => {
+        const { layout, row, header } = renderNewRidesAt(scale);
+        const twoLines = (typography.bodyBold.lineHeight + typography.bodySmall.lineHeight) * scale;
+
+        expect(layout.length).toBeGreaterThanOrEqual(twoLines);
+        expect(row).toBe(layout.length);
+        expect(header).toBe(layout.length);
+        expect(layout.offset).toBe(3 * layout.length);
+      }
+    );
+
+    it('keeps the default row height at the default text size', () => {
+      const { layout, row, header } = renderNewRidesAt(1);
+
+      expect(layout.length).toBe(64);
+      expect(row).toBe(64);
+      expect(header).toBe(64);
+    });
   });
 
   describe('pairs', () => {

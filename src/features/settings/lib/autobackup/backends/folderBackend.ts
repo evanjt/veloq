@@ -14,6 +14,7 @@
  */
 
 import { Directory, File } from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
 import { errorMessage } from '@/shared/format/errorMessage';
 
@@ -44,7 +45,17 @@ import { pickDirectory } from '@/shared/native/pickDirectory';
 import { backupFileName, backupMimeType, backupNameTimestamp } from './backupName';
 import { BackupTransferError, missingObjectFailure } from './errors';
 import { readBackupScopes, type BackupScopes } from '../backupScopes';
-import type { BackupBackend, BackupEntry, BackupObject } from './types';
+import {
+  backupEntryFromSidecar,
+  sidecarName,
+  withSidecar,
+  type BackupBackend,
+  type BackupEntry,
+  type BackupObject,
+} from './types';
+import { debug } from '@/shared/debug/debug';
+
+const log = debug.create('FolderBackend');
 
 export { forgetBackupFolder, isBackupFolderOnPhone, isSharedBackupFolder, stopBackupFolder };
 
@@ -218,8 +229,79 @@ function iCloudScopeFailure(operation: string): BackupTransferError {
   );
 }
 
+/** A scratch file for one sidecar, in the cache, named by its own name so two never meet. */
+function sidecarScratch(name: string): string {
+  return `${FileSystem.cacheDirectory ?? ''}folder-sidecar-${name}`;
+}
+
+/** The sidecar beside a record, or null when unreadable: a label is not worth a failed listing. */
+async function readSidecar(name: string): Promise<BackupEntry | null> {
+  const scratch = sidecarScratch(sidecarName(name));
+  try {
+    await copyFolderFile('Read backup details', sidecarName(name), scratch);
+    return backupEntryFromSidecar(JSON.parse(await FileSystem.readAsStringAsync(fileUri(scratch))));
+  } catch {
+    return null;
+  } finally {
+    await FileSystem.deleteAsync(fileUri(scratch), { idempotent: true }).catch(() => {});
+  }
+}
+
+/** Write the sidecar beside the record `name`, replacing one of that name. */
+async function writeSidecar(name: string, entry: BackupEntry): Promise<void> {
+  const scratch = sidecarScratch(sidecarName(name));
+  try {
+    await FileSystem.writeAsStringAsync(fileUri(scratch), JSON.stringify(entry, null, 2));
+    await folderBackend.putObject?.(sidecarName(name), scratch);
+  } finally {
+    await FileSystem.deleteAsync(fileUri(scratch), { idempotent: true }).catch(() => {});
+  }
+}
+
+/** Delete the file `name` from the folder, whichever platform holds it. */
+async function removeFile(operation: string, name: string): Promise<void> {
+  if (Platform.OS === 'ios') {
+    await onIos(operation, () => deleteFromBookmarkedFolder(name));
+    return;
+  }
+  if (isSharedBackupFolder()) {
+    await deleteFromSharedFolder(name);
+    return;
+  }
+  for (const file of treeFiles(operation)) {
+    if (file.name === name) file.delete();
+  }
+}
+
 /** Whether the held folder was in iCloud Drive when the carrier last settled. */
 let heldFolderInICloud = false;
+
+/** Write the record file and return the name it took. */
+async function writeRecord(
+  operation: string,
+  localPath: string,
+  metadata: Omit<BackupEntry, 'id'>
+): Promise<string> {
+  const name = backupFileName(metadata.timestamp, metadata.sealed);
+  if (Platform.OS === 'ios') {
+    await onIos(operation, () => writeToBookmarkedFolder(localPath, name));
+    return name;
+  }
+  if (isSharedBackupFolder())
+    return await writeToSharedFolder(localPath, name, backupMimeType(metadata.sealed));
+  const dir = reachableTree(operation);
+  // Read first, so a zip that cannot be read leaves no empty file behind.
+  const bytes = await new File(localPath).bytes();
+  const target = dir.createFile(name, backupMimeType(metadata.sealed));
+  try {
+    target.write(bytes);
+  } catch (e) {
+    // The file is this run's own and holds a partial zip, so it goes.
+    deleteQuietly(target);
+    throw e;
+  }
+  return name;
+}
 
 export const folderBackend: BackupBackend = {
   id: 'folder',
@@ -249,16 +331,19 @@ export const folderBackend: BackupBackend = {
     const operation = 'List backups';
     const files = await folderFiles(operation);
     const entries: BackupEntry[] = [];
+    const held = new Set(files.map((file) => file.name));
     for (const { name, size } of files) {
       const timestamp = backupNameTimestamp(name);
-      if (timestamp)
-        entries.push({
-          id: name,
-          timestamp,
-          sizeBytes: size,
-          appVersion: '',
-          sealed: name.endsWith('.sealed'),
-        });
+      if (!timestamp) continue;
+      const listed: BackupEntry = {
+        id: name,
+        timestamp,
+        sizeBytes: size,
+        appVersion: '',
+        sealed: name.endsWith('.sealed'),
+      };
+      const sidecar = held.has(sidecarName(name)) ? await readSidecar(name) : null;
+      entries.push(withSidecar(listed, sidecar));
     }
     entries.sort((a, b) => safeGetTime(new Date(b.timestamp)) - safeGetTime(new Date(a.timestamp)));
     return entries;
@@ -266,50 +351,28 @@ export const folderBackend: BackupBackend = {
 
   async upload(localPath: string, metadata: Omit<BackupEntry, 'id'>): Promise<string> {
     const operation = 'Copy backup';
-    const name = backupFileName(metadata.timestamp, metadata.sealed);
-    if (Platform.OS === 'ios') {
-      await onIos(operation, () => writeToBookmarkedFolder(localPath, name));
-      return name;
-    }
-    if (isSharedBackupFolder())
-      return await writeToSharedFolder(localPath, name, backupMimeType(metadata.sealed));
-    const dir = reachableTree(operation);
-    // Read first, so a zip that cannot be read leaves no empty file behind.
-    const bytes = await new File(localPath).bytes();
-    const target = dir.createFile(name, backupMimeType(metadata.sealed));
+    const name = await writeRecord(operation, localPath, metadata);
+    // The record is whole without it, so a sidecar the folder refuses leaves only the label out.
     try {
-      target.write(bytes);
-    } catch (e) {
-      // The file is this run's own and holds a partial zip, so it goes.
-      try {
-        target.delete();
-      } catch {
-        // A folder that refused the write may refuse the delete as well.
-      }
-      throw e;
+      await writeSidecar(name, { ...metadata, id: name });
+    } catch (error) {
+      log.warn(`Writing the sidecar of ${name} failed:`, errorMessage(error));
     }
     return name;
   },
 
   async deleteBackup(backupId: string): Promise<void> {
     const operation = 'Delete backup';
-    if (Platform.OS === 'ios') {
-      await onIos(operation, () => deleteFromBookmarkedFolder(backupId));
-      return;
-    }
-    if (isSharedBackupFolder()) {
-      await deleteFromSharedFolder(backupId);
-      return;
-    }
-    for (const file of treeFiles(operation)) {
-      if (file.name === backupId) file.delete();
-    }
+    // The sidecar goes first: a record with none still lists by its name, so a
+    // failure between the two leaves one the next run removes.
+    if ((await folderFiles(operation)).some((file) => file.name === sidecarName(backupId)))
+      await removeFile(operation, sidecarName(backupId));
+    await removeFile(operation, backupId);
   },
 
   async download(backupId: string, destPath: string): Promise<void> {
     await readFolderFile('Restore backup', backupId, destPath);
   },
-
   /**
    * An object of the same name is replaced: on a storage-access folder the new
    * bytes are written and read back under a staging name, then written under the

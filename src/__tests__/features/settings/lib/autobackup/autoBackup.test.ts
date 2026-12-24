@@ -592,6 +592,11 @@ jest.mock('react-native-cloud-storage', () =>
             if (!bytes) throw mockCloudError(`no file ${path}`, 'ERR_FILE_NOT_FOUND');
             return new TextDecoder().decode(bytes);
           },
+          writeFile: async (path: string, data: string) => {
+            mockCloud.writes.push(`writeFile ${path}`);
+            mockCloud.files.set(path, new TextEncoder().encode(data));
+            mockCloud.onDevice.add(path);
+          },
           unlink: async (path: string) => {
             mockCloud.writes.push(`unlink ${path}`);
             mockCloud.unlinks.push(path);
@@ -1070,8 +1075,9 @@ function onPlatform(platform: 'ios' | 'android'): void {
   Object.defineProperty(Platform, 'OS', { value: platform, configurable: true });
 }
 
+/** The record files in the container, without the sidecar kept beside each. */
 function containerFiles(): string[] {
-  return [...mockCloud.files.keys()];
+  return [...mockCloud.files.keys()].filter((path) => !path.endsWith('.meta.json'));
 }
 
 const ARCHIVE = 'veloq-2026-06-10T08-00-00-000Z.zip';
@@ -3475,10 +3481,57 @@ describe('icloudBackupCarrier', () => {
       expect(containerFiles()).toHaveLength(1);
       expect(containerFiles()[0]).toMatch(/^\/Veloq\/veloq-.*\.sealed$/);
       expect(mockCloud.writes.filter((w) => w.startsWith('uploadFile'))).toHaveLength(1);
+      expect(mockCloud.writes.filter((w) => w.startsWith('writeFile'))).toEqual([
+        `writeFile ${containerFiles()[0]}.meta.json`,
+      ]);
       expect(mockCloud.calls.some((c) => c.startsWith('triggerSync /Veloq/'))).toBe(true);
       expect(JSON.parse(mockSettings.get('__last_backup_by_destination') ?? '{}')).toHaveProperty(
         'icloud'
       );
+    });
+
+    it('writes a sidecar beside each record, so a listing names the phone that wrote it', async () => {
+      mockFilesIcloudBackupCarrier.set('file:///cache/zip', MOCK_ZIP_BYTES);
+      await icloudBackend.upload('/cache/zip', {
+        timestamp: '2026-03-14T07:30:05.000Z',
+        sizeBytes: 4,
+        appVersion: '0.5.0',
+        deviceName: 'Tablet',
+        installId: 'install-t',
+        sealed: true,
+      } as never);
+
+      const entries = await icloudBackend.listBackups();
+      expect(entries).toHaveLength(1);
+      expect(entries[0]).toMatchObject({ deviceName: 'Tablet', installId: 'install-t' });
+    });
+
+    it('still lists a record with no sidecar, with no device', async () => {
+      seedEarlierArchives();
+
+      const entries = await icloudBackend.listBackups();
+
+      expect(entries.map((entry) => entry.id)).toEqual([ARCHIVE, OLDER]);
+      expect(entries.every((entry) => entry.deviceName === undefined)).toBe(true);
+    });
+
+    it('lists a record whose sidecar cannot be read, with no device', async () => {
+      seedEarlierArchives();
+      mockCloud.files.set(`/Veloq/${ARCHIVE}.meta.json`, new TextEncoder().encode('{not json'));
+
+      const entries = await icloudBackend.listBackups();
+
+      expect(entries.map((entry) => entry.id)).toEqual([ARCHIVE, OLDER]);
+      expect(entries[0].deviceName).toBeUndefined();
+    });
+
+    it('deletes the sidecar with its record', async () => {
+      seedEarlierArchives();
+      mockCloud.files.set(`/Veloq/${OLDER}.meta.json`, new TextEncoder().encode('{}'));
+
+      await icloudBackend.deleteBackup?.(OLDER);
+
+      expect(mockCloud.unlinks.sort()).toEqual([`/Veloq/${OLDER}`, `/Veloq/${OLDER}.meta.json`]);
     });
 
     it('writes nothing to the container, and reports it skipped, when activity data is chosen', async () => {

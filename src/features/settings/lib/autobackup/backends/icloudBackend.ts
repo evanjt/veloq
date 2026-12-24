@@ -31,6 +31,8 @@ import { prunable, type KeyIdOf } from './retention';
 import { readBackupScopes, type BackupScopes } from '../backupScopes';
 import {
   backupEntryFromSidecar,
+  sidecarName,
+  withSidecar,
   type BackupCarrier,
   type BackupEntry,
   type BackupObject,
@@ -193,6 +195,35 @@ async function containerLacks(
   }
 }
 
+/** The sidecar beside a record, or null when unreadable: a label is not worth a failed listing. */
+async function readSidecar(
+  cs: CloudStorageModule['CloudStorage'],
+  name: string
+): Promise<BackupEntry | null> {
+  try {
+    return backupEntryFromSidecar(JSON.parse(await cs.readFile(remotePath(sidecarName(name)))));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Delete a record and its sidecar. The sidecar goes first: a record with none
+ * still lists by its name, so a failure between the two leaves one the next
+ * run removes.
+ */
+async function removeRecord(
+  operation: string,
+  api: NonNullable<ReturnType<typeof cloudStorage>>,
+  name: string
+): Promise<void> {
+  const sidecar = remotePath(sidecarName(name));
+  if (await api.cs.exists(sidecar).catch(() => false)) {
+    await attempt(operation, () => api.cs.unlink(sidecar, api.scope));
+  }
+  await attempt(operation, () => api.cs.unlink(remotePath(name), api.scope));
+}
+
 export const icloudBackend: BackupCarrier = {
   id: 'icloud',
   name: 'iCloud Drive',
@@ -229,6 +260,7 @@ export const icloudBackend: BackupCarrier = {
     if (!(await attempt(operation, () => cs.exists(REMOTE_DIR)))) return [];
     const names = await attempt(operation, () => cs.readdir(REMOTE_DIR));
     const entries: BackupEntry[] = [];
+    const held = new Set(names);
     for (const name of names) {
       const timestamp = backupNameTimestamp(name);
       if (!timestamp) continue;
@@ -238,13 +270,15 @@ export const icloudBackend: BackupCarrier = {
       } catch {
         // The size is only a label, so a file iCloud has not described yet still lists.
       }
-      entries.push({
+      const listed: BackupEntry = {
         id: name,
         timestamp,
         sizeBytes,
         appVersion: '',
         sealed: name.endsWith('.sealed'),
-      });
+      };
+      const sidecar = held.has(sidecarName(name)) ? await readSidecar(cs, name) : null;
+      entries.push(withSidecar(listed, sidecar));
     }
     entries.sort((a, b) => safeGetTime(new Date(b.timestamp)) - safeGetTime(new Date(a.timestamp)));
     return entries;
@@ -265,6 +299,13 @@ export const icloudBackend: BackupCarrier = {
         mimeType: backupMimeType(metadata.sealed),
       })
     );
+    // The record is whole without it, so a sidecar the container refuses leaves only the label out.
+    try {
+      const entry: BackupEntry = { ...metadata, id: name };
+      await cs.writeFile(remotePath(sidecarName(name)), JSON.stringify(entry, null, 2));
+    } catch (error) {
+      log.warn(`Writing the sidecar of ${name} failed:`, errorMessage(error));
+    }
     return name;
   },
 
@@ -273,16 +314,14 @@ export const icloudBackend: BackupCarrier = {
     const api = cloudStorage();
     if (!api) return;
     const doomed = await prunable(await icloudBackend.listBackups(), writtenId, keyIdOf);
-    for (const name of doomed) {
-      await attempt('Delete old backups', () => api.cs.unlink(remotePath(name), api.scope));
-    }
+    for (const name of doomed) await removeRecord('Delete old backups', api, name);
   },
 
   /** Delete one record file from the Documents scope. */
   async deleteBackup(backupId: string): Promise<void> {
     const api = cloudStorage();
     if (!api) return;
-    await attempt('Delete backup', () => api.cs.unlink(remotePath(backupId), api.scope));
+    await removeRecord('Delete backup', api, backupId);
   },
 
   /**

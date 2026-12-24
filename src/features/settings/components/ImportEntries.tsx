@@ -7,7 +7,7 @@
  */
 
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, StyleSheet, View } from 'react-native';
+import { FlatList, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { FitText, PressTarget } from '@/shared/ui';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
@@ -41,8 +41,17 @@ import { colors, darkColors, iconSize, layout, spacing, typography } from '@/the
 /** The entries one page read returns. */
 const ENTRY_PAGE = 200;
 
-/** One height for every row and header, so an offset is an index times this. */
+/** The default height of a row and header, so an offset is an index times this. */
 const ITEM_HEIGHT = spacing.xxl + spacing.md;
+
+/**
+ * The height every row and header takes at a system text scale. Both lines of a row grow with
+ * the athlete's size, so the row grows rather than clipping the text.
+ */
+function entryItemHeight(fontScale: number): number {
+  const twoLines = (typography.bodyBold.lineHeight + typography.bodySmall.lineHeight) * fontScale;
+  return Math.max(ITEM_HEIGHT, Math.ceil(twoLines + 2 * spacing.xs));
+}
 
 /** The lists whose rows set the file's ride beside the held ride or rides it matches. */
 function isPairFilter(filter: EntryFilter): boolean {
@@ -137,6 +146,7 @@ export function ImportEntries({
 }: ImportEntriesProps) {
   const { t } = useTranslation();
   const isMetric = useMetricSystem();
+  const itemHeight = entryItemHeight(useWindowDimensions().fontScale);
   const engineFilter = useMemo<FfiImportFilter>(
     () => ({
       kind: filterKind(filter, refusalKind),
@@ -180,7 +190,7 @@ export function ImportEntries({
         return (
           <View
             testID={`import-entries-month-${item.month.year}-${item.month.month}`}
-            style={styles.header}
+            style={[styles.header, { height: itemHeight }]}
           >
             <Text style={[styles.headerTitle, text]}>{formatMonthYear(when)}</Text>
             <Text style={[styles.headerCount, secondary]}>
@@ -191,7 +201,7 @@ export function ImportEntries({
       }
       if (item.type === 'undated') {
         return (
-          <View testID="import-entries-undated" style={styles.header}>
+          <View testID="import-entries-undated" style={[styles.header, { height: itemHeight }]}>
             <Text style={[styles.headerTitle, text]}>{t('importEntries.undated')}</Text>
             <Text style={[styles.headerCount, secondary]}>{formatDecimal(item.count, 0)}</Text>
           </View>
@@ -208,10 +218,11 @@ export function ImportEntries({
           need={need}
           paired={paired}
           duplicates={filter === 'possibleDuplicates'}
+          height={itemHeight}
         />
       );
     },
-    [t, text, secondary, isDark, isMetric, need, pages, paired, filter]
+    [t, text, secondary, isDark, isMetric, need, pages, paired, filter, itemHeight]
   );
 
   if (!first) {
@@ -237,8 +248,8 @@ export function ImportEntries({
       keyExtractor={(item) => item.key}
       {...(!paired && {
         getItemLayout: (_: unknown, index: number) => ({
-          length: ITEM_HEIGHT,
-          offset: ITEM_HEIGHT * index,
+          length: itemHeight,
+          offset: itemHeight * index,
           index,
         }),
       })}
@@ -270,6 +281,8 @@ interface EntryRowProps {
   paired: boolean;
   /** The list of possible duplicates, whose pairs name the stored ride above the rivals. */
   duplicates: boolean;
+  /** The row's height at the system text size, shared with its header and the list's offsets. */
+  height: number;
 }
 
 /** One entry: the ride's date, sport and length, or a refused file's name and reason. */
@@ -281,6 +294,7 @@ const EntryRow = memo(function EntryRow({
   need,
   paired,
   duplicates,
+  height,
 }: EntryRowProps) {
   const { t } = useTranslation();
   useEffect(() => {
@@ -290,11 +304,12 @@ const EntryRow = memo(function EntryRow({
   const secondary = isDark ? styles.textSecondaryDark : styles.textSecondary;
   const iconColour = isDark ? darkColors.textSecondary : colors.textSecondary;
 
-  if (!entry) return <View testID={`import-entries-pending-${offset}`} style={styles.row} />;
+  if (!entry)
+    return <View testID={`import-entries-pending-${offset}`} style={[styles.row, { height }]} />;
 
   if (isRefusal(entry.kind)) {
     return (
-      <View testID={`import-entries-row-${offset}`} style={styles.row}>
+      <View testID={`import-entries-row-${offset}`} style={[styles.row, { height }]}>
         <View style={styles.rowBody}>
           <FitText testID={`import-entries-row-title-${offset}`} style={[styles.rowTitle, text]}>
             {entry.name}
@@ -336,7 +351,7 @@ const EntryRow = memo(function EntryRow({
 
   if (!paired) {
     return (
-      <View testID={`import-entries-row-${offset}`} style={styles.row}>
+      <View testID={`import-entries-row-${offset}`} style={[styles.row, { height }]}>
         {file}
       </View>
     );
@@ -460,7 +475,6 @@ function PairSide({ testID, ride, isDark, isMetric, label }: PairSideProps) {
 
 const styles = StyleSheet.create({
   header: {
-    height: ITEM_HEIGHT,
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
@@ -470,7 +484,6 @@ const styles = StyleSheet.create({
   headerTitle: { ...typography.bodyBold },
   headerCount: { ...typography.bodySmall },
   row: {
-    height: ITEM_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,

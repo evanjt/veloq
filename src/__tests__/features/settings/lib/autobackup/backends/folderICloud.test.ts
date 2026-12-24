@@ -22,6 +22,9 @@ const mockNative = {
   shared: false,
   sharedFiles: [] as string[],
   readError: null as Error | null,
+  /** The iOS folder's files by name, and the scratch files the carrier writes locally. */
+  folder: new Map<string, string>(),
+  scratch: new Map<string, string>(),
 };
 
 jest.mock('@/shared/debug/debug', () => {
@@ -33,6 +36,21 @@ jest.mock('@/shared/debug/debug', () => {
 jest.mock('@/shared/format/format', () => ({ safeGetTime: () => 0 }));
 
 jest.mock('expo-file-system', () => ({ Directory: class {}, File: class {} }));
+
+jest.mock('expo-file-system/legacy', () => ({
+  cacheDirectory: 'file:///cache/',
+  writeAsStringAsync: async (path: string, text: string) => {
+    mockNative.scratch.set(path, text);
+  },
+  readAsStringAsync: async (path: string) => {
+    const text = mockNative.scratch.get(path);
+    if (text === undefined) throw new Error(`no file ${path}`);
+    return text;
+  },
+  deleteAsync: async (path: string) => {
+    mockNative.scratch.delete(path);
+  },
+}));
 
 jest.mock('@/shared/native/pickDirectory', () => ({
   pickDirectory: async () => ({ uri: 'file:///picked', name: 'Picked' }),
@@ -50,6 +68,20 @@ jest.mock('@/shared/native/backupFolder', () => ({
   listSharedFolder: async () => mockNative.sharedFiles.map((name) => ({ name, size: 1 })),
   readFromSharedFolder: async () => {
     if (mockNative.readError) throw mockNative.readError;
+  },
+  listBookmarkedFolder: async () =>
+    [...mockNative.folder].map(([name, text]) => ({ name, size: text.length })),
+  readFromBookmarkedFolder: async (name: string, dest: string) => {
+    const text = mockNative.folder.get(name);
+    if (text === undefined) throw new Error(`no file ${name}`);
+    mockNative.scratch.set(dest.startsWith('file://') ? dest : `file://${dest}`, text);
+  },
+  writeToBookmarkedFolder: async (local: string, name: string) => {
+    const text = mockNative.scratch.get(local.startsWith('file://') ? local : `file://${local}`);
+    mockNative.folder.set(name, text ?? 'record');
+  },
+  deleteFromBookmarkedFolder: async (name: string) => {
+    mockNative.folder.delete(name);
   },
   isFolderUnavailableError: () => false,
   isHeldFolderInICloud: async () => mockNative.inICloud,
@@ -73,6 +105,8 @@ beforeEach(() => {
   mockNative.held = 'bookmark';
   mockNative.inICloud = false;
   mockNative.holds = [];
+  mockNative.folder.clear();
+  mockNative.scratch.clear();
   mockNative.scopes = METADATA;
   onPlatform('ios');
 });
@@ -172,5 +206,60 @@ describe('the folder carrier fetching a file from a shared folder', () => {
     await expect(
       folderBackend.fetchObject('veloq-pack-key-2024-02.sealed', 'file:///stage/pack')
     ).rejects.toThrow('I/O error');
+  });
+});
+
+describe('the folder carrier naming the phone that wrote each backup', () => {
+  const RECORD = 'veloq-backup-2026-03-14-073005.sealed';
+  const entry = (deviceName?: string) => ({
+    timestamp: '2026-03-14T07:30:05.000Z',
+    sizeBytes: 4,
+    appVersion: '0.5.0',
+    sealed: true,
+    ...(deviceName ? { deviceName, installId: 'install-t' } : {}),
+  });
+
+  it('lists an uploaded record with the device its sidecar names', async () => {
+    mockNative.scratch.set('file:///stage/record', 'record');
+
+    await folderBackend.upload('/stage/record', entry('Tablet'));
+
+    expect(mockNative.folder.has(`${RECORD}.meta.json`)).toBe(true);
+    const listed = await folderBackend.listBackups();
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatchObject({ id: RECORD, deviceName: 'Tablet', installId: 'install-t' });
+    expect(mockNative.scratch.has('file:///cache/folder-sidecar-' + RECORD + '.meta.json')).toBe(
+      false
+    );
+  });
+
+  it('lists a record with no sidecar, with no device, and not the sidecar as a record', async () => {
+    mockNative.folder.set(RECORD, 'record');
+
+    const listed = await folderBackend.listBackups();
+
+    expect(listed.map((e) => e.id)).toEqual([RECORD]);
+    expect(listed[0].deviceName).toBeUndefined();
+  });
+
+  it('lists a record whose sidecar is unreadable, with no device', async () => {
+    mockNative.folder.set(RECORD, 'record');
+    mockNative.folder.set(`${RECORD}.meta.json`, '{not json');
+
+    const listed = await folderBackend.listBackups();
+
+    expect(listed.map((e) => e.id)).toEqual([RECORD]);
+    expect(listed[0].deviceName).toBeUndefined();
+  });
+
+  it('deletes the sidecar with its record, and a record that has none', async () => {
+    mockNative.folder.set(RECORD, 'record');
+    mockNative.folder.set(`${RECORD}.meta.json`, '{}');
+    mockNative.folder.set('veloq-backup-2026-03-13-073005.sealed', 'record');
+
+    await folderBackend.deleteBackup?.(RECORD);
+    await folderBackend.deleteBackup?.('veloq-backup-2026-03-13-073005.sealed');
+
+    expect([...mockNative.folder.keys()]).toEqual([]);
   });
 });

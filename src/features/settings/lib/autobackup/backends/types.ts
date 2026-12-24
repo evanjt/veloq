@@ -44,6 +44,32 @@ export function backupEntryFromSidecar(value: unknown): BackupEntry | null {
   return entry as BackupEntry;
 }
 
+/** The suffix of the metadata file kept beside a record file. */
+export const SIDECAR_SUFFIX = '.meta.json';
+
+/** The name of the sidecar that sits beside the record file `name`. */
+export function sidecarName(name: string): string {
+  return `${name}${SIDECAR_SUFFIX}`;
+}
+
+/**
+ * A listing built from a file name and size, with what its sidecar knows of the
+ * writer added. The name stays the id, the timestamp and the sealed flag, since
+ * the file is what the athlete restores; a missing or unreadable sidecar leaves
+ * the entry as listed, with no device.
+ */
+export function withSidecar(listed: BackupEntry, sidecar: BackupEntry | null): BackupEntry {
+  if (!sidecar) return listed;
+  const entry = { ...listed };
+  if (typeof sidecar.deviceName === 'string' && sidecar.deviceName)
+    entry.deviceName = sidecar.deviceName;
+  if (typeof sidecar.installId === 'string' && sidecar.installId)
+    entry.installId = sidecar.installId;
+  if (typeof sidecar.appVersion === 'string' && sidecar.appVersion)
+    entry.appVersion = sidecar.appVersion;
+  return entry;
+}
+
 /** An object kept beside the record, by name. */
 export interface BackupObject {
   name: string;
