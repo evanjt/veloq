@@ -12,10 +12,18 @@ import {
   followStrengthWatch,
   getStrengthWatchView,
   holdWatchLink,
+  onStrengthWatchOutcome,
   restartWatchLink,
   stopStrengthWatch,
 } from '@/features/recording/lib/strengthWatch';
-import { sendToWatch, stopWatchLink } from '@/shared/native/garminWatch';
+import {
+  addWatchMessageListener,
+  holdWatchPage,
+  readWatchInfo,
+  sendToWatch,
+  startWatchLink,
+  stopWatchLink,
+} from '@/shared/native/garminWatch';
 
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub').withOverrides({}));
 jest.mock('@/shared/native/engine', () => ({ getEngine: () => null }));
@@ -28,6 +36,7 @@ jest.mock('@/shared/native/garminWatch', () => ({
   addWatchStateListener: jest.fn(() => () => {}),
   askWatchRetry: jest.fn(),
   cancelWatchRetry: jest.fn(),
+  holdWatchPage: jest.fn(() => ({ state: 'noWatch', heldLocked: false })),
   readWatchInfo: jest.fn(async () => null),
   sendToWatch: jest.fn(),
   startWatchLink: jest.fn(() => ({ state: 'noWatch', heldLocked: false })),
@@ -64,6 +73,30 @@ describe('endStrengthWatch', () => {
     expect(mockSend).toHaveBeenCalledWith(JSON.parse(OVER));
     expect(mockStop).toHaveBeenCalledTimes(1);
     expect(mockSend.mock.invocationCallOrder[0]).toBeLessThan(mockStop.mock.invocationCallOrder[0]);
+  });
+
+  it('sends the acknowledgement of a stop from the watch before the link stops', async () => {
+    const ACK = { k: 'ack', v: 1, id: 'lift-1', seq: 4 };
+    (strength.watchMessage as jest.Mock).mockReturnValue({
+      reply: JSON.stringify(ACK),
+      changed: true,
+      owed: false,
+      outcome: { session: { id: 'lift-1' } },
+    });
+    followStrengthWatch();
+    // A stop settles the lift, which ends the watch link from the outcome listener.
+    const unlisten = onStrengthWatchOutcome(() => endStrengthWatch());
+    mockSend.mockClear();
+    mockStop.mockClear();
+    const onMessage = (addWatchMessageListener as jest.Mock).mock.calls[0][0];
+
+    onMessage({ k: 'ev', v: 1, id: 'lift-1', seq: 4 });
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(mockSend).toHaveBeenCalledWith(ACK);
+    expect(mockStop).toHaveBeenCalledTimes(1);
+    expect(mockSend.mock.invocationCallOrder[0]).toBeLessThan(mockStop.mock.invocationCallOrder[0]);
+    unlisten();
   });
 
   it('holds the link while the watch has not answered and stops it after the limit', async () => {
@@ -126,6 +159,25 @@ describe('endStrengthWatch', () => {
 });
 
 describe('the Garmin watch page hold', () => {
+  it('opens the link with no service, and a restart keeps it so', () => {
+    const held = holdWatchLink();
+    expect(restartWatchLink()).toBe(true);
+
+    expect(holdWatchPage).toHaveBeenCalledTimes(2);
+    expect(startWatchLink).not.toHaveBeenCalled();
+    held.release();
+  });
+
+  it('gives way to the lift hold when a lift is followed on the page', () => {
+    const held = holdWatchLink();
+
+    followStrengthWatch();
+    held.release();
+
+    expect(startWatchLink).toHaveBeenCalledTimes(1);
+    expect(stopWatchLink).not.toHaveBeenCalled();
+  });
+
   it('still closes the link on release after a restart, with no lift', () => {
     const held = holdWatchLink();
     mockStop.mockClear();
@@ -161,5 +213,24 @@ describe('the nearby devices grant', () => {
       Object.defineProperty(Platform, 'OS', { value: original, configurable: true });
       Object.defineProperty(Platform, 'Version', { value: version, configurable: true });
     }
+  });
+});
+
+describe('the lift screen install', () => {
+  it('is read again when the field says hello, not kept from the connect', async () => {
+    (startWatchLink as jest.Mock).mockReturnValueOnce({ state: 'connected', heldLocked: false });
+    followStrengthWatch();
+    await jest.advanceTimersByTimeAsync(0);
+    const reads = readWatchInfo as jest.Mock;
+    expect(reads).toHaveBeenCalledTimes(1);
+
+    const calls = (addWatchMessageListener as jest.Mock).mock.calls;
+    const onWatchMessage: (message: Record<string, unknown>) => void = calls.at(-1)?.[0];
+    onWatchMessage({ k: 'hello', v: 1, app: '0.5.0', id: 'lift-1', rev: 1 });
+    expect(reads).toHaveBeenCalledTimes(2);
+
+    onWatchMessage({ k: 'hello', v: 1, field: 'sets', app: '0.5.0' });
+    onWatchMessage({ k: 'lap', v: 1 });
+    expect(reads).toHaveBeenCalledTimes(2);
   });
 });

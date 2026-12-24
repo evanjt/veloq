@@ -1111,10 +1111,32 @@ fn test_insights_sport_filter_narrows_a_category_and_its_counts() {
 
     let unfiltered = pooled_insights_data(&engine, &params);
     assert_eq!(unfiltered.trend_faster_count, 2, "both sports trend faster");
+    let trend_rows = |data: &crate::FfiInsightsData| -> Vec<(String, String)> {
+        let mut rows: Vec<(String, String)> = data
+            .candidates
+            .iter()
+            .filter(|c| c.category == "section_trend")
+            .flat_map(|c| c.rows.iter().map(|r| (r.id.clone(), r.sport_type.clone())))
+            .collect();
+        rows.sort();
+        rows
+    };
+    assert_eq!(
+        trend_rows(&unfiltered),
+        [
+            ("auto1".to_string(), "Ride".to_string()),
+            ("auto1".to_string(), "Run".to_string()),
+        ],
+        "the read words one trend card over both sports"
+    );
 
     set_insights_sport_filter(&engine, "section_trend", &[crate::FfiSportFamily::Run]);
     let filtered = pooled_insights_data(&engine, &params);
     assert_eq!(filtered.trend_faster_count, 1);
+    assert_eq!(
+        trend_rows(&filtered),
+        [("auto1".to_string(), "Ride".to_string())]
+    );
     let trend_sports: Vec<_> = filtered
         .trend_sections
         .iter()
@@ -1133,6 +1155,43 @@ fn test_insights_sport_filter_narrows_a_category_and_its_counts() {
     set_insights_sport_filter(&engine, "section_trend", &[]);
     let cleared = pooled_insights_data(&engine, &params);
     assert_eq!(format!("{cleared:?}"), format!("{unfiltered:?}"));
+}
+
+#[test]
+fn test_insights_section_trend_lists_no_pair_that_holds_a_record() {
+    // Scenario: one section ridden and run, both faster, with the record window reaching the
+    // newest outings and then short of them.
+    // Expected behaviour: a section and sport holding a recent record is the record card's, so
+    // the trend card lists no such pair; with no record in the window it lists both sports.
+    let _serial = crate::test_globals::serial_global_state();
+    crate::persistence::read_cache::clear();
+    let dir = tempfile::TempDir::new().expect("directory");
+    let engine = ridden_and_run_section(&dir);
+    let trend_rows = |data: &crate::FfiInsightsData| -> Vec<(String, String)> {
+        data.candidates
+            .iter()
+            .filter(|c| c.category == "section_trend")
+            .flat_map(|c| c.rows.iter().map(|r| (r.id.clone(), r.sport_type.clone())))
+            .collect()
+    };
+
+    let with_records = pooled_insights_data(&engine, &params_ending_now(30));
+    let recorded: Vec<(String, String)> = with_records
+        .recent_prs
+        .iter()
+        .map(|pr| (pr.section_id.clone(), pr.sport_type.clone()))
+        .collect();
+    assert!(!recorded.is_empty(), "the window reaches a record");
+    for row in trend_rows(&with_records) {
+        assert!(
+            !recorded.contains(&row),
+            "{row:?} holds a record and a trend row"
+        );
+    }
+
+    let without_records = pooled_insights_data(&engine, &params_ending_now(7));
+    assert!(without_records.recent_prs.is_empty());
+    assert_eq!(trend_rows(&without_records).len(), 2);
 }
 
 #[test]

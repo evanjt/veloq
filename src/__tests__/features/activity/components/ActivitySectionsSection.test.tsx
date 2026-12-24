@@ -7,11 +7,45 @@ import { MapSheetCardContext } from '@/shared/app/MapSheetHost';
 import { hostSelection } from '@/shared/app/mapSelection';
 import { openHost, useMapSheetHosts } from '@/shared/app/mapSheetHost';
 import { useMapSheetStops, restingStop } from '@/shared/app/mapSheetStop';
-import type { SectionEncounter } from 'veloqrs';
+import type { ActivityLedgerChange, SectionEncounter } from 'veloqrs';
 import type { SectionEncounterGroup } from '@/features/activity/lib/groupSectionEncounters';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
-jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysOnly());
+jest.mock('react-i18next', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants('react-i18next', [
+    () => require('@/__tests__/__shared__/i18nMock').keysOnly(),
+    () => {
+      const { resolvedLocale } = jest.requireActual(
+        '@/__tests__/i18n/resolvedLocale'
+      ) as typeof import('@/__tests__/i18n/resolvedLocale');
+      const bundle = resolvedLocale('en-GB');
+      return {
+        ...jest.requireActual('react-i18next'),
+        useTranslation: () => ({
+          i18n: { language: 'en-GB' },
+          t: (key: string, values?: Record<string, unknown>) => {
+            const text = key
+              .split('.')
+              .reduce<unknown>(
+                (acc, part) =>
+                  acc && typeof acc === 'object'
+                    ? (acc as Record<string, unknown>)[part]
+                    : undefined,
+                bundle
+              );
+            if (typeof text !== 'string') return key;
+            return text.replace(/\{\{(\w+)\}\}/g, (_, name) => String(values?.[name] ?? ''));
+          },
+        }),
+      };
+    },
+  ])
+);
+
+jest.mock('@/shared/app/navigation', () => ({
+  ...jest.requireActual('@/shared/app/navigation'),
+  navigateTo: (...args: unknown[]) => mockNavigateTo(...args),
+}));
 
 jest.mock('@/features/activity/components/SectionInlinePlot', () =>
   require('@/__tests__/__shared__/moduleVariants').variants(
@@ -124,6 +158,8 @@ function renderList(props: {
 
 const mockOpen = jest.fn();
 
+const mockNavigateTo = jest.fn();
+
 const encountersSectionRowFocus = [
   { sectionId: 'trail-0', direction: 'same' },
   { sectionId: 'trail-1', direction: 'same' },
@@ -196,6 +232,7 @@ afterAll(settleVariants);
 
 describe('ActivitySectionsSection', () => {
   beforeAll(() => {
+    useVariant('react-i18next', 0);
     useVariant('@/features/activity/components/SectionInlinePlot', 0);
     useVariant('@/features/routes', 0);
     useVariant('@/shared/native/engine', 0);
@@ -472,6 +509,83 @@ describe('ActivitySectionsSection', () => {
         expect(mockDisableSection).toHaveBeenCalledWith('custom_legacy');
         expect(removeSection).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe('ledgerChanges', () => {
+    beforeAll(() => {
+      useVariant('react-i18next', 1);
+      useVariant('@/features/activity/components/SectionInlinePlot', 0);
+      useVariant('@/features/routes', 0);
+      useVariant('@/shared/native/engine', 0);
+      useVariant('@/shared/app/MapSheetCards', 0);
+      useVariant('veloqrs', 0);
+    });
+
+    afterAll(() => {
+      useVariant('react-i18next', 0);
+    });
+
+    /**
+     * Scenario: a section changed near this activity, and the engine lists the
+     * change on the activity's read.
+     *
+     * Expected behaviour: the footer draws the change under the real en-GB
+     * title with the section's name, the change worded as the ledger words it
+     * and the date of the row, and pressing it opens that section.
+     */
+    it('draws a split in the en-GB words and opens its section', () => {
+      mockNavigateTo.mockClear();
+      const change = {
+        eventId: 7,
+        sectionId: 'trail-0',
+        sectionName: 'Berg Loop',
+        sectionType: 'auto',
+        at: '2026-11-03 08:15:00',
+        kind: 'split',
+        relation: 'around',
+        summary: { moved: 'split', atMetres: 800 },
+      } as unknown as ActivityLedgerChange;
+      const screen = render(
+        <ActivitySectionsSection
+          activityId="a1"
+          sportType="Ride"
+          encounters={encountersSectionRowFocus as never}
+          isDark={false}
+          isMetric
+          cacheDays={30}
+          highlightedSectionId={null}
+          onHighlightedSectionIdChange={jest.fn()}
+          removeSection={jest.fn()}
+          ledgerChanges={[change]}
+        />
+      );
+
+      expect(screen.getByText('Section changes')).toBeTruthy();
+      expect(screen.getByText('Berg Loop')).toBeTruthy();
+      expect(screen.getByText(/^Split .+ in$/)).toBeTruthy();
+      const row = screen.getByTestId('activity-ledger-change-7');
+      expect(row.props.accessibilityLabel).toMatch(/^Berg Loop, .*2026/);
+
+      fireEvent.press(row);
+      expect(mockNavigateTo).toHaveBeenCalledWith('/section/trail-0');
+    });
+
+    it('draws nothing for an activity no change names', () => {
+      const screen = render(
+        <ActivitySectionsSection
+          activityId="a1"
+          sportType="Ride"
+          encounters={encountersSectionRowFocus as never}
+          isDark={false}
+          isMetric
+          cacheDays={30}
+          highlightedSectionId={null}
+          onHighlightedSectionIdChange={jest.fn()}
+          removeSection={jest.fn()}
+        />
+      );
+      expect(screen.queryByTestId('activity-ledger-changes')).toBeNull();
     });
   });
 });

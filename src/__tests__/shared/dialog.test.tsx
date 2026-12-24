@@ -9,7 +9,7 @@
  * recorder is never covered, so a dialog there shows at once.
  */
 import React from 'react';
-import { Alert, Modal } from 'react-native';
+import { Alert, Modal, Platform } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { uninstallDialogPresenter } from '../__shared__/dialogPresenter';
@@ -25,6 +25,9 @@ import {
 } from '@/shared/app/appLock';
 
 jest.mock('@/shared/ui/haptics', () => ({ medium: jest.fn() }));
+jest.mock('react-native-screens', () => ({
+  FullWindowOverlay: ({ children }: { children: React.ReactNode }) => children,
+}));
 
 const confirmAction = (args: Parameters<typeof dialog.confirmAction>[0]) =>
   act(() => dialog.confirmAction(args));
@@ -43,6 +46,8 @@ function requestClose() {
 }
 
 beforeEach(() => {
+  // A modal is the Android window. iOS draws through an overlay, covered at the end of the file.
+  jest.replaceProperty(Platform, 'OS', 'android');
   uninstallDialogPresenter();
   useDialogs.setState({ current: null, pending: [] });
   jest.mocked(haptics.medium).mockClear();
@@ -208,5 +213,58 @@ describe('while the lock screen covers', () => {
     reportSignedIn(false);
     inform({ title: 'Not signed in' });
     expect(screen.getByText('Not signed in')).toBeTruthy();
+  });
+});
+
+describe('the queue when a dialog is never drawn', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('releases a dialog nothing reported as shown, so the next one is raised', () => {
+    jest.useFakeTimers();
+    useDialogs.setState({ current: null, pending: [] });
+    act(() => dialog.inform({ title: 'First notice' }));
+    act(() => dialog.inform({ title: 'Second notice' }));
+    expect(useDialogs.getState().current?.title).toBe('First notice');
+
+    act(() => {
+      jest.advanceTimersByTime(dialog.DIALOG_SHOWN_DEADLINE_MS);
+    });
+
+    expect(useDialogs.getState().current?.title).toBe('Second notice');
+  });
+
+  it('keeps a dialog the host reported as shown', () => {
+    jest.useFakeTimers();
+    act(() => dialog.inform({ title: 'Shown notice' }));
+    const spec = useDialogs.getState().current!;
+    act(() => dialog.reportDialogShown(spec));
+
+    act(() => {
+      jest.advanceTimersByTime(dialog.DIALOG_SHOWN_DEADLINE_MS * 5);
+    });
+
+    expect(useDialogs.getState().current).toBe(spec);
+  });
+});
+
+describe('on iOS', () => {
+  beforeEach(() => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+  });
+
+  it('draws in a window overlay, not a modal, and reports itself shown', () => {
+    jest.useFakeTimers();
+    act(() => dialog.inform({ title: 'Over a sheet' }));
+    expect(screen.getByText('Over a sheet')).toBeTruthy();
+    expect(screen.UNSAFE_queryByType(Modal)).toBeNull();
+
+    act(() => {
+      jest.advanceTimersByTime(dialog.DIALOG_SHOWN_DEADLINE_MS * 2);
+    });
+
+    expect(screen.getByText('Over a sheet')).toBeTruthy();
+    jest.useRealTimers();
   });
 });

@@ -5,7 +5,14 @@ package com.veloq.watch
 internal const val LATE_ANSWER_QUIET_MS = 5_000L
 
 /**
- * Sends one message at a time, in the order they were asked for.
+ * The two lanes a queue keeps. A message in the lift lane always goes before one in the sync lane,
+ * and the sync lane starts nothing while the queue's owner says it may not.
+ */
+internal enum class Lane { LIFT, SYNC }
+
+/**
+ * Sends one message at a time, in the order they were asked for within each [Lane], the lift lane
+ * first.
  *
  * Garmin Connect answers each send in its own time, and a second send started before the first is
  * answered can fail in transfer. So the next message goes only once the one before it is answered,
@@ -18,18 +25,19 @@ internal const val LATE_ANSWER_QUIET_MS = 5_000L
  * passes. Each send carries a token, and an answer for a send that has already ended settles
  * nothing.
  *
- * [replaces] names which waiting messages a new one makes pointless. Not thread safe: the link
- * calls it from the main thread only.
+ * [syncMayStart] is read each time the queue would start a sync message, and [resume] is called
+ * when its answer may have changed. Not thread safe: the link calls it from the main thread only.
  */
 internal class SendQueue<M>(
   private val onUnsent: (message: M, result: String, detail: String) -> Unit = { _, _, _ -> },
   private val later: (delayMs: Long, task: () -> Unit) -> () -> Unit = { _, _ -> {} },
-  private val replaces: (waiting: List<M>, incoming: M) -> Set<Int> = { _, _ -> emptySet() },
+  private val syncMayStart: () -> Boolean = { true },
   private val transmit: (token: Long, message: M) -> Unit,
 ) {
   private class Pending<M>(val message: M, val done: (String) -> Unit)
 
   private val waiting = ArrayDeque<Pending<M>>()
+  private val syncWaiting = ArrayDeque<Pending<M>>()
   private var current: Pending<M>? = null
   private var token = 0L
 
@@ -37,14 +45,11 @@ internal class SendQueue<M>(
   private var heldFor: Long? = null
   private var cancelHold: (() -> Unit)? = null
 
-  fun send(message: M, done: (String) -> Unit) {
-    val stale = replaces(waiting.map { it.message }, message)
-    if (stale.isNotEmpty()) {
-      val dropped = waiting.filterIndexed { index, _ -> index in stale }
-      val kept = waiting.filterIndexed { index, _ -> index !in stale }
-      waiting.clear()
-      waiting.addAll(kept)
-      dropped.forEach { end(it, SendResult.REPLACED, "a newer message made it pointless") }
+  fun send(message: M, lane: Lane = Lane.LIFT, done: (String) -> Unit) {
+    if (lane == Lane.SYNC) {
+      syncWaiting.addLast(Pending(message, done))
+      next()
+      return
     }
     waiting.addLast(Pending(message, done))
     next()
@@ -68,12 +73,35 @@ internal class SendQueue<M>(
     return true
   }
 
-  /** Ends every send, the one in flight first, with [result]. */
+  /** Start the next message if one may go now, as after the sync lane opens. */
+  fun resume() = next()
+
+  /** True when nothing is in flight or waiting. */
+  val idle: Boolean
+    get() = current == null && waiting.isEmpty() && syncWaiting.isEmpty()
+
+  /**
+   * Ends the send in flight with [result], whose answer can no longer come, and keeps the waiting
+   * messages. The queue holds the next one for [LATE_ANSWER_QUIET_MS] from now, since a late answer
+   * can still reach its listener.
+   */
+  fun abandon(result: String, detail: String = "") {
+    val ended = current ?: return
+    current = null
+    hold(token)
+    token++
+    end(ended, result, detail)
+  }
+
+  /** Ends every send, the one in flight first, then the lift lane, then the sync lane, with [result]. */
   fun clear(result: String, detail: String = "") {
-    val ended = listOfNotNull(current) + waiting
-    if (current != null) hold(token) else release()
+    val ended = listOfNotNull(current) + waiting + syncWaiting
+    val inFlight = current != null
     current = null
     waiting.clear()
+    syncWaiting.clear()
+    // Emptied first, so a release that runs the queue finds nothing left to start.
+    if (inFlight) hold(token) else release()
     token++
     ended.forEach { end(it, result, detail) }
   }
@@ -103,84 +131,11 @@ internal class SendQueue<M>(
 
   private fun next() {
     if (current != null || heldFor != null) return
-    val head = waiting.removeFirstOrNull() ?: return
+    val head = waiting.removeFirstOrNull()
+      ?: (if (syncWaiting.isNotEmpty() && syncMayStart()) syncWaiting.removeFirst() else null)
+      ?: return
     current = head
     token++
     transmit(token, head.message)
-  }
-}
-
-/**
- * Which waiting messages for the sets screen a new one makes pointless. A new whole plan, its first
- * part, drops every older plan still waiting whole and every older place, since it brings its own.
- * A plan whose first part has gone is never cut part way, and a later part replaces nothing.
- */
-internal fun olderSetsMessages(waiting: List<Map<String, Any?>>, incoming: Map<String, Any?>): Set<Int> {
-  fun rev(message: Map<String, Any?>) = (message["rev"] as? Number)?.toLong()
-  fun firstPart(message: Map<String, Any?>) = message["k"] == "plan" && (message["part"] as? Number)?.toInt() == 0
-  val newer = rev(incoming)
-  if (!firstPart(incoming) || newer == null) return emptySet()
-  val whole = waiting.filter { firstPart(it) }.mapNotNull { rev(it) }.filter { it < newer }.toSet()
-  return waiting.mapIndexedNotNull { index, message ->
-    val at = rev(message)
-    val older = at != null && at < newer
-    val drop = when (message["k"]) {
-      "plan" -> older && at in whole
-      "place" -> older
-      else -> false
-    }
-    if (drop) index else null
-  }.toSet()
-}
-
-/** Which of the two apps a message is for. */
-internal enum class Address { BOTH, SECOND }
-
-/**
- * Sends each message to two apps on the watch, each through a queue of its own.
- *
- * The caller hears the first app's result alone. The second is a companion: a send to it that
- * fails, never answers or finds the app missing neither changes what the caller hears nor holds
- * the first's queue.
- *
- * Not thread safe: the link calls it from the main thread only.
- */
-internal class FanOutSend<M>(
-  transmitFirst: (token: Long, message: M) -> Unit,
-  transmitSecond: (token: Long, message: M) -> Unit,
-  onUnsent: (companion: Boolean, message: M, result: String, detail: String) -> Unit = { _, _, _, _ -> },
-  later: (delayMs: Long, task: () -> Unit) -> () -> Unit = { _, _ -> {} },
-  replacesSecond: (waiting: List<M>, incoming: M) -> Set<Int> = { _, _ -> emptySet() },
-) {
-  private val first = SendQueue<M>(
-    onUnsent = { message, result, detail -> onUnsent(false, message, result, detail) },
-    later = later,
-    transmit = transmitFirst,
-  )
-  private val second = SendQueue<M>(
-    onUnsent = { message, result, detail -> onUnsent(true, message, result, detail) },
-    later = later,
-    replaces = replacesSecond,
-    transmit = transmitSecond,
-  )
-
-  /**
-   * A message for [Address.SECOND] alone never reaches the first app's queue. The second is a
-   * companion whose failure the caller never hears, so the caller hears sent at once.
-   */
-  fun send(message: M, to: Address = Address.BOTH, done: (String) -> Unit) {
-    if (to == Address.BOTH) first.send(message, done) else done(SendResult.SENT)
-    second.send(message) {}
-  }
-
-  fun answerFirst(token: Long, result: String, detail: String = "", timedOut: Boolean = false): Boolean =
-    first.answer(token, result, detail, timedOut)
-
-  fun answerSecond(token: Long, result: String, detail: String = "", timedOut: Boolean = false): Boolean =
-    second.answer(token, result, detail, timedOut)
-
-  fun clear(result: String, detail: String = "") {
-    first.clear(result, detail)
-    second.clear(result, detail)
   }
 }

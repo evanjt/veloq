@@ -275,7 +275,7 @@ export function statGroups(input: {
     [
       'speed',
       [
-        ['averageSpeed', kmh(summary?.averageSpeed)],
+        ['averageSpeed', kmh(summary?.shownAverageSpeed ?? summary?.averageSpeed)],
         ['topSpeed', kmh(summary?.maxSpeed)],
       ],
     ],

@@ -21,6 +21,7 @@ import {
   addWatchStateListener,
   askWatchRetry,
   cancelWatchRetry,
+  holdWatchPage,
   readWatchInfo,
   sendToWatch,
   startWatchLink,
@@ -48,6 +49,8 @@ const OVER_WAIT_MS = 3_000;
 
 // The nearby devices grant exists from Android 12. Before it there is nothing to ask for.
 const NEARBY_GRANT_FROM_SDK = 31;
+// From Android 14 the service that keeps the link with the phone locked needs the nearby grant.
+const LOCKED_GRANT_FROM_SDK = 34;
 
 /**
  * The four groups the mark is drawn in, one glyph each, as the board draws them: linked and
@@ -76,6 +79,7 @@ export const WATCH_STAGE_KEY: Record<
   [FfiWatchStage.PlanOnItsWay]: 'planOnItsWay',
   [FfiWatchStage.PlanOnWatch]: 'planOnWatch',
   [FfiWatchStage.WatchGone]: 'watchGone',
+  [FfiWatchStage.FieldNeedsUpdate]: 'fieldNeedsUpdate',
 };
 
 /** One thing the link did, at `at` in epoch ms. A message heard is named by its kind, `k`. */
@@ -105,8 +109,6 @@ export interface StrengthWatchView {
   status: FfiWatchStatus | null;
   /** The last press from the watch can be undone. */
   canUndo: boolean;
-  /** False when Android would not keep the link with the phone locked. */
-  heldLocked: boolean;
   /** A send to the watch is in flight. */
   busy: boolean;
   /** Why Garmin Connect is not answering, null while it answers. */
@@ -126,6 +128,7 @@ function watchGroup(stage: FfiWatchStage): WatchGroup | null {
       return 'working';
     case FfiWatchStage.FieldNotOpen:
     case FfiWatchStage.FieldNotInstalled:
+    case FfiWatchStage.FieldNeedsUpdate:
     case FfiWatchStage.NoWatch:
     case FfiWatchStage.GarminConnectNotAnswering:
       return 'setup';
@@ -157,7 +160,6 @@ const NOTHING: StrengthWatchView = {
   mark: null,
   status: null,
   canUndo: false,
-  heldLocked: false,
   busy: false,
   unavailableReason: null,
   fields: null,
@@ -182,7 +184,6 @@ let acks: WatchMessage[] = [];
 let joinedSession: string | null | undefined;
 let heldLocked = false;
 let canUndo = false;
-let lockedAsked = false;
 let attempt = 0;
 /** When the retry asked of the link is due, epoch ms, or null while none is asked. */
 let resendDueAt: number | null = null;
@@ -232,7 +233,13 @@ function linkFacts(): FfiWatchLinkFacts {
     ...(deliveredAt == null ? {} : { deliveredAt }),
     ...(connectedAt == null ? {} : { connectedAt }),
     ...(nearbyGranted == null ? {} : { nearbyGranted }),
+    ...(lockedGrantApplies() ? { heldLocked } : {}),
   };
+}
+
+/** Whether the nearby grant is what keeps the link with the phone locked on this Android. */
+function lockedGrantApplies(): boolean {
+  return Platform.OS === 'android' && Number(Platform.Version) >= LOCKED_GRANT_FROM_SDK;
 }
 
 /** The connected watch, else the one Garmin Connect knows while none is in reach. */
@@ -278,7 +285,6 @@ function publish(): void {
       mark: status ? watchMark(status.stage) : null,
       status,
       canUndo,
-      heldLocked,
       busy: sending,
       unavailableReason,
       fields,
@@ -288,7 +294,6 @@ function publish(): void {
     sameMark(next.mark, view.mark) &&
     sameStatus(next.status, view.status) &&
     next.canUndo === view.canUndo &&
-    next.heldLocked === view.heldLocked &&
     next.busy === view.busy &&
     next.unavailableReason === view.unavailableReason &&
     next.fields === view.fields
@@ -513,6 +518,9 @@ async function readNearby(): Promise<void> {
 function onMessage(message: WatchMessage): void {
   const kind = typeof message.k === 'string' ? message.k : '';
   remember({ at: Date.now(), kind: 'heard', message: kind });
+  // A hello from the lift screen means it is installed and open now, and the install read at the
+  // connect may predate it, so it is read again.
+  if (kind === 'hello' && message.field !== 'sets') void readWatch();
   let answer: ReturnType<typeof strength.watchMessage>;
   try {
     answer = strength.watchMessage(JSON.stringify(message));
@@ -528,8 +536,12 @@ function onMessage(message: WatchMessage): void {
   readUndo();
   if (answer.changed && answer.outcome) {
     const outcome = answer.outcome;
-    // A lift begun here is the lift's link now, so the page leaving must not stop it.
-    heldForPage = false;
+    // A lift begun here is the lift's link now, so the page leaving must not stop it, and the lift
+    // takes its own hold, with the service that keeps it heard with the phone locked.
+    if (heldForPage) {
+      heldForPage = false;
+      heldLocked = holdForLift().heldLocked;
+    }
     for (const listener of outcomeListeners) listener(outcome);
   }
   // What the engine owes the watch is owed on the live lift's link, so the link holds that lift.
@@ -610,12 +622,18 @@ function readLiveLift() {
   }
 }
 
-function startFollowing(): void {
-  followRequests += 1;
+/** The lift's hold on the link, with the service and the notification that can end the live lift. */
+function holdForLift() {
   const liveLift = readLiveLift();
-  const started = liveLift?.startedAt
-    ? startWatchLink(LIFT_FIELD_APP_ID, undefined, { session: liveLift.startedAt })
+  return liveLift?.startedAt
+    ? startWatchLink(LIFT_FIELD_APP_ID, { session: liveLift.startedAt })
     : startWatchLink(LIFT_FIELD_APP_ID);
+}
+
+/** Follow the watch for a lift, or for the Garmin watch page alone, which starts no service. */
+function startFollowing(forPage = false): void {
+  followRequests += 1;
+  const started = forPage ? holdWatchPage(LIFT_FIELD_APP_ID) : holdForLift();
   if (started.state === 'unavailable') {
     if (following) stopStrengthWatch();
     return;
@@ -630,7 +648,6 @@ function startFollowing(): void {
   }
   following = true;
   epoch += 1;
-  lockedAsked = false;
   state = started.state;
   remember({ at: Date.now(), kind: 'state', state });
   resetSender();
@@ -673,7 +690,7 @@ export function holdWatchLink(): {
   pageHolds += 1;
   let unavailable: WatchUnavailableReason | null = null;
   if (!following) {
-    startFollowing();
+    startFollowing(true);
     if (following) heldForPage = true;
     else unavailable = watchStateDetail().reason ?? 'notInstalled';
   }
@@ -759,8 +776,8 @@ export function stopStrengthWatch(): void {
 
 /**
  * The lift was finished or discarded on the phone: tell the watch it is over, then stop the link.
- * The link stays up until the watch takes the message or a short limit passes, so finishing never
- * hangs on the watch. A lift the engine owes no `over`, as at sign-out, stops the link at once.
+ * Acknowledgements still queued go first. The link stays up until the watch takes the messages or
+ * a short limit passes, so finishing never hangs on the watch. A lift the engine owes no `over`, as at sign-out, stops the link at once.
  */
 export function endStrengthWatch(): void {
   if (!following) return;
@@ -771,14 +788,18 @@ export function endStrengthWatch(): void {
     log.warn('watch over read failed:', e);
   }
   const messages = texts.map(parse).filter((message): message is WatchMessage => message != null);
-  if (messages.length === 0) {
+  // An acknowledgement still queued, as for a stop the watch made, goes before the over and
+  // before the link stops, or the watch sends that press again for its whole activity.
+  const queued = acks;
+  acks = [];
+  if (messages.length === 0 && queued.length === 0) {
     stopStrengthWatch();
     return;
   }
   const at = epoch;
   const requests = followRequests;
   const sendOver = async () => {
-    for (const message of messages) await send(message);
+    for (const message of [...queued, ...messages]) await send(message);
   };
   const limit = new Promise<void>((resolve) => setTimeout(resolve, OVER_WAIT_MS));
   void Promise.race([sendOver(), limit]).finally(() => {
@@ -802,7 +823,7 @@ export function restartWatchLink(): boolean {
   // A restart is not a release: the page's hold outlives it, or the page leaving would leave the link running.
   const held = heldForPage;
   stopStrengthWatch();
-  startFollowing();
+  startFollowing(held);
   heldForPage = held && following;
   return true;
 }
@@ -828,13 +849,6 @@ export function undoWatchPress(): FfiLiveStrengthOutcome | null {
   publish();
   if (outcome) wantFlush();
   return outcome;
-}
-
-/** True once a lift, the one time the grant that keeps the link locked is asked for unprompted. */
-export function takeLockedAsk(): boolean {
-  if (!following || lockedAsked) return false;
-  lockedAsked = true;
-  return true;
 }
 
 /** True while a lift holds the watch link, which a Settings read must not reopen or close. */

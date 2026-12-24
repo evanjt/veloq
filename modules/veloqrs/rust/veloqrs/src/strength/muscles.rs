@@ -183,6 +183,12 @@ pub fn exercise_muscle_groups(category: u16) -> Vec<MuscleActivation> {
     groups
 }
 
+/// The muscles of a stored pair: a pair above the movement categories reads as the movement
+/// pair that shares its label.
+pub fn exercise_muscle_groups_of(category: u16, name: Option<u16>) -> Vec<MuscleActivation> {
+    exercise_muscle_groups(crate::strength::catalogue::canonical_pair(category, name).0)
+}
+
 /// Aggregate muscle groups across multiple exercise sets.
 /// For each muscle slug, keeps the highest intensity (primary wins over secondary).
 pub fn aggregate_muscle_groups(sets: &[FitExerciseSet]) -> Vec<MuscleActivation> {
@@ -193,7 +199,7 @@ pub fn aggregate_muscle_groups(sets: &[FitExerciseSet]) -> Vec<MuscleActivation>
         if set.set_type != crate::fit::STORED_ACTIVE {
             continue;
         }
-        for activation in exercise_muscle_groups(set.exercise_category) {
+        for activation in exercise_muscle_groups_of(set.exercise_category, set.exercise_name) {
             let entry = map.entry(activation.slug.clone()).or_insert(0);
             if activation.intensity > *entry {
                 *entry = activation.intensity;

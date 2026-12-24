@@ -249,10 +249,15 @@ fn gpx_file_from_segments(
     }
 }
 
-/// The GPX file for one shared track with the configured export privacy trim
-/// applied, or `None` when the trim leaves too little to be a track. An
+/// The trim a shared line is cut by, read through a connection. A section reads
+/// the stored answer and a route reads the answer or the unanswered default.
+type TrimReader = fn(&rusqlite::Connection) -> Result<Option<PrivacyTrim>, String>;
+
+/// The GPX file for one shared line cut by the trim `read` returns, or `None`
+/// when no fix is finite or the trim leaves too little to be a track. An
 /// unreadable trim is an error, and no file is made.
-pub(crate) fn single_gpx_file_from(
+fn single_gpx_file_read(
+    read: TrimReader,
     conn: &rusqlite::Connection,
     name: &str,
     sport: Option<&str>,
@@ -267,8 +272,19 @@ pub(crate) fn single_gpx_file_from(
     if finite.is_empty() {
         return Ok(None);
     }
-    let trim = PrivacyTrim::from_connection(conn)?;
+    let trim = read(conn)?;
     single_gpx_file_trimmed(trim, name, sport, time, finite)
+}
+
+/// The GPX file for one shared section line, cut by the stored answer.
+pub(crate) fn single_gpx_file_from(
+    conn: &rusqlite::Connection,
+    name: &str,
+    sport: Option<&str>,
+    time: Option<&str>,
+    points: &[GpsPoint],
+) -> Result<Option<GpxFile>, String> {
+    single_gpx_file_read(PrivacyTrim::from_connection, conn, name, sport, time, points)
 }
 
 /// The GPX file for one shared track cut by `trim`, which is the stored answer
@@ -322,8 +338,8 @@ fn route_line_and_name(
 }
 
 /// The GPX file for a stored section's line, read by its id with its elevation
-/// and the name it is shown under, through the same privacy trim as any shared
-/// track.
+/// and the name it is shown under, cut by the stored privacy answer. A section
+/// is a shared stretch of road, so it is whole while the question is unanswered.
 pub(crate) fn section_gpx_file_from(
     conn: &rusqlite::Connection,
     section_id: &str,
@@ -334,8 +350,9 @@ pub(crate) fn section_gpx_file_from(
 }
 
 /// The GPX file for a route's representative track, read by the route's id
-/// with its elevation and the name the route is shown under, through the same
-/// privacy trim as any shared track.
+/// with its elevation and the name the route is shown under. A route is one
+/// track an athlete may have started at home, so it takes the activity trim,
+/// unanswered default included.
 pub(crate) fn route_gpx_file_from(
     conn: &rusqlite::Connection,
     group_id: &str,
@@ -344,7 +361,7 @@ pub(crate) fn route_gpx_file_from(
     let Some((name, track)) = route_line_and_name(conn, group_id) else {
         return Ok(None);
     };
-    single_gpx_file_from(conn, &name, sport, None, &track)
+    single_gpx_file_read(PrivacyTrim::for_activity, conn, &name, sport, None, &track)
 }
 
 /// What asking for one activity's GPX file came to.
@@ -416,10 +433,11 @@ pub struct FitCourseFile {
     pub content: Vec<u8>,
 }
 
-/// The FIT course for one shared line with the configured export privacy trim
-/// applied, or `None` when the trim leaves too little to be a line. An
-/// unreadable trim is an error, and no file is made.
+/// The FIT course for one shared line cut by the trim `read` returns, or
+/// `None` when the trim leaves too little to be a line. An unreadable trim is
+/// an error, and no file is made.
 fn fit_course_file_from(
+    read: TrimReader,
     conn: &rusqlite::Connection,
     name: &str,
     sport: Option<&str>,
@@ -430,7 +448,7 @@ fn fit_course_file_from(
         .filter(|p| is_finite_point(p))
         .cloned()
         .collect();
-    let trim = PrivacyTrim::from_connection(conn)?;
+    let trim = read(conn)?;
     let Some((kept, _)) = trim_for_export(trim.as_ref(), finite) else {
         return Ok(None);
     };
@@ -446,17 +464,19 @@ fn fit_course_file_from(
     }))
 }
 
-/// The FIT course for a stored section's line, read by its id.
+/// The FIT course for a stored section's line, read by its id, cut by the
+/// stored privacy answer.
 pub(crate) fn section_fit_course_from(
     conn: &rusqlite::Connection,
     section_id: &str,
     sport: Option<&str>,
 ) -> Result<Option<FitCourseFile>, String> {
     let (name, line) = section_line_and_name(conn, section_id)?;
-    fit_course_file_from(conn, &name, sport, &line)
+    fit_course_file_from(PrivacyTrim::from_connection, conn, &name, sport, &line)
 }
 
 /// The FIT course for a route's representative track, read by the route's id.
+/// It takes the activity trim, unanswered default included, as the GPX does.
 pub(crate) fn route_fit_course_from(
     conn: &rusqlite::Connection,
     group_id: &str,
@@ -465,7 +485,7 @@ pub(crate) fn route_fit_course_from(
     let Some((name, track)) = route_line_and_name(conn, group_id) else {
         return Ok(None);
     };
-    fit_course_file_from(conn, &name, sport, &track)
+    fit_course_file_from(PrivacyTrim::for_activity, conn, &name, sport, &track)
 }
 
 /// What asking for one activity's FIT file came to.
@@ -773,9 +793,31 @@ fn fill_stored_heart_rate(
     Ok(())
 }
 
-/// The file of a lift the phone recorded and another source also holds: the phone's sets and
-/// the stored heart rate. `None` for an activity that is not such a pair. The export, an
-/// upload and a corrected file all take it from here, so a pair is one file wherever it goes.
+/// Whether the heart rate stored under `activity_id` may leave the device with the phone's sets.
+/// It may only when the series that gave it is stamped from a source that is not a health store,
+/// and no reading filled into it came from one. The origins the row records decide it, not the
+/// sources that hold the row, since a watch and a health store can both hold one row. The
+/// athlete's own export does not ask this.
+fn stored_heart_rate_may_upload(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+) -> Result<bool, String> {
+    let failed = |e: rusqlite::Error| format!("Query failed: {}", e);
+    let from_health = |origin: super::source_kind::Origin| {
+        matches!(origin, super::source_kind::Origin::Source(kind) if kind.is_health_store())
+    };
+    let series = super::ride_parts::origin_of(conn, activity_id, super::ride_parts::Part::Series)
+        .map_err(failed)?;
+    let filled = super::ride_supply::filled_from(conn, activity_id, "heartrate").map_err(failed)?;
+    Ok(series.is_some_and(|origin| !from_health(origin))
+        && filled.is_none_or(|(origin, _)| !from_health(origin)))
+}
+
+/// The file of a lift the phone recorded and another source also holds, as an upload and a
+/// corrected file send it: the phone's sets, with the stored heart rate when
+/// [`stored_heart_rate_may_upload`] allows it. `None` for an activity that is not such a pair.
+/// An export hands out [`merged_lift_fit`] when the pair keeps a file from elsewhere, and this
+/// file otherwise.
 pub(crate) fn paired_lift_fit(
     conn: &rusqlite::Connection,
     activity_id: &str,
@@ -789,8 +831,53 @@ pub(crate) fn paired_lift_fit(
     let Some(mut strength) = activity_strength(conn, activity_id)? else {
         return Ok(None);
     };
-    fill_stored_heart_rate(conn, activity_id, &mut strength)?;
+    if stored_heart_rate_may_upload(conn, activity_id)? {
+        fill_stored_heart_rate(conn, activity_id, &mut strength)?;
+    }
     Ok(Some(strength.to_fit()))
+}
+
+/// The first FIT file `activity_id` keeps from a source other than this phone, the original
+/// first, that takes the sets of `strength`, with them in place of its own. A file `shared` is
+/// handed to somebody else drops the watch's personal data first.
+fn watch_file_with_sets(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+    strength: &StrengthSession,
+    shared: bool,
+) -> Result<Option<Vec<u8>>, String> {
+    Ok(super::originals::kept_formatted_files_of(conn, activity_id)
+        .map_err(|e| format!("Query failed: {}", e))?
+        .into_iter()
+        .filter(|(source, format, _)| *source != super::SourceKind::Phone && format == "fit")
+        .filter_map(|(_, _, watch)| {
+            if shared {
+                veloq_import::fit_raw::without_personal_data(&watch)
+            } else {
+                Some(watch)
+            }
+        })
+        .find_map(|watch| crate::fit::strength::with_phone_sets(&watch, strength)))
+}
+
+/// The file of a lift the phone recorded and a watch also holds: the watch's kept FIT file
+/// whole, with the phone's sets in place of its own. `None` for an activity that is not such a
+/// pair, that keeps no FIT file from elsewhere, or whose file does not take the sets. It is
+/// handed out, never kept: the watch's file stays the original.
+pub(crate) fn merged_lift_fit(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+) -> Result<Option<Vec<u8>>, String> {
+    let paired = super::lift_pairing::lift_pairing_of(conn, activity_id)
+        .map_err(|e| format!("Query failed: {}", e))?
+        .is_some_and(|pairing| pairing.paired);
+    if !paired {
+        return Ok(None);
+    }
+    let Some(strength) = activity_strength(conn, activity_id)? else {
+        return Ok(None);
+    };
+    watch_file_with_sets(conn, activity_id, &strength, false)
 }
 
 /// Where a FIT export takes its bytes. The export and the screen that offers the file read the
@@ -815,6 +902,9 @@ enum FitPlan {
         /// The kept original and the source it came from, when it is handed out in place of a
         /// rebuilt file.
         kept: Option<(super::SourceKind, Vec<u8>)>,
+        /// The watch's file of a paired lift with the phone's sets in place of its own,
+        /// without the watch's personal data, when it is handed out in place of a rebuilt file.
+        merged: Option<Vec<u8>>,
     },
 }
 
@@ -836,7 +926,9 @@ fn fit_plan(conn: &rusqlite::Connection, activity_id: &str) -> Result<FitPlan, S
     // messages that describe the activity. The rebuilt file is the fallback when the trim cut the
     // track or the original does not tokenise whole.
     // A lift the phone recorded and another source also holds has no single device's file to
-    // hand out: the file is written from the phone's sets and the stored heart rate.
+    // hand out: the watch's file carries the phone's sets in place of its own, and when no file
+    // from elsewhere takes them, the file is written from the phone's sets and the stored heart
+    // rate.
     let paired = strength.is_some()
         && super::lift_pairing::lift_pairing_of(conn, activity_id)
             .map_err(|e| format!("Query failed: {}", e))?
@@ -846,11 +938,18 @@ fn fit_plan(conn: &rusqlite::Connection, activity_id: &str) -> Result<FitPlan, S
         .and_then(|(source, original)| {
             veloq_import::fit_raw::without_personal_data(&original).map(|bytes| (source, bytes))
         });
+    let merged = match &strength {
+        Some(strength) if paired && !cut => {
+            watch_file_with_sets(conn, activity_id, strength, true)?
+        }
+        _ => None,
+    };
     Ok(FitPlan::Ready {
         recording,
         strength,
         paired,
         kept,
+        merged,
     })
 }
 
@@ -863,18 +962,19 @@ pub(crate) fn activity_fit_file_from(
     conn: &rusqlite::Connection,
     activity_id: &str,
 ) -> Result<ActivityFit, String> {
-    let (recording, strength, paired, kept) = match fit_plan(conn, activity_id)? {
+    let (recording, strength, paired, kept, merged) = match fit_plan(conn, activity_id)? {
         FitPlan::Absent(absent) => return Ok(absent),
         FitPlan::Ready {
             recording,
             strength,
             paired,
             kept,
-        } => (recording, strength, paired, kept),
+            merged,
+        } => (recording, strength, paired, kept, merged),
     };
     let name = activity_name(conn, activity_id)?.unwrap_or_else(|| activity_id.to_string());
-    let content = match kept {
-        Some((_, original)) => original,
+    let content = match kept.map(|(_, original)| original).or(merged) {
+        Some(file) => file,
         None => match (recording, strength) {
             (Some(recording), Some(strength)) if !has_fix(&recording) => {
                 trackless_strength_fit(strength, &recording)
@@ -1527,8 +1627,8 @@ fn cell_key((lat, lng): (f64, f64)) -> u64 {
     mix(cell(lat)) ^ cell(lng).rotate_left(32)
 }
 
-/// Metres cut from each end of an activity's track while the athlete has not
-/// said whether to leave the start and end out.
+/// Metres cut from each end of an activity's or a route's track while the
+/// athlete has not said whether to leave the start and end out.
 pub const UNANSWERED_RADIUS_M: f64 = 250.0;
 
 impl PrivacyTrim {
@@ -1538,12 +1638,15 @@ impl PrivacyTrim {
         Self::from_reader(|key| super::settings::setting_from(conn, key))
     }
 
-    /// The trim for an activity's track. An athlete who has not yet answered
-    /// whether to leave the start and end out has no radius row, and that
-    /// state shares the least: each end is cut around where the track itself
-    /// starts and stops, at [`UNANSWERED_RADIUS_M`]. A stored radius, zero
-    /// included, is an answer and is read as stored. A route or section line
-    /// reads [`Self::from_connection`], which answers no trim until asked.
+    /// The trim for an activity's track, and for a route's representative
+    /// track, which is one track an athlete may have started at home. An
+    /// athlete who has not yet answered whether to leave the start and end out
+    /// has no radius row, and that state shares the least: each end is cut
+    /// around where the track itself starts and stops, at
+    /// [`UNANSWERED_RADIUS_M`]. A stored radius, zero included, is an answer
+    /// and is read as stored. A section line reads [`Self::from_connection`],
+    /// which answers no trim until asked, because a section is a shared stretch
+    /// of road.
     pub fn for_activity(conn: &rusqlite::Connection) -> Result<Option<Self>, String> {
         Self::activity_from_reader(|key| super::settings::setting_from(conn, key))
     }
@@ -2625,6 +2728,17 @@ mod engine_line_gpx_tests {
                 [],
             )
             .expect("route name");
+        // The athlete has answered the privacy question with the whole track. The
+        // unanswered default cuts both ends of a fixture this short, so this test
+        // is about elevation and needs the whole line.
+        crate::persistence::settings::set_settings_on(
+            &engine.db,
+            &[(
+                crate::persistence::settings_keys::EXPORT_PRIVACY_RADIUS_M.to_string(),
+                "0".to_string(),
+            )],
+        )
+        .expect("answer the question");
 
         let file = route_gpx_file_from(&engine.db, "g1", Some("Ride"))
             .expect("export")

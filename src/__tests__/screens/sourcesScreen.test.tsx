@@ -28,6 +28,7 @@ import {
 
 import { AddSourceSheet } from '@/features/settings/components/AddSourceSheet';
 import { SourceDetail, SourcesList } from '@/features/settings/components/SourcesList';
+import { AccountScreenFixture } from '@/features/settings/hooks/useAccountScreen';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { registerHealthPullers } from '@/shared/native/pullSources';
@@ -192,6 +193,23 @@ it('lists each source with its state, last success and last error', () => {
   expect(screen.getByTestId('source-error-garmin')).toHaveTextContent(
     'emptyState.syncError.reason.unauthorized:{"source":"sources.kind.garmin"}'
   );
+});
+
+it('draws the held state a gallery fixture gives, whatever the engine holds', () => {
+  library = [];
+  render(
+    <AccountScreenFixture.Provider
+      value={accountScreen([FfiSourceKind.Files], [intervals(), garmin()])}
+    >
+      <SourcesList />
+      <SourceDetail kind={FfiSourceKind.Intervals} />
+    </AccountScreenFixture.Provider>
+  );
+
+  expect(screen.getByTestId('source-row-intervals')).toBeTruthy();
+  expect(screen.getByTestId('source-row-garmin')).toBeTruthy();
+  expect(screen.getByTestId('sources-add')).toBeTruthy();
+  expect(screen.getByTestId('source-remove-intervals')).toBeTruthy();
 });
 
 it('shows the granted permissions on the OAuth intervals.icu screen only', () => {

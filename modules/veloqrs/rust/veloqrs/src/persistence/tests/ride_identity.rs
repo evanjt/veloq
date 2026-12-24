@@ -33,6 +33,7 @@ fn ride(start: i64, sport: &str) -> RideIdentity {
         elapsed_secs: None,
         multisport: false,
         distance_m: None,
+        zone_inferred: false,
     }
 }
 
@@ -1033,4 +1034,32 @@ fn an_arrival_with_a_known_zone_has_no_zoned_rivals() {
             .unwrap()
             .is_empty()
     );
+}
+
+/// Scenario: a row with no UTC start holds a 45 minute ride at 07:00, and an arrival of the
+/// same length stamped in UTC eleven hours later has had its wall clock guessed from the
+/// phone's zone, ten hours ahead.
+///
+/// Expected behaviour: the guess does not close the zone, so the row is still named as a
+/// rival. The same arrival whose source gave that wall clock names none.
+#[test]
+fn an_arrival_whose_zone_was_guessed_still_has_zoned_rivals() {
+    let engine = engine();
+    timed(&engine, "held", START, "Ride", 2_700);
+    let guessed = RideIdentity {
+        zone_inferred: true,
+        ..lasting(
+            at_utc(ride(START + 21 * 3_600, "Ride"), START + 11 * 3_600),
+            2_700,
+        )
+    };
+    assert_eq!(
+        super::zoned_rivals(&engine.db, &guessed).unwrap(),
+        vec!["held".to_string()]
+    );
+    let given = RideIdentity {
+        zone_inferred: false,
+        ..guessed
+    };
+    assert!(super::zoned_rivals(&engine.db, &given).unwrap().is_empty());
 }

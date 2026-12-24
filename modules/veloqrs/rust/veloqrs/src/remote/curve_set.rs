@@ -16,7 +16,8 @@ use crate::persistence::fitness::hr_curve::{
     FfiHeartRateCurve, heart_rate_bests, heart_rate_curve_ending,
 };
 use crate::persistence::screens::{
-    POWER_CHECKPOINTS_S, RUN_CHECKPOINTS, SWIM_CHECKPOINTS, pace_bests, power_bests,
+    POWER_CHECKPOINTS_S, RUN_CHECKPOINTS, SWIM_CHECKPOINTS, key_efforts_by_library, pace_bests,
+    power_bests,
 };
 use crate::{FfiActivityName, FfiBestEffort, FfiBestEffortKind, FfiPaceText};
 
@@ -194,6 +195,9 @@ pub fn curve_set(
         }
     }
 
+    for window in &mut per_window {
+        key_efforts_by_library(conn, window)?;
+    }
     let ids: Vec<String> = {
         let mut ids = Vec::new();
         for id in per_window

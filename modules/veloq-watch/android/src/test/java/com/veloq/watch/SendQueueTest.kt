@@ -69,88 +69,52 @@ class SendQueueTest {
   }
 
   @Test
-  fun aMessageGoesToBothAppsAndASecondThatFailsLeavesTheFirstAnswered() {
-    val first = mutableListOf<Pair<Long, String>>()
-    val second = mutableListOf<Pair<Long, String>>()
-    val sends = FanOutSend<String>(
-      { token, message -> first += token to message },
-      { token, message -> second += token to message },
+  fun aLiftMessageAskedForBehindFourSyncMessagesGoesNext() {
+    queue.send("batch 1", Lane.SYNC) { results += "batch 1" to it }
+    queue.send("batch 2", Lane.SYNC) { results += "batch 2" to it }
+    queue.send("batch 3", Lane.SYNC) { results += "batch 3" to it }
+    queue.send("batch 4", Lane.SYNC) { results += "batch 4" to it }
+    queue.send("batch 5", Lane.SYNC) { results += "batch 5" to it }
+
+    send("plan")
+    queue.answer(transmitted[0].first, "sent")
+
+    assertEquals(listOf("batch 1", "plan"), transmitted.map { it.second })
+    queue.answer(transmitted[1].first, "sent")
+    assertEquals(listOf("batch 1", "plan", "batch 2"), transmitted.map { it.second })
+  }
+
+  @Test
+  fun aSyncMessageWaitsWhileTheLaneIsShutAndGoesWhenItOpens() {
+    var syncOpen = false
+    val gated = SendQueue<String>(syncMayStart = { syncOpen }) { token, message -> transmitted += token to message }
+
+    gated.send("batch", Lane.SYNC) { results += "batch" to it }
+    gated.send("plan") { results += "plan" to it }
+
+    assertEquals(listOf("plan"), transmitted.map { it.second })
+    gated.answer(transmitted[0].first, "sent")
+    assertEquals(listOf("plan"), transmitted.map { it.second })
+
+    syncOpen = true
+    gated.resume()
+
+    assertEquals(listOf("plan", "batch"), transmitted.map { it.second })
+  }
+
+  @Test
+  fun clearEndsTheLiftLaneBeforeTheSyncLane() {
+    val gated = SendQueue<String>(syncMayStart = { false }) { token, message -> transmitted += token to message }
+    gated.send("batch", Lane.SYNC) { results += "batch" to it }
+    gated.send("plan") { results += "plan" to it }
+    gated.send("place") { results += "place" to it }
+
+    gated.clear("unavailable")
+
+    assertEquals(
+      listOf("plan" to "unavailable", "place" to "unavailable", "batch" to "unavailable"),
+      results,
     )
-
-    sends.send("plan") { results += "plan" to it }
-    sends.send("place") { results += "place" to it }
-
-    assertEquals(listOf("plan"), first.map { it.second })
-    assertEquals(listOf("plan"), second.map { it.second })
-
-    sends.answerSecond(second[0].first, "failed")
-    assertEquals(emptyList<Pair<String, String>>(), results)
-
-    sends.answerFirst(first[0].first, "sent")
-    assertEquals(listOf("plan" to "sent"), results)
-    assertEquals(listOf("plan", "place"), first.map { it.second })
-    assertEquals(listOf("plan", "place"), second.map { it.second })
-  }
-
-  @Test
-  fun aSecondThatNeverAnswersDoesNotHoldTheFirstsQueue() {
-    val first = mutableListOf<Pair<Long, String>>()
-    val sends = FanOutSend<String>({ token, message -> first += token to message }, { _, _ -> })
-
-    sends.send("plan") { results += "plan" to it }
-    sends.send("place") { results += "place" to it }
-    sends.answerFirst(first[0].first, "sent")
-    sends.answerFirst(first[1].first, "sent")
-
-    assertEquals(listOf("plan" to "sent", "place" to "sent"), results)
-  }
-
-  @Test
-  fun clearEndsTheFirstWithTheResultAndTheSecondQuietly() {
-    val sends = FanOutSend<String>({ _, _ -> }, { _, _ -> })
-
-    sends.send("plan") { results += "plan" to it }
-    sends.clear("unavailable")
-
-    assertEquals(listOf("plan" to "unavailable"), results)
-  }
-
-  @Test
-  fun aMessageAddressedToTheSecondReachesItsQueueAloneAndTheCallerStillHearsSent() {
-    val first = mutableListOf<Pair<Long, String>>()
-    val second = mutableListOf<Pair<Long, String>>()
-    val sends = FanOutSend<String>(
-      { token, message -> first += token to message },
-      { token, message -> second += token to message },
-    )
-
-    sends.send("plan") { results += "plan" to it }
-    sends.send("place", Address.SECOND) { results += "place" to it }
-
-    assertEquals(listOf("place" to "sent"), results)
-    assertEquals(listOf("plan"), first.map { it.second })
-    assertEquals(listOf("plan"), second.map { it.second })
-
-    sends.answerSecond(second[0].first, "sent")
-    assertEquals(listOf("plan", "place"), second.map { it.second })
-    sends.answerFirst(first[0].first, "sent")
-    assertEquals(listOf("plan"), first.map { it.second })
-  }
-
-  @Test
-  fun aMessageAddressedToTheSecondThatIsNotTakenIsStillReported() {
-    val unsent = mutableListOf<Triple<Boolean, String, String>>()
-    val sends = FanOutSend<String>(
-      { _, _ -> },
-      { _, _ -> },
-      { companion, message, result, _ -> unsent += Triple(companion, message, result) },
-    )
-
-    sends.send("place", Address.SECOND) { results += "place" to it }
-    sends.clear("unavailable")
-
-    assertEquals(listOf("place" to "sent"), results)
-    assertEquals(listOf(Triple(true, "place", "unavailable")), unsent)
   }
 
   private class Quiet {
@@ -266,64 +230,5 @@ class SendQueueTest {
     held.clear("unavailable")
     held.send("hello") { results += "hello" to it }
     assertEquals(listOf("hello"), transmitted.map { it.second })
-  }
-
-  private fun plan(rev: Int, part: Int, parts: Int) =
-    mapOf<String, Any?>("k" to "plan", "rev" to rev, "part" to part, "parts" to parts)
-
-  private fun place(rev: Int) = mapOf<String, Any?>("k" to "place", "rev" to rev)
-
-  private fun setsQueue(sent: MutableList<Map<String, Any?>>, unsent: MutableList<Pair<Map<String, Any?>, String>>) =
-    SendQueue<Map<String, Any?>>(
-      onUnsent = { message, result, _ -> unsent += message to result },
-      replaces = ::olderSetsMessages,
-    ) { _, message -> sent += message }
-
-  @Test
-  fun aNewerWholePlanWithItsPlaceReplacesTheOneWaiting() {
-    val sent = mutableListOf<Map<String, Any?>>()
-    val unsent = mutableListOf<Pair<Map<String, Any?>, String>>()
-    val sets = setsQueue(sent, unsent)
-
-    sets.send(plan(1, 0, 1)) {}
-    sets.send(place(1)) {}
-    sets.send(plan(2, 0, 2)) {}
-    sets.send(plan(2, 1, 2)) {}
-    sets.send(place(2)) {}
-    sets.send(plan(3, 0, 1)) {}
-    sets.send(place(3)) {}
-
-    // The first plan is in flight, so it stays. Plan 2, whole, is dropped for plan 3.
-    assertEquals(listOf(plan(1, 0, 1)), sent)
-    assertEquals(
-      listOf(place(1), plan(2, 0, 2), plan(2, 1, 2), place(2)).map { it to SendResult.REPLACED },
-      unsent,
-    )
-  }
-
-  @Test
-  fun aPlanWithItsFirstPartAlreadySentIsNeverReplacedPartWay() {
-    val sent = mutableListOf<Map<String, Any?>>()
-    val unsent = mutableListOf<Pair<Map<String, Any?>, String>>()
-    val sets = setsQueue(sent, unsent)
-    sets.send(plan(2, 0, 2)) {}
-    sets.send(plan(2, 1, 2)) {}
-
-    sets.send(plan(3, 0, 1)) {}
-
-    assertEquals(emptyList<Pair<Map<String, Any?>, String>>(), unsent)
-  }
-
-  @Test
-  fun aLaterPartAloneNeverReplacesAnything() {
-    val sent = mutableListOf<Map<String, Any?>>()
-    val unsent = mutableListOf<Pair<Map<String, Any?>, String>>()
-    val sets = setsQueue(sent, unsent)
-    sets.send(plan(1, 0, 1)) {}
-    sets.send(plan(2, 0, 1)) {}
-
-    sets.send(plan(3, 1, 2)) {}
-
-    assertEquals(emptyList<Pair<Map<String, Any?>, String>>(), unsent)
   }
 }

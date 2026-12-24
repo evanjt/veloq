@@ -3,10 +3,10 @@
 //! An earlier save stored a recording's track and body and nothing of its
 //! samples, so a ride that never reached intervals.icu has no heart rate,
 //! power or clock, and its section passes have no time. The recording's FIT
-//! still holds them. A ride that holds a track and no series is owed one read
-//! of that file: the series and clock it decodes to are written as the
-//! phone's, on the track the ride holds, when the file's track has as many
-//! points. The track, the body and every other part stay as they are. Each
+//! still holds them. A ride that holds no series is owed one read of that
+//! file: the series and clock it decodes to are written as the phone's, on
+//! the track the ride holds, when the file's track has as many points, or by
+//! sample index when neither the ride nor the file has a track. The track, the body and every other part stay as they are. Each
 //! ride is marked once read, so a file that cannot give them is read once.
 
 use crate::persistence::activities::FileSeries;
@@ -34,14 +34,16 @@ struct Owed {
     fit_path: String,
 }
 
-/// The recordings' rides after `after` that hold a track no other source
-/// gave, hold no series and have not been read, at most `limit`. A track
-/// another source gave indexes that source's samples, not the phone's.
+/// The recordings' rides after `after` that hold a body, no track another
+/// source gave and no series, and have not been read, at most `limit`. A
+/// ride with no track at all is an indoor session, owed its series by sample
+/// index. A track another source gave indexes that source's samples, not the
+/// phone's.
 fn pending(conn: &Connection, after: &str, limit: usize) -> rusqlite::Result<Vec<Owed>> {
     conn.prepare_cached(
         "SELECT r.engine_activity_id, MIN(r.fit_path) FROM recordings r
          WHERE r.kind = 'fit' AND r.engine_activity_id > ?1
-           AND EXISTS (SELECT 1 FROM gps_tracks g WHERE g.activity_id = r.engine_activity_id)
+           AND EXISTS (SELECT 1 FROM activity_bodies b WHERE b.activity_id = r.engine_activity_id)
            AND NOT EXISTS (SELECT 1 FROM activity_streams s
                            WHERE s.activity_id = r.engine_activity_id)
            AND NOT EXISTS (SELECT 1 FROM ride_parts p
@@ -69,7 +71,7 @@ pub(crate) fn owed_count(conn: &Connection) -> rusqlite::Result<i64> {
     conn.query_row(
         "SELECT COUNT(DISTINCT r.engine_activity_id) FROM recordings r
          WHERE r.kind = 'fit' AND r.engine_activity_id IS NOT NULL
-           AND EXISTS (SELECT 1 FROM gps_tracks g WHERE g.activity_id = r.engine_activity_id)
+           AND EXISTS (SELECT 1 FROM activity_bodies b WHERE b.activity_id = r.engine_activity_id)
            AND NOT EXISTS (SELECT 1 FROM activity_streams s
                            WHERE s.activity_id = r.engine_activity_id)
            AND NOT EXISTS (SELECT 1 FROM ride_parts p

@@ -16,7 +16,7 @@ import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { PAGES_DIR } from './docsFacts';
-import { readPages, type DocPage } from './docsLabels';
+import { DOCS_LABEL_LOCALE, readPages, type DocPage } from './docsLabels';
 
 export type { DocPage };
 
@@ -41,9 +41,24 @@ export function addressOfPage(path: string): string {
   return pageAddress(within);
 }
 
-/** The addresses the docs pages are served at, from the pages read off the tree. */
+/**
+ * The addresses the docs pages are served at, from the pages read off the tree. A language serves
+ * every English page too, in English with a notice, wherever it has no page of its own, so each
+ * English address also exists under each language the tree holds a page for.
+ */
 export function docsAddresses(pages: DocPage[]): Set<string> {
-  return new Set(pages.map((page) => addressOfPage(page.path)));
+  const addresses = new Set(pages.map((page) => addressOfPage(page.path)));
+  const languages = new Set(
+    pages
+      .map((page) => addressOfPage(page.path).split('/')[1] ?? '')
+      .filter((first) => Object.hasOwn(DOCS_LABEL_LOCALE, first))
+  );
+  for (const address of [...addresses]) {
+    const first = address.split('/')[1] ?? '';
+    if (Object.hasOwn(DOCS_LABEL_LOCALE, first)) continue;
+    for (const language of languages) addresses.add(`/${language}${address}`);
+  }
+  return addresses;
 }
 
 /**

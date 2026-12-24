@@ -161,14 +161,32 @@ function SourceError({ error, inCard = false }: { error: string | null; inCard?:
  * added. A row opens the provider's screen. `only` narrows the list to one kind.
  */
 export function SourcesList({ only }: { only?: FfiSourceKind | undefined }) {
-  const { t } = useTranslation();
   const { data } = useAccountScreen();
+  const { offer: garminOffer } = useGarminOffer();
+  return (
+    <SourcesListView
+      data={data}
+      only={only}
+      linkInIntervals={garminOffer?.kind === 'linkInIntervals'}
+    />
+  );
+}
+
+/** The list as the engine's account read describes it, drawn the same wherever it comes from. */
+export function SourcesListView({
+  data,
+  only,
+  linkInIntervals: offered = false,
+}: {
+  data: FfiAccountScreenData | undefined;
+  only?: FfiSourceKind | undefined;
+  linkInIntervals?: boolean;
+}) {
+  const { t } = useTranslation();
   const wanted = ({ kind }: { kind: FfiSourceKind }) => only === undefined || kind === only;
   const { providers, removed, addable, overlap } = data ?? EMPTY;
   const canAdd = addable.some(wanted);
-  const { offer: garminOffer } = useGarminOffer();
-  const linkInIntervals =
-    garminOffer?.kind === 'linkInIntervals' && wanted({ kind: FfiSourceKind.Garmin });
+  const linkInIntervals = offered && wanted({ kind: FfiSourceKind.Garmin });
   // A removed source the sheet can add is connected again through it, with every
   // way in that kind offers. Any other opens its own screen.
   const openRemoved = (kind: FfiSourceKind) => {

@@ -41,6 +41,7 @@ fn test_stale_group_writer_cannot_repopulate_wiped_library() {
             &tracematch::MatchConfig::default(),
             generation,
             None,
+            None,
         )
     });
 
@@ -83,6 +84,7 @@ fn test_closed_install_refuses_raw_group_write_before_reopen() {
             },
             &tracematch::MatchConfig::default(),
             generation,
+            None,
             None,
         )
     });

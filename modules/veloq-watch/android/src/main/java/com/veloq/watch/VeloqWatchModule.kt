@@ -9,8 +9,9 @@ import com.veloq.recording.FINISH_LIFT_ACTION
 import com.veloq.recording.ServiceAction
 
 /**
- * The bridge to [WatchLink]: start and stop it, read its state, send one message, and hear what
- * arrives and each change of state. Messages cross as maps and are read by nobody here.
+ * The bridge to [WatchLink]: take and release the lift's and the page's holds, read its state, send
+ * one message, and hear what arrives and each change of state. Messages cross as maps and are read
+ * by nobody here.
  */
 class VeloqWatchModule : Module() {
   private val context: Context
@@ -30,6 +31,20 @@ class VeloqWatchModule : Module() {
     }
   }
 
+  /**
+   * Take [hold] and answer the link's state, with whether the service holds the process. Only a
+   * hold that [startsService] asks for it, through [startService].
+   */
+  private fun takeHold(
+    hold: LinkHold,
+    appId: String,
+    startService: () -> Boolean,
+  ): Pair<String, Boolean> {
+    val state = WatchLink.hold(context, hold, appId)
+    val held = state != WatchState.UNAVAILABLE && startsService(hold) && startService()
+    return state to held
+  }
+
   override fun definition() = ModuleDefinition {
     Name("VeloqWatch")
 
@@ -37,11 +52,11 @@ class VeloqWatchModule : Module() {
 
     OnCreate { WatchLink.listener = listener }
 
-    // A runtime that goes takes the lift that started the link with it.
+    // A runtime that goes takes the lift's and the page's holds with it, and leaves a sync's.
     OnDestroy {
       if (WatchLink.listener === listener) {
         WatchLink.listener = null
-        WatchLink.stop()
+        WatchLink.releaseRuntimeHolds()
         runCatching { appContext.reactContext?.let { WatchLinkService.stop(it) } }
       }
     }
@@ -53,11 +68,11 @@ class VeloqWatchModule : Module() {
     // The service starts only from the foreground, where a lift starts.
     // The lift's session and the label of its Finish button ride along so the service's first
     // notification can end the lift as the full one does.
-    Function("start") { appId: String, title: String, companionAppId: String?, session: Double?, finishLabel: String? ->
-      val state = WatchLink.start(context, appId, companionAppId)
+    Function("start") { appId: String, title: String, session: Double?, finishLabel: String? ->
       val actions = finishLabel?.let { listOf(ServiceAction(FINISH_LIFT_ACTION, it)) }.orEmpty()
-      val held = state != WatchState.UNAVAILABLE &&
+      val (state, held) = takeHold(LinkHold.LIFT, appId) {
         WatchLinkService.start(context, title, session?.toLong() ?: 0L, actions)
+      }
       val status = WatchLink.status(context)
       mapOf(
         "state" to state,
@@ -67,14 +82,17 @@ class VeloqWatchModule : Module() {
       )
     }
 
-    // Opens the link with no service, to read the watch from Settings. A lift's start still holds it.
-    Function("probe") { appId: String, companionAppId: String? ->
-      WatchLink.start(context, appId, companionAppId)
+    // The watch page's hold, which opens the link with no service and posts no notification.
+    // The bridge's stop releases it.
+    Function("probe") { appId: String ->
+      takeHold(LinkHold.PAGE, appId) { false }.first
     }
 
     AsyncFunction("info") { appIds: List<String>, promise: Promise ->
-      WatchLink.info(appIds) { name, installed, versions ->
-        promise.resolve(mapOf("watchName" to name, "installed" to installed, "versions" to versions))
+      WatchLink.info(appIds) { name, installed, versions, unknown ->
+        promise.resolve(
+          mapOf("watchName" to name, "installed" to installed, "versions" to versions, "unknown" to unknown.toList()),
+        )
       }
     }
 
@@ -84,8 +102,9 @@ class VeloqWatchModule : Module() {
 
     Function("cancelRetry") { WatchLink.cancelRetry() }
 
+    // Releases the lift's and the page's holds. A sync's hold keeps the link open.
     Function("stop") {
-      WatchLink.stop()
+      WatchLink.releaseRuntimeHolds()
       WatchLinkService.stop(context)
     }
 

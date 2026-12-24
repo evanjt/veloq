@@ -1087,7 +1087,8 @@ pub(super) fn write_group_catalogue(
     match_config: &tracematch::MatchConfig,
     stored: Option<&StoredCatalogue<'_>>,
 ) -> SqlResult<()> {
-    let carried = carried_choices(conn, groups, stored.map(|s| s.groups))?;
+    let held = super::route_hold::read_held(conn);
+    let carried = carried_choices(conn, groups, stored.map(|s| s.groups), &held)?;
     write_route_groups(conn, groups, stored.map(|s| s.groups))?;
     let mut keep_pick = conn.prepare_cached(
         "UPDATE route_groups SET representative_chosen = 1
@@ -1097,6 +1098,8 @@ pub(super) fn write_group_catalogue(
         keep_pick.execute(params![route, representative])?;
     }
     drop(keep_pick);
+    let verdict = super::route_hold::judge_held(conn, &held, groups)?;
+    let owed: HashSet<&str> = verdict.kept.iter().map(|r| r.id.as_str()).collect();
 
     // A name outlives its route only while the id survives. The remap keeps that
     // id, so this drops only the names of routes the regroup actually dissolved,
@@ -1106,7 +1109,9 @@ pub(super) fn write_group_catalogue(
         None => {
             let mut stmt = conn.prepare("SELECT route_id FROM route_names")?;
             stmt.query_map([], |row| row.get::<_, String>(0))?
-                .filter(|id| !matches!(id, Ok(id) if live.contains(id.as_str())))
+                .filter(|id| {
+                    !matches!(id, Ok(id) if live.contains(id.as_str()) || owed.contains(id.as_str()))
+                })
                 .collect::<SqlResult<_>>()?
         }
         Some(stored) => stored
@@ -1114,6 +1119,7 @@ pub(super) fn write_group_catalogue(
             .iter()
             .map(|g| g.group_id.clone())
             .filter(|id| !live.contains(id.as_str()))
+            .chain(verdict.dissolved.iter().cloned())
             .collect(),
     };
     let mut delete_name = conn.prepare("DELETE FROM route_names WHERE route_id = ?")?;
@@ -1142,6 +1148,9 @@ pub(super) fn write_group_catalogue(
     });
     write_activity_matches(conn, groups, matches, rewritten.as_ref(), &carried.excluded)?;
 
+    if verdict.kept != held {
+        super::route_hold::write_held(conn, &verdict.kept)?;
+    }
     super::route_identity::write_identity(conn, identity)?;
     stamp_groups_match_rule(conn, match_config)
 }
@@ -1167,6 +1176,7 @@ fn carried_choices(
     conn: &Connection,
     groups: &[RouteGroup],
     prior: Option<&[RouteGroup]>,
+    held: &[super::route_hold::HeldRoute],
 ) -> SqlResult<CarriedChoices> {
     let mut carried = CarriedChoices {
         names: Vec::new(),
@@ -1205,6 +1215,13 @@ fn carried_choices(
                 members.entry(route).or_default().insert(activity);
             }
         }
+    }
+    // A route a wipe took has no stored members, but it still shares them with
+    // whichever group took them.
+    for route in held {
+        members
+            .entry(route.id.clone())
+            .or_insert_with(|| route.members.iter().cloned().collect());
     }
     let home: HashMap<&str, usize> = groups
         .iter()

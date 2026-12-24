@@ -680,6 +680,13 @@ fn insights(v: FfiInsightsData) -> Lowered {
         recent_section_changes => |v: &FfiInsightsData| v.recent_section_changes.len(),
         stale_pr_opportunities => |v: &FfiInsightsData| v.stale_pr_opportunities.len(),
         served_rides,
+        // A candidate carries its rows, bars and points, so each counts as a row.
+        candidates => |v: &FfiInsightsData| {
+            v.candidates
+                .iter()
+                .map(|c| 1 + c.rows.len() + c.changes.len() + c.history.len())
+                .sum()
+        },
     )
 }
 

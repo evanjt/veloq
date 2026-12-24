@@ -237,6 +237,7 @@ fn test_both_group_writers_store_one_catalogue_for_a_shrunk_and_dissolved_route(
         &background.match_config,
         background.group_generation,
         None,
+        None,
     )
     .unwrap();
     assert_eq!(saved, crate::persistence::regroup::GroupSave::Committed);
@@ -306,6 +307,7 @@ fn test_both_group_writers_carry_name_and_exclusion_into_an_absorbing_route() {
         },
         &background.match_config,
         background.group_generation,
+        None,
         None,
     )
     .unwrap();
@@ -395,6 +397,7 @@ fn test_both_group_writers_carry_the_chosen_reference_into_an_absorbing_route() 
         },
         &background.match_config,
         background.group_generation,
+        None,
         None,
     )
     .unwrap();

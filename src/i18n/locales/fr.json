@@ -1162,7 +1162,7 @@
     "fitSourceRebuilt": "Créé par Veloq à partir de ses données enregistrées.",
     "gpxTrimmedAway": "Rien à exporter. Le rognage autour du domicile a laissé trop peu du tracé.",
     "privacyAskTitle": "Omettre le départ et l'arrivée ?",
-    "privacyAskMessage": "Les fichiers partagés montrent où vous partez et arrivez, souvent devant chez vous. Omettez les 250 premiers et derniers mètres de chaque activité, ou partagez le tracé entier. La question n'est posée qu'une fois ; Réglages, Sauvegarde, Masquer le domicile permet de la modifier.",
+    "privacyAskMessage": "Les fichiers partagés montrent où vous partez et arrivez, souvent devant chez vous. Omettez les 250 premiers et derniers mètres de chaque activité ou itinéraire, ou partagez le tracé entier. La question n'est posée qu'une fois ; Réglages, Sauvegarde, Masquer le domicile permet de la modifier.",
     "privacyAskLeaveOut": "Omettre départ et arrivée",
     "privacyAskWhole": "Partager le tracé entier",
     "failedTitle": "Échec de l’exportation",
@@ -3806,12 +3806,9 @@
     "unpairFailed": "Impossible de dissocier cette séance",
     "watch": {
       "undo": "Annuler le dernier appui sur la montre",
-      "lockedTitle": "Garder la montre reliée",
-      "lockedMessage": "Autorisez les appareils à proximité pour que votre montre atteigne Veloq téléphone verrouillé. Sans cela, la montre suit quand même tant que Veloq est à l’écran.",
-      "lockedAllow": "Autoriser",
-      "lockedNotNow": "Plus tard",
       "sheet": {
         "title": "Lien avec la montre",
+        "nearbyNote": "Téléphone verrouillé, la montre attend que vous ouvriez Veloq.",
         "open": "Indique où en est le lien avec la montre",
         "noWatch": "Pas de montre",
         "heard": "Dernier signal",
@@ -3834,7 +3831,8 @@
           "openNoLift": "L'écran de séance est ouvert. Lancez une séance pour envoyer le plan.",
           "planOnItsWay": "Le plan est en route vers la montre.",
           "planOnWatch": "La montre a le plan.",
-          "watchGone": "La montre est hors de portée."
+          "watchGone": "La montre est hors de portée.",
+          "fieldNeedsUpdate": "L'écran Veloq de la montre doit être mis à jour. Mettez-le à jour depuis le magasin Connect IQ."
         },
         "action": {
           "sendPlanAgain": "Renvoyer le plan",
@@ -8885,6 +8883,7 @@
     "installedVersion": "Installé, version {{version}}",
     "linkTitle": "Montre",
     "noWatch": "Aucune montre à portée",
+    "nearbyNote": "Téléphone verrouillé, la montre attend que vous ouvriez Veloq.",
     "fieldsTitle": "Écrans de musculation",
     "field": {
       "lift": "Séance"
@@ -8926,7 +8925,8 @@
       "openNoLift": "Ouvert, aucune séance démarrée",
       "planOnItsWay": "Plan en route",
       "planOnWatch": "Le plan est sur la montre",
-      "watchGone": "La montre est sortie de portée"
+      "watchGone": "La montre est sortie de portée",
+      "fieldNeedsUpdate": "L'écran Veloq doit être mis à jour"
     },
     "action": {
       "sendPlanAgain": "Renvoyer le plan",

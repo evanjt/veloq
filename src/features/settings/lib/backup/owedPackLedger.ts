@@ -29,6 +29,11 @@ interface OwedPackOffer {
   held?: boolean;
   /** The key id, hex, of the record that opens the packs. Absent means unknown. */
   keyId?: string;
+  /**
+   * A resume found no held key that opens the record. The value is the key id of the recovery key
+   * the phone held then, empty for none, so the mark stands only while that key is unchanged.
+   */
+  keyRefusedUnder?: string;
 }
 
 export interface OwedPackLedger {
@@ -73,6 +78,9 @@ export const deviceOwedLedger: OwedPackLedger = {
             ...(readParts(value.parts) ? { parts: readParts(value.parts) as OwedParts } : {}),
             ...(value.held === true ? { held: true } : {}),
             ...(typeof value.keyId === 'string' ? { keyId: value.keyId } : {}),
+            ...(typeof value.keyRefusedUnder === 'string'
+              ? { keyRefusedUnder: value.keyRefusedUnder }
+              : {}),
           }
         : null;
     } catch {

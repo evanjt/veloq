@@ -442,6 +442,19 @@ describe('connectPageActivityStats', () => {
     });
   });
 
+  describe('the average speed beside the map', () => {
+    it('reads the engine shown speed over moving time, not the stored elapsed-time one', () => {
+      const flat = Object.fromEntries(
+        statGroups({
+          record: RECORDConnectPageActivityStats,
+          summary: { ...SUMMARY, averageSpeed: 2.07, shownAverageSpeed: 3.76 },
+          detail: DETAILConnectPageActivityStats,
+        }).flatMap((group) => group.rows.map((row) => [row.key, row.value]))
+      );
+      expect(flat['averageSpeed']).toBe('13.5 km/h');
+    });
+  });
+
   describe('the figures beside the map for an imperial athlete', () => {
     afterEach(() => setUnitSystem('metric'));
 

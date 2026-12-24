@@ -16,7 +16,7 @@ import { generatePeriodComparisonInsights } from '@/features/insights/generators
 import { generateSectionChangedInsights } from '@/features/insights/generators/sectionChanged';
 import { generateFitnessMilestoneInsights } from '@/features/insights/generators/fitnessMilestone';
 import { generateSectionPRInsights } from '@/features/insights/generators/sectionPR';
-import { generateSectionTrendInsights } from '@/features/insights/generators/sectionTrend';
+import { sectionTrendCard } from '@/__tests__/__shared__/sectionTrendCandidate';
 import type { HrvTrend } from 'veloqrs';
 import type { Insight, SectionRankingScores } from '@/features/insights/types';
 import { datedSeries } from '@/__tests__/__shared__/datedSeries';
@@ -228,7 +228,7 @@ function everyInsight(): Insight[] {
       NOW,
       t
     ),
-    ...generateSectionTrendInsights(
+    sectionTrendCard(
       [
         {
           sectionId: 's4',
@@ -240,7 +240,6 @@ function everyInsight(): Insight[] {
           daysSinceLast: 3,
         },
       ],
-      new Set<string>(),
       NOW,
       t
     ),

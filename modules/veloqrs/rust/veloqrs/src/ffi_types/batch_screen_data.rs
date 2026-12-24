@@ -27,15 +27,23 @@ pub struct FfiGroupWithPolyline {
     /// route, `None` when no attempt has a time.
     /// Unit: second.
     pub best_time: Option<f64>,
-    /// Great-circle distance from the athlete's position to the centre of the
-    /// route's bounds, the figure the Nearby order sorts by. `None` without a
-    /// position or without bounds.
+    /// Distance from the athlete's position to the route's start, the figure
+    /// the Nearby order sorts by, or to the centre of its bounds when no start
+    /// is stored. `None` without a position or without either.
     /// Unit: metre.
     pub nearby_distance_meters: Option<f64>,
     /// The median moving time of the route's counted attempts in the chosen
     /// sport families, `None` when none counts.
     /// Unit: second.
     pub usual_time_s: Option<f64>,
+    /// The representative's climb by the feed's climb rule, the figure the
+    /// climb filters judge. `None` when it has no climb.
+    /// Unit: metre.
+    pub climb_meters: Option<f64>,
+    /// The start of the newest counted attempt in the chosen sport families,
+    /// in epoch seconds on the athlete's wall clock. `None` when none counts.
+    /// Unit: second.
+    pub last_date: Option<f64>,
 }
 
 /// A section as the regional map draws it: a line, a colour key and a label.

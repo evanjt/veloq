@@ -201,7 +201,13 @@ impl PersistentEngine {
     /// The messages the phone owes the watch after its own changes, which are
     /// then no longer owed. Empty when no watch follows the live session.
     pub fn watch_owed(&self, now: i64) -> Result<Vec<Value>, LiveError> {
-        in_connection_write_txn(&self.db, |_| {
+        let mut over = self
+            .live_undo()
+            .over_due
+            .take()
+            .map(|id| vec![over_message(&id, now)])
+            .unwrap_or_default();
+        let mut owed = in_connection_write_txn(&self.db, |_| {
             let Some(session) = self.live_strength_session()? else {
                 return Ok(Vec::new());
             };
@@ -212,18 +218,20 @@ impl PersistentEngine {
             write_link(&self.db, &session.id, &link)?;
             Ok(messages)
         })
-        .map_err(LiveError::from)
+        .map_err(LiveError::from)?;
+        over.append(&mut owed);
+        Ok(over)
     }
 
     /// The `over` the watch is owed after the phone finished or discarded the
     /// lift it followed: one message, then no longer owed. Empty otherwise.
     pub fn watch_over(&self, now: i64) -> Result<Vec<Value>, LiveError> {
-        Ok(self
-            .live_undo()
-            .over
-            .take()
-            .map(|id| vec![over_message(&id, now)])
-            .unwrap_or_default())
+        let mut undo = self.live_undo();
+        let id = undo.over.take();
+        if id.is_some() {
+            undo.over_sent.clone_from(&id);
+        }
+        Ok(id.map(|id| vec![over_message(&id, now)]).unwrap_or_default())
     }
 
     /// Start the lift a watch chose from the start list, once: while a lift is
@@ -273,29 +281,63 @@ impl PersistentEngine {
         })?
     }
 
-    /// Keep what a field's hello says of itself, and owe the live plan to a
-    /// field that names another. It is never answered.
+    /// Keep what a field's hello says of itself. A plan it names that is not
+    /// the live one, or none while a lift runs or is held paused, makes the
+    /// live plan owed. With no lift live, the answer is the start list, and a
+    /// lift in review is answered with nothing.
     fn watch_hello(&self, hello: Hello, now: i64) -> Result<WatchAnswer, LiveError> {
         let answer = in_connection_write_txn(&self.db, |_| {
             let session = self.live_strength_session()?;
             let mut owed = false;
-            if !hello.sets_field
-                && let Some(session) = &session
-                && let Some(mut link) = read_link(&self.db, &session.id)?
-                && link.hello_holds(&session.id, &hello)
-            {
-                write_link(&self.db, &session.id, &link)?;
-                owed = true;
+            let mut reply = None;
+            if hello.is_lift_screen() {
+                match &session {
+                    Some(session) => {
+                        if let Some(mut link) = read_link(&self.db, &session.id)? {
+                            let wanted = if hello.holds.is_some() {
+                                link.hello_holds(&session.id, &hello)
+                            } else {
+                                link.hello_holds_none(session, now)
+                            };
+                            if wanted {
+                                write_link(&self.db, &session.id, &link)?;
+                                owed = true;
+                            }
+                        }
+                    }
+                    None => {
+                        reply = Some(start_list_message(&start_entries(&self.db)?, now));
+                    }
+                }
             }
             Ok(WatchAnswer {
-                reply: None,
+                reply,
                 session,
                 changed: false,
                 owed,
             })
         })
         .map_err(LiveError::from)?;
-        self.live_undo().heard.hello(hello, now);
+        let mut answer = answer;
+        let mut undo = self.live_undo();
+        if !hello.sets_field {
+            // A watch still holding a lift that is over is owed its `over` again. One that holds
+            // another lift, or none, has taken it, so it is owed no more.
+            let held = hello.holds.as_ref().map(|held| held.session_id.as_str());
+            let pending = undo.over.clone().or_else(|| undo.over_sent.clone());
+            match pending {
+                Some(id) if held == Some(id.as_str()) => {
+                    undo.over_due = Some(id);
+                    answer.owed = true;
+                }
+                Some(_) => {
+                    undo.over = None;
+                    undo.over_sent = None;
+                }
+                None => {}
+            }
+        }
+        undo.heard.hello(hello, now);
         Ok(answer)
     }
 
@@ -361,7 +403,7 @@ impl PersistentEngine {
     /// counts as hearing the watch, even one this engine cannot read.
     pub(crate) fn watch_message_at(&self, text: &str, now: i64) -> Result<WatchAnswer, LiveError> {
         let read = read_hello(text);
-        if !matches!(&read, Ok(Some(hello)) if hello.sets_field) {
+        if !matches!(&read, Ok(Some(hello)) if !hello.is_lift_screen()) {
             self.live_undo().heard.message(now);
         }
         let hello = read.map_err(|e| LiveError::WatchMessage(e.0))?;

@@ -309,4 +309,38 @@ describe('a library an older release left, with the engine closed', () => {
 
     expect(mockStore.has('cached_athlete_id')).toBe(false);
   });
+
+  /**
+   * Scenario: the library's first open was the launch that wrote the count
+   * mirror as 0, before the first sync stored anything. The library id mirror
+   * is set, so the file is never opened, and the 0 stands while the library
+   * holds 200 activities.
+   *
+   * Expected behaviour: a count of 0 beside a library id is not evidence the
+   * library is empty. The file is opened and the count read from it.
+   */
+  it('opens a library its id names when the count mirror reads 0, rather than trusting the 0', async () => {
+    await rememberLibraryId('library-1');
+    await rememberStoredActivityCount(0);
+    mockDisk.count = 200;
+
+    expect(await demoEntryAction()).toBe('confirm-then-wipe');
+    expect(await readStoredActivityCountMirror()).toBe(200);
+  });
+
+  it('does not ask over an id-named library that opens empty', async () => {
+    await rememberLibraryId('library-1');
+    await rememberStoredActivityCount(0);
+    mockDisk.count = 0;
+
+    expect(await demoEntryAction()).toBe('keep');
+  });
+
+  it('asks when an id-named library with a 0 mirror cannot be opened', async () => {
+    await rememberLibraryId('library-1');
+    await rememberStoredActivityCount(0);
+    mockDisk.opens = false;
+
+    expect(await demoEntryAction()).toBe('confirm-then-wipe');
+  });
 });

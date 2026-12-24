@@ -49,6 +49,7 @@ const STAGE_KEYS: Record<FfiWatchStage, keyof TranslationResource['garminWatch']
   [FfiWatchStage.PlanOnItsWay]: 'planOnItsWay',
   [FfiWatchStage.PlanOnWatch]: 'planOnWatch',
   [FfiWatchStage.WatchGone]: 'watchGone',
+  [FfiWatchStage.FieldNeedsUpdate]: 'fieldNeedsUpdate',
 };
 
 /** The page's own refresh: the link is read again from a fresh start. */
@@ -160,7 +161,8 @@ export function GarminWatchPage() {
     status.stage === FfiWatchStage.OpenNoLift ||
     status.stage === FfiWatchStage.PlanOnItsWay ||
     status.stage === FfiWatchStage.FieldNotOpen ||
-    status.stage === FfiWatchStage.FieldNotInstalled;
+    status.stage === FfiWatchStage.FieldNotInstalled ||
+    status.stage === FfiWatchStage.FieldNeedsUpdate;
   const act = () => {
     if (status.action === FfiWatchAction.SendPlanAgain) sendPlanNow();
     else if (status.action === FfiWatchAction.TryAgain) restartWatchLink();
@@ -205,6 +207,11 @@ export function GarminWatchPage() {
             </Row>
           ) : null}
         </RowGroup>
+        {status.action === FfiWatchAction.AllowNearby ? (
+          <Txt testID="watch-nearby-note" style={styles.note}>
+            {t('garminWatch.nearbyNote')}
+          </Txt>
+        ) : null}
       </SettingsCard>
 
       <SectionTitle level="group" style={settingsStyles.groupLabel}>
@@ -306,5 +313,6 @@ export function GarminWatchPage() {
 
 const styles = StyleSheet.create({
   loading: { padding: spacing.md },
+  note: { padding: spacing.md },
   steps: { padding: spacing.md, gap: spacing.sm },
 });

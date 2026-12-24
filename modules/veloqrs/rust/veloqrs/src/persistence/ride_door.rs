@@ -555,6 +555,7 @@ pub fn find(conn: &Connection, reference: &RideRef) -> SqlResult<Placed> {
         elapsed_secs: None,
         multisport: false,
         distance_m: None,
+        zone_inferred: false,
     });
     let Some(first) = reference.holders.first() else {
         return place_by_identity(conn, identity.as_ref());

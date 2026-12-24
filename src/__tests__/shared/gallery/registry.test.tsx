@@ -336,6 +336,34 @@ describe('registry', () => {
   });
 });
 
+describe('the sources fixtures', () => {
+  it('draws the list of two sources with the add row, and one added source', () => {
+    const two = findVariant('sources-list', 'two-sources');
+    expect(two).toBeDefined();
+    const tree = render(two!.entry.render(two!.variant.props));
+    expect(tree.getByTestId('source-row-intervals', { hidden: true })).toBeTruthy();
+    expect(tree.getByTestId('source-row-garmin', { hidden: true })).toBeTruthy();
+    expect(tree.getByTestId('sources-add', { hidden: true })).toBeTruthy();
+    tree.unmount();
+
+    const added = findVariant('sources-list', 'added-source');
+    expect(added).toBeDefined();
+    const addedTree = render(added!.entry.render(added!.variant.props));
+    expect(addedTree.getByTestId('source-row-garmin', { hidden: true })).toBeTruthy();
+    expect(addedTree.queryByTestId('source-row-intervals', { hidden: true })).toBeNull();
+    addedTree.unmount();
+  });
+
+  it('draws the wellness order with two connectors', () => {
+    const found = findVariant('wellness-connector-order', 'two-connectors');
+    expect(found).toBeDefined();
+    const tree = render(found!.entry.render(found!.variant.props));
+    expect(tree.getByTestId('wellness-order-row-intervals', { hidden: true })).toBeTruthy();
+    expect(tree.getByTestId('wellness-order-row-garmin', { hidden: true })).toBeTruthy();
+    tree.unmount();
+  });
+});
+
 describe('the committed gallery catalogue', () => {
   it('lists every entry and variant name the registry holds, so docs pages are checked against it', () => {
     const fromRegistry = Object.fromEntries(

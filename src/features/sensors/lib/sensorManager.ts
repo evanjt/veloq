@@ -60,6 +60,7 @@ import {
   resetSeekBackoff,
   seekSensor,
   startSeekScan,
+  stopNativeScan,
   stopSeekScanIfIdle,
   watchdogTick,
 } from './sensorWatchdog';
@@ -283,7 +284,7 @@ export async function startScan(): Promise<void> {
 
   // One scan runs at a time, so this one replaces a search for a sensor and
   // `noteSeen` below keeps serving it.
-  bleState.seekScanActive = false;
+  bleState.nativeScan = 'athlete';
   ble.startDeviceScan(SCANNED_SERVICES, { allowDuplicates: false }, (error, device) => {
     if (generation !== scanGeneration) return;
     if (error) {
@@ -316,7 +317,7 @@ export async function startScan(): Promise<void> {
 export function stopScan(): void {
   scanGeneration++;
   clearScanWindow();
-  bleState.manager?.stopDeviceScan();
+  stopNativeScan();
   useSensorStore.getState().setScanning(false);
   startSeekScan();
 }

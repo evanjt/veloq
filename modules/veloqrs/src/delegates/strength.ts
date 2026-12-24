@@ -26,6 +26,7 @@ import type {
   FfiLiveStrengthOutcome,
   FfiLiveStrengthSession,
   FfiMuscleGroup,
+  FfiPlanStep,
   FfiMuscleGroupDetail,
   FfiStrengthInsightSeries,
   FfiStrengthDocumentPreview,
@@ -398,7 +399,7 @@ export function startLiveStrengthSession(
  */
 export function startLiveStrengthSessionFromPlan(
   host: DelegateHost,
-  lines: string[],
+  lines: FfiPlanStep[],
   pairedEventId: number | undefined,
   lineId: string | undefined,
   now: number

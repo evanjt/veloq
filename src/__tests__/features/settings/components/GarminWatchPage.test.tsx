@@ -194,6 +194,21 @@ describe('GarminWatchPage', () => {
     expect(screen.getByText('garminWatch.action.sendPlanAgain')).toBeTruthy();
   });
 
+  it('says under the action that the watch waits for the phone to open, where the grant is refused', () => {
+    show({
+      status: status({ stage: FfiWatchStage.PlanOnWatch, action: FfiWatchAction.AllowNearby }),
+    });
+    const screen = render(<GarminWatchPage />);
+    expect(screen.getByText('garminWatch.action.nearby')).toBeTruthy();
+    expect(screen.getByTestId('watch-nearby-note')).toBeTruthy();
+  });
+
+  it('says nothing about the lock where the grant is held', () => {
+    show({ status: status({ stage: FfiWatchStage.PlanOnWatch, action: FfiWatchAction.Nothing }) });
+    const screen = render(<GarminWatchPage />);
+    expect(screen.queryByTestId('watch-nearby-note')).toBeNull();
+  });
+
   it('lists what the link did newest first', () => {
     mockHistory = [
       { at: 1_700_000_000_000, kind: 'state', state: 'connected' },

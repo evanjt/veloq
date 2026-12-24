@@ -739,10 +739,12 @@ impl PersistentEngine {
                     }
                 }
                 Fetched::Failed(e) => {
-                    if says_something_about_the_activity(e, link_works)
-                        && let Err(e) = self.record_stream_backfill_attempt(id)
-                    {
-                        log::warn!("[Streams] counting the ask for {} failed: {}", id, e);
+                    if says_something_about_the_activity(e, link_works) {
+                        let reason =
+                            crate::persistence::job_failures::reason_of(None, Some(&e.to_string()));
+                        if let Err(e) = self.record_stream_backfill_failure(id, reason.token()) {
+                            log::warn!("[Streams] counting the ask for {} failed: {}", id, e);
+                        }
                     }
                 }
             }

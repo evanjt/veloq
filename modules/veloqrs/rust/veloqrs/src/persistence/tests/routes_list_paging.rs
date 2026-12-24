@@ -1510,6 +1510,70 @@ fn route_climb_and_climb_per_km_use_the_feed_climb_rule() {
     assert_eq!(data.route_climb_per_km_max, Some(150.0));
 }
 
+/// Scenario: two routes, one whose representative climbs 120 m and was last run
+/// on a known day by a ride after a run, one with no climb stored.
+///
+/// Expected behaviour: the row carries the representative's climb by the feed's
+/// rule and the start of the newest counted attempt in the chosen families, and
+/// none for a figure no source gives. A row the climb filter kept shows a climb
+/// at or over the bound.
+#[test]
+fn a_route_row_carries_its_climb_and_the_day_it_was_last_done() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    add_group(&engine, "hilly", 3, "Ride");
+    add_group(&engine, "bare", 2, "Ride");
+    set_attempt(&engine, "hilly", 0, ("Ride", day(2025, 3, 1), 600), false);
+    set_attempt(&engine, "hilly", 1, ("Ride", day(2025, 5, 2), 640), false);
+    set_attempt(&engine, "hilly", 2, ("Run", day(2025, 6, 9), 700), false);
+    set_attempt(&engine, "bare", 0, ("Ride", day(2025, 4, 1), 500), false);
+    set_attempt(&engine, "bare", 1, ("Ride", day(2025, 4, 2), 520), true);
+    engine
+        .upsert_activity_bodies_with_metrics(&[(
+            "hilly_a0".to_string(),
+            1_740_000_000_i64,
+            r#"{"id":"hilly_a0","type":"Ride","distance":3000,
+                "total_elevation_gain":120,"stream_types":["altitude"]}"#
+                .to_string(),
+        )])
+        .unwrap();
+
+    let row = |query: FfiRoutesScreenQuery, id: &str| {
+        super::pooled_route_group_page(&engine.db, &query)
+            .groups
+            .into_iter()
+            .find(|g| g.group_id == id)
+    };
+    let hilly = row(base(), "hilly").unwrap();
+    assert_eq!(hilly.climb_meters, Some(120.0));
+    assert_eq!(hilly.last_date, Some(day(2025, 6, 9) as f64));
+    let bare = row(base(), "bare").unwrap();
+    assert_eq!(bare.climb_meters, None);
+    assert_eq!(bare.last_date, Some(day(2025, 4, 1) as f64));
+
+    let rides = FfiRoutesScreenQuery {
+        route_filters: FfiRouteFilters {
+            sport_families: vec![FfiSportFamily::of("Ride")],
+            ..Default::default()
+        },
+        ..base()
+    };
+    assert_eq!(
+        row(rides, "hilly").unwrap().last_date,
+        Some(day(2025, 5, 2) as f64)
+    );
+
+    let climbing = FfiRoutesScreenQuery {
+        route_filters: FfiRouteFilters {
+            min_climb_m: Some(100.0),
+            ..Default::default()
+        },
+        ..base()
+    };
+    let kept = super::pooled_route_group_page(&engine.db, &climbing).groups;
+    assert_eq!(kept.len(), 1);
+    assert!(kept[0].climb_meters.unwrap() >= 100.0);
+}
+
 /// Scenario: two climbs of 120 m and 300 m gain, a descent, and two flat
 /// stretches, asked for by kind and ordered by gain or by grade with a page of
 /// one.
@@ -1740,6 +1804,32 @@ fn the_stored_route_figures_follow_every_write_to_what_they_come_from() {
     assert_eq!(members, 0);
 }
 
+/// Scenario: a route has three attempts and the athlete deletes the slowest.
+///
+/// Expected behaviour: the deleted activity is in no route's members, and the
+/// route's usual time is read over the two attempts that remain.
+#[test]
+fn deleting_an_attempt_leaves_no_route_member_of_it() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    add_group(&engine, "loop", 3, "Ride");
+    set_attempt(&engine, "loop", 0, ("Ride", day(2025, 4, 1), 600), false);
+    set_attempt(&engine, "loop", 1, ("Ride", day(2025, 4, 2), 900), false);
+    set_attempt(&engine, "loop", 2, ("Ride", day(2025, 4, 3), 1_200), false);
+
+    engine.remove_activity("loop_a2").unwrap();
+
+    let members: i64 = engine
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM route_members WHERE activity_id = 'loop_a2'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(members, 0);
+    assert_eq!(stored_figures(&engine, "loop").0, Some(750.0));
+}
+
 /// Scenario: a route's stored list of members is not JSON.
 ///
 /// Expected behaviour: the write that stored it still succeeds and the route
@@ -1797,4 +1887,63 @@ fn the_bounds_are_drawn_over_the_routes_the_minimum_leaves() {
         all.route_sport_families,
         [FfiSportFamily::Ride, FfiSportFamily::Run]
     );
+}
+
+/// Steps SQLite's virtual machine takes to run `read` on `engine`'s connection.
+fn vm_steps(engine: &mut PersistentEngine, read: impl FnOnce(&PersistentEngine)) -> usize {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    let steps = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&steps);
+    engine
+        .db
+        .progress_handler(
+            1,
+            Some(move || {
+                counted.fetch_add(1, Ordering::Relaxed);
+                false
+            }),
+        )
+        .unwrap();
+    read(engine);
+    engine.db.progress_handler(1, None::<fn() -> bool>).unwrap();
+    steps.load(Ordering::Relaxed)
+}
+
+fn library_dated(rides: i64) -> PersistentEngine {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    for i in 0..rides {
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
+                                               elapsed_time, elevation_gain, sport_type)
+                 VALUES (?1, ?1, ?2, 1000, 600, 600, 0, 'Ride')",
+                params![format!("r{i}"), 1_700_000_000 + i * 86_400],
+            )
+            .unwrap();
+    }
+    engine
+}
+
+/// Scenario: the routes screen asks for the oldest and newest activity dates of
+/// a library, then of one three times the size.
+///
+/// Expected behaviour: both ends are right, and the larger library costs no
+/// more steps than the smaller, since each end is the end of the date index.
+#[test]
+fn the_date_span_is_read_from_the_ends_of_the_date_index() {
+    let mut small = library_dated(60);
+    let mut large = library_dated(180);
+    let mut span = (None, None);
+    let a = vm_steps(&mut small, |e| span = super::routes_screen::activity_date_span(&e.db));
+    assert_eq!(span, (Some(1_700_000_000), Some(1_700_000_000 + 59 * 86_400)));
+    let b = vm_steps(&mut large, |e| span = super::routes_screen::activity_date_span(&e.db));
+    assert_eq!(
+        span,
+        (Some(1_700_000_000), Some(1_700_000_000 + 179 * 86_400))
+    );
+    assert_eq!(b, a, "the date span stepped {b} against 180 rides and {a} against 60");
+    let empty = PersistentEngine::in_memory().expect("engine");
+    assert_eq!(super::routes_screen::activity_date_span(&empty.db), (None, None));
 }

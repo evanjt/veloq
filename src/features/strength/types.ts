@@ -100,7 +100,11 @@ export interface StrengthBalancePair {
 export interface ExerciseSummary {
   exerciseName: string;
   exerciseCategory: number;
-  exerciseNameId?: number;
+  /**
+   * Undefined for sets recorded with no exercise name. Required rather than
+   * optional, so a mapping that drops the field fails the type check.
+   */
+  exerciseNameId: number | undefined;
   totalSets: number;
   totalReps: number;
   volumeKg: number;

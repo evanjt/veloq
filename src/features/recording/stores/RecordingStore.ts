@@ -4,7 +4,7 @@ import { haversineDistance } from '@/shared/geo/distance';
 import { create } from 'zustand';
 
 import { getMaxPlausibleSpeed } from '@/features/recording/lib/sportCategoryDetector';
-import type { PauseInterval } from '@/features/recording/lib/pausedTime';
+import { pausedSecondsBetween, type PauseInterval } from '@/features/recording/lib/pausedTime';
 import {
   readFixClock,
   stepFixClock,
@@ -615,7 +615,13 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
     // integrates the fresh speed over the time since the previous sample.
     const speed = freshReading(latestSensor.speed, nowMs);
     const prevDistance = streams.distance[streams.distance.length - 1] ?? 0;
-    const dt = lastTime === undefined ? 0 : elapsedSec - lastTime;
+    // Distance integrates over moving time only: the wall-clock gap less the pauses in it. A
+    // crash restore's gap is recorded as a pause, so it is covered too. A stretch with no sample
+    // at all is capped at the stale limit, since no speed was read across it.
+    const from = lastTime ?? elapsedSec;
+    const paused = pausedSecondsBetween(get().pauseIntervals, from, elapsedSec);
+    const moving = lastTime === undefined ? 0 : elapsedSec - lastTime - paused;
+    const dt = Math.min(Math.max(0, moving), SENSOR_STALE_MS / 1000);
     streams.speed.push(speed ?? NaN);
     streams.distance.push(prevDistance + (speed === null ? 0 : speed * dt));
     streams.heartrate.push(heartrate);

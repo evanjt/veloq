@@ -6,6 +6,7 @@ import {
   holdSensors,
   releaseSensors,
   SENSOR_RELEASE_GRACE_MS,
+  stopScan,
   connectSensorForSession,
   dropSensorForSession,
   connectPairedSensor,
@@ -1209,6 +1210,20 @@ describe('sensorPendingReconnect', () => {
       expect(connectCalls()).toHaveLength(2);
       expect(connectCalls()[1]?.[1] ?? {}).not.toHaveProperty('timeout');
       expect(mockStopDeviceScan).toHaveBeenCalled();
+    });
+
+    it('searches again when the Sensors screen stops the scan mid-search', async () => {
+      mockConnectToDevice.mockRejectedValueOnce(timeoutError);
+      await startSession();
+      expect(mockStartDeviceScan).toHaveBeenCalledTimes(1);
+
+      stopScan();
+      await settle();
+      expect(mockStartDeviceScan).toHaveBeenCalledTimes(2);
+
+      advertise(STRAPSensorPendingReconnect.id);
+      await settle();
+      expect(connectCalls()).toHaveLength(2);
     });
 
     it('cancels the pending connect on a deliberate disconnect and registers nothing after it', async () => {

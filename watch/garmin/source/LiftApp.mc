@@ -18,10 +18,10 @@ class LiftApp extends Application.AppBase {
     // this on its own, so there is nothing to correct.
     function getSettingsView() {
         var field = mField;
-        if (field != null && !field.mLift.live() && field.mStarts.entries.size() > 0) {
+        if (field != null && field.inLift() && !field.mLift.live() && field.mStarts.entries.size() > 0) {
             return [LiftMenu.starts(field), new StartMenu(field)];
         }
-        if (field == null || !field.mLift.live()) {
+        if (field == null || !field.inLift() || !field.mLift.live()) {
             var empty = new WatchUi.Menu2({ :title => WatchUi.loadResource(Rez.Strings.AppName) });
             empty.addItem(new WatchUi.MenuItem(WatchUi.loadResource(Rez.Strings.NoLift) as String,
                 WatchUi.loadResource(Rez.Strings.WaitingHint) as String, :none, null));

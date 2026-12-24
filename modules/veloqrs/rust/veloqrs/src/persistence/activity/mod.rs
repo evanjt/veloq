@@ -1092,6 +1092,44 @@ impl PersistentEngine {
         Ok(true)
     }
 
+    /// The series of a file with no positions, for a stored ride that holds
+    /// no track and no series: written by sample index, as a save of that file
+    /// writes it. `false` when the ride holds a track or a series already, has
+    /// no body, or the file gives no series.
+    fn store_file_series_by_sample(
+        &mut self,
+        id: &str,
+        series: &FileSeries<'_>,
+    ) -> SqlResult<bool> {
+        if series.streams.is_empty() || self.get_activity_body(id).is_none() {
+            return Ok(false);
+        }
+        let holds_series: bool = self.db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM activity_streams WHERE activity_id = ?1)",
+            params![id],
+            |row| row.get(0),
+        )?;
+        if holds_series {
+            return Ok(false);
+        }
+        crate::persistence::begin_write_txn(&self.db)?;
+        let result = self.write_activity_streams(
+            id,
+            series.streams,
+            SeriesIndex::Samples,
+            Some(series.origin),
+        );
+        match result {
+            Ok(()) => crate::persistence::commit_write_txn(&self.db)?,
+            Err(error) => {
+                crate::persistence::rollback_write_txn(&self.db);
+                return Err(error);
+            }
+        }
+        self.invalidate_perf_cache();
+        Ok(true)
+    }
+
     /// Give a ride that holds a track and no series the series and clock of
     /// its own file, placed on the track it holds. `true` when they were
     /// written.
@@ -1099,9 +1137,11 @@ impl PersistentEngine {
     /// The track stays as stored. The file's series index its own track of
     /// `points` points, so they are placed only when the held track has as
     /// many: then each reading belongs to the held point at its index. The
-    /// clock is written when it has one second per held point. A ride with
-    /// any series, a ride with no track, a track of another length and a file
-    /// that gives neither series nor clock write nothing.
+    /// clock is written when it has one second per held point. A ride with no
+    /// track and a file with no positions has its series written by sample
+    /// index. A ride with any series, a ride with a track and a file with
+    /// none, a track of another length and a file that gives neither series
+    /// nor clock write nothing.
     pub(crate) fn store_file_series_on_track(
         &mut self,
         id: &str,
@@ -1109,6 +1149,9 @@ impl PersistentEngine {
         series: &FileSeries<'_>,
     ) -> SqlResult<bool> {
         let held = self.get_gps_track(id).map_or(0, |track| track.len());
+        if held == 0 && points == 0 {
+            return self.store_file_series_by_sample(id, series);
+        }
         if held == 0 || held != points {
             return Ok(false);
         }

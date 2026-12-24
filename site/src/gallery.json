@@ -58,5 +58,20 @@
     "run": "2026-12-20T11-42-23-190Z",
     "light": "section-lap-list--estimated-lap--light.png",
     "dark": "section-lap-list--estimated-lap--dark.png"
+  },
+  "sources-list added-source": {
+    "run": "2026-12-24T05-09-13-151Z",
+    "light": "sources-list--added-source--light.png",
+    "dark": "sources-list--added-source--dark.png"
+  },
+  "sources-list two-sources": {
+    "run": "2026-12-24T05-09-13-151Z",
+    "light": "sources-list--two-sources--light.png",
+    "dark": "sources-list--two-sources--dark.png"
+  },
+  "wellness-connector-order two-connectors": {
+    "run": "2026-12-24T05-09-13-151Z",
+    "light": "wellness-connector-order--two-connectors--light.png",
+    "dark": "wellness-connector-order--two-connectors--dark.png"
   }
 }

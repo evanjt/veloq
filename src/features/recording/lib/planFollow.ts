@@ -3,6 +3,7 @@ import {
   FfiPlanLineKind,
   FfiTargetMetric,
   type FfiPlanLine,
+  type FfiPlanStep,
   type FfiPlannedEvent,
   type FfiStepBlock,
   type FfiStepTarget,
@@ -114,12 +115,15 @@ export function formatLineDuration(seconds: number): string {
 }
 
 /**
- * A plan line as the engine reads it: the text with its duration in seconds after it, since the
- * duration is held apart from the text and the engine reads one string a line.
+ * A plan line as the engine takes it: its text, and its step's length beside the text. The length
+ * is not written into the text, since the engine reads the text alone and owns what the length
+ * means for each line.
  */
-export function engineLineText(line: PlanLine): string {
-  if (line.durationSeconds == null) return line.text;
-  return `${line.text || 'Rest'} ${Math.round(line.durationSeconds)} sec`;
+export function toPlanStep(line: PlanLine): FfiPlanStep {
+  return {
+    text: line.text,
+    ...(line.durationSeconds != null ? { seconds: line.durationSeconds } : {}),
+  };
 }
 
 export function startFollow(

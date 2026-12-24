@@ -152,6 +152,32 @@ describe('the reviewed list in the tree', () => {
       }
     }
   });
+
+  it('holds a line for every permission and component a module manifest declares', () => {
+    const modules = path.join(__dirname, '../../../modules');
+    const missing: string[] = [];
+    for (const name of fs.readdirSync(modules).sort()) {
+      const manifest = path.join(modules, name, 'android/src/main/AndroidManifest.xml');
+      if (!fs.existsSync(manifest)) continue;
+      const xml = fs.readFileSync(manifest, 'utf8');
+      const gradle = fs.readFileSync(path.join(modules, name, 'android/build.gradle'), 'utf8');
+      const namespace = /namespace\s+"([^"]+)"/.exec(gradle)?.[1] ?? '';
+      for (const [, permission] of xml.matchAll(/<uses-permission\s+android:name="([^"]+)"/g)) {
+        if (!(permission in list.permissions)) missing.push(`${name}: permission ${permission}`);
+      }
+      for (const [, kind, attrs] of xml.matchAll(
+        /<(activity-alias|activity|service|receiver|provider)\s([^>]*)>/g
+      )) {
+        const raw = /android:name="([^"]+)"/.exec(attrs)?.[1] ?? '';
+        const component = raw.startsWith('.') ? namespace + raw : raw;
+        const held = Object.keys(list.components).some((line) =>
+          line.startsWith(`${kind} ${component} `)
+        );
+        if (!held) missing.push(`${name}: ${kind} ${component}`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
 });
 
 describe('iOS release surface', () => {

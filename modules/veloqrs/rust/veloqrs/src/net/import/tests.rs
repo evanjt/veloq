@@ -350,6 +350,11 @@ fn iso(unix: i64) -> String {
 /// A GPX of `points` fixes a second apart, a run by its type, with heart rate
 /// in a prefixed extension when `timed` and no `time` elements when not.
 fn gpx_of(points: i64, timed: bool) -> String {
+    gpx_from(RUN_START, points, timed)
+}
+
+/// [`gpx_of`] with its first fix stamped `start` in UTC.
+fn gpx_from(start: i64, points: i64, timed: bool) -> String {
     let mut out = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"test\" \
          xmlns=\"http://www.topografix.com/GPX/1/1\" \
@@ -358,7 +363,7 @@ fn gpx_of(points: i64, timed: bool) -> String {
     );
     for i in 0..points {
         let time = if timed {
-            format!("<time>{}</time>", iso(RUN_START + i))
+            format!("<time>{}</time>", iso(start + i))
         } else {
             String::new()
         };
@@ -4258,6 +4263,229 @@ fn a_gpx_an_hour_off_a_row_with_no_utc_start_is_a_rival_and_not_joined() {
     assert_eq!(entries[0].rivals, vec!["i803".to_string()]);
     confirmed(install, scanned.scan.run_id);
     assert_eq!(body_count(install), 2, "{:?}", body_keys(install));
+}
+
+const HOUR: i64 = 3_600;
+
+/// The UTC instant of `hour` o'clock on the given day.
+fn utc_hour(year: i32, month: u32, day: u32, hour: u32) -> i64 {
+    chrono::NaiveDate::from_ymd_opt(year, month, day)
+        .unwrap()
+        .and_hms_opt(hour, 0, 0)
+        .unwrap()
+        .and_utc()
+        .timestamp()
+}
+
+/// The stored wall-clock date and body of every file row, by UTC start.
+fn file_rows(install: u64) -> Vec<(i64, serde_json::Value)> {
+    let mut rows = test_engine(install, |e| {
+        e.db.prepare(
+            "SELECT CAST(date AS INTEGER), raw FROM activity_bodies
+             WHERE activity_id LIKE 'src-file-%'",
+        )
+        .unwrap()
+        .query_map([], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })
+        .unwrap()
+        .map(|row| {
+            let (date, raw) = row.unwrap();
+            (
+                date,
+                serde_json::from_str::<serde_json::Value>(&raw).unwrap(),
+            )
+        })
+        .collect::<Vec<_>>()
+    })
+    .unwrap();
+    rows.sort_by_key(|(_, raw)| raw["start_date"].as_str().unwrap_or_default().to_string());
+    rows
+}
+
+/// The calendar day a stored wall-clock date falls on.
+fn day_of(date: i64) -> chrono::NaiveDate {
+    chrono::DateTime::from_timestamp(date, 0)
+        .unwrap()
+        .date_naive()
+}
+
+/// A zone ten hours ahead of UTC from April to September and eleven otherwise,
+/// a southern zone that keeps summer time.
+fn southern_zone(unix: i64) -> i64 {
+    use chrono::Datelike;
+    let month = chrono::DateTime::from_timestamp(unix, 0).unwrap().month();
+    if (4..=9).contains(&month) {
+        10 * HOUR
+    } else {
+        11 * HOUR
+    }
+}
+
+/// Scenario: an athlete whose phone is ten hours ahead of UTC imports a lone
+/// GPX of a run that began on Monday 8 June at 07:00 on their clock, which the
+/// file stamps 21:00 on the Sunday in UTC. The library holds no ride to take a
+/// zone from.
+///
+/// Expected behaviour: the row starts at 07:00 on 8 June on the athlete's
+/// clock, so it falls on that day and in that week, and its body says the wall
+/// clock was inferred.
+#[test]
+fn a_gpx_stamped_in_utc_starts_on_the_phones_clock() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_zone_phone.db");
+    let install = crate::persistence::engine_install();
+    let _zone = crate::persistence::ride_zone::set_phone_zone(|_| 10 * HOUR);
+    let files = TempDir::new().unwrap();
+    let start = utc_hour(2026, 6, 7, 21);
+    write(
+        files.path(),
+        "run.gpx",
+        gpx_from(start, 10, true).as_bytes(),
+    );
+    let progress = run(install, files.path());
+    assert_eq!(progress.stored, 1, "{progress:#?}");
+    let rows = file_rows(install);
+    let (date, raw) = &rows[0];
+    assert_eq!(raw["start_date"], "2026-06-07T21:00:00Z");
+    assert_eq!(raw["start_date_local"], "2026-06-08T07:00:00");
+    assert_eq!(*date, start + 10 * HOUR);
+    assert_eq!(
+        day_of(*date),
+        chrono::NaiveDate::from_ymd_opt(2026, 6, 8).unwrap()
+    );
+    assert_eq!(
+        raw[crate::persistence::ride_zone::INFERRED_KEY],
+        true,
+        "a guessed wall clock is marked"
+    );
+}
+
+/// Scenario: the same athlete imports a GPX from January and one from June,
+/// both stamped in UTC, from a phone whose zone keeps summer time.
+///
+/// Expected behaviour: each takes the zone's offset at its own start, eleven
+/// hours in January and ten in June, not the offset of the day it is imported.
+#[test]
+fn a_gpx_stamped_in_utc_takes_the_zone_at_its_own_start() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_zone_summer.db");
+    let install = crate::persistence::engine_install();
+    let _zone = crate::persistence::ride_zone::set_phone_zone(southern_zone);
+    let files = TempDir::new().unwrap();
+    write(
+        files.path(),
+        "summer.gpx",
+        gpx_from(utc_hour(2026, 1, 11, 20), 10, true).as_bytes(),
+    );
+    write(
+        files.path(),
+        "winter.gpx",
+        gpx_from(utc_hour(2026, 6, 7, 21), 10, true).as_bytes(),
+    );
+    run(install, files.path());
+    let rows = file_rows(install);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].1["start_date_local"], "2026-01-12T07:00:00");
+    assert_eq!(rows[1].1["start_date_local"], "2026-06-08T07:00:00");
+}
+
+/// Scenario: the library holds a run synced from a zone one hour ahead of UTC,
+/// and the athlete, whose phone now reads ten hours ahead, imports a GPX of
+/// another run the next day stamped in UTC.
+///
+/// Expected behaviour: the file takes the synced run's zone, the ride nearest
+/// in time whose source gave both clocks, over the phone's, and is marked as
+/// inferred. A FIT that carries its own wall clock keeps it.
+#[test]
+fn a_gpx_stamped_in_utc_takes_the_zone_of_the_ride_nearest_in_time() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_zone_library.db");
+    let install = crate::persistence::engine_install();
+    store_zoned_server_run(install, "i804");
+    let _zone = crate::persistence::ride_zone::set_phone_zone(|_| 10 * HOUR);
+    let files = TempDir::new().unwrap();
+    let next_day = RUN_START + 86_400;
+    write(
+        files.path(),
+        "run.gpx",
+        gpx_from(next_day, 10, true).as_bytes(),
+    );
+    let mut fit = outdoor_ride();
+    fit.start_unix = next_day + 2 * 86_400;
+    write(files.path(), "ride.fit", &fit.to_fit());
+    let progress = run(install, files.path());
+    assert_eq!(progress.stored, 2, "{progress:#?}");
+    let rows = file_rows(install);
+    let (gpx_date, gpx) = rows
+        .iter()
+        .find(|(_, raw)| raw["start_date"] == iso(next_day))
+        .unwrap();
+    assert_eq!(
+        gpx["start_date_local"],
+        iso(next_day + HOUR).trim_end_matches('Z')
+    );
+    assert_eq!(*gpx_date, next_day + HOUR);
+    assert_eq!(gpx[crate::persistence::ride_zone::INFERRED_KEY], true);
+    let (fit_date, fit_raw) = rows
+        .iter()
+        .find(|(_, raw)| raw["start_date"] == iso(fit.start_unix))
+        .unwrap();
+    assert_eq!(*fit_date, fit.start_unix + fit.utc_offset_secs);
+    assert!(
+        fit_raw
+            .get(crate::persistence::ride_zone::INFERRED_KEY)
+            .is_none(),
+        "a file's own wall clock is not marked"
+    );
+}
+
+/// Scenario: a run with no UTC start sits an hour ahead of UTC, and the
+/// athlete, whose phone reads ten hours ahead, scans a GPX of the same run
+/// stamped in UTC.
+///
+/// Expected behaviour: the file's wall clock is the phone's guess, nine hours
+/// from the row's, so it is not joined; the guess leaves the zone open, so the
+/// preview still names the row as a rival, and the stored file keeps the guess.
+#[test]
+fn a_gpx_whose_zone_was_guessed_still_names_a_row_with_no_utc_start() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_zone_guess_rival.db");
+    let install = crate::persistence::engine_install();
+    let (date, raw) = zoned_server_body("i805");
+    let mut body: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    body.as_object_mut().unwrap().remove("start_date");
+    test_engine(install, |e| {
+        let metrics = vec![crate::ActivityMetrics {
+            activity_id: "i805".to_string(),
+            date,
+            sport_type: "Run".to_string(),
+            ..Default::default()
+        }];
+        e.store_synced_activity_bodies(
+            "i1",
+            &[("i805".to_string(), date, body.to_string())],
+            &["i805".to_string()],
+            metrics,
+        )
+        .unwrap();
+    })
+    .unwrap();
+    let _zone = crate::persistence::ride_zone::set_phone_zone(|_| 10 * HOUR);
+    let files = TempDir::new().unwrap();
+    write(files.path(), "run.gpx", gpx_of(10, true).as_bytes());
+    let scanned = scan_of(install, files.path(), Origin::Picker);
+    let entries = preview_of(install, scanned.scan.run_id, Class::New).entries;
+    assert_eq!(entries.len(), 1, "the file is new, not the row's ride");
+    assert_eq!(entries[0].facts.start_local, Some(RUN_START + 10 * HOUR));
+    assert_eq!(entries[0].rivals, vec!["i805".to_string()]);
+    confirmed(install, scanned.scan.run_id);
+    assert_eq!(body_count(install), 2, "{:?}", body_keys(install));
+    let rows = file_rows(install);
+    assert_eq!(
+        rows[0].1["start_date_local"],
+        iso(RUN_START + 10 * HOUR).trim_end_matches('Z')
+    );
 }
 
 /// A watch's strength file that names `session_id`, started `start_unix`.

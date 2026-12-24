@@ -10,10 +10,13 @@
  *   npx tsx scripts/docs-facts.ts --check    exit 1 naming every fact out of date, every fact a
  *                                            page names that does not exist, every page with no
  *                                            claims listed, and every claim whose path or symbol
- *                                            is gone, and run the API reference's own check, the
- *                                            other docs page generated from the tree
+ *                                            is gone, every translation that lacks what its
+ *                                            English page names, and run the API reference's
+ *                                            own check, the other docs page generated from the
+ *                                            tree
  *   npx tsx scripts/docs-facts.ts --changed  exit 1 listing the pages whose cited files changed
- *                                            after the page was last committed
+ *                                            after the page was last committed, and the
+ *                                            translations whose English page changed since
  *
  * The command help is checked by veloq-cli's own test, which draws it with clap and compares it
  * with the file, so `--check` needs no Rust build.
@@ -31,6 +34,7 @@ import {
   writeFacts,
   type Facts,
 } from './lib/docsFacts';
+import { behindTranslations, translationProblems } from './lib/docsTranslations';
 
 const ROOT = join(__dirname, '..');
 const CLI_ARGS = join(ROOT, 'modules/veloqrs/rust/veloq-cli/src/args.rs');
@@ -56,7 +60,7 @@ function cliFacts(): Facts {
 
 async function main(argv: string[]): Promise<number> {
   if (argv.includes('--check')) {
-    const problems = await checkDocs(ROOT);
+    const problems = [...(await checkDocs(ROOT)), ...translationProblems(ROOT)];
     for (const problem of problems) console.error(`docs-facts: ${problem}`);
     const reference = spawnSync(process.execPath, ['scripts/build-api-reference.mjs', '--check'], {
       cwd: ROOT,
@@ -75,7 +79,11 @@ async function main(argv: string[]): Promise<number> {
     for (const { page, files } of changed) {
       console.log(`${page}: read it again, its cited ${files.join(', ')} changed since`);
     }
-    return changed.length === 0 ? 0 : 1;
+    const behind = behindTranslations(ROOT);
+    for (const page of behind) {
+      console.log(`${page}: behind, its English page has changed since it was translated`);
+    }
+    return changed.length === 0 && behind.length === 0 ? 0 : 1;
   }
   const { facts, problems } = await readFacts(ROOT);
   if (problems.length > 0) {

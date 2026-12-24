@@ -58,4 +58,7 @@ pub enum FfiHealthSessionOutcome {
     /// The ride is one the library holds as `to`, which now also knows the
     /// session. No row was stored.
     Linked { to: String },
+    /// The session did not parse, so nothing was stored and `reason` says why.
+    /// The page and the read go on past it: it is answered at its own place.
+    Refused { reason: String },
 }

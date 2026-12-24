@@ -3,7 +3,7 @@ import { Stack } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
 import { readPlannedWorkout } from '@/features/recording/lib/plannedWorkout';
-import { engineLineText } from '@/features/recording/lib/planFollow';
+import { toPlanStep } from '@/features/recording/lib/planFollow';
 import { useForgottenWorkout } from '@/features/recording/hooks/useForgottenWorkout';
 import {
   useStrengthPausedWatch,
@@ -73,7 +73,7 @@ export function StrengthRecorder({
   // Read once on arrival: the plan the athlete starts from must not move when a sync lands.
   const [plan] = useState(() => {
     const read = pairedEventId == null ? null : readPlannedWorkout(pairedEventId);
-    return read ? { name: read.name, lines: read.lines.map(engineLineText) } : null;
+    return read ? { name: read.name, lines: read.lines.map(toPlanStep) } : null;
   });
   // The athlete's own line, read once like the plan: a saved workout or a copied session
   // starts from its sets. A line of text alone leaves the start screen as it is.

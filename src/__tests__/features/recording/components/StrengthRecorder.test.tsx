@@ -6,7 +6,7 @@
  */
 
 import React from 'react';
-import { AppState, Dimensions, PermissionsAndroid, StyleSheet } from 'react-native';
+import { AppState, Dimensions, PermissionsAndroid, Platform, StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import {
@@ -292,8 +292,11 @@ const mockWatch: {
   retryAsked: number[];
   retryCancels: number;
   onRetry: undefined | (() => void);
+  /** Whether Android kept the link held through the lock when it started. */
+  heldLocked: boolean;
 } = {
   present: true,
+  heldLocked: true,
   results: [],
   sent: [],
   hold: false,
@@ -320,7 +323,11 @@ jest.mock('@/shared/native/garminWatch', () => ({
   },
   startWatchLink: () =>
     mockWatch.present
-      ? { state: 'connected', heldLocked: true }
+      ? { state: 'connected', heldLocked: mockWatch.heldLocked }
+      : { state: 'unavailable', heldLocked: false },
+  holdWatchPage: () =>
+    mockWatch.present
+      ? { state: 'connected', heldLocked: false }
       : { state: 'unavailable', heldLocked: false },
   stopWatchLink: () => {
     mockWatch.stops += 1;
@@ -704,11 +711,11 @@ describe('the start screen', () => {
     );
   });
 
-  it('starts from the planned workout, sending each line as the engine reads it', () => {
+  it('starts from the planned workout, sending each step length beside its text', () => {
     mockReadPlannedWorkout.mockReturnValue({
       name: 'Upper day',
       lines: [
-        { kind: 'work', text: 'Bench 18.5kg per hand 12/10/8', durationSeconds: null },
+        { kind: 'work', text: 'Bench 18.5kg per hand 12/10/8', durationSeconds: 360 },
         { kind: 'rest', text: '', durationSeconds: 90 },
         { kind: 'work', text: 'Plank', durationSeconds: 60 },
       ],
@@ -720,7 +727,11 @@ describe('the start screen', () => {
     fireEvent.press(screen.getByTestId('strength-start-plan'));
 
     expect(strength.startLiveStrengthSessionFromPlan).toHaveBeenCalledWith(
-      ['Bench 18.5kg per hand 12/10/8', 'Rest 90 sec', 'Plank 60 sec'],
+      [
+        { text: 'Bench 18.5kg per hand 12/10/8', seconds: 360 },
+        { text: '', seconds: 90 },
+        { text: 'Plank', seconds: 60 },
+      ],
       7,
       undefined,
       expect.any(Number)
@@ -739,7 +750,7 @@ describe('the start screen', () => {
     fireEvent.press(screen.getByTestId('strength-start-plan'));
 
     expect(strength.startLiveStrengthSessionFromPlan).toHaveBeenCalledWith(
-      ['Plank 60 sec'],
+      [{ text: 'Plank', seconds: 60 }],
       7,
       'plan-1',
       expect.any(Number)
@@ -2116,6 +2127,7 @@ describe('the watch', () => {
 
   beforeEach(() => {
     mockWatch.present = true;
+    mockWatch.heldLocked = true;
     mockWatch.results = [];
     mockWatch.sent = [];
     mockWatch.known = [];
@@ -2540,6 +2552,32 @@ describe('the watch', () => {
       expect(request).toHaveBeenCalledWith(PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT);
       request.mockRestore();
     });
+
+    it('a linked watch without the grant shows no dialog, and the sheet offers Allow nearby devices', async () => {
+      const original = Platform.OS;
+      const version = Platform.Version;
+      Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
+      Object.defineProperty(Platform, 'Version', { value: 34, configurable: true });
+      const check = jest.spyOn(PermissionsAndroid, 'check').mockResolvedValue(false);
+      mockWatch.heldLocked = false;
+      try {
+        answerWith(FfiWatchStage.PlanOnWatch, FfiWatchAction.AllowNearby);
+        renderRecorder();
+        await settle();
+
+        expect(mockConfirm).not.toHaveBeenCalled();
+        expect(factsAsked().heldLocked).toBe(false);
+        expect(factsAsked().nearbyGranted).toBe(false);
+        await openSheetFor(true);
+
+        expect(screen.getByText('strength.watch.sheet.action.allowNearby')).toBeTruthy();
+        expect(screen.getByTestId('strength-watch-nearby-note')).toBeTruthy();
+      } finally {
+        check.mockRestore();
+        Object.defineProperty(Platform, 'OS', { value: original, configurable: true });
+        Object.defineProperty(Platform, 'Version', { value: version, configurable: true });
+      }
+    });
   });
 
   it('sends the plan at once when asked, while the next attempt is a minute away', async () => {
@@ -2938,7 +2976,7 @@ describe('the watch', () => {
       expect(mockClearRecordingNotification).toHaveBeenCalledTimes(1);
     });
 
-    it('ends the link and the notification when a linked browser stops the lift and no screen is open', async () => {
+    it('keeps the link and takes down the countdown when a linked browser stops the lift and no screen is open', async () => {
       act(() => followLiveLiftOnWatch());
       await settle();
       mockClearRecordingNotification.mockClear();
@@ -2948,8 +2986,9 @@ describe('the watch', () => {
       act(() => mockChannels.get('strength')?.forEach((listener) => listener()));
       await settle();
 
-      expect(mockWatch.stops).toBe(1);
-      expect(mockClearRecordingNotification).toHaveBeenCalled();
+      expect(mockWatch.stops).toBe(0);
+      expect(mockWatch.onMessage).toBeDefined();
+      expect(mockHoldStrengthNotification).toHaveBeenCalledWith('review', expect.any(Number));
     });
 
     it('keeps the link through a pause from the watch, and takes down only the countdown', async () => {
@@ -2990,6 +3029,33 @@ describe('the watch', () => {
       expect(mockWatch.onMessage).toBeDefined();
       expect(mockHoldStrengthNotification).toHaveBeenCalledWith('review', expect.any(Number));
       expect(mockClearRecordingNotification).not.toHaveBeenCalled();
+    });
+
+    it('keeps the link when the app returns to the front during the review of a lift stopped on the phone', async () => {
+      const changes: ((state: string) => void)[] = [];
+      const subscribe = jest
+        .spyOn(AppState, 'addEventListener')
+        .mockImplementation((_type, listener) => {
+          changes.push(listener as (state: string) => void);
+          return { remove: () => {} };
+        });
+      strength.getLiveStrengthSession.mockReturnValue(ONE_TICKED);
+      engineStops(ONE_TICKED);
+      renderRecorder();
+      await settle();
+      finishUnticked();
+      await settle();
+      strength.getLiveStrengthSession.mockReturnValue({ ...ONE_TICKED, endedAt: 1_700_000_600 });
+
+      await act(async () => {
+        changes.forEach((listener) => listener('active'));
+      });
+      await settle();
+
+      expect(screen.getByTestId('strength-review-save')).toBeTruthy();
+      expect(mockWatch.stops).toBe(0);
+      expect(mockWatch.onMessage).toBeDefined();
+      subscribe.mockImplementation(() => ({ remove: () => {} }) as never);
     });
 
     it('ends the link and the notification once on a stop from the watch with the lift screen open', async () => {

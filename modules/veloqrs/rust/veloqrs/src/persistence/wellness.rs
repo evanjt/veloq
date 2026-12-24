@@ -941,7 +941,7 @@ pub(crate) mod pooled {
 
     /// Wellness values with the baselines used by native widget composition.
     pub(crate) fn widget_summary(conn: &Connection) -> crate::WidgetWellnessSummary {
-        let rows = newest_first(conn);
+        let (rows, methods) = newest_first(conn);
         let Some(latest) = rows.first() else {
             return crate::WidgetWellnessSummary::default();
         };
@@ -949,6 +949,9 @@ pub(crate) mod pooled {
         // Each vital is read off the last day a source served it, so a day
         // a sync wrote with its loads and no vitals does not blank the card.
         let hrv_day = served_day(&rows, |r| r.hrv);
+        // An HRV compares only with earlier days of its own method, and the
+        // newest reading is shown whatever the method most days carry.
+        let hrv_rows = same_hrv_method(&rows, &methods, hrv_day);
         let rhr_day = served_day(&rows, |r| r.resting_hr);
         let weight_day = served_day(&rows, |r| r.weight);
 
@@ -972,7 +975,7 @@ pub(crate) mod pooled {
         let prev_form = prev_fitness.zip(prev_fatigue).map(|(c, a)| c - a);
 
         let hrv_baseline =
-            hrv_day.and_then(|d| baseline_on_or_before(&rows, &d.date, DAY, |r| r.hrv));
+            hrv_day.and_then(|d| baseline_on_or_before(&hrv_rows, &d.date, DAY, |r| r.hrv));
         let rhr_baseline =
             rhr_day.and_then(|d| baseline_on_or_before(&rows, &d.date, DAY, |r| r.resting_hr));
         let weight_baseline =
@@ -988,7 +991,7 @@ pub(crate) mod pooled {
         let fitness_basis = fitness.and(basis(&rows, load_date, DAY, |r| r.ctl));
         let fatigue_basis = fatigue.and(basis(&rows, load_date, DAY, |r| r.atl));
         let form_basis = form.and(basis(&rows, load_date, DAY, both_loads));
-        let hrv_basis = hrv_day.and_then(|d| basis(&rows, &d.date, DAY, |r| r.hrv));
+        let hrv_basis = hrv_day.and_then(|d| basis(&hrv_rows, &d.date, DAY, |r| r.hrv));
         let rhr_basis = rhr_day.and_then(|d| basis(&rows, &d.date, DAY, |r| r.resting_hr));
         let weight_basis = weight_day.and_then(|d| basis(&rows, &d.date, WEEK, |r| r.weight));
 
@@ -1079,13 +1082,14 @@ pub(crate) mod pooled {
         crate::stats::trend_table::glyph(name, current, baseline)
     }
 
-    /// Every stored row, newest first, which is the order the baselines walk.
-    fn newest_first(conn: &Connection) -> Vec<WellnessRow> {
+    /// Every stored row, newest first, which is the order the baselines walk,
+    /// with the HRV method of each parallel to it.
+    fn newest_first(conn: &Connection) -> (Vec<WellnessRow>, Vec<Option<String>>) {
         let Ok(mut stmt) = conn.prepare(
             "SELECT date, ctl, atl, ramp_rate, hrv, resting_hr, weight, hrv_method
              FROM wellness ORDER BY date DESC",
         ) else {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         };
         let rows = stmt.query_map([], |r| {
             let row = WellnessRow {
@@ -1107,15 +1111,34 @@ pub(crate) mod pooled {
             };
             Ok((row, r.get::<_, Option<String>>(7)?))
         });
-        let (mut rows, methods): (Vec<_>, Vec<_>) =
-            rows.map(|iter| iter.flatten().unzip()).unwrap_or_default();
-        // The rows run newest first, so a tie reads the newest day's method
-        // from the front: reverse for the tally and back again.
-        rows.reverse();
-        let methods: Vec<_> = methods.into_iter().rev().collect();
-        super::keep_main_hrv_method(&mut rows, &methods, |r| &mut r.hrv);
-        rows.reverse();
-        rows
+        rows.map(|iter| iter.flatten().unzip()).unwrap_or_default()
+    }
+
+    /// The rows with every HRV not measured by `day`'s method blanked, which
+    /// is the set a baseline and its population are counted over. A day of no
+    /// method is a method of its own, as in [`super::keep_main_hrv_method`].
+    fn same_hrv_method(
+        rows: &[WellnessRow],
+        methods: &[Option<String>],
+        day: Option<&WellnessRow>,
+    ) -> Vec<WellnessRow> {
+        let Some(day) = day else {
+            return Vec::new();
+        };
+        let Some(at) = rows.iter().position(|r| r.date == day.date) else {
+            return Vec::new();
+        };
+        let wanted = &methods[at];
+        rows.iter()
+            .zip(methods)
+            .map(|(row, method)| {
+                let mut row = row.clone();
+                if method != wanted {
+                    row.hrv = None;
+                }
+                row
+            })
+            .collect()
     }
 
     /// The newest row carrying `field`: the last day a source served it, which

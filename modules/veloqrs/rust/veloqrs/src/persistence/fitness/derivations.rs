@@ -881,11 +881,9 @@ pub(crate) mod pooled {
         // traversal ahead of a fragment of the same pair.
         let query = format!(
             "SELECT sa.section_id, s.section_type, COALESCE(s.name, ''), sa.direction,
-                    sa.distance_meters, COALESCE(sa.lap_time, 0.0),
-                    CASE WHEN sa.lap_pace > 0 THEN sa.lap_pace
-                         WHEN sa.lap_time > 0 THEN sa.distance_meters / sa.lap_time
-                         ELSE 0.0 END,
-                    (1 = 1{complete}) AS complete, sa.start_index, sa.projected_m
+                    sa.distance_meters, COALESCE(sa.lap_time, 0.0), sa.lap_pace,
+                    (1 = 1{complete}) AS complete, sa.start_index, sa.projected_m,
+                    s.distance_meters
              FROM section_activities sa
              JOIN sections s ON s.id = sa.section_id
              WHERE sa.activity_id = ?1 AND sa.excluded = 0 AND {visible_filter}
@@ -906,7 +904,11 @@ pub(crate) mod pooled {
             section_type: String,
             section_name: String,
             direction: String,
+            /// The pass's own GPS distance. Only the pace of the lap is read from
+            /// it, and only for a partial pass.
             distance_meters: f64,
+            /// The section's length, which every pace of a whole pass is over.
+            section_m: f64,
             lap_time: f64,
             lap_pace: f64,
             complete: bool,
@@ -916,14 +918,27 @@ pub(crate) mod pooled {
 
         let passes: Vec<Traversal> = stmt
             .query_map(rusqlite::params![activity_id], |row| {
+                let direction: String = row.get(3)?;
+                let distance_meters: f64 = row.get(4)?;
+                let lap_time: f64 = row.get(5)?;
+                let stored: Option<f64> = row.get(6)?;
+                let section_m: f64 = row.get(10)?;
+                let lap_pace = crate::persistence::sections::lap_timing::stored_or_over(
+                    stored,
+                    &direction,
+                    lap_time,
+                    section_m,
+                    distance_meters,
+                );
                 Ok(Traversal {
                     section_id: row.get(0)?,
                     section_type: row.get(1)?,
                     section_name: row.get(2)?,
-                    direction: row.get(3)?,
-                    distance_meters: row.get(4)?,
-                    lap_time: row.get(5)?,
-                    lap_pace: row.get(6)?,
+                    direction,
+                    distance_meters,
+                    section_m,
+                    lap_time,
+                    lap_pace,
                     complete: row.get(7)?,
                     start_index: row.get::<_, i64>(8)?.max(0) as u32,
                     estimated: crate::persistence::sections::lap_timing::is_estimated(row.get(9)?),
@@ -1060,10 +1075,18 @@ pub(crate) mod pooled {
 
             let (lap_pace_metric_text, lap_pace_imperial_text) =
                 crate::units::sport_pace_text(trav.lap_pace, &sport_name).unzip();
+            // Every pace on the row is the same rule as the lap's stored pace: the
+            // section's length over the time, so one lap shows one pace.
+            let pace_of = |time: f64| {
+                crate::persistence::sections::lap_timing::pace_over(
+                    &trav.direction,
+                    time,
+                    trav.section_m,
+                    trav.distance_meters,
+                )
+            };
             let (best_pace_metric_text, best_pace_imperial_text) = best_time
-                .and_then(|best| {
-                    crate::units::sport_pace_text(trav.distance_meters / best, &sport_name)
-                })
+                .and_then(|best| crate::units::sport_pace_text(pace_of(best), &sport_name))
                 .unzip();
             let (history_pace_metric_texts, history_pace_imperial_texts): (Vec<_>, Vec<_>) =
                 if crate::sport::reads_as_pace(&sport_name) {
@@ -1071,7 +1094,7 @@ pub(crate) mod pooled {
                     history_times
                         .iter()
                         .map(|time| {
-                            let speed = trav.distance_meters / time;
+                            let speed = pace_of(*time);
                             (
                                 crate::units::format_sport_pace(speed, is_swim, true),
                                 crate::units::format_sport_pace(speed, is_swim, false),

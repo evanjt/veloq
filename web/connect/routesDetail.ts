@@ -5,9 +5,9 @@
 
 import type { CurveBandPoint } from './charts/Chart';
 import { floatsOf } from './link';
-import { rangeDays, type Period } from './period';
+import type { Period } from './period';
 import type { FfiTrendBandPoint, Methods } from './schema';
-import { SECTION_PERIOD } from './sectionDetail';
+import { askOf, SECTION_PERIOD } from './sectionDetail';
 
 export type Performance = Methods['section.performance']['result'];
 export type ChartPoint = Performance['chartData']['points'][number];
@@ -16,9 +16,9 @@ export type RouteAttempts = Methods['route.attempts']['result'];
 export type Histogram = Methods['route.attempts']['result']['histograms']['forward'];
 export type Curves = NonNullable<Performance['curves']>;
 
-/** The ask of `route.performance` and `section.performance`. */
-export function performanceAsk(id: string, timeRangeDays: number) {
-  return { id, timeRangeDays, sportFilter: null, timeRangeEnd: null, highlightActivityId: null };
+/** The ask of `route.performance`: the period's window, every sport. */
+export function performanceAsk(id: string, period: Period, today: Date) {
+  return askOf(id, period, null, today);
 }
 
 /**
@@ -29,11 +29,11 @@ export function attemptsAsk(id: string, currentActivityId: string | null = null)
   return { id, currentActivityId, sportTypeFilter: null };
 }
 
-/** The three asks a route's page reads its detail from, for a range of `timeRangeDays`. */
-export function routePageAsks(id: string, timeRangeDays: number) {
+/** The three asks a route's page reads its detail from, for a period as of `today`. */
+export function routePageAsks(id: string, period: Period, today: Date) {
   return {
     detail: { id },
-    performance: performanceAsk(id, timeRangeDays),
+    performance: performanceAsk(id, period, today),
     attempts: attemptsAsk(id),
   };
 }
@@ -48,7 +48,7 @@ export function routeReads(
   id: string,
   today = new Date()
 ): { method: keyof Methods; args: object }[] {
-  const asks = routePageAsks(id, rangeDays(SECTION_PERIOD, today));
+  const asks = routePageAsks(id, SECTION_PERIOD, today);
   return [
     { method: 'route.detail', args: asks.detail },
     { method: 'route.performance', args: asks.performance },

@@ -9,6 +9,7 @@
 use super::*;
 use crate::clock::Clock;
 use crate::persistence::PersistentEngine;
+use crate::persistence::bodies::CurveKind;
 
 const NOW: i64 = 1_760_000_000;
 const DAY: i64 = 86_400;
@@ -123,6 +124,49 @@ fn the_second_window_is_compared_against_the_first_and_the_better_window_is_flag
     assert_eq!(
         (text.metric_text.as_str(), text.imperial_text.as_str()),
         ("-20 W", "-20 W")
+    );
+}
+
+/// A window that runs to today reads the stored curve body, which names the
+/// ride by its intervals.icu id. The effort must name the key the library
+/// stores the ride under, as the best efforts read does.
+#[test]
+fn a_window_to_today_names_the_ride_by_its_library_key_not_its_intervals_id() {
+    let _serial = crate::test_globals::serial_global_state();
+    let engine = PersistentEngine::in_memory().unwrap();
+    add_activity(&engine, "src-garmin-42", "Ride", NOW - 5 * DAY);
+    crate::persistence::ride_sources::hold_for_test(&engine.db, "src-garmin-42", "i900");
+    engine
+        .set_curve_body(
+            CurveKind::Power,
+            "Ride",
+            30,
+            false,
+            r#"{"list":[{"secs":[300],"values":[300],"activity_id":["i900"]}]}"#,
+        )
+        .unwrap();
+
+    let set = curve_set(
+        &engine.db,
+        FfiLinkCurveKind::Power,
+        "Ride",
+        false,
+        &[Window {
+            days: 30,
+            end: None,
+        }],
+        clock(),
+    )
+    .unwrap();
+
+    let [only] = five_minutes(&set).windows.as_slice() else {
+        panic!("one window")
+    };
+    assert_eq!(only.effort.value, Some(300.0));
+    assert_eq!(only.effort.activity_id.as_deref(), Some("src-garmin-42"));
+    assert_eq!(
+        only.effort.activity.as_ref().map(|a| a.name.as_str()),
+        Some("src-garmin-42")
     );
 }
 

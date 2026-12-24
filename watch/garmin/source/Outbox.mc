@@ -5,6 +5,9 @@ import Toybox.Lang;
 // and names the last it holds, so a resend starts again from the oldest.
 class Outbox {
     static const RESEND_MS = 5000;
+    // The longest wait between sends of an event the phone has not answered, so a phone that is
+    // gone for a whole activity is not sent the same stop every few seconds.
+    static const RESEND_MAX_MS = 60000;
     // A lift of 30 sets makes about 60 events. Past this the phone has been away so long that
     // the saved file is what fills the gap.
     static const LIMIT = 120;
@@ -14,6 +17,9 @@ class Outbox {
     var sentAt as Array = [];
     // When the oldest was first sent, which says how long the phone has been silent.
     var firstSentAt as Number or Null = null;
+    // The wait before the oldest is sent again. It doubles each time the phone says nothing and
+    // starts again at the first word from it.
+    var gapMs as Number = RESEND_MS;
 
     function size() as Number { return items.size(); }
 
@@ -27,8 +33,9 @@ class Outbox {
     // The next event to send, or null.
     function next(now as Number) as Array or Null {
         if (items.size() == 0) { return null; }
-        if (sentAt[0] != null && now - (sentAt[0] as Number) >= RESEND_MS) {
+        if (sentAt[0] != null && now - (sentAt[0] as Number) >= gapMs) {
             for (var i = 0; i < sentAt.size(); i++) { sentAt[i] = null; }
+            gapMs = gapMs * 2 > RESEND_MAX_MS ? RESEND_MAX_MS : gapMs * 2;
         }
         for (var i = 0; i < items.size(); i++) {
             if (sentAt[i] == null) {
@@ -40,6 +47,9 @@ class Outbox {
         return null;
     }
 
+    // The phone said something, so the wait between sends starts again.
+    function heard() as Void { gapMs = RESEND_MS; }
+
     // The highest event number still waiting for the session, 0 when none is.
     function highest(id as String) as Number {
         var top = 0;
@@ -50,6 +60,16 @@ class Outbox {
             }
         }
         return top;
+    }
+
+    // A stop of the session is still waiting for the phone, so the lift is over here whatever a
+    // plan for it says.
+    function stops(id as String) as Boolean {
+        for (var i = 0; i < items.size(); i++) {
+            var event = items[i] as Array;
+            if (id.equals(event[Lift.EV_ID]) && "stop".equals(event[Lift.EV_MEANING])) { return true; }
+        }
+        return false;
     }
 
     // Every event of the session up to `seq` is in hand.
@@ -64,6 +84,7 @@ class Outbox {
             }
         }
         if (keptItems.size() != items.size()) { firstSentAt = null; }
+        gapMs = RESEND_MS;
         items = keptItems;
         sentAt = keptSent;
     }

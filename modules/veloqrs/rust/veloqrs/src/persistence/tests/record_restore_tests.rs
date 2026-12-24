@@ -1301,6 +1301,127 @@ fn test_ledger_row_keeps_the_line_of_the_version_it_names() {
     assert!(ledger.ground.as_ref().unwrap().rep_activity_id.is_none());
 }
 
+/// A section re-cut so version 2 was pruned: stored versions 1 and 3, a ledger
+/// row for each of 1, 2 and 3.
+fn source_with_a_pruned_version(dir: &TempDir) -> (PersistentEngine, String) {
+    let mut source = PersistentEngine::new(dir.path().join("pruned.db").to_str().unwrap()).unwrap();
+    source
+        .add_activity("ride-1".to_string(), ride(), "Ride".to_string())
+        .unwrap();
+    let track = source.get_gps_track("ride-1").unwrap();
+    let id = source
+        .create_section(crate::sections::CreateSectionParams {
+            sport_type: "Ride".to_string(),
+            polyline: track[10..41].to_vec(),
+            distance_meters: 1000.0,
+            name: Some("My climb".to_string()),
+            source_activity_id: Some("ride-1".to_string()),
+            start_index: Some(10),
+            end_index: Some(40),
+        })
+        .unwrap();
+    for (version, range) in [(1, 20..60), (3, 15..50)] {
+        source
+            .db
+            .execute(
+                "INSERT INTO section_geometry (section_id, version, encoding, blob, milestone)
+                 VALUES (?1, ?2, 1, ?3, 0)",
+                rusqlite::params![
+                    &id,
+                    version,
+                    crate::persistence::codec::encode_polyline(&track[range])
+                ],
+            )
+            .unwrap();
+    }
+    for (version, at) in [
+        (1, "2025-01-01 00:00:00"),
+        (2, "2025-01-02 00:00:00"),
+        (3, "2025-01-03 00:00:00"),
+    ] {
+        source
+            .db
+            .execute(
+                "INSERT INTO section_history (section_id, at, kind, details, geometry_version)
+                 VALUES (?1, ?2, 'recut', '{}', ?3)",
+                rusqlite::params![&id, at, version],
+            )
+            .unwrap();
+    }
+    (source, id)
+}
+
+#[test]
+fn test_ledger_row_of_a_pruned_version_is_flagged_and_stores_no_line_on_restore() {
+    let dir = TempDir::new().unwrap();
+    let (source, _) = source_with_a_pruned_version(&dir);
+    let payload = crate::persistence::record_backup::collect_record_payload(&source.db).unwrap();
+    let flagged: Vec<(i64, bool)> = payload
+        .entries
+        .iter()
+        .filter(|row| row.table == "section_history")
+        .filter_map(|row| {
+            Some((
+                row.values.get("geometry_version")?.as_i64()?,
+                row.ground.as_ref()?.version_missing,
+            ))
+        })
+        .collect();
+    assert!(flagged.contains(&(1, false)));
+    assert!(flagged.contains(&(2, true)));
+    assert!(flagged.contains(&(3, false)));
+
+    let mut restored =
+        PersistentEngine::new(dir.path().join("restored.db").to_str().unwrap()).unwrap();
+    restored
+        .add_activity("ride-1".to_string(), ride(), "Ride".to_string())
+        .unwrap();
+    restored
+        .restore_record_json(&serde_json::to_string(&payload).unwrap())
+        .unwrap();
+    let stored_two: i64 = restored
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM section_geometry WHERE version = 2",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(stored_two, 0, "a pruned version is not stored again");
+    let named_two: i64 = restored
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM section_history WHERE geometry_version = 2",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(named_two, 1, "its ledger row keeps the number");
+    let section_id: String = restored
+        .db
+        .query_row(
+            "SELECT section_id FROM section_history WHERE geometry_version = 2",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let next = crate::persistence::sections::history::next_geometry_version(&restored.db, &section_id)
+        .unwrap();
+    assert!(next > 3, "a new version is minted past every number named");
+}
+
+#[test]
+fn test_a_record_without_the_flag_reads_a_row_as_a_stored_version() {
+    let row = json!({
+        "rep_activity_id": null, "rep_start_index": null, "rep_end_index": null,
+        "point_count": null, "polyline_json": null
+    });
+    let ground: crate::persistence::record_backup::RecordGround =
+        serde_json::from_value(row).unwrap();
+    assert!(!ground.version_missing);
+    assert!(!serde_json::to_string(&ground).unwrap().contains("version_missing"));
+}
+
 /// Scenario: the athlete hid a flight from the heatmap, backed up and
 /// restored onto a new phone, whose sync has not stored that flight yet.
 ///
@@ -1870,6 +1991,7 @@ fn test_payload_read_from_a_zip_places_a_route_name_by_its_members() {
                 activity_ids: Some(vec!["ride-a".to_string(), "ride-b".to_string()]),
                 milestone: None,
                 version_created_at: None,
+                version_missing: false,
             }),
         }],
         upstream_ids: Default::default(),

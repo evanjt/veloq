@@ -16,8 +16,12 @@ export const bleState: {
   access: BleAccess | null;
   adapterWaiters: ((state: State) => void)[];
   releaseTimer: ReturnType<typeof setTimeout> | null;
-  /** Whether the scan running now was started for `seeking`, as opposed to the athlete's scan. */
-  seekScanActive: boolean;
+  /**
+   * Which scan the native manager runs now: the athlete's from the Sensors
+   * screen, the search for a sensor, or none. Only `stopNativeScan` clears it, and
+   * a search starts only when nothing runs, so a stop always says what it stopped.
+   */
+  nativeScan: 'none' | 'athlete' | 'search';
   /**
    * When the search scan last failed to run. The silence watch asks for a scan on
    * every health tick, so without a pause a scan that cannot start (location
@@ -32,7 +36,7 @@ export const bleState: {
   access: null,
   adapterWaiters: [],
   releaseTimer: null,
-  seekScanActive: false,
+  nativeScan: 'none',
   seekScanFailedAt: null,
 };
 

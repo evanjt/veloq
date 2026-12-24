@@ -31,6 +31,7 @@ import {
   type PackRestoreSummary,
   type StagedFiles,
 } from './packRestore';
+import { restoreRefusal } from './restoreRefusal';
 import type { BackupBackend } from '../autobackup/backends/types';
 import { toHex } from '@/shared/format/hex';
 import { writeSettingNow } from '@/shared/storage/settingsStorage';
@@ -60,6 +61,20 @@ async function holdsAnyKey(keyId: string): Promise<boolean> {
     (await deviceKey.readPlatformKey(keyId)) !== undefined ||
     (await backupKey.holdsRecoveryKey(keyId))
   );
+}
+
+/**
+ * Whether a resume already found that no held key opens this entry's record, and the phone's key
+ * has not changed since. The phone's own recovery key is offered for any key id, so holding one
+ * does not say it opens this record: only a refusal does.
+ */
+async function keyRefused(
+  waiting: NonNullable<ReturnType<OwedPackLedger['read']>>
+): Promise<boolean> {
+  if (waiting.keyRefusedUnder === undefined) return false;
+  // Reading the entry brings the held key id up to date.
+  await backupKey.holdsRecoveryKey(waiting.keyId ?? '');
+  return waiting.keyRefusedUnder === (backupKey.heldKeyId() ?? '');
 }
 
 /** An offer the athlete has yet to answer, with the key it opens under. */
@@ -170,14 +185,31 @@ export interface OwedRestoreAwaitingKey {
  */
 export async function owedRestoreAwaitingKey(args: {
   carriers: Pick<RecordCarrier, 'id'>[];
+  /** Whether a destination is still set up; defaults to every listed one. */
+  isSetUp?: (carrier: Pick<RecordCarrier, 'id'>) => Promise<boolean>;
   owed?: OwedPackLedger;
   holdsKey?: (keyId: string) => Promise<boolean>;
 }): Promise<OwedRestoreAwaitingKey | null> {
   const waiting = (args.owed ?? deviceOwedLedger).read();
   if (!waiting?.keyId) return null;
-  if (!args.carriers.some((c) => c.id === waiting.carrierId)) return null;
-  if (await (args.holdsKey ?? holdsAnyKey)(waiting.keyId)) return null;
+  const named = args.carriers.find((c) => c.id === waiting.carrierId);
+  if (!named || !(await (args.isSetUp?.(named) ?? true))) return null;
+  if (!(await keyRefused(waiting)) && (await (args.holdsKey ?? holdsAnyKey)(waiting.keyId))) {
+    return null;
+  }
   return { carrierId: waiting.carrierId };
+}
+
+/**
+ * End the debt to a destination the athlete has removed. A hold from a pack run stays, since
+ * only declining it lets those rides go and removing a destination is not that choice.
+ */
+export function clearOwedRestoreFor(
+  carrierId: string,
+  owed: OwedPackLedger = deviceOwedLedger
+): void {
+  const waiting = owed.read();
+  if (waiting && waiting.carrierId === carrierId && !waiting.held) owed.write(null);
 }
 
 /**
@@ -358,6 +390,8 @@ export type ResumedPackOffer =
 export async function resumeOwedPackOffer(args: {
   engine: PackOfferEngine;
   carriers: RecordCarrier[];
+  /** Whether a destination is still set up; defaults to every listed one. */
+  isSetUp?: (carrier: RecordCarrier) => Promise<boolean>;
   files?: StagedFiles;
   platformKey?: PlatformKeyOpener;
   /** Defaults to the keys already held, never asking. */
@@ -365,6 +399,8 @@ export async function resumeOwedPackOffer(args: {
   /** Whether a key that opens this key id is held, checked before the record is downloaded. */
   holdsKey?: (keyId: string) => Promise<boolean>;
   owed?: OwedPackLedger;
+  /** The athlete asked for this resume, so a record already refused for want of a key is tried. */
+  retryRefused?: boolean;
   /** A local uri the record is downloaded to. */
   restoreCopy: (name: string) => Promise<string>;
   remove?: (uri: string) => Promise<void>;
@@ -373,13 +409,16 @@ export async function resumeOwedPackOffer(args: {
   const waiting = owed.read();
   const carrier = waiting && carriers.find((c) => c.id === waiting.carrierId);
   if (!waiting) return null;
-  if (!carrier) {
+  if (!carrier || !(await (args.isSetUp?.(carrier) ?? true))) {
     // A destination the athlete has dropped can never answer, so the debt to it ends.
     if (!waiting.held) owed.write(null);
     return null;
   }
   // A record whose key is known and not held would only be downloaded to be refused.
-  if (waiting.keyId && !(await (args.holdsKey ?? holdsAnyKey)(waiting.keyId))) return null;
+  if (waiting.keyId && !args.retryRefused) {
+    if (await keyRefused(waiting)) return null;
+    if (!(await (args.holdsKey ?? holdsAnyKey)(waiting.keyId))) return null;
+  }
   const uri = await args.restoreCopy(`pack-owed-${Date.now()}`);
   try {
     await carrier.download(waiting.entryId, uri);
@@ -389,6 +428,11 @@ export async function resumeOwedPackOffer(args: {
       args.platformKey ?? deviceOpener,
       args.recoveryKey ?? heldKeysOnly
     );
+    // A key opened it, so the record no longer waits on one.
+    if (waiting.keyRefusedUnder !== undefined) {
+      const { keyRefusedUnder: _refused, ...open } = waiting;
+      owed.write(open);
+    }
     const offer = seal ? await findPackOffer(engine, carrier, seal, files) : null;
     if (!seal || !offer) {
       owed.write(null);
@@ -414,7 +458,12 @@ export async function resumeOwedPackOffer(args: {
       };
     }
     return { kind: 'summary', summary };
-  } catch {
+  } catch (error) {
+    // Marked, so the card and the row ask for the key and no sync downloads the record again.
+    if (restoreRefusal(error) === 'recoveryKeyNeeded') {
+      await backupKey.holdsRecoveryKey(waiting.keyId ?? '');
+      owed.write({ ...waiting, keyRefusedUnder: backupKey.heldKeyId() ?? '' });
+    }
     // empty-on-error: the key or the carrier did not answer, and the offer stays for the next try.
     return null;
   } finally {

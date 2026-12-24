@@ -133,7 +133,7 @@ describe('localReadQuery', () => {
    * Scenario: the device is offline and an engine read throws once (a busy lock).
    * Expected behaviour: a query that sets no options of its own retries and
    * resolves, because every queryFn in the app reads on-device SQLite and is not
-   * gated on connectivity. The app has no mutation and no query that fetches.
+   * gated on connectivity. No query in the app fetches over the network.
    */
 
   describe('query client default network mode', () => {
@@ -175,5 +175,32 @@ describe('localReadQuery', () => {
       });
       expect(data).toBe(7);
     });
+  });
+});
+
+describe('mutation default network mode', () => {
+  /**
+   * Scenario: the device is offline and the athlete saves a correction to a
+   * recorded lift. Every mutation writes the on-device engine, so none of them
+   * is gated on connectivity.
+   * Expected behaviour: a mutation that sets no network mode of its own runs
+   * while the online manager says offline, and resolves with its result.
+   */
+
+  beforeEach(() => {
+    queryClient.clear();
+    onlineManager.setOnline(false);
+  });
+  afterEach(() => {
+    onlineManager.setOnline(true);
+    queryClient.clear();
+  });
+
+  it('runs a mutation while the online manager says offline', async () => {
+    const mutation = queryClient
+      .getMutationCache()
+      .build(queryClient, { mutationFn: async (n: number) => n + 1 });
+
+    await expect(mutation.execute(1)).resolves.toBe(2);
   });
 });

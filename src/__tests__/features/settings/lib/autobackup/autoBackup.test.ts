@@ -3001,6 +3001,38 @@ describe('autoBackupRidePacks', () => {
       expect(alphaPut.mock.calls.map((c) => c[0])).toContain('manifest.bin');
     });
 
+    it('carries the packs to the other destinations when the owed restore names one that answers not set up', async () => {
+      mockSettings.set(
+        '__pack_restore_owed',
+        JSON.stringify({ carrierId: 'alpha', entryId: 'e1', consented: true })
+      );
+      mockCarriers[mockCarriers.findIndex((c) => c.id === 'alpha')] = {
+        ...mockCarriers.find((c) => c.id === 'alpha')!,
+        isAvailable: async () => false,
+      };
+
+      await performBackup(true);
+
+      expect(mockRunPackBackup).toHaveBeenCalled();
+      expect(betaPut.mock.calls.map((c) => c[0])).toContain('manifest.bin');
+    });
+
+    it('still holds the packs while the owed destination could not be read this launch', async () => {
+      mockSettings.set(
+        '__pack_restore_owed',
+        JSON.stringify({ carrierId: 'alpha', entryId: 'e1', consented: true })
+      );
+      mockCarriers[mockCarriers.findIndex((c) => c.id === 'alpha')] = {
+        ...mockCarriers.find((c) => c.id === 'alpha')!,
+        isAvailable: async () => false,
+        unread: () => true,
+      };
+
+      await performBackup(true);
+
+      expect(mockRunPackBackup).not.toHaveBeenCalled();
+    });
+
     it('sends no owed pack or manifest from a trigger while a pack restore is owed', async () => {
       alphaPut.mockImplementation(async (name: string) => {
         if (name === '2025-02.pack')

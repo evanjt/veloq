@@ -13,25 +13,18 @@ internal const val GARMIN_CONNECT_PACKAGE = "com.garmin.android.apps.connectmobi
  * The one link to a Garmin watch in the process, through Garmin's companion library.
  *
  * The library takes everything Garmin Connect broadcasts on a receiver registered on the
- * application context, so the link hears the watch for as long as the process runs. While the link
- * is started [WatchLinkService] holds the process in the foreground, which is what keeps it running
- * with the phone locked.
+ * application context, so the link hears the watch for as long as the process runs. The link is
+ * open while a lift, the watch page or a section sync holds it, as [LinkHold], and the last hold
+ * released closes it. While a lift holds it [WatchLinkService] holds the process in the
+ * foreground, which is what keeps it running with the phone locked.
  *
  * Every call into the library happens on the main thread, and every state change too. The library
  * is started with no dialog of its own: with Garmin Connect missing or failing, the link reports
  * unavailable. The first connected watch is the one the link talks to. Opening, the limit on a
  * start and recovery after Garmin Connect goes away belong to [GarminLink].
- *
- * A second watch app can ride the link: every message goes to it too, through a queue of its own,
- * and what it says is passed on marked as the sets screen's, on the watch chosen for the first app.
- * Its absence, or a send to it that fails, changes nothing for the first app.
  */
 internal object WatchLink {
   private const val TAG = "VeloqWatch"
-
-  // A message with this key set to this value is for the sets screen alone, which is the second app.
-  private const val SETS_SCREEN_KEY = "to"
-  private const val SETS_SCREEN = "list"
 
   private val main = Handler(Looper.getMainLooper())
 
@@ -52,6 +45,7 @@ internal object WatchLink {
       }
     },
     log = { message, error -> if (error != null) Log.w(TAG, message, error) else Log.w(TAG, message) },
+    measure = ::serialisedSize,
   )
 
   var listener: WatchLinkListener?
@@ -60,8 +54,15 @@ internal object WatchLink {
       link.listener = value
     }
 
-  // Stops asked for and not yet carried out on the main thread. A start asked for meanwhile would
-  // read the state of the link that is about to close.
+  /** The engine's reader of section messages, which hears them with no JavaScript running. */
+  var sections: ((message: Map<String, Any?>) -> Unit)?
+    get() = link.sections
+    set(value) {
+      link.sections = value
+    }
+
+  // Releases asked for and not yet carried out on the main thread. A hold asked for meanwhile would
+  // read the state of a link that may be about to close.
   private val stopsPending = AtomicInteger(0)
 
   fun installed(context: Context): Boolean = try {
@@ -83,17 +84,17 @@ internal object WatchLink {
     }
 
   /**
-   * Start the link for the watch app [appId], or keep the one open or opening for the same two ids.
-   * Messages go to [companionAppId] as well when one is given.
+   * Take [hold] on the link for the watch app [appId], opening it or joining the one open. Answers
+   * unavailable, and takes no hold, when Garmin Connect is missing.
    */
-  fun start(context: Context, appId: String, companionAppId: String? = null): String {
+  fun hold(context: Context, hold: LinkHold, appId: String): String {
     val app = context.applicationContext
     if (!installed(app)) {
       main.post { link.notInstalled() }
       return WatchState.UNAVAILABLE
     }
     application = app
-    main.post { link.start(appId, companionAppId) }
+    main.post { link.hold(hold, appId) }
     return startAnswer(link.state, stopsPending.get())
   }
 
@@ -106,11 +107,17 @@ internal object WatchLink {
     main.post { link.cancelRetryEvent() }
   }
 
-  fun stop() {
+  /** Release [hold]. The link closes once no hold is left. */
+  fun release(hold: LinkHold) = releaseOnMain { link.release(hold) }
+
+  /** Release the lift's and the page's holds, which a JavaScript runtime takes and loses on a reload. */
+  fun releaseRuntimeHolds() = releaseOnMain { link.releaseRuntimeHolds() }
+
+  private fun releaseOnMain(task: () -> Unit) {
     stopsPending.incrementAndGet()
     main.post {
       stopsPending.decrementAndGet()
-      link.stop()
+      task()
     }
   }
 
@@ -119,7 +126,10 @@ internal object WatchLink {
    * app installed and the version it holds, null when it is not installed or the library gave none.
    * Every app reads false while no watch is connected. [done] is called once, on the main thread.
    */
-  fun info(appIds: List<String>, done: (String?, Map<String, Boolean>, Map<String, Int?>) -> Unit) {
+  fun info(
+    appIds: List<String>,
+    done: (String?, Map<String, Boolean>, Map<String, Int?>, Set<String>) -> Unit,
+  ) {
     main.post { link.info(appIds, done) }
   }
 
@@ -128,7 +138,15 @@ internal object WatchLink {
 
   /** Send [message] once the sends before it are answered. [done] gets a [SendResult]. */
   fun send(message: Map<String, Any?>, done: (String) -> Unit) {
-    val to = if (message[SETS_SCREEN_KEY] == SETS_SCREEN) Address.SECOND else Address.BOTH
-    main.post { link.send(message, to, done) }
+    main.post { link.send(message, Lane.LIFT, done) }
+  }
+
+  /**
+   * Send a section sync [message] to the watch app alone, behind every lift message and never while
+   * a lift holds the link. [done] gets a [SendResult], [SendResult.TOO_LARGE] for one over
+   * [SYNC_MESSAGE_LIMIT_BYTES].
+   */
+  fun sendSync(message: Map<String, Any?>, done: (String) -> Unit) {
+    main.post { link.send(message, Lane.SYNC, done) }
   }
 }

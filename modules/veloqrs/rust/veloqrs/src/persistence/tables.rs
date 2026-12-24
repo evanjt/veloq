@@ -411,6 +411,11 @@ static TABLES: &[Table] = &[
         "the activities intervals.icu was asked for an original file and holds none for, so the fetch does not ask again; a derived clear empties it, and the next pass asks once more",
     ).feeds_none(),
     t(
+        "garmin_original_absent",
+        Derived,
+        "the activities Garmin was asked for an original file and holds none for, a mark of its own so a ride intervals.icu also holds is still owed that source's answer; a derived clear empties it, and the next pass asks once more",
+    ).feeds_none(),
+    t(
         "recorded_climbs",
         Derived,
         "the climb total of each activity intervals.icu corrected from map heights, as its device recorded it; a derived clear empties it, and the next pass reads the files again",

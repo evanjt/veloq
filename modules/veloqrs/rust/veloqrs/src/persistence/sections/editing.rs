@@ -755,7 +755,7 @@ impl PersistentEngine {
         self.refresh_section_in_memory(section_id);
         self.drop_section_pin(section_id);
 
-        self.supersede_under_custom_line(section_id)?;
+        self.supersede_under_custom_line(section_id, &[])?;
 
         self.record_edit_with_line(
             section_id,
@@ -804,17 +804,21 @@ impl PersistentEngine {
     ) -> Result<Vec<String>, String> {
         let done = self.in_write_txn(|e| e.write_revert_section_to_version(section_id, version));
         self.resync_section_after_edit(section_id, done.is_err());
-        if done.is_ok() {
-            self.refresh_badges_of_superseded(section_id);
+        let (departed, handed_back) = done?;
+        self.refresh_badges_of_superseded(section_id);
+        // The kept section of an undone merge is a detected row again, so the
+        // registry takes its id back once the row is committed.
+        if let Some(kept_id) = handed_back {
+            self.section_identity_admit(&kept_id);
         }
-        done
+        Ok(departed)
     }
 
     fn write_revert_section_to_version(
         &mut self,
         section_id: &str,
         version: i64,
-    ) -> Result<Vec<String>, String> {
+    ) -> Result<(Vec<String>, Option<String>), String> {
         self.adopt_pending_archived_state(section_id, version)?;
         let (polyline, reference) = self
             .section_geometry_version(section_id, version)
@@ -865,9 +869,10 @@ impl PersistentEngine {
         .map_err(|e| format!("Failed to revert section: {e}"))?;
 
         let departed = self.rebuild_section_junctions(section_id, &polyline)?;
+        let mut handed_back = None;
         if !live {
             self.reapply_exclusions(section_id, &self.retired_exclusions(section_id))?;
-            self.undo_merge_on_kept(section_id)?;
+            handed_back = self.undo_merge_on_kept(section_id)?;
         }
 
         let pinned = self
@@ -887,12 +892,15 @@ impl PersistentEngine {
         self.append_section_history(section_id, kind, Some(&details), Some(version))
             .map_err(|e| format!("Failed to record the revert: {}", e))?;
 
-        self.supersede_under_custom_line(section_id)?;
+        // The restored donor covers the section it was merged into, and must
+        // not hide it.
+        let spared: Vec<&str> = handed_back.iter().map(String::as_str).collect();
+        self.supersede_under_custom_line(section_id, &spared)?;
 
         self.invalidate_section_cache(section_id);
         self.refresh_section_in_memory(section_id);
         self.invalidate_perf_cache();
-        Ok(departed)
+        Ok((departed, handed_back))
     }
 
     /// The one place a custom row replaces the auto rows it covers: each live
@@ -908,6 +916,17 @@ impl PersistentEngine {
         &mut self,
         custom_id: &str,
     ) -> Result<Vec<String>, String> {
+        self.supersede_covered_auto_sections_sparing(custom_id, &[])
+    }
+
+    /// [`Self::supersede_covered_auto_sections`] leaving the `spared` ids
+    /// visible, for a restore whose line covers a section the athlete chose
+    /// to keep.
+    fn supersede_covered_auto_sections_sparing(
+        &mut self,
+        custom_id: &str,
+        spared: &[&str],
+    ) -> Result<Vec<String>, String> {
         let covered = self.try_find_measured_superseded_auto_sections(
             custom_id,
             super::SUPERSEDE_PROXIMITY_M,
@@ -915,6 +934,9 @@ impl PersistentEngine {
         )?;
         let mut hidden = Vec::with_capacity(covered.len());
         for (auto_id, overlap) in covered {
+            if spared.contains(&auto_id.as_str()) {
+                continue;
+            }
             self.supersede_auto_section(custom_id, &auto_id, Some(overlap))?;
             hidden.push(auto_id);
         }
@@ -924,7 +946,11 @@ impl PersistentEngine {
 
     /// [`Self::supersede_covered_auto_sections`] for a writer of a line that
     /// may belong to an auto row: only a custom row replaces auto rows.
-    fn supersede_under_custom_line(&mut self, section_id: &str) -> Result<(), String> {
+    fn supersede_under_custom_line(
+        &mut self,
+        section_id: &str,
+        spared: &[&str],
+    ) -> Result<(), String> {
         let is_custom: bool = self
             .db
             .query_row(
@@ -934,7 +960,7 @@ impl PersistentEngine {
             )
             .map_err(|e| format!("Failed to read the section type: {e}"))?;
         if is_custom {
-            self.supersede_covered_auto_sections(section_id)?;
+            self.supersede_covered_auto_sections_sparing(section_id, spared)?;
         }
         Ok(())
     }
@@ -1416,7 +1442,10 @@ impl PersistentEngine {
     /// its user-defined flag, its pin, and none of the forced rides and
     /// exclusions it took from the donor. A donor that left any other way, or
     /// whose kept section is gone, changes nothing.
-    fn undo_merge_on_kept(&mut self, section_id: &str) -> Result<(), String> {
+    ///
+    /// Returns the kept id when the restore handed it back to detection,
+    /// for the caller to admit to the registry after the commit.
+    fn undo_merge_on_kept(&mut self, section_id: &str) -> Result<Option<String>, String> {
         let details: Option<String> = self
             .db
             .query_row(
@@ -1431,16 +1460,16 @@ impl PersistentEngine {
         let Some(details) =
             details.and_then(|d| serde_json::from_str::<serde_json::Value>(&d).ok())
         else {
-            return Ok(());
+            return Ok(None);
         };
         let (Some(kept_id), Some(before)) = (
             details.get("into").and_then(|v| v.as_str()),
             details.get("kept"),
         ) else {
-            return Ok(());
+            return Ok(None);
         };
         if !self.section_row_exists(kept_id) {
-            return Ok(());
+            return Ok(None);
         }
         let strings = |key: &str| -> Vec<String> {
             before
@@ -1503,9 +1532,12 @@ impl PersistentEngine {
                 )
                 .map_err(|e| format!("Failed to lift a carried exclusion: {e}"))?;
         }
+        if !user_defined {
+            self.return_row_name_to_intent(kept_id)?;
+        }
         self.invalidate_section_cache(kept_id);
         self.refresh_section_in_memory(kept_id);
-        Ok(())
+        Ok((!user_defined).then(|| kept_id.to_string()))
     }
 
     /// The exclusions the section's newest departure snapshot records, which
@@ -1634,7 +1666,7 @@ impl PersistentEngine {
         self.section_identity_relinquish(section_id);
         self.drop_section_pin(section_id);
 
-        self.supersede_under_custom_line(section_id)?;
+        self.supersede_under_custom_line(section_id, &[])?;
 
         self.record_edit_with_line(
             section_id,

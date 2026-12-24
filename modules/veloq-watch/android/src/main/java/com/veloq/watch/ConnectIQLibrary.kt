@@ -10,8 +10,15 @@ import android.util.Log
 import com.garmin.android.connectiq.ConnectIQ
 import com.garmin.android.connectiq.IQApp
 import com.garmin.android.connectiq.IQDevice
+import com.garmin.monkeybrains.serialization.Serializer
 
 private const val TAG = "VeloqWatch"
+
+/**
+ * The bytes [message] takes serialised as the library serialises it before a send, which is the
+ * count its own size limit reads.
+ */
+internal fun serialisedSize(message: Map<String, Any?>): Int = Serializer.serialize(message).size
 
 /**
  * One opening of Garmin's companion library, as [GarminLibrary].
@@ -49,8 +56,8 @@ internal class ConnectIQLibrary(application: Context) : GarminLibrary {
 
   override fun connectedDevices(): List<WatchDevice> = watches(sdk.connectedDevices)
 
-  override fun onDeviceEvents(device: WatchDevice, changed: () -> Unit) {
-    sdk.registerForDeviceEvents(device(device)) { _, _ -> changed() }
+  override fun onDeviceEvents(device: WatchDevice, changed: (connected: Boolean) -> Unit) {
+    sdk.registerForDeviceEvents(device(device)) { _, status -> changed(status == ConnectIQ.IQDeviceStatus.CONNECTED) }
   }
 
   override fun onAppEvents(device: WatchDevice, appId: String, heard: (List<Any?>?, String) -> Unit) {

@@ -1145,7 +1145,7 @@
     "fitSourceRebuilt": "Built by Veloq from its saved data.",
     "gpxTrimmedAway": "Nothing to export. Trimming near home left too little of the track.",
     "privacyAskTitle": "Leave your start and end out?",
-    "privacyAskMessage": "Files you share show where you start and finish, which is often your front door. Leave out the first and last 250 m of each activity, or share the whole track. You are asked once, and Settings, Backup, Leave home out changes it.",
+    "privacyAskMessage": "Files you share show where you start and finish, which is often your front door. Leave out the first and last 250 m of each activity or route, or share the whole track. You are asked once, and Settings, Backup, Leave home out changes it.",
     "privacyAskLeaveOut": "Leave start and end out",
     "privacyAskWhole": "Share the whole track",
     "failedTitle": "Export failed",
@@ -3743,12 +3743,9 @@
     },
     "watch": {
       "undo": "Undo last watch press",
-      "lockedTitle": "Keep the watch linked",
-      "lockedMessage": "Allow nearby devices so your watch reaches Veloq with the phone locked. Without it, the watch still follows while Veloq is on screen.",
-      "lockedAllow": "Allow",
-      "lockedNotNow": "Not now",
       "sheet": {
         "title": "Watch link",
+        "nearbyNote": "With the phone locked, the watch waits until you open Veloq.",
         "open": "Shows where the watch link stands",
         "noWatch": "No watch",
         "heard": "Last heard",
@@ -3771,7 +3768,8 @@
           "openNoLift": "The lift screen is open. Start a lift to send the plan.",
           "planOnItsWay": "The plan is on its way to the watch.",
           "planOnWatch": "The watch has the plan.",
-          "watchGone": "The watch has gone out of reach."
+          "watchGone": "The watch has gone out of reach.",
+          "fieldNeedsUpdate": "The Veloq screen on the watch needs an update. Update it from the Connect IQ store."
         },
         "action": {
           "sendPlanAgain": "Send the plan again",
@@ -8770,6 +8768,7 @@
     "installedVersion": "Installed, version {{version}}",
     "linkTitle": "Watch",
     "noWatch": "No watch in reach",
+    "nearbyNote": "With the phone locked, the watch waits until you open Veloq.",
     "fieldsTitle": "Lift screens",
     "field": {
       "lift": "Lift"
@@ -8811,7 +8810,8 @@
       "openNoLift": "Open, no lift started",
       "planOnItsWay": "Plan on its way",
       "planOnWatch": "Plan is on the watch",
-      "watchGone": "The watch went out of reach"
+      "watchGone": "The watch went out of reach",
+      "fieldNeedsUpdate": "The Veloq screen needs an update"
     },
     "action": {
       "sendPlanAgain": "Send the plan again",

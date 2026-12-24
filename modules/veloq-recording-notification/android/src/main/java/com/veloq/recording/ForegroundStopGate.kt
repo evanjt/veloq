@@ -10,6 +10,8 @@ package com.veloq.recording
  * stops itself straight after it reaches the foreground. One gate belongs to one service and is
  * shared by every caller of it.
  *
+ * A start asked for after a held stop cancels it: the last request wins.
+ *
  * Every method is synchronised: starts and stops arrive on the JavaScript thread, and the
  * foreground answer on the main thread.
  */
@@ -21,6 +23,8 @@ class ForegroundStopGate {
   @Synchronized
   fun startAsked() {
     pendingStarts++
+    // A start asked for after a held stop is the later request, so it cancels that stop.
+    stopHeld = false
   }
 
   /**

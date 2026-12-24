@@ -47,6 +47,13 @@ pub struct Report {
     /// Whether `wellness.json` was written: the wellness rows of the library's
     /// wellness object, as the object holds them.
     pub wellness_written: bool,
+    /// The name of the sealed record `record.json` was read from.
+    pub record_used: String,
+    /// How many older records of the same library were passed over.
+    pub records_passed_over: usize,
+    /// Folders under the output folder, one for each other library the recovery
+    /// key opens a record of, named by its key id.
+    pub other_libraries: Vec<String>,
     /// Objects that were refused, missing or contradicted the manifest. Each
     /// is a line for the athlete.
     pub problems: Vec<String>,
@@ -55,6 +62,8 @@ pub struct Report {
 struct Object {
     name: String,
     bytes: Vec<u8>,
+    /// The file's own modification time, where the input has one.
+    modified: Option<std::time::SystemTime>,
 }
 
 fn io(path: &Path, e: std::io::Error) -> Error {
@@ -88,8 +97,10 @@ fn objects(input: &Path) -> Result<Vec<Object>, Error> {
                 continue;
             }
             let file = std::fs::File::open(&path).map_err(|e| io(&path, e))?;
+            let modified = file.metadata().and_then(|m| m.modified()).ok();
             out.push(Object {
                 name: name_of(&path),
+                modified,
                 bytes: read_limited(file, &path.display().to_string())?,
             });
         }
@@ -114,6 +125,7 @@ fn objects(input: &Path) -> Result<Vec<Object>, Error> {
             let name = full.rsplit('/').next().unwrap_or_default().to_string();
             out.push(Object {
                 bytes: read_limited(entry, &name)?,
+                modified: None,
                 name,
             });
         }
@@ -122,6 +134,7 @@ fn objects(input: &Path) -> Result<Vec<Object>, Error> {
     Ok(vec![Object {
         name: name_of(input),
         bytes,
+        modified: None,
     }])
 }
 
@@ -168,43 +181,120 @@ pub fn unseal(input: &Path, recovery_key: &str, out: &Path) -> Result<Report, Er
         }
     }
 
-    let mut opened = None;
+    let mut records = Vec::new();
     let mut last_failure = String::new();
     for (object, h) in &kinds {
         if h.kind != Kind::Record {
             continue;
         }
         match open_with_recovery_key(&object.bytes, recovery_key) {
-            Ok(o) if opened.is_none() => opened = Some((object.name.clone(), o)),
-            Ok(o) => {
-                if Some(o.sealing.key_id) != opened.as_ref().map(|(_, o)| o.sealing.key_id) {
-                    report.problems.push(format!(
-                        "{} belongs to another library and was left out",
-                        object.name
-                    ));
-                }
-            }
+            Ok(opened) => records.push((*object, opened)),
             Err(e) => last_failure = format!(": {e}"),
         }
     }
-    let Some((record_name, opened)) = opened else {
+    if records.is_empty() {
         return Err(if kinds.iter().any(|(_, h)| h.kind == Kind::Record) {
             Error::Key(last_failure)
         } else {
             Error::NoRecord
         });
-    };
-    let key_id = opened.sealing.key_id;
-    let dek = opened.sealing.dek.clone();
+    }
+
+    let (mut libraries, passed_over) = newest_record_of_each_library(records);
+    report.records_passed_over = passed_over;
+    for (object, h) in &kinds {
+        if h.kind != Kind::Record
+            && !libraries
+                .iter()
+                .any(|(_, opened)| opened.sealing.key_id == h.key_id)
+        {
+            report.problems.push(format!(
+                "{} belongs to another library and was left out",
+                object.name
+            ));
+        }
+    }
 
     std::fs::create_dir_all(out).map_err(|e| io(out, e))?;
+    let (first_object, first) = libraries.remove(0);
+    report.record_used = first_object.name.clone();
+    write_library(&kinds, first_object, first, out, &mut report)?;
+    for (object, opened) in libraries {
+        let name = key_id_hex(opened.sealing.key_id);
+        let folder = out.join(&name);
+        std::fs::create_dir_all(&folder).map_err(|e| io(&folder, e))?;
+        report.other_libraries.push(name);
+        write_library(&kinds, object, opened, &folder, &mut report)?;
+    }
+    Ok(report)
+}
+
+fn key_id_hex(key_id: [u8; 8]) -> String {
+    key_id.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The stamp a record's name carries, `veloq-backup-YYYY-MM-DD-HHMMSS`, which
+/// sorts as time does.
+fn stamp_of(name: &str) -> Option<&str> {
+    let stamp = name.strip_prefix("veloq-backup-")?.get(..17)?;
+    stamp
+        .bytes()
+        .enumerate()
+        .all(|(at, b)| {
+            if matches!(at, 4 | 7 | 10) {
+                b == b'-'
+            } else {
+                b.is_ascii_digit()
+            }
+        })
+        .then_some(stamp)
+}
+
+/// Which of two records is newer: by the stamp in its name, else by the file's
+/// own time, else by name.
+fn newer(a: &Object, b: &Object) -> std::cmp::Ordering {
+    (stamp_of(&a.name), a.modified, &a.name).cmp(&(stamp_of(&b.name), b.modified, &b.name))
+}
+
+type Opened<'a> = (&'a Object, crate::seal::Opened);
+
+/// The newest record of each key id, newest library first, and how many older
+/// records were passed over. This is the one place a record is chosen.
+fn newest_record_of_each_library(records: Vec<Opened<'_>>) -> (Vec<Opened<'_>>, usize) {
+    let total = records.len();
+    let mut best: Vec<Opened<'_>> = Vec::new();
+    for record in records {
+        match best
+            .iter_mut()
+            .find(|(_, o)| o.sealing.key_id == record.1.sealing.key_id)
+        {
+            Some(held) if newer(record.0, held.0).is_gt() => *held = record,
+            Some(_) => {}
+            None => best.push(record),
+        }
+    }
+    best.sort_by(|a, b| newer(b.0, a.0));
+    let passed = total - best.len();
+    (best, passed)
+}
+
+/// Write one library: its record, activity and wellness objects and its packs.
+fn write_library(
+    kinds: &Sealed<'_>,
+    record: &Object,
+    opened: crate::seal::Opened,
+    out: &Path,
+    report: &mut Report,
+) -> Result<(), Error> {
+    let key_id = opened.sealing.key_id;
+    let dek = opened.sealing.dek.clone();
     match record_json(opened.plaintext) {
         Ok(json) => {
             let path = out.join("record.json");
             std::fs::write(&path, json).map_err(|e| io(&path, e))?;
             report.record_written = true;
         }
-        Err(why) => report.problems.push(format!("{record_name}: {why}")),
+        Err(why) => report.problems.push(format!("{}: {why}", record.name)),
     }
 
     let manifest: Option<Manifest> = kinds
@@ -218,10 +308,10 @@ pub fn unseal(input: &Path, recovery_key: &str, out: &Path) -> Result<Report, Er
             }
         });
 
-    write_activity(&kinds, &dek, key_id, manifest.as_ref(), out, &mut report)?;
-    write_wellness(&kinds, &dek, key_id, out, &mut report)?;
-    write_packs(&kinds, &dek, key_id, manifest.as_ref(), out, &mut report)?;
-    Ok(report)
+    write_activity(kinds, &dek, key_id, manifest.as_ref(), out, report)?;
+    write_wellness(kinds, &dek, key_id, out, report)?;
+    write_packs(kinds, &dek, key_id, manifest.as_ref(), out, report)?;
+    Ok(())
 }
 
 /// Write the wellness object of the library as `wellness.json`, or name it as a
@@ -239,10 +329,6 @@ fn write_wellness(
             continue;
         }
         if h.key_id != key_id {
-            report.problems.push(format!(
-                "{} belongs to another library and was left out",
-                object.name
-            ));
             continue;
         }
         match open_with_dek(&object.bytes, dek.clone()) {
@@ -313,10 +399,6 @@ fn write_packs(
             continue;
         }
         if h.key_id != key_id {
-            report.problems.push(format!(
-                "{} belongs to another library and was left out",
-                object.name
-            ));
             continue;
         }
         let pack = match read_pack(&object.bytes, dek) {

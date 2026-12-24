@@ -20,13 +20,7 @@ pub(super) fn routes_screen_data(
     query: crate::FfiRoutesScreenQuery,
     groups_dirty: bool,
 ) -> crate::FfiRoutesScreenData {
-    let (oldest_date, newest_date): (Option<i64>, Option<i64>) = conn
-        .query_row(
-            "SELECT MIN(date), MAX(date) FROM activity_metrics",
-            [],
-            |row| Ok((row.get(0).ok(), row.get(1).ok())),
-        )
-        .unwrap_or((None, None));
+    let (oldest_date, newest_date) = activity_date_span(conn);
     let group_page = pooled_route_group_page(conn, &query);
     let now_wall = sections::ranking::wall_now();
     let section_page = pooled_route_section_page(conn, &query, now_wall);
@@ -81,6 +75,22 @@ pub(super) fn routes_screen_data(
         group_empty_reason,
         section_empty_reason,
     }
+}
+
+/// The oldest and newest activity dates. Each end is its own statement: SQLite
+/// answers a lone `MIN` or `MAX` from the end of the date index, but a
+/// statement holding both folds every row.
+pub(super) fn activity_date_span(conn: &Connection) -> (Option<i64>, Option<i64>) {
+    let end = |function: &str| -> Option<i64> {
+        conn.query_row(
+            &format!("SELECT {function}(date) FROM activity_metrics"),
+            [],
+            |row| row.get(0),
+        )
+        .ok()
+        .flatten()
+    };
+    (end("MIN"), end("MAX"))
 }
 
 /// The shortest and longest section the list can show: every one not removed,
@@ -232,6 +242,19 @@ fn usual_time(
         n if n % 2 == 1 => Some(times[mid] as f64),
         _ => Some((times[mid - 1] + times[mid]) as f64 / 2.0),
     }
+}
+
+/// The start of the newest attempt in the chosen families, in epoch seconds.
+fn last_done(
+    attempts: &[routes::pooled::RouteAttempt],
+    families: &[crate::FfiSportFamily],
+) -> Option<f64> {
+    attempts
+        .iter()
+        .filter(|a| attempt_matches(a, families, &[]))
+        .map(|a| a.date)
+        .max()
+        .map(|date| date as f64)
 }
 
 /// The moving time of a route's best attempt, by the rules the route's own
@@ -589,6 +612,7 @@ fn pooled_group_rows(
     ));
 
     let starts = route_starts(conn, &rep_ids);
+    let climbs = routes::pooled::body_climbs(conn, &rep_ids);
     let groups: Vec<crate::FfiGroupWithPolyline> = paged_summaries
         .into_iter()
         .map(|g| {
@@ -596,6 +620,7 @@ fn pooled_group_rows(
                 .get(&g.representative_id)
                 .cloned()
                 .unwrap_or_default();
+            let climb_meters = climbs.get(&g.representative_id).map(|&(climb, _)| climb);
             crate::FfiGroupWithPolyline {
                 nearby_distance_meters: nearby_distance_meters(
                     starts.get(&g.representative_id).copied(),
@@ -617,6 +642,10 @@ fn pooled_group_rows(
                 usual_time_s: attempts
                     .get(&g.group_id)
                     .and_then(|own| usual_time(own, &families)),
+                climb_meters,
+                last_date: attempts
+                    .get(&g.group_id)
+                    .and_then(|own| last_done(own, &families)),
                 group_id: g.group_id,
             }
         })

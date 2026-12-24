@@ -44,6 +44,7 @@ fn identity() -> RideIdentity {
         elapsed_secs: None,
         multisport: false,
         distance_m: None,
+        zone_inferred: false,
     }
 }
 

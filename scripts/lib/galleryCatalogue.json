@@ -518,5 +518,18 @@
   ],
   "preview-diff-strip": [
     "after-rescan"
+  ],
+  "sources-list": [
+    "two-sources",
+    "added-source"
+  ],
+  "wellness-connector-order": [
+    "two-connectors"
+  ],
+  "sources-screen": [
+    "held"
+  ],
+  "source-detail": [
+    "intervals"
   ]
 }

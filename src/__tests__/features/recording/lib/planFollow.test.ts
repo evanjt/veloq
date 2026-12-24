@@ -8,6 +8,7 @@ import {
   remainingSeconds,
   startFollow,
   syncFollow,
+  toPlanStep,
   type PlanLine as PlanLinePlanFollowRideRun,
   type PlanLine as PlanLineStrengthFollow,
 } from '@/features/recording/lib/planFollow';
@@ -531,6 +532,33 @@ describe('strengthFollow', () => {
       ];
       const plan = followablePlan([{ ...event(2, [line('Squats')]), bar }], 2);
       expect(plan?.bar).toEqual(bar);
+    });
+  });
+});
+
+describe('toPlanStep', () => {
+  it('sends a timed line with its length beside its text, not written into it', () => {
+    expect(toPlanStep({ kind: 'work', text: 'Plank', durationSeconds: 60 })).toEqual({
+      text: 'Plank',
+      seconds: 60,
+    });
+  });
+
+  it('sends a line with no length as its text alone', () => {
+    const step = toPlanStep({
+      kind: 'work',
+      text: 'Bench 18.5kg per hand 12/10/8',
+      durationSeconds: null,
+    });
+
+    expect(step).toEqual({ text: 'Bench 18.5kg per hand 12/10/8' });
+    expect(step).not.toHaveProperty('seconds');
+  });
+
+  it('sends a step with no text as its length, the rest the engine reads', () => {
+    expect(toPlanStep({ kind: 'rest', text: '', durationSeconds: 90 })).toEqual({
+      text: '',
+      seconds: 90,
     });
   });
 });

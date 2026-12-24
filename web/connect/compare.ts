@@ -182,7 +182,7 @@ const SPECS: Spec[] = [
   },
   {
     label: 'connectPage.facts.averageSpeed',
-    value: (_c, d) => d?.averageSpeed,
+    value: (_c, d) => d?.shownAverageSpeed ?? d?.averageSpeed,
     text: kmh,
     best: 'max',
   },

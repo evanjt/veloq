@@ -52,7 +52,13 @@ describe('the strength delegate with the engine closed', () => {
     expect(strength.getLiveStrengthSession(host)).toBeNull();
     expect(strength.startLiveStrengthSession(host, { kind: 'Blank' }, 0)).toBeNull();
     expect(
-      strength.startLiveStrengthSessionFromPlan(host, ['Plank 60 sec'], undefined, undefined, 0)
+      strength.startLiveStrengthSessionFromPlan(
+        host,
+        [{ text: 'Plank', seconds: 60 }],
+        undefined,
+        undefined,
+        0
+      )
     ).toBeNull();
     expect(strength.editLiveStrengthSession(host, { kind: 'StartRest' }, 0)).toBeNull();
   });

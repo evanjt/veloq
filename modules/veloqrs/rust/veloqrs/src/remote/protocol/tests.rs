@@ -1,5 +1,6 @@
 //! Each method answers what the app's own read answers.
 
+use super::examples::parse_asked_record;
 use super::*;
 use crate::persistence::PersistentEngine;
 use serde_json::{Value, json};
@@ -1037,6 +1038,108 @@ fn sample_params(method: &str) -> &'static str {
     }
 }
 
+/// What `method` answers an ask that its params record refuses, or `None` when
+/// the ask was taken. Each kind of method is reached by the function its row
+/// names, which parses its ask before it touches anything.
+fn refusal_of(engine: &mut PersistentEngine, method: &Method, ask: Value) -> Option<String> {
+    match &method.run {
+        Run::Read(run) => run(&engine.db, ask).err(),
+        Run::ReadAs(run) => run(&engine.db, &Caller::default(), ask).err(),
+        Run::Write(run) => run(engine, ask).err(),
+        Run::Spool(run, _) => run("browser", ask).err(),
+        Run::SpoolRaw(run, _) => run("browser", ask).err(),
+        Run::Link(run) => run("browser", ask).err(),
+        Run::Phone { .. } if method.name == "garmin.connectKey" => garmin_key_of(ask).err(),
+        Run::Phone { .. } => panic!("{} takes a field no test reaches", method.name),
+    }
+}
+
+/// The fields of `example` a parse of it refuses to miss, found by dropping
+/// each in turn: `refuses` answers what the record says to the ask left.
+fn refused_when_dropped(
+    what: &str,
+    example: &str,
+    mut refuses: impl FnMut(Value) -> Option<String>,
+) {
+    let ask: Value = serde_json::from_str(example).expect("an example is JSON");
+    let fields = ask.as_object().expect("an example is an object");
+    for key in fields.keys() {
+        let mut without = fields.clone();
+        without.remove(key);
+        let refusal = refuses(Value::Object(without)).unwrap_or_else(|| {
+            panic!(
+                "{what} takes an ask without `{key}`, so its example names a field it does not need"
+            )
+        });
+        assert!(
+            refusal.contains(&format!("missing field `{key}`")),
+            "{what} refused an ask without `{key}` for another reason: {refusal}"
+        );
+    }
+}
+
+/// Scenario: the published schema marks as required the fields of each method's
+/// example, so a client sends what the phone needs and no more.
+///
+/// Expected behaviour: every method has an example, the example is taken, and
+/// without any one of its fields the ask is refused as missing that field, so
+/// the example holds each field the engine refuses to miss and no other.
+#[test]
+fn every_methods_example_holds_the_fields_its_ask_refuses_to_miss_and_no_other() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    for method in METHODS {
+        let text =
+            example(method.name).unwrap_or_else(|| panic!("{} has no example ask", method.name));
+        refused_when_dropped(method.name, text, |ask| {
+            refusal_of(&mut engine, method, ask)
+        });
+        // A read is safe to run whole: it is taken, whatever it answers.
+        let reads = matches!(method.run, Run::Read(_) | Run::ReadAs(..));
+        if reads && method.name != "detection.groupingPreview" {
+            let ask: Value = serde_json::from_str(text).expect("JSON");
+            let refusal = refusal_of(&mut engine, method, ask);
+            assert!(
+                refusal.is_none_or(|refusal| !refusal.contains("bad params")),
+                "{}'s example is not taken as its ask",
+                method.name
+            );
+        }
+    }
+}
+
+#[test]
+fn an_ask_that_reads_a_whole_screen_needs_no_field_and_one_that_names_a_place_needs_three() {
+    assert_eq!(example("routes.screen"), Some("{}"));
+    let nearby: Value =
+        serde_json::from_str(example("nearby.places").expect("an example")).expect("JSON");
+    let mut named: Vec<&str> = nearby
+        .as_object()
+        .expect("an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    named.sort_unstable();
+    assert_eq!(named, ["latitude", "longitude", "sport"]);
+}
+
+/// Scenario: a record an ask holds in a field is marked required the same way,
+/// from its own serde attributes.
+///
+/// Expected behaviour: each listed record takes its example and refuses it
+/// without any one of its fields as missing that field.
+#[test]
+fn every_record_nested_in_an_ask_holds_the_fields_it_refuses_to_miss_and_no_other() {
+    for (name, text) in ASKED_RECORDS {
+        let whole: Value = serde_json::from_str(text).expect("JSON");
+        assert_eq!(
+            parse_asked_record(name, whole),
+            Ok(()),
+            "{name} does not take its example"
+        );
+        refused_when_dropped(name, text, |ask| parse_asked_record(name, ask).err());
+    }
+}
+
 #[test]
 fn hello_from_a_page_on_a_newer_protocol_alone_is_refused_with_the_phones_range() {
     let got =
@@ -1161,7 +1264,7 @@ const WIRE_PINS: &[(u32, &str)] = &[
 
 /// Columns of the table that describe a read to a client and are never sent in a
 /// reply, so adding one leaves the wire format where it was.
-const CATALOGUE_COLUMNS: &[&str] = &["doc", "scope", "reads", "item", "clock", "hold"];
+const CATALOGUE_COLUMNS: &[&str] = &["doc", "example", "scope", "reads", "item", "clock", "hold"];
 
 /// The wire format as a fingerprint: every constant a page reads from a reply
 /// frame, and the columns of each row of the method table. The version is not
@@ -2174,6 +2277,66 @@ fn the_under_point_answer_is_the_phones_own_read() {
     for refused in [&too_deep, &world, &off_the_globe] {
         assert!(refused["error"].is_string(), "answered {refused}");
     }
+}
+
+/// Scenario: a list of routes asks the link's nearby read for routes alone, so the sections that
+/// start nearer the point do not take the places the routes were asked for.
+///
+/// Expected behaviour: with `kinds` naming routes the read answers ten routes; with `kinds`
+/// absent or empty it answers both kinds, the three sections nearest first and then seven routes;
+/// a kind it does not know is refused.
+#[test]
+fn nearby_places_lists_the_kinds_asked_so_sections_do_not_crowd_routes() {
+    use crate::persistence::nearby_routes::NEARBY_LIMIT;
+    use crate::persistence::nearby_routes_tests::{add_route_of, add_section};
+
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    for i in 0..NEARBY_LIMIT {
+        add_route_of(
+            &mut engine,
+            &format!("r{i:02}"),
+            800.0 + i as f64 * 50.0,
+            "Ride",
+            &[1_800, 1_700],
+        );
+    }
+    for (i, north) in [100.0, 200.0, 300.0].into_iter().enumerate() {
+        add_section(&mut engine, &format!("climb{i}"), north, &[(80.0, 1_695_000_000)]);
+    }
+    let kinds_answered = |kinds: &str| -> Vec<String> {
+        let got = reply(
+            &engine,
+            &format!(
+                r#"{{"id":1,"method":"nearby.places","params":{{"latitude":46.0,"longitude":7.0,"sport":"Ride"{kinds}}}}}"#
+            ),
+        );
+        assert!(got["error"].is_null(), "answered {got}");
+        got["result"]["places"]
+            .as_array()
+            .expect("the places")
+            .iter()
+            .map(|place| place["kind"].as_str().expect("a kind").to_owned())
+            .collect()
+    };
+    let of_kind = |kinds: &[String], kind: &str| {
+        kinds.iter().filter(|k| k.as_str() == kind).count()
+    };
+
+    let routes_only = kinds_answered(r#","kinds":["route"]"#);
+    assert_eq!(routes_only, vec!["route".to_owned(); NEARBY_LIMIT]);
+
+    let both = kinds_answered("");
+    assert_eq!(both.len(), NEARBY_LIMIT);
+    assert_eq!(of_kind(&both, "section"), 3);
+    assert_eq!(of_kind(&both, "route"), 7);
+    assert!(both[..3].iter().all(|k| k.as_str() == "section"), "{both:?}");
+    assert_eq!(kinds_answered(r#","kinds":[]"#), both);
+
+    let unknown = reply(
+        &engine,
+        r#"{"id":1,"method":"nearby.places","params":{"latitude":46.0,"longitude":7.0,"sport":"Ride","kinds":["walk"]}}"#,
+    );
+    assert!(unknown["error"].is_string(), "answered {unknown}");
 }
 
 fn overlay_line(points: &[(f64, f64)]) -> Vec<u8> {
@@ -3464,6 +3627,81 @@ fn restoring_a_merged_donor_puts_the_kept_section_back_as_it_was() {
     assert_eq!(name_of(&engine, &primary), name_before);
     assert_eq!(pin_of(&engine, &primary), Some(pinned));
     assert_eq!(excluded_rows(&engine, &primary), 0);
+}
+
+fn superseded_by_of(engine: &PersistentEngine, id: &str) -> Option<String> {
+    engine
+        .db
+        .query_row(
+            "SELECT superseded_by FROM sections WHERE id = ?1",
+            [id],
+            |row| row.get(0),
+        )
+        .expect("superseded_by")
+}
+
+fn merge_then_restore(engine: &mut PersistentEngine, kept: &str, donor: &str) {
+    let got = written(
+        engine,
+        &format!(
+            r#"{{"id":2,"method":"section.merge","params":{{"primaryId":"{kept}","secondaryId":"{donor}"}}}}"#
+        ),
+    );
+    assert_eq!(got["result"]["sectionId"], kept, "{got}");
+    assert!(
+        !engine.section_identity_holds(kept),
+        "a merge takes the kept section out of the registry"
+    );
+    let got = written(
+        engine,
+        &format!(r#"{{"id":3,"method":"section.restore","params":{{"id":"{donor}"}}}}"#),
+    );
+    assert_eq!(got["result"]["ok"], true, "{got}");
+}
+
+/// Scenario: the athlete merges a drawn section into a detected one that has
+/// a name and an excluded ride, then restores the drawn one.
+///
+/// Expected behaviour: the detected section is a detected row again, so the
+/// registry holds its id and the next detection carries it rather than
+/// deleting it; its name and exclusion are kept.
+#[test]
+fn restoring_a_merged_donor_hands_the_detected_kept_section_back_to_detection() {
+    let mut engine = engine_with_a_route_and_a_section();
+    let donor = create_a_section(&mut engine, 30, 50);
+    assert!(excluded_rows(&engine, "s1") > 0);
+
+    merge_then_restore(&mut engine, "s1", &donor);
+
+    assert!(engine.section_identity_holds("s1"));
+    let user_defined: bool = engine
+        .db
+        .query_row(
+            "SELECT is_user_defined FROM sections WHERE id = 's1'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("flag");
+    assert!(!user_defined);
+    assert_eq!(name_of(&engine, "s1").as_deref(), Some("Lake climb"));
+    assert!(excluded_rows(&engine, "s1") > 0);
+    assert_eq!(superseded_by_of(&engine, "s1"), None);
+}
+
+/// Scenario: as above, with a drawn section that covers the whole detected
+/// one.
+///
+/// Expected behaviour: the restored section does not hide the one it was
+/// merged into.
+#[test]
+fn a_restored_donor_covering_the_kept_section_does_not_hide_it() {
+    let mut engine = engine_with_a_route_and_a_section();
+    let donor = create_a_section(&mut engine, 0, 40);
+
+    merge_then_restore(&mut engine, "s1", &donor);
+
+    assert!(exists(&engine, "s1"));
+    assert_eq!(superseded_by_of(&engine, "s1"), None);
 }
 
 /// Scenario: a custom section the athlete gave up sits on the retired list;

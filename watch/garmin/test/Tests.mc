@@ -1,3 +1,4 @@
+import Toybox.Activity;
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.System;
@@ -251,6 +252,38 @@ function anEventStaysQueuedUntilItIsNamed(logger as Logger) as Boolean {
     box.ack("lift-1", 2);
     Test.assertEqual(box.size(), 0);
     Test.assert(box.next(99999) == null);
+    return true;
+}
+
+(:test)
+function aResendWaitsLongerWithNoWordFromThePhoneAndStartsAgainWhenItIsHeard(logger as Logger) as Boolean {
+    var box = new Outbox();
+    var lift = liftWith(rowThenBench());
+    box.add(lift.forward(100, 0) as Array);
+    box.next(0);
+    Test.assert(box.next(Outbox.RESEND_MS) != null);
+    // The second wait is twice the first.
+    Test.assert(box.next(Outbox.RESEND_MS + Outbox.RESEND_MS) == null);
+    Test.assert(box.next(Outbox.RESEND_MS + Outbox.RESEND_MS * 2) != null);
+    for (var i = 0; i < 10; i++) {
+        box.next(1000000 * (i + 1));
+        box.next(1000000 * (i + 1) + Outbox.RESEND_MAX_MS);
+    }
+    Test.assertEqual(box.gapMs, Outbox.RESEND_MAX_MS);
+    box.heard();
+    Test.assertEqual(box.gapMs, Outbox.RESEND_MS);
+    return true;
+}
+
+(:test)
+function aStopWaitingForThePhoneIsFoundByItsSession(logger as Logger) as Boolean {
+    var box = new Outbox();
+    var lift = liftWith(rowThenBench());
+    box.add(lift.forward(100, 0) as Array);
+    Test.assert(!box.stops("lift-1"));
+    box.add(lift.stop(200) as Array);
+    Test.assert(box.stops("lift-1"));
+    Test.assert(!box.stops("lift-2"));
     return true;
 }
 
@@ -601,15 +634,15 @@ function waitingTextIsTheOneSourceOfTheNoLiftLine(logger as Logger) as Boolean {
     var face = new Face();
     var starts = new Starts();
     starts.take(startsMessage());
-    Test.assertEqual(face.waitingText(starts, false, 100), Rez.Strings.Waiting);
-    Test.assertEqual(face.waitingHint(starts, false, 100), Rez.Strings.WaitingHint);
-    Test.assertEqual(face.waitingText(starts, true, 100), Rez.Strings.Over);
-    Test.assertEqual(face.waitingHint(starts, true, 100), Rez.Strings.WaitingHint);
+    Test.assertEqual(face.waitingText(starts, false, 100, false), Rez.Strings.Waiting);
+    Test.assertEqual(face.waitingHint(starts, false, 100, false), Rez.Strings.WaitingHint);
+    Test.assertEqual(face.waitingText(starts, true, 100, false), Rez.Strings.Over);
+    Test.assertEqual(face.waitingHint(starts, true, 100, false), Rez.Strings.WaitingHint);
     starts.choose(1, 100);
-    Test.assertEqual(face.waitingText(starts, true, 110), Rez.Strings.Starting);
-    Test.assert(face.waitingHint(starts, true, 110) == null);
-    Test.assertEqual(face.waitingText(starts, true, 130), Rez.Strings.NoAnswer);
-    Test.assertEqual(face.waitingHint(starts, true, 130), Rez.Strings.NoAnswerHint);
+    Test.assertEqual(face.waitingText(starts, true, 110, false), Rez.Strings.Starting);
+    Test.assert(face.waitingHint(starts, true, 110, false) == null);
+    Test.assertEqual(face.waitingText(starts, true, 130, false), Rez.Strings.NoAnswer);
+    Test.assertEqual(face.waitingHint(starts, true, 130, false), Rez.Strings.NoAnswerHint);
     return true;
 }
 
@@ -935,4 +968,83 @@ function aLiftLeftStoppedByTheTimerResetHoldsNoLiftAtTheNextStart(logger as Logg
     Test.assert(next.id == null);
     Test.assert(!next.live());
     return true;
+}
+
+(:test)
+function theRoleComesFromTheSport(logger as Logger) as Boolean {
+    Test.assertEqual(Lift.ROLE_SECTIONS, Lift.role(Activity.SPORT_RUNNING, Activity.SUB_SPORT_GENERIC));
+    Test.assertEqual(Lift.ROLE_LIFT, Lift.role(Activity.SPORT_TRAINING, Activity.SUB_SPORT_STRENGTH_TRAINING));
+    Test.assertEqual(Lift.ROLE_LIFT, Lift.role(Activity.SPORT_FITNESS_EQUIPMENT, null));
+    Test.assertEqual(Lift.ROLE_LIFT, Lift.role(Activity.SPORT_GENERIC, null));
+    Test.assertEqual(Lift.ROLE_LIFT, Lift.role(62, null));
+    Test.assertEqual(Lift.ROLE_LIFT, Lift.role(null, null));
+    Test.assertEqual(Lift.ROLE_NONE, Lift.role(Activity.SPORT_SWIMMING, null));
+    Test.assertEqual(Lift.ROLE_NONE, Lift.role(Activity.SPORT_CYCLING, null));
+    Test.assertEqual("lift", Lift.roleName(Lift.ROLE_LIFT));
+    Test.assertEqual("sections", Lift.roleName(Lift.ROLE_SECTIONS));
+    Test.assertEqual("none", Lift.roleName(Lift.ROLE_NONE));
+    return true;
+}
+
+// The rest screen's last-time line, the figure of the set it names, in every room the face may give
+// it. A figure and its unit are never cut: the line shows whole, or its figure alone, or nothing.
+(:test)
+function aLastTimeNeverCutsItsFigure(logger as Logger) as Boolean {
+    var lift = liftWith(twelveSetsWithLast("8 × 28.5 kg"));
+    lift.forward(100, 0);
+    var row = lastTimeRowOf(new Face().restRows(lift, 110) as Array);
+    var gauge = new FixedMeasure(6);
+    for (var room = 0; room <= 200; room++) {
+        var fit = Face.rowFit(gauge, row, room);
+        if (fit != null) {
+            var shown = (fit as Array)[0] as String;
+            Test.assert(shown.find("…") == null);
+            Test.assert(shown.find("8 × 28.5 kg") != null);
+        }
+    }
+    return true;
+}
+
+// The words go before the figure does, and the line goes before the figure: the whole line at the
+// width it needs, the figure alone just under that, and nothing under the figure's own width.
+(:test)
+function aLastTimeDropsItsWordsBeforeItsFigure(logger as Logger) as Boolean {
+    var lift = liftWith(twelveSetsWithLast("8 × 28.5 kg"));
+    lift.forward(100, 0);
+    var row = lastTimeRowOf(new Face().restRows(lift, 110) as Array);
+    var whole = Lang.format(new Face().text(Rez.Strings.LastTime), ["8 × 28.5 kg"]);
+    var gauge = new FixedMeasure(6);
+    var wholeWidth = gauge.width(whole, Graphics.FONT_XTINY);
+    var figureWidth = gauge.width("8 × 28.5 kg", Graphics.FONT_XTINY);
+    Test.assertEqual((Face.rowFit(gauge, row, wholeWidth) as Array)[0], whole);
+    Test.assertEqual((Face.rowFit(gauge, row, wholeWidth - 1) as Array)[0], "8 × 28.5 kg");
+    Test.assertEqual((Face.rowFit(gauge, row, figureWidth) as Array)[0], "8 × 28.5 kg");
+    Test.assert(Face.rowFit(gauge, row, figureWidth - 1) == null);
+    return true;
+}
+
+// The row of the last-time line in a stack of rows, found by its whole text.
+function lastTimeRowOf(rows as Array) as Array {
+    var whole = Lang.format(new Face().text(Rez.Strings.LastTime), ["8 × 28.5 kg"]);
+    for (var i = 0; i < rows.size(); i++) {
+        var row = rows[i] as Array;
+        if (whole.equals(row[0])) { return row; }
+    }
+    Test.assert(false);
+    return [];
+}
+
+// A measure in which every character takes the same width, so a test can say where a line stops
+// fitting. The face measures with its Dc, which a test cannot make.
+class FixedMeasure extends Measure {
+    var mWidth as Number;
+
+    function initialize(width as Number) {
+        Measure.initialize();
+        mWidth = width;
+    }
+
+    function width(text as String, font as Graphics.FontType) as Number {
+        return text.length() * mWidth;
+    }
 }

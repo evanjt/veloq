@@ -8,9 +8,9 @@
 use crate::poison::Recover;
 use rusqlite::{Connection, OptionalExtension, Result as SqlResult};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-#[cfg(test)]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
-use std::sync::{Condvar, Mutex};
+use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tracematch::{Bounds, MatchConfig, RouteGroup, RouteSignature};
 
@@ -18,7 +18,9 @@ use super::ActivityBoundsEntry;
 use super::PersistentEngine;
 use super::attempts::now_ms;
 use super::codec::TrackRead;
-use super::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
+use super::job_runs::{
+    BackgroundJob, FfiRunEnd, JobRun, RunKey, RunOutcome, record_keyed_job_run, write_keyed_run,
+};
 use super::route_identity::{
     RouteIdentity, advance_group_generation, load_identity, note_group_commit_off_engine,
     read_group_generation,
@@ -264,6 +266,33 @@ pub(super) fn group_pool(
     }
 }
 
+/// Whether this process has a memory limit its grouping must stay under.
+static MEMORY_LIMITED: AtomicBool = AtomicBool::new(false);
+
+/// Mark the process as one with a memory limit, such as the iOS notification
+/// extension, so a near grouping runs its pairs on one thread.
+pub(crate) fn limit_grouping_memory() {
+    MEMORY_LIMITED.store(true, Ordering::Release);
+}
+
+/// The pool a near grouping's pairs run on: one thread in a process with a
+/// memory limit, so the resampled copies alive at once do not depend on how
+/// many workers there are, and `None`, the app's own pool, everywhere else.
+fn grouping_pool() -> Option<&'static rayon::ThreadPool> {
+    static ONE: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
+    if !MEMORY_LIMITED.load(Ordering::Acquire) {
+        return None;
+    }
+    ONE.get_or_init(|| {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(1)
+            .thread_name(|_| "veloq-group".to_string())
+            .build()
+            .ok()
+    })
+    .as_ref()
+}
+
 /// How far from a new ride's bounds another ride's bounds may lie and the two
 /// still group. A ride's start and end, or a loop's start, have to come within
 /// the endpoint threshold of the other ride; the pad is twice that, so the
@@ -374,6 +403,7 @@ pub(super) fn near_pool(
             kept.representative_id.clear();
         }
         if kept.activity_ids.len() != group.activity_ids.len()
+            || kept.representative_id.is_empty()
             || kept.activity_ids.iter().any(|id| moved.contains(id))
         {
             touched.insert(seed.len());
@@ -393,14 +423,24 @@ pub(super) fn near_pool(
         .copied()
         .filter(|id| !holder.contains_key(id))
         .collect();
-    if pending.is_empty() || pending.len() as f64 >= live.len() as f64 * 0.9 {
+    // A route that lost a member, holds a moved track or has no reference is
+    // grouped again from its own members whether or not anything is new.
+    if pending.is_empty() && touched.is_empty() {
+        return None;
+    }
+    if !pending.is_empty() && pending.len() as f64 >= live.len() as f64 * 0.9 {
         return None;
     }
     pending.sort_unstable();
-    let new = signatures_of(conn, pending.iter().copied())?;
-    if new.is_empty() {
-        return None;
-    }
+    let new = if pending.is_empty() {
+        Vec::new()
+    } else {
+        let new = signatures_of(conn, pending.iter().copied())?;
+        if new.is_empty() {
+            return None;
+        }
+        new
+    };
     let new_at: HashMap<&str, usize> = new
         .iter()
         .enumerate()
@@ -482,7 +522,20 @@ pub(super) fn group_near(
             .map(|&at| pool.reached[at].clone())
             .collect();
         if component.new.is_empty() {
-            groups.extend(reached);
+            // Nothing new reaches these routes, so each is grouped fresh from
+            // its own members: it picks a reference, measures again and parts
+            // if what it lost was the only link between two halves.
+            let ids: Vec<&str> = reached
+                .iter()
+                .flat_map(|group| group.activity_ids.iter().map(String::as_str))
+                .collect();
+            let signatures = every_signature_of(conn, &ids)?;
+            let result = tracematch::group_signatures_parallel_with_matches(
+                &signatures,
+                match_config,
+            );
+            groups.extend(result.groups);
+            activity_matches.extend(result.activity_matches);
             continue;
         }
         let new: Vec<RouteSignature> = component
@@ -501,6 +554,7 @@ pub(super) fn group_near(
             &outlines,
             |ids: &[&str]| every_signature_of(conn, ids),
             match_config,
+            grouping_pool(),
         )?;
         groups.extend(result.groups);
         activity_matches.extend(result.activity_matches);
@@ -541,6 +595,18 @@ pub(crate) fn recompute_and_save_groups(
     install: u64,
     match_config: &MatchConfig,
     held: &HeldCatalogue<'_>,
+) -> (Vec<RouteGroup>, GroupSave) {
+    recompute_and_save_groups_of(conn, install, match_config, held, None)
+}
+
+/// [`recompute_and_save_groups`] for a pass of `run`, whose history row the
+/// save writes beside the groups it commits.
+fn recompute_and_save_groups_of(
+    conn: &Connection,
+    install: u64,
+    match_config: &MatchConfig,
+    held: &HeldCatalogue<'_>,
+    run: Option<&GroupRun>,
 ) -> (Vec<RouteGroup>, GroupSave) {
     let HeldCatalogue {
         groups: existing_groups,
@@ -634,7 +700,11 @@ pub(crate) fn recompute_and_save_groups(
     let Some(mut identity) = read_piece(|| load_identity(conn, existing_groups)) else {
         return (existing_groups.to_vec(), GroupSave::Kept);
     };
-    let (mut groups, id_map) = identity.remap(existing_groups.to_vec(), result.groups, &chosen);
+    let Some(held) = read_piece(|| super::route_hold::read_held(conn)) else {
+        return (existing_groups.to_vec(), GroupSave::Kept);
+    };
+    let (mut groups, id_map) =
+        identity.remap_held(&held, existing_groups.to_vec(), result.groups, &chosen);
 
     for group in &mut groups {
         group.sport_type.clear();
@@ -684,6 +754,7 @@ pub(crate) fn recompute_and_save_groups(
         match_config,
         generation,
         bounded.then_some(&stored),
+        run,
     ) {
         Ok(GroupSave::Superseded) => {
             log::info!(
@@ -935,6 +1006,10 @@ pub(crate) struct GroupWrite<'a> {
 ///
 /// The generation is compared inside that transaction, so no group write can
 /// commit between the comparison and this one.
+///
+/// `run` is the regroup run the save is a pass of: a committed save writes the
+/// run's history row in the same transaction, under the run's key, so the
+/// groups and the run that wrote them land together.
 pub(crate) fn save_groups_to_db(
     conn: &Connection,
     install: u64,
@@ -942,6 +1017,7 @@ pub(crate) fn save_groups_to_db(
     match_config: &MatchConfig,
     generation: u64,
     stored: Option<&super::routes::StoredCatalogue<'_>>,
+    run: Option<&GroupRun>,
 ) -> SqlResult<GroupSave> {
     let GroupWrite {
         groups,
@@ -965,9 +1041,19 @@ pub(crate) fn save_groups_to_db(
             stored,
         )?;
         advance_group_generation(conn)?;
-        match stored {
+        let lines = match stored {
             Some(stored) => super::route_lines::patch(conn, generation, groups, stored.redrawn),
             None => super::route_lines::rebuild(conn).map(|_| ()),
+        };
+        lines?;
+        match run {
+            Some(run) => write_keyed_run(
+                conn,
+                &regroup_job_run(GroupSave::Committed, placed_in(groups)),
+                Some(run.started_at),
+                &run.key,
+            ),
+            None => Ok(()),
         }
     });
     match written {
@@ -1176,6 +1262,12 @@ impl RegroupSnapshot {
     /// on a connection of this pass's own and with no engine lock held.
     #[doc(hidden)]
     pub fn compute(&self) -> RegroupComputed {
+        self.compute_for(None)
+    }
+
+    /// [`compute`](Self::compute) as a pass of `run`, whose save writes the
+    /// run's history row when it commits.
+    fn compute_for(&self, run: Option<&GroupRun>) -> RegroupComputed {
         let start = Instant::now();
         let opened = super::refuse_memory_path(&self.db_path, "regroup")
             .map_err(|reason| log::error!("veloqrs: [regroup] {reason}"))
@@ -1185,7 +1277,7 @@ impl RegroupSnapshot {
             Some(conn) => {
                 let _ = conn.busy_timeout(Duration::from_secs(5));
                 let _ = super::apply_write_pragmas(&conn);
-                recompute_and_save_groups(
+                recompute_and_save_groups_of(
                     &conn,
                     self.install,
                     &self.match_config,
@@ -1195,6 +1287,7 @@ impl RegroupSnapshot {
                         moved_tracks: &self.moved_tracks,
                         reach: &self.reach,
                     },
+                    run,
                 )
             }
             None => {
@@ -1203,8 +1296,7 @@ impl RegroupSnapshot {
             }
         };
         let handled = if save == GroupSave::Committed {
-            let placed: usize = groups.iter().map(|group| group.activity_ids.len()).sum();
-            u32::try_from(placed).unwrap_or(u32::MAX)
+            placed_in(&groups)
         } else {
             0
         };
@@ -1222,16 +1314,36 @@ impl RegroupSnapshot {
     }
 }
 
-/// File the history row of a scheduled regroup run: when it started, when its
-/// last pass swapped, how that pass's save ended and the activities it placed.
-/// The added, changed, retired and failed counts stay zero, since a regroup
-/// has no measure of them.
-pub(crate) fn record_regroup_run(
-    conn: &Connection,
-    started_at: i64,
-    save: GroupSave,
-    handled: u32,
-) {
+/// A scheduled regroup's run: its key, which every pass writes under, so the
+/// passes are one row of the history, and when its first pass started.
+pub(crate) struct GroupRun {
+    pub(crate) key: RunKey,
+    pub(crate) started_at: i64,
+}
+
+/// File the history row of `run` as its last pass left it: when the run
+/// started, when that pass swapped, how its save ended and the activities it
+/// placed. A pass whose save committed wrote the row already, in its own
+/// transaction, and this updates it with the last pass's ending.
+pub(crate) fn record_regroup_run(conn: &Connection, run: &GroupRun, save: GroupSave, handled: u32) {
+    record_keyed_job_run(
+        conn,
+        &regroup_job_run(save, handled),
+        Some(run.started_at),
+        &run.key,
+    );
+}
+
+/// The activities `groups` place into a route.
+fn placed_in(groups: &[RouteGroup]) -> u32 {
+    let placed: usize = groups.iter().map(|group| group.activity_ids.len()).sum();
+    u32::try_from(placed).unwrap_or(u32::MAX)
+}
+
+/// A regroup's history row: how its last pass's save ended and the activities
+/// it placed. The added, changed, retired and failed counts stay zero, since a
+/// regroup has no measure of them.
+fn regroup_job_run(save: GroupSave, handled: u32) -> JobRun {
     let outcome = match save {
         GroupSave::Committed => RunOutcome::Complete,
         GroupSave::Superseded => RunOutcome::Partial,
@@ -1243,22 +1355,18 @@ pub(crate) fn record_regroup_run(
         GroupSave::Superseded => FfiRunEnd::Stopped,
         GroupSave::Kept => FfiRunEnd::error(super::job_failures::FfiJobFailureReason::Other),
     };
-    record_job_run(
-        conn,
-        &JobRun {
-            job: BackgroundJob::RouteGrouping,
-            finished_at: crate::WholeNumber(now_ms()),
-            outcome,
-            handled,
-            added: 0,
-            changed: 0,
-            retired: 0,
-            failed: 0,
-            ended_because: Some(ended_because),
-            left: None,
-        },
-        Some(started_at),
-    );
+    JobRun {
+        job: BackgroundJob::RouteGrouping,
+        finished_at: crate::WholeNumber(now_ms()),
+        outcome,
+        handled,
+        added: 0,
+        changed: 0,
+        retired: 0,
+        failed: 0,
+        ended_because: Some(ended_because),
+        left: None,
+    }
 }
 
 /// A regroup whose snapshot is taken and whose slot is held, waiting to be
@@ -1276,16 +1384,21 @@ impl ScheduledRegroup {
         crate::threads::spawn_background("veloq-regroup", move || self.run());
     }
 
-    /// Runs the passes. The run's history row is written in the lock hold that
-    /// adopts its last pass, so the outcome and the count are that pass's.
+    /// Runs the passes, as one run under one key. A pass whose save commits
+    /// writes the run's history row beside its groups, and the lock hold that
+    /// adopts the last pass files that pass's ending on the same row, so the
+    /// outcome and the count are the last pass's and the start the first's.
     fn run(self) {
         let ScheduledRegroup {
             claim,
             mut snapshot,
         } = self;
-        let started_at = now_ms();
+        let run = GroupRun {
+            key: RunKey::mint(),
+            started_at: now_ms(),
+        };
         for pass in 1..=MAX_PASSES {
-            let computed = snapshot.compute();
+            let computed = snapshot.compute_for(Some(&run));
             #[cfg(test)]
             hold_regroup_swap();
             // Stamped with the install the snapshot was taken against, so a
@@ -1294,7 +1407,7 @@ impl ScheduledRegroup {
                 let swap = engine.swap_regroup(&computed);
                 let next = (swap.owed && pass < MAX_PASSES).then(|| engine.regroup_snapshot());
                 if next.is_none() {
-                    record_regroup_run(&engine.db, started_at, computed.save, computed.handled);
+                    record_regroup_run(&engine.db, &run, computed.save, computed.handled);
                 }
                 next
             })

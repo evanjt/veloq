@@ -937,20 +937,39 @@ fn store_watch_with_heart_rate(engine: &mut PersistentEngine, id: i64, start: i6
     crate::net::garmin::ingest::ingest_into(engine, &listed, &fit).unwrap();
 }
 
-/// The phone's four 16 kg sets, and whether the file holds a heart rate reading.
-fn shared_file_reads(engine: &PersistentEngine, key: &str) -> (Vec<Option<f64>>, bool) {
+/// The file an export of the lift `key` hands out.
+fn shared_file(engine: &PersistentEngine, key: &str) -> Vec<u8> {
     let crate::persistence::export::ActivityFit::Ready(file) =
         crate::persistence::export::activity_fit_file_from(&engine.db, key).unwrap()
     else {
         panic!("the lift has a file");
     };
-    let weights = crate::fit::parse::parse_fit_strength_sets(&file.content)
+    file.content
+}
+
+/// The watch's kept file of the lift `key`, as it is shared, with the phone's sets in place of
+/// its own.
+fn watch_file_with_phone_sets(engine: &PersistentEngine, key: &str) -> Vec<u8> {
+    let original = crate::persistence::originals::original_of(&engine.db, key)
+        .unwrap()
+        .expect("the watch's file is kept");
+    let watch = veloq_import::fit_raw::without_personal_data(&original).unwrap();
+    let phone = crate::persistence::export::activity_strength(&engine.db, key)
+        .unwrap()
+        .expect("the phone's sets");
+    crate::fit::strength::with_phone_sets(&watch, &phone).expect("the watch's file takes them")
+}
+
+/// The phone's four 16 kg sets, and whether the file holds a heart rate reading.
+fn shared_file_reads(engine: &PersistentEngine, key: &str) -> (Vec<Option<f64>>, bool) {
+    let file = shared_file(engine, key);
+    let weights = crate::fit::parse::parse_fit_strength_sets(&file)
         .unwrap()
         .iter()
         .filter(|s| s.set_type == 0)
         .map(|s| s.weight_kg)
         .collect();
-    let heart_rate = crate::fit::parse_fit_activity(&file.content)
+    let heart_rate = crate::fit::parse_fit_activity(&file)
         .unwrap()
         .samples
         .iter()
@@ -961,8 +980,9 @@ fn shared_file_reads(engine: &PersistentEngine, key: &str) -> (Vec<Option<f64>>,
 /// Scenario: the athlete logs weights on the phone while the watch records heart rate and its
 /// own guessed sets, and the two are one activity, joined at once or by hand.
 ///
-/// Expected behaviour: the shared file holds the phone's sets and the watch's heart rate, and
-/// the watch's original stays as it was.
+/// Expected behaviour: the shared file is the watch's own file with the phone's sets in place
+/// of its own, so it holds the watch's heart rate, laps and device messages as the watch wrote
+/// them, and the watch's original stays as it was.
 #[test]
 fn the_shared_file_of_a_paired_lift_holds_the_phones_sets_and_the_watchs_heart_rate() {
     let phone_weights = vec![Some(16.0); 4];
@@ -975,6 +995,10 @@ fn the_shared_file_of_a_paired_lift_holds_the_phones_sets_and_the_watchs_heart_r
     assert_eq!(
         shared_file_reads(&engine, PHONE),
         (phone_weights.clone(), true)
+    );
+    assert_eq!(
+        shared_file(&engine, PHONE),
+        watch_file_with_phone_sets(&engine, PHONE)
     );
     let original = crate::persistence::originals::original_of(&engine.db, PHONE)
         .unwrap()
@@ -993,6 +1017,10 @@ fn the_shared_file_of_a_paired_lift_holds_the_phones_sets_and_the_watchs_heart_r
     assert_eq!(weights[0], Some(62.5));
     assert_eq!(weights.len(), 4);
     assert!(heart_rate);
+    assert_eq!(
+        shared_file(&engine, PHONE),
+        watch_file_with_phone_sets(&engine, PHONE)
+    );
 
     let dir = tempfile::tempdir().unwrap();
     let mut engine = library(dir.path());
@@ -1001,6 +1029,42 @@ fn the_shared_file_of_a_paired_lift_holds_the_phones_sets_and_the_watchs_heart_r
     engine.pair_lift(PHONE, WATCH).unwrap();
     assert_eq!(rows(&engine), vec![WATCH]);
     assert_eq!(shared_file_reads(&engine, WATCH), (phone_weights, true));
+    assert_eq!(
+        shared_file(&engine, WATCH),
+        watch_file_with_phone_sets(&engine, WATCH)
+    );
+}
+
+/// Scenario: the athlete exports the whole library holding a lift the phone and the watch both
+/// recorded.
+///
+/// Expected behaviour: the ride's `activity.fit` is the watch's whole file, personal data
+/// included since the archive is the athlete's own, with the phone's sets in place of its own,
+/// and the watch's file is beside it as it was kept.
+#[test]
+fn the_library_export_of_a_paired_lift_is_the_watchs_file_with_the_phones_sets() {
+    use crate::persistence::library_export_tests::{all, export, read};
+    let dir = tempfile::tempdir().unwrap();
+    let mut engine = library(dir.path());
+    phone_lift(&mut engine, dir.path(), START + 180);
+    store_watch_with_heart_rate(&mut engine, 9001, START, 600);
+    let original = crate::persistence::originals::original_of(&engine.db, PHONE)
+        .unwrap()
+        .expect("the watch's file is kept");
+    let phone = crate::persistence::export::activity_strength(&engine.db, PHONE)
+        .unwrap()
+        .expect("the phone's sets");
+
+    let path = export(&engine, dir.path(), "all.zip", all());
+    let built = read(&path, &format!("rides/{PHONE}/activity.fit"));
+    assert_eq!(
+        Some(built),
+        crate::fit::strength::with_phone_sets(&original, &phone)
+    );
+    assert_eq!(
+        read(&path, &format!("rides/{PHONE}/original.fit")),
+        original
+    );
 }
 
 /// Scenario: the athlete named, rated and labelled the phone's lift, planned

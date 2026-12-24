@@ -102,6 +102,9 @@ fn prepare_extension_session(
     secret: &str,
     athlete_id: &str,
 ) -> Result<(), String> {
+    if cfg!(target_os = "ios") {
+        crate::persistence::regroup::limit_grouping_memory();
+    }
     if crate::persistence::persistent_engine_ffi::open_for_push_if_closed(db_path.to_string())
         .is_none()
     {

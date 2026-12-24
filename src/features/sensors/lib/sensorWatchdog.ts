@@ -115,22 +115,36 @@ export function seekSensor(sensor: KnownSensor): void {
   startSeekScan();
 }
 
+/**
+ * The one place the native scan is stopped, so the record of which scan runs
+ * never outlives the scan it names.
+ */
+export function stopNativeScan(): void {
+  bleState.nativeScan = 'none';
+  bleState.manager?.stopDeviceScan();
+}
+
+/**
+ * Search for a sensor that is being looked for. Nothing starts over a scan that
+ * is running: the athlete's own scan serves the search through `noteSeen`, and
+ * when it ends `stopScan` comes back here.
+ */
 export function startSeekScan(): void {
   const ble = bleState.manager;
-  if (!ble || (seeking.size === 0 && silentWatch.size === 0) || bleState.seekScanActive) return;
+  if (!ble || (seeking.size === 0 && silentWatch.size === 0) || bleState.nativeScan !== 'none')
+    return;
   if (
     bleState.seekScanFailedAt !== null &&
     Date.now() - bleState.seekScanFailedAt < SCAN_RETRY_BACKOFF_MS
   )
     return;
-  bleState.seekScanActive = true;
+  bleState.nativeScan = 'search';
   ble.startDeviceScan(SCANNED_SERVICES, { allowDuplicates: false }, (error, device) => {
     if (error) {
       log.warn('Sensor search scan error:', error.message);
       actions.noteBleError(error);
-      bleState.seekScanActive = false;
       bleState.seekScanFailedAt = Date.now();
-      ble.stopDeviceScan();
+      stopNativeScan();
       // Without a scan the timed retry is what is left.
       silentWatch.clear();
       const lost = [...seeking.values()];
@@ -159,9 +173,8 @@ export function noteSeen(id: string): void {
 }
 
 export function stopSeekScanIfIdle(): void {
-  if (seeking.size > 0 || silentWatch.size > 0 || !bleState.seekScanActive) return;
-  bleState.seekScanActive = false;
-  bleState.manager?.stopDeviceScan();
+  if (seeking.size > 0 || silentWatch.size > 0 || bleState.nativeScan !== 'search') return;
+  stopNativeScan();
 }
 
 /**

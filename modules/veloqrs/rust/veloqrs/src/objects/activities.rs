@@ -672,11 +672,11 @@ impl ActivityManager {
         source: crate::persistence::SourceKind,
         session_json: String,
     ) -> Result<crate::FfiHealthSessionOutcome, VeloqError> {
-        use crate::persistence::health_session::{HealthSession, Stored};
-        let session: HealthSession =
-            serde_json::from_str(&session_json).map_err(|e| VeloqError::ParseError {
-                msg: format!("the session did not parse: {e}"),
-            })?;
+        use crate::persistence::health_session::{Stored, parse_session};
+        let session = match parse_session(&session_json) {
+            Ok(session) => session,
+            Err(reason) => return Ok(refused_session(reason)),
+        };
         // The announcement runs on its own thread, which nothing waits for.
         let (stored, _announcing) = store_read_session(source, &session)?;
         Ok(match stored {
@@ -699,22 +699,42 @@ impl ActivityManager {
     /// Store a page of exercise sessions a health platform handed over, each
     /// as `store_health_session` stores one, on a worker thread. The page's
     /// scores, curves and fitness series are worked out once, and its rides
-    /// are announced once. The answers keep the page's order. A session the
-    /// library refuses fails the page, after the others are stored.
+    /// are announced once. Each session parses on its own: one that does not
+    /// is answered `Refused` at its place and the rest are stored. The answers
+    /// keep the page's order, one for each session handed over.
     async fn store_health_sessions(
         &self,
         source: crate::persistence::SourceKind,
         sessions_json: Vec<String>,
     ) -> Result<Vec<crate::FfiHealthSessionOutcome>, VeloqError> {
-        let sessions = sessions_json
-            .iter()
-            .map(|json| {
-                serde_json::from_str(json).map_err(|e| VeloqError::ParseError {
-                    msg: format!("the session did not parse: {e}"),
-                })
+        use crate::persistence::health_session::parse_page;
+        let mut sessions = Vec::new();
+        // Per position of the page: `None` for a session taken, `Some` for the reason it was refused.
+        let mut refusals = Vec::with_capacity(sessions_json.len());
+        for parsed in parse_page(&sessions_json) {
+            match parsed {
+                Ok(session) => {
+                    sessions.push(session);
+                    refusals.push(None);
+                }
+                Err(reason) => refusals.push(Some(reason)),
+            }
+        }
+        let stored = if sessions.is_empty() {
+            Vec::new()
+        } else {
+            run_provisional_worker(move || store_read_page(source, &sessions)).await?
+        };
+        let mut stored = stored.into_iter();
+        refusals
+            .into_iter()
+            .map(|refusal| match refusal {
+                Some(reason) => Ok(refused_session(reason)),
+                None => stored.next().ok_or_else(|| {
+                    VeloqError::database("the page stored fewer sessions than it was given")
+                }),
             })
-            .collect::<Result<Vec<crate::persistence::health_session::HealthSession>, _>>()?;
-        run_provisional_worker(move || store_read_page(source, &sessions)).await
+            .collect()
     }
 
     /// The record ids of the health store's sessions stored within the last two
@@ -1081,11 +1101,12 @@ fn with_session_totals(
 }
 
 /// The track, series and clock a phone recording's FIT holds, or `None` when
-/// the file has no usable track or its series cannot be built.
+/// its series cannot be built. A file with no positions, an indoor session,
+/// still gives its series, held by sample index.
 fn phone_series(activity_id: &str, data: &[u8]) -> Option<crate::net::garmin::ingest::Prepared> {
     crate::net::garmin::ingest::prepare_file(activity_id, data)
         .ok()
-        .filter(|prepared| !prepared.coords.is_empty() && !prepared.streams.is_empty())
+        .filter(|prepared| !prepared.streams.is_empty())
 }
 
 /// The provisional save, written into the library that was open at `install`.
@@ -1254,6 +1275,13 @@ pub(crate) fn store_read_session(
         _ => None,
     };
     Ok((stored, announcing))
+}
+
+/// The answer to a session that did not parse: nothing is stored, and the read
+/// goes on past it. The reason is logged here, where the refusal is made.
+fn refused_session(reason: String) -> crate::FfiHealthSessionOutcome {
+    log::warn!("veloqrs: [HealthSession] a session was refused: {reason}");
+    crate::FfiHealthSessionOutcome::Refused { reason }
 }
 
 /// Store a page of sessions a health store's read handed over and announce
@@ -1704,6 +1732,45 @@ pub(crate) mod tests {
             assert_eq!(clock_points, Some(30), "a clock for the track");
         }
 
+        /// A trainer session has no positions, and its file still holds the
+        /// heart rate and power. The row keeps them by sample index, stamped
+        /// to the phone.
+        #[test]
+        fn a_save_from_an_indoor_fit_keeps_the_series_the_file_holds() {
+            let _serial = serial_global_state();
+            let _dir = init_global_engine("provisional_indoor_fit_series.db");
+            let file = tempfile::NamedTempFile::new().unwrap();
+            std::fs::write(file.path(), crate::fit::synthetic::indoor_ride().to_fit()).unwrap();
+
+            crate::runtime::block_on(ActivityManager::new().save_provisional(
+                ID.into(),
+                Some(file.path().to_string_lossy().into_owned()),
+                body(),
+            ))
+            .expect("the save");
+
+            let (streams, origin) = with_engine(|engine| {
+                (
+                    engine.load_activity_streams(ID).unwrap(),
+                    crate::persistence::ride_parts::origin_of(
+                        &engine.db,
+                        ID,
+                        crate::persistence::ride_parts::Part::Series,
+                    )
+                    .unwrap(),
+                )
+            })
+            .unwrap();
+            let heart_rate = streams
+                .iter()
+                .find(|s| s.kind == "heartrate")
+                .expect("a heart rate stream");
+            assert_eq!(heart_rate.data.len(), 30);
+            assert_eq!(heart_rate.data[3], Some(123.0));
+            assert!(streams.iter().any(|s| s.kind == "watts"));
+            assert_eq!(origin, Some(crate::persistence::Origin::PHONE));
+        }
+
         /// A manual entry has no file, so the body it was handed is the row.
         #[test]
         fn a_save_with_no_fit_keeps_the_body_s_own_times() {
@@ -1754,7 +1821,7 @@ pub(crate) mod tests {
         use super::*;
         use crate::fit::strength::{SetKind, StrengthSession as WatchSession, WrittenSet};
         use crate::persistence::PersistentEngine;
-        use crate::persistence::strength_live::{LiveEdit, StartFrom};
+        use crate::persistence::strength_live::{LiveEdit, PlanStep, StartFrom};
         use crate::strength::recording::{FinishRecording, StrengthFinish};
 
         pub(crate) const START: i64 = 1_800_000_000;
@@ -1840,7 +1907,7 @@ pub(crate) mod tests {
             engine
                 .start_live_strength_session(
                     &StartFrom::Plan {
-                        lines: vec!["Goblet squat 16kg 4x10".to_string()],
+                        lines: vec![PlanStep::with_text("Goblet squat 16kg 4x10")],
                         paired_event_id: None,
                         line_id: None,
                     },
@@ -2080,7 +2147,7 @@ pub(crate) mod tests {
             engine
                 .start_live_strength_session(
                     &StartFrom::Plan {
-                        lines: vec!["Goblet squat 16kg 3x10".to_string()],
+                        lines: vec![PlanStep::with_text("Goblet squat 16kg 3x10")],
                         paired_event_id: None,
                         line_id: None,
                     },

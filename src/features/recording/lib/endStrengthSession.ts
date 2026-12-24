@@ -28,7 +28,7 @@ export function endStrengthSession(session?: number, pressedAt?: number): void {
     const at = pressed >= (live.startedAt ?? 0) && pressed <= now ? pressed : now;
     const outcome = strength.editLiveStrengthSession({ kind: 'Stop' }, at);
     if (!outcome) return;
-    settleStrengthSurfaces(outcome.session, { keepLink: true });
+    settleStrengthSurfaces(outcome.session);
     strengthWatchChanged();
   } catch (error) {
     log.warn('could not stop the lift from its notification', error);

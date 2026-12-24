@@ -333,7 +333,8 @@ function formatAsRepository(text) {
  * about and the argument that names it, the argument paths that name the present, and whether a
  * client keeps it; a write says none.
  * @typedef {{
- *   name: string, doc: string, params: string, result: string, write: boolean,
+ *   name: string, doc: string, example?: Record<string, unknown> | null, params: string,
+ *   result: string, write: boolean,
  *   reads: string[], item: { domain: string, argument: string } | null, clock: string[],
  *   hold: 'stored' | 'held' | 'live' | null,
  * }} TableRow
@@ -727,9 +728,89 @@ function unitlessUnder(path, schema, defs, out) {
 }
 
 /**
+ * Every definition `names` refer to, directly or through another, names included.
+ * @param {Iterable<string>} names
+ * @param {Record<string, any>} defs
+ * @returns {Set<string>}
+ */
+function reachableFrom(names, defs) {
+  const seen = new Set();
+  const queue = [...names];
+  /** @param {any} node */
+  const refsIn = (node) => {
+    if (Array.isArray(node)) node.forEach(refsIn);
+    else if (node && typeof node === 'object') {
+      for (const [key, value] of Object.entries(node)) {
+        if (key === '$ref' && typeof value === 'string') queue.push(value.slice('#/$defs/'.length));
+        else refsIn(value);
+      }
+    }
+  };
+  while (queue.length > 0) {
+    const name = /** @type {string} */ (queue.pop());
+    if (seen.has(name) || !defs[name]) continue;
+    seen.add(name);
+    refsIn(defs[name]);
+  }
+  return seen;
+}
+
+/**
+ * Mark as required, in each record an ask is made of, the fields the engine refuses to miss.
+ * `required` is the example's own keys for a method's params record, since the example is the
+ * smallest ask the engine takes, and the keys of `askRecords` for a record held in an ask and
+ * reached from no answer. An answer record keeps every field required, as serde writes them all,
+ * and so does a record an answer also carries, since its one definition cannot say both.
+ * @param {{ methods: TableRow[], askRecords?: Record<string, Record<string, unknown>> }} table
+ * @param {Record<string, any>} defs
+ */
+function markAskedFields(table, defs) {
+  /** @type {Map<string, string[]>} */
+  const needed = new Map();
+  for (const method of table.methods) {
+    if (!method.example) continue;
+    const fields = Object.keys(method.example);
+    const before = needed.get(method.params);
+    if (before && before.join() !== fields.join()) {
+      throw new Error(
+        `${method.name}: its example and another method's say different fields of ${method.params}`
+      );
+    }
+    needed.set(method.params, fields);
+  }
+  const answers = reachableFrom(
+    [...table.methods.flatMap((method) => [method.result, itemName(method.result)]), FAREWELL_TYPE],
+    defs
+  );
+  const asks = reachableFrom(
+    table.methods.map((method) => method.params),
+    defs
+  );
+  for (const name of asks) {
+    const fields =
+      needed.get(name) ??
+      (answers.has(name) || !table.askRecords?.[name]
+        ? undefined
+        : Object.keys(table.askRecords[name]));
+    if (!fields || !defs[name].properties) continue;
+    for (const field of fields) {
+      if (!(field in defs[name].properties)) {
+        throw new Error(`${name}: its example names \`${field}\`, which the record does not have`);
+      }
+    }
+    defs[name].required = Object.keys(defs[name].properties).filter((field) =>
+      fields.includes(field)
+    );
+  }
+}
+
+/**
  * The JSON Schema document for the method table, read off the rendered
  * TypeScript schema.
- * @param {{ protocol: number, minProtocol: number, methods: TableRow[] }} table
+ * @param {{
+ *   protocol: number, minProtocol: number, methods: TableRow[],
+ *   askRecords?: Record<string, Record<string, unknown>>,
+ * }} table
  * @param {string} declarations the text `renderSchema` returned
  */
 export function renderJsonSchema(table, declarations) {
@@ -743,6 +824,7 @@ export function renderJsonSchema(table, declarations) {
     const description = doc ? ts.getTextOfJSDocComment(doc.comment) : undefined;
     defs[name] = { ...schemaOf(name, statement.type), ...(description ? { description } : {}) };
   }
+  markAskedFields(table, defs);
   /** @type {string[]} */
   const unitless = [];
   for (const [name, schema] of Object.entries(defs)) unitlessUnder(name, schema, defs, unitless);

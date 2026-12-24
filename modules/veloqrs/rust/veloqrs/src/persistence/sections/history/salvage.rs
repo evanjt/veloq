@@ -10,6 +10,37 @@ pub(super) struct Reading {
     pub(super) unread: usize,
 }
 
+thread_local! {
+    /// Whether a write of the salvage on this thread was refused for want of
+    /// space. A row read and not written is a row lost, and the fresh file
+    /// cannot say so itself, so the salvage keeps the fact beside its writes.
+    static STORAGE_FULL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Forget an earlier salvage's refusal on this thread.
+pub(super) fn begin_writes() {
+    STORAGE_FULL.with(|full| full.set(false));
+}
+
+/// Whether a write since `begin_writes` ran out of space.
+pub(super) fn writes_ran_out_of_space() -> bool {
+    STORAGE_FULL.with(std::cell::Cell::get)
+}
+
+/// The one place a salvage write's result is read: a failure for want of
+/// space is kept for `writes_ran_out_of_space`, any other is the row's own.
+fn noting_full<T>(written: rusqlite::Result<T>) -> Option<T> {
+    match written {
+        Ok(value) => Some(value),
+        Err(error) => {
+            if crate::persistence::is_disk_full(&error) {
+                STORAGE_FULL.with(|full| full.set(true));
+            }
+            None
+        }
+    }
+}
+
 /// The first rowid at or above `from`, or none past the last row. An error
 /// means the page that holds that key range cannot be read.
 fn next_key(stmt: &mut rusqlite::Statement<'_>, from: i64) -> rusqlite::Result<Option<i64>> {
@@ -192,10 +223,7 @@ pub(super) fn salvage_rows(
 ) -> (usize, Reading) {
     let mut written = 0;
     let reading = read_rows(src, table, list, columns, condition, |values| {
-        if dst
-            .execute(insert, rusqlite::params_from_iter(values.iter()))
-            .is_ok()
-        {
+        if noting_full(dst.execute(insert, rusqlite::params_from_iter(values.iter()))).is_some() {
             written += 1;
         }
     });
@@ -405,10 +433,10 @@ pub(super) fn read_catalogue(
             _ => None,
         };
         if let Some(id) = text(values.first()) {
-            let _ = dst.execute(
+            noting_full(dst.execute(
                 "INSERT OR IGNORE INTO temp.salvage_catalogue (id, intervals_id) VALUES (?1, ?2)",
                 params![id, text(values.get(1))],
-            );
+            ));
         }
     });
     reading.unread == 0
@@ -659,7 +687,8 @@ pub(crate) fn copy_catalogue_piece(
             // Only a row that landed counts: one the open already carried is
             // ignored, and counting it would read as rows a trigger wrote.
             |values| {
-                if let Ok(landed) = dst.execute(&insert, rusqlite::params_from_iter(values.iter()))
+                if let Some(landed) =
+                    noting_full(dst.execute(&insert, rusqlite::params_from_iter(values.iter())))
                 {
                     written += landed;
                 }

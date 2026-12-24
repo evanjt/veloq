@@ -7,6 +7,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { getEngine, isEngineReady } from '@/shared/native/engine';
 import { restoreCopyUri } from '@/shared/storage/cacheFiles';
 import { backupCarriers } from '../autobackup/backends/carriers';
+import { carrierIsSetUp } from '../autobackup/backends/carrierSetUp';
 import { icloudBackend } from '../autobackup/backends/icloudBackend';
 import { useWhatsNewStore } from '../../stores/WhatsNewStore';
 import { backupKey } from './backupKey';
@@ -33,7 +34,7 @@ export function resumeOwedPacksOnDevice(): Promise<ResumedPackOffer | null> {
 
 /** The owed restore that waits for a record key this phone does not hold, or null. */
 export function owedRestoreWaitingOnDevice(): Promise<OwedRestoreAwaitingKey | null> {
-  return owedRestoreAwaitingKey({ carriers: [...backupCarriers, icloudBackend] });
+  return owedRestoreAwaitingKey({ carriers: [...backupCarriers, icloudBackend], isSetUp: carrierIsSetUp });
 }
 
 /**
@@ -41,11 +42,11 @@ export function owedRestoreWaitingOnDevice(): Promise<OwedRestoreAwaitingKey | n
  * that opens the record is held from then on, and a cancelled sheet leaves the restore owed.
  */
 export function enterKeyForOwedRestore(): Promise<ResumedPackOffer | null> {
-  return resume({ recoveryKey: backupKey, holdsKey: async () => true });
+  return resume({ recoveryKey: backupKey, holdsKey: async () => true, retryRefused: true });
 }
 
 async function resume(
-  asking: Pick<Parameters<typeof resumeOwedPackOffer>[0], 'recoveryKey' | 'holdsKey'> = {}
+  asking: Pick<Parameters<typeof resumeOwedPackOffer>[0], 'recoveryKey' | 'holdsKey' | 'retryRefused'> = {}
 ): Promise<ResumedPackOffer | null> {
   const engine = getEngine();
   if (!engine || !isEngineReady()) return null;
@@ -53,6 +54,7 @@ async function resume(
     engine: engine as unknown as PackOfferEngine,
     // A month pack owed on iCloud before it stopped taking writes still finishes.
     carriers: [...backupCarriers, icloudBackend],
+    isSetUp: carrierIsSetUp,
     restoreCopy: (name) => restoreCopyUri(name),
     remove: (uri) => FileSystem.deleteAsync(uri, { idempotent: true }),
     ...asking,

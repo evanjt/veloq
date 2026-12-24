@@ -3111,6 +3111,31 @@ mod paired_lift {
         crate::net::garmin::ingest::ingest_into(engine, &listed, &fit).unwrap();
     }
 
+    /// The phone's health store holds the same strength workout, with a heart
+    /// rate reading every twenty seconds, stored as a Health Connect session.
+    /// Answers the row it lives under.
+    pub(super) fn store_health(engine: &mut PersistentEngine, start: i64) -> String {
+        use crate::persistence::health_session::{
+            HealthReading, HealthSession, key_of, store_session,
+        };
+        let session = HealthSession {
+            heart_rate: (0..30)
+                .map(|i| HealthReading {
+                    start_ms: (start + i * 20) * 1_000,
+                    end_ms: None,
+                    value: 110.0 + i as f64,
+                })
+                .collect(),
+            record_id: "hc-1".into(),
+            kind: "strengthtraining".into(),
+            start_unix: start,
+            end_unix: Some(start + 600),
+            ..HealthSession::default()
+        };
+        store_session(engine, crate::persistence::SourceKind::HealthConnect, &session).unwrap();
+        key_of(crate::persistence::SourceKind::HealthConnect, "hc-1")
+    }
+
     /// The phone finishes a four-set lift at `start`, and the save runs its
     /// join, as the door does. Answers the row the lift lives under.
     pub(super) fn finish_and_save(dir: &TempDir, start: i64) -> String {
@@ -3317,6 +3342,81 @@ fn a_lift_the_phone_finishes_after_the_watch_is_sent_with_the_watchs_heart_rate(
         (vec![Some(16.0); 4], true),
         "the uplink carries the phone's sets and the watch's heart rate"
     );
+}
+
+/// Scenario: the health store's copy of a strength workout, with a heart rate,
+/// is stored first; the athlete then finishes the same lift on the phone, whose
+/// upload is still owed.
+/// Expected behaviour: the file the uplink is sent holds the phone's four sets
+/// and no heart rate. The health app's readings never leave the phone.
+#[test]
+fn a_lift_the_phone_finishes_after_a_health_workout_is_sent_without_its_heart_rate() {
+    use paired_lift::*;
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_paired_health_first.db");
+    moved_container(&dir);
+    let health = with_persistent_engine(|e| store_health(e, start())).unwrap();
+
+    let row = finish_and_save(&dir, start() + 180);
+
+    assert_eq!(row, health, "the phone's lift joined the health workout");
+    assert_eq!(activity_rows(), vec![health.clone()]);
+    let fake = Fake::answering(vec![landed("i-lift")]);
+    let outcome = upload_ride("r1", true, &fake, &now).outcome;
+    set_files_root("");
+    assert_eq!(outcome, FfiUploadOutcome::Uploaded);
+    let sent = fake.sent_bytes.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1, "one file is sent");
+    assert_eq!(
+        reads(sent[0].as_ref().expect("a file")),
+        (vec![Some(16.0); 4], false),
+        "the uplink carries the phone's sets and no health heart rate"
+    );
+}
+
+/// Scenario: the health store's copy and the phone's lift are one activity,
+/// uploaded once; the athlete then corrects a weight.
+/// Expected behaviour: the file intervals.icu is sent in its place holds the
+/// corrected weight and no heart rate, because the health app's readings
+/// never go to intervals.icu.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_corrected_lift_paired_with_a_health_workout_is_replaced_without_its_heart_rate() {
+    use crate::persistence::strength_sessions::RecordedSetEdit;
+    use paired_lift::*;
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_paired_health_correction.db");
+    moved_container(&dir);
+    let health = with_persistent_engine(|e| store_health(e, start())).unwrap();
+    assert_eq!(finish_and_save(&dir, start() + 180), health);
+    let landing = Fake::answering(vec![landed("i-lift")]);
+    assert_eq!(
+        upload_ride("r1", true, &landing, &now).outcome,
+        FfiUploadOutcome::Uploaded
+    );
+
+    with_persistent_engine(|e| {
+        e.edit_recorded_strength_set(
+            &health,
+            &RecordedSetEdit::Values {
+                set_order: 0,
+                reps: Some(10),
+                weight_kg: Some(62.5),
+                side: None,
+            },
+            &dir.path().join("docs"),
+        )
+        .unwrap()
+    })
+    .unwrap();
+    let after = Fake::answering(Vec::new());
+    sweep(&after, &now);
+    let replaced = after.replaced.lock().unwrap().clone();
+    assert_eq!(replaced.len(), 1, "the corrected file is owed once");
+    assert_eq!(replaced[0].0, "i-lift");
+    let (weights, heart_rate) = reads(&replaced[0].1);
+    assert_eq!(weights[0], Some(62.5));
+    assert!(!heart_rate, "the replacement carries no health heart rate");
 }
 
 /// Scenario: the watch's lift and the phone's are one activity, uploaded once;

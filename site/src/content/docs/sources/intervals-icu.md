@@ -31,7 +31,9 @@ Activities, wellness, fitness and form, the training calendar, and your profile 
 - **OAuth** is the usual way. You sign in on intervals.icu's own page, Veloq asks for read access to your activities, wellness, calendar and settings, and asks for write access only when the first recording wants to upload. The exchange goes through a small relay that holds the app's secret and none of your data. It lets intervals.icu push alerts to the phone.
 - **An API key** is a key you copy from your intervals.icu settings. Veloq checks it with intervals.icu before keeping it. It cannot receive push alerts.
 
-Open the source from your Sources list to switch from one to the other. Which one you used is shown on the source's page.
+Open the source from your **{{label sources.title}}** list to switch from one to the other. Which one you used is shown on the source's page.
+
+{{gallery source-detail intervals}}
 
 ## Taking it off
 

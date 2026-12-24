@@ -253,14 +253,79 @@ fn carry_earlier(fresh: &Connection, quarantined: &str) {
     }
 }
 
+/// The `schema_info` key a salvage still to be finished is kept under.
+const SALVAGE_OWED_KEY: &str = "salvage_owed";
+
+/// What a fresh file keeps of a rebuild whose salvage has not ended: the
+/// quarantined file to read and why the library was replaced.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SalvageOwed {
+    file: String,
+    cause: String,
+    sqlite_code: Option<i32>,
+    message: String,
+    migration: Option<String>,
+}
+
+/// Record in the fresh file that the salvage of `quarantined` is owed. Written
+/// right after the fresh open and removed by `record`, in the transaction that
+/// writes the rebuild's row, so a process that dies part way through the
+/// salvage leaves the debt behind for the next open.
+pub(crate) fn owe_salvage(fresh: &Connection, facts: &RebuildFacts, quarantined: &str) {
+    let owed = SalvageOwed {
+        file: quarantined.to_string(),
+        cause: facts.cause.token().to_string(),
+        sqlite_code: facts.sqlite_code,
+        message: facts.message.clone(),
+        migration: facts.migration.clone(),
+    };
+    let stored = serde_json::to_string(&owed)
+        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
+        .and_then(|value| schema_info::set(fresh, SALVAGE_OWED_KEY, &value));
+    if let Err(e) = stored {
+        log::warn!("veloqrs: [rebuild] Could not record the salvage owed: {e}");
+    }
+}
+
+/// The salvage this file still owes, as the facts of its rebuild and the
+/// quarantined file to read.
+pub(crate) fn salvage_owed(fresh: &Connection) -> Option<(RebuildFacts, String)> {
+    let value = schema_info::get(fresh, SALVAGE_OWED_KEY).ok().flatten()?;
+    let owed: SalvageOwed = serde_json::from_str(&value).ok()?;
+    let facts = RebuildFacts {
+        cause: FfiRebuildCause::from_token(&owed.cause),
+        sqlite_code: owed.sqlite_code,
+        message: owed.message,
+        migration: owed.migration,
+    };
+    Some((facts, owed.file))
+}
+
+/// Give up a salvage that cannot be read: the debt is removed and nothing is
+/// recorded.
+pub(crate) fn forget_salvage(fresh: &Connection) {
+    if let Err(e) = schema_info::delete(fresh, SALVAGE_OWED_KEY) {
+        log::warn!("veloqrs: [rebuild] Could not clear the salvage owed: {e}");
+    }
+}
+
 /// Write the record of a rebuild into the fresh file, after carrying the
-/// earlier ones across, and keep the last five.
+/// earlier ones across, and keep the last five. The salvage owed is removed
+/// in the same transaction.
 pub(crate) fn record(
     fresh: &Connection,
     facts: &RebuildFacts,
     quarantined: &str,
     salvaged: &SalvageCounts,
-) {
+) -> SqlResult<()> {
+    let tx = match fresh.unchecked_transaction() {
+        Ok(tx) => tx,
+        Err(e) => {
+            log::warn!("veloqrs: [rebuild] Could not record the rebuild: {e}");
+            return Err(e);
+        }
+    };
+    let fresh: &Connection = &tx;
     carry_earlier(fresh, quarantined);
     let (old_schema, old_user) = old_versions(quarantined);
     let file = std::path::Path::new(quarantined)
@@ -310,9 +375,13 @@ pub(crate) fn record(
             [KEPT],
         )
     });
-    if let Err(e) = kept {
+    let kept = kept
+        .and_then(|_| schema_info::delete(fresh, SALVAGE_OWED_KEY))
+        .and_then(|_| tx.commit());
+    if let Err(e) = &kept {
         log::warn!("veloqrs: [rebuild] Could not record the rebuild: {e}");
     }
+    kept.map(|_| ())
 }
 
 fn report_of(row: &rusqlite::Row<'_>, from: usize) -> SqlResult<FfiQuarantineReport> {

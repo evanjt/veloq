@@ -1,9 +1,9 @@
-import React, { useCallback, useMemo, useReducer, useState } from 'react';
+import React, { createContext, useCallback, useContext, useMemo, useReducer, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
-import { settings, type FfiSourceKind } from 'veloqrs';
+import { settings, type FfiSourceKind, type FfiWellnessConnectors } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
 import { SOURCE_NAME_KEY } from '@/shared/format/syncErrorReason';
@@ -16,6 +16,9 @@ import { sourceKindKey } from '@/shared/app/source/sourceKindKey';
 import { connectorOrderShown, readWellnessConnectors } from '../lib/wellnessConnectorOrder';
 import { SettingsCard, SettingsNotice } from './SettingsCard';
 
+/** An order the dev gallery draws in place of the engine's, which a demo library never holds. */
+export const WellnessOrderFixture = createContext<FfiWellnessConnectors | undefined>(undefined);
+
 /**
  * The connected connectors that serve wellness, in the order that decides which
  * wins where two give the same figure, and the choice to take wellness from one
@@ -24,17 +27,15 @@ import { SettingsCard, SettingsNotice } from './SettingsCard';
  * refreshed after it.
  */
 export function WellnessConnectorOrder() {
-  const { t } = useTranslation();
-  const { isDark } = useTheme();
   const queryClient = useQueryClient();
   // Read again when a source is connected or removed on the screen around it.
   const [asked, reload] = useReducer((n: number) => n + 1, 0);
   const readEngine = useEngineRead(['settings', 'activities'], [asked]);
-  const held = useMemo(() => readEngine(readWellnessConnectors), [readEngine]);
+  const fixture = useContext(WellnessOrderFixture);
+  const engineHeld = useMemo(() => readEngine(readWellnessConnectors), [readEngine]);
+  const held = fixture ?? engineHeld;
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
-  const muted = isDark ? darkColors.textSecondary : colors.textSecondary;
-  const ink = isDark ? darkColors.textPrimary : colors.textPrimary;
 
   const write = useCallback(
     async (order: FfiSourceKind[], exclusive: FfiSourceKind | undefined) => {
@@ -60,6 +61,32 @@ export function WellnessConnectorOrder() {
     [queryClient]
   );
 
+  return (
+    <WellnessConnectorOrderView
+      held={held}
+      saving={saving}
+      failed={failed}
+      onWrite={(order, exclusive) => void write(order, exclusive)}
+    />
+  );
+}
+
+/** The control as the engine's connector read describes it, with the write it asks for left to the caller. */
+export function WellnessConnectorOrderView({
+  held,
+  saving = false,
+  failed = false,
+  onWrite,
+}: {
+  held: FfiWellnessConnectors | null;
+  saving?: boolean;
+  failed?: boolean;
+  onWrite: (order: FfiSourceKind[], exclusive: FfiSourceKind | undefined) => void;
+}) {
+  const { t } = useTranslation();
+  const { isDark } = useTheme();
+  const muted = isDark ? darkColors.textSecondary : colors.textSecondary;
+  const ink = isDark ? darkColors.textPrimary : colors.textPrimary;
   if (!connectorOrderShown(held)) return null;
   const { order, exclusive, intervalsPullsGarmin } = held;
 
@@ -67,7 +94,7 @@ export function WellnessConnectorOrder() {
     const next = [...order];
     const [kind] = next.splice(index, 1);
     next.splice(index + by, 0, kind as FfiSourceKind);
-    void write(next, exclusive);
+    onWrite(next, exclusive);
   };
 
   const choices = [
@@ -128,7 +155,7 @@ export function WellnessConnectorOrder() {
             options={choices}
             disabled={saving}
             onChange={(value) =>
-              void write(
+              onWrite(
                 order,
                 value === 'all' ? undefined : order.find((k) => sourceKindKey(k) === value)
               )

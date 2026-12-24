@@ -14,7 +14,10 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { FfiSourceKind, settings } from 'veloqrs';
 
-import { WellnessConnectorOrder } from '@/features/settings/components/WellnessConnectorOrder';
+import {
+  WellnessConnectorOrder,
+  WellnessOrderFixture,
+} from '@/features/settings/components/WellnessConnectorOrder';
 import { SOURCE_NAME_KEY } from '@/shared/format/syncErrorReason';
 import { queryKeys } from '@/shared/query/queryKeys';
 import { layout } from '@/theme';
@@ -168,4 +171,30 @@ it('refreshes the thresholds and profile reads after the order is written', asyn
     expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.thresholdsScreen })
   );
   expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.profile.fields });
+});
+
+it('draws the order a gallery fixture gives, whatever the engine holds', () => {
+  jest.mocked(settings.wellnessConnectors).mockImplementation(() => ({
+    order: [FfiSourceKind.Intervals],
+    intervalsPullsGarmin: false,
+  }));
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <PaperProvider>
+        <WellnessOrderFixture.Provider
+          value={{
+            order: [FfiSourceKind.Garmin, FfiSourceKind.Intervals],
+            intervalsPullsGarmin: false,
+          }}
+        >
+          <WellnessConnectorOrder />
+        </WellnessOrderFixture.Provider>
+      </PaperProvider>
+    </QueryClientProvider>
+  );
+
+  expect(screen.getAllByTestId(/^wellness-order-row-/)[0]).toHaveProp(
+    'testID',
+    'wellness-order-row-garmin'
+  );
 });

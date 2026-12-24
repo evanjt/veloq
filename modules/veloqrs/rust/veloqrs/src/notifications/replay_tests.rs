@@ -48,6 +48,19 @@ const PACE_STEPS_MPS: [f64; 2] = [0.05, 0.01];
 /// accepted figure is not always equal to.
 const BODY_EFTP_OFFSET: f64 = -3.0;
 
+/// The route ridden most: a record long ago, a steady pace with scatter, a
+/// quicker pair short of the record, the steady pace again, then a slower run
+/// of outings. A trend has to clear its own scatter, so each stretch sits well
+/// past the steady pace's spread.
+const ROUTE_RECORD_SECONDS: i64 = 850;
+const ROUTE_STEADY_SECONDS: i64 = 1000;
+const ROUTE_QUICKER_FROM: usize = 13;
+const ROUTE_QUICKER_UNTIL: usize = 15;
+const ROUTE_QUICKER_SECONDS: i64 = 900;
+const ROUTE_SLOWER_FROM: usize = 16;
+const ROUTE_SLOWER_SECONDS: i64 = 1300;
+const ROUTE_SCATTER_SECONDS: [i64; 12] = [0, 8, -6, 4, -3, 7, -5, 2, -8, 5, -2, 6];
+
 /// The settled library every variant starts from.
 struct Frozen {
     _dir: TempDir,
@@ -311,6 +324,47 @@ fn overlay(conn: &Connection) {
         [],
     )
     .expect("one length per route");
+
+    // A trend has to clear the route's own scatter, so the route needs outings
+    // well quicker and well slower than its steady pace for the faster and
+    // slower rungs to have one to name.
+    let most_ridden: Option<String> = conn
+        .query_row(
+            "SELECT route_id FROM activity_matches GROUP BY route_id
+             HAVING COUNT(*) >= 6 ORDER BY COUNT(*) DESC, route_id LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .ok();
+    if let Some(route) = most_ridden {
+        let attempts: Vec<String> = conn
+            .prepare(
+                "SELECT am.activity_id FROM activity_matches am
+                 JOIN activity_metrics m ON m.activity_id = am.activity_id
+                 WHERE am.route_id = ?1 ORDER BY m.date, am.activity_id",
+            )
+            .expect("prepare")
+            .query_map([route], |row| row.get(0))
+            .expect("query")
+            .collect::<Result<_, _>>()
+            .expect("attempts");
+        for (n, id) in attempts.iter().enumerate() {
+            let scatter = ROUTE_SCATTER_SECONDS[n % ROUTE_SCATTER_SECONDS.len()];
+            let moving_time = match n {
+                0 => ROUTE_RECORD_SECONDS,
+                n if (ROUTE_QUICKER_FROM..ROUTE_QUICKER_UNTIL).contains(&n) => {
+                    ROUTE_QUICKER_SECONDS + scatter / 2
+                }
+                n if n >= ROUTE_SLOWER_FROM => ROUTE_SLOWER_SECONDS + scatter / 2,
+                _ => ROUTE_STEADY_SECONDS + scatter,
+            };
+            conn.execute(
+                "UPDATE activity_metrics SET moving_time = ?1 WHERE activity_id = ?2",
+                params![moving_time, id],
+            )
+            .expect("the route's outing times");
+        }
+    }
 
     // The reverse laps of the run section run most in that direction, every
     // one projected past the gate, so its record stands on estimates alone.

@@ -104,7 +104,64 @@ describe('before the athlete has said whether to leave the start and end out', (
     expect(mockShare).toHaveBeenCalledTimes(1);
   });
 
-  it('does not ask a route or section export', async () => {
+  it('asks before a route GPX is built, and shares nothing when it is dismissed', async () => {
+    jest
+      .mocked(settings.buildRouteGpxFile)
+      .mockReturnValueOnce({ filename: 'Lake_loop.gpx', content: '<gpx/>' });
+    const { result } = await renderHook(() => useGpxExport());
+
+    await act(async () => {
+      await result.current.exportRouteGpx('g1', { sport: 'Ride' });
+    });
+
+    expect(Alert.alert).toHaveBeenCalledWith(
+      'export.privacyAskTitle',
+      'export.privacyAskMessage',
+      expect.any(Array),
+      expect.anything()
+    );
+    expect(settings.buildRouteGpxFile).not.toHaveBeenCalled();
+    expect(mockShare).not.toHaveBeenCalled();
+    expect(settings.setSettings).not.toHaveBeenCalled();
+  });
+
+  it('shares the route GPX once the athlete leaves the ends out', async () => {
+    jest
+      .mocked(settings.buildRouteGpxFile)
+      .mockReturnValueOnce({ filename: 'Lake_loop.gpx', content: '<gpx/>' });
+    const { result } = await renderHook(() => useGpxExport());
+    await act(async () => {
+      await result.current.exportRouteGpx('g1', { sport: 'Ride' });
+    });
+
+    await press('export.privacyAskLeaveOut');
+
+    expect(settings.buildRouteGpxFile).toHaveBeenCalledWith('g1', 'Ride');
+    expect(mockShare).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks before a route FIT course is built, and shares nothing when it is dismissed', async () => {
+    jest.mocked(settings.buildRouteFitCourse).mockReturnValueOnce({
+      filename: 'Lake_loop.fit',
+      content: new Uint8Array([0x0e]).buffer,
+    });
+    const { result } = await renderHook(() => useGpxExport());
+
+    await act(async () => {
+      await result.current.exportRouteFit('g1', { sport: 'Ride' });
+    });
+
+    expect(Alert.alert).toHaveBeenCalledWith(
+      'export.privacyAskTitle',
+      'export.privacyAskMessage',
+      expect.any(Array),
+      expect.anything()
+    );
+    expect(settings.buildRouteFitCourse).not.toHaveBeenCalled();
+    expect(mockShareBytes).not.toHaveBeenCalled();
+  });
+
+  it('does not ask a section export', async () => {
     jest.mocked(settings.buildSectionGpxFile).mockReturnValue({ filename: 's.gpx', content: '' });
     const { result } = await renderHook(() => useGpxExport());
     await act(async () => {

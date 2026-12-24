@@ -1236,7 +1236,7 @@
     "fitSourceRebuilt": "Utworzony przez Veloq z zapisanych danych.",
     "gpxTrimmedAway": "Brak danych do eksportu. Przycięcie w pobliżu domu zostawiło zbyt mało śladu.",
     "privacyAskTitle": "Pominąć początek i koniec?",
-    "privacyAskMessage": "Udostępniane pliki pokazują, gdzie zaczynasz i kończysz, często pod twoimi drzwiami. Pomiń pierwsze i ostatnie 250 m każdej aktywności albo udostępnij całą trasę. Pytamy tylko raz; zmienisz to w Ustawienia, Kopia zapasowa, Pomijaj dom.",
+    "privacyAskMessage": "Udostępniane pliki pokazują, gdzie zaczynasz i kończysz, często pod twoimi drzwiami. Pomiń pierwsze i ostatnie 250 m każdej aktywności lub trasy albo udostępnij całą trasę. Pytamy tylko raz; zmienisz to w Ustawienia, Kopia zapasowa, Pomijaj dom.",
     "privacyAskLeaveOut": "Pomiń początek i koniec",
     "privacyAskWhole": "Udostępnij całą trasę",
     "failedTitle": "Eksport nie powiódł się",
@@ -4064,12 +4064,9 @@
     "unpairFailed": "Nie udało się rozłączyć tego treningu",
     "watch": {
       "undo": "Cofnij ostatnie naciśnięcie na zegarku",
-      "lockedTitle": "Utrzymaj połączenie z zegarkiem",
-      "lockedMessage": "Zezwól na urządzenia w pobliżu, aby zegarek docierał do Veloq przy zablokowanym telefonie. Bez tego zegarek działa, dopóki Veloq jest na ekranie.",
-      "lockedAllow": "Zezwól",
-      "lockedNotNow": "Nie teraz",
       "sheet": {
         "title": "Połączenie z zegarkiem",
+        "nearbyNote": "Gdy telefon jest zablokowany, zegarek czeka, aż otworzysz Veloq.",
         "open": "Pokazuje stan połączenia z zegarkiem",
         "noWatch": "Brak zegarka",
         "heard": "Ostatni sygnał",
@@ -4092,7 +4089,8 @@
           "openNoLift": "Ekran treningu jest otwarty. Rozpocznij trening, aby wysłać plan.",
           "planOnItsWay": "Plan jest w drodze do zegarka.",
           "planOnWatch": "Zegarek ma plan.",
-          "watchGone": "Zegarek wyszedł poza zasięg."
+          "watchGone": "Zegarek wyszedł poza zasięg.",
+          "fieldNeedsUpdate": "Ekran Veloq na zegarku wymaga aktualizacji. Zaktualizuj go w sklepie Connect IQ."
         },
         "action": {
           "sendPlanAgain": "Wyślij plan ponownie",
@@ -9284,6 +9282,7 @@
     "installedVersion": "Zainstalowano, wersja {{version}}",
     "linkTitle": "Zegarek",
     "noWatch": "Brak zegarka w zasięgu",
+    "nearbyNote": "Gdy telefon jest zablokowany, zegarek czeka, aż otworzysz Veloq.",
     "fieldsTitle": "Ekrany treningu siłowego",
     "field": {
       "lift": "Trening"
@@ -9325,7 +9324,8 @@
       "openNoLift": "Otwarty, brak rozpoczętego treningu",
       "planOnItsWay": "Plan w drodze",
       "planOnWatch": "Plan jest na zegarku",
-      "watchGone": "Zegarek wyszedł poza zasięg"
+      "watchGone": "Zegarek wyszedł poza zasięg",
+      "fieldNeedsUpdate": "Ekran Veloq wymaga aktualizacji"
     },
     "action": {
       "sendPlanAgain": "Wyślij plan ponownie",

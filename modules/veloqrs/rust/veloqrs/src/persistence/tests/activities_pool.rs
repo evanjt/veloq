@@ -148,6 +148,125 @@ fn a_body_read_that_fails_is_an_error_and_not_an_absent_body() {
     );
 }
 
+/// The wall-clock seconds at `hour` on `day`, as `activity_bodies.date` keeps them.
+fn wall_seconds(day: &str, hour: u32) -> i64 {
+    chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d")
+        .expect("a day")
+        .and_hms_opt(hour, 0, 0)
+        .expect("an hour")
+        .and_utc()
+        .timestamp()
+}
+
+/// The seven days from `monday`, both ends inclusive, in wall-clock seconds.
+fn week_from(monday: &str) -> (i64, i64) {
+    let start = wall_seconds(monday, 0);
+    (start, start + 7 * 86_400 - 1)
+}
+
+/// A library fed only by Garmin: the Garmin source is connected with no account
+/// and no intervals.icu account is held, so the library's identity is
+/// `garmin:` and its census is empty.
+fn garmin_only_library() -> PersistentEngine {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    crate::persistence::library_sources::add(
+        &engine.db,
+        crate::persistence::library_sources::FfiSourceKind::Garmin,
+        Some(crate::persistence::library_sources::FfiSourceScheme::PersonalKey),
+        None,
+        1,
+    )
+    .expect("the Garmin source");
+    engine
+}
+
+/// Keep one Garmin backfill checkpoint, as the pull writes it.
+fn set_garmin_checkpoint(engine: &PersistentEngine, key: &str, value: &str) {
+    crate::persistence::library_sources::cursor_set(
+        &engine.db,
+        crate::persistence::library_sources::FfiSourceKind::Garmin,
+        key,
+        value,
+        1,
+    )
+    .expect("the checkpoint");
+}
+
+/// Scenario: a Garmin-only library whose history backfill has finished, with a
+/// stored ride in each of two weeks and none in a third. The stored bodies have
+/// no Garmin source row, so a period must count every stored body and not only
+/// those a Garmin source holds.
+///
+/// Expected behaviour: a week the finished backfill has listed is loaded where
+/// a body sits in it and empty where none does. A week with no ride is empty,
+/// not not fetched, so the weekly comparison can show the change.
+#[test]
+fn a_finished_garmin_backfill_judges_each_week_it_holds() {
+    let mut engine = garmin_only_library();
+    set_garmin_checkpoint(&engine, crate::net::garmin::pull::BACKFILL_DONE, "1");
+    engine
+        .upsert_activity_bodies(&[
+            (
+                "last-week".into(),
+                wall_seconds("2026-12-16", 10),
+                "{}".into(),
+            ),
+            (
+                "this-week".into(),
+                wall_seconds("2026-12-23", 10),
+                "{}".into(),
+            ),
+        ])
+        .expect("bodies");
+
+    let (last_start, last_end) = week_from("2026-12-14");
+    let (this_start, this_end) = week_from("2026-12-21");
+    let (empty_start, empty_end) = week_from("2026-12-07");
+    assert_eq!(
+        pooled::period_coverage(&engine.db, last_start, last_end),
+        RangeCoverage::Loaded
+    );
+    assert_eq!(
+        pooled::period_coverage(&engine.db, this_start, this_end),
+        RangeCoverage::Loaded
+    );
+    assert_eq!(
+        pooled::period_coverage(&engine.db, empty_start, empty_end),
+        RangeCoverage::Empty
+    );
+}
+
+/// Scenario: a Garmin-only library whose history backfill is still running, its
+/// cursor on 2026-12-10, with one ride in the week of 2026-12-14.
+///
+/// Expected behaviour: a period whose first day lies before the cursor is not
+/// fetched, even one that holds no ride. From the cursor on, a period is judged
+/// by what it holds: loaded with a ride, empty without one.
+#[test]
+fn an_unfinished_garmin_backfill_leaves_the_weeks_before_its_cursor_not_fetched() {
+    let mut engine = garmin_only_library();
+    set_garmin_checkpoint(&engine, crate::net::garmin::pull::CURSOR, "2026-12-10");
+    engine
+        .upsert_activity_bodies(&[("ride".into(), wall_seconds("2026-12-16", 10), "{}".into())])
+        .expect("body");
+
+    let (before_start, before_end) = week_from("2026-12-07");
+    let (held_start, held_end) = week_from("2026-12-14");
+    let (after_start, after_end) = week_from("2026-12-21");
+    assert_eq!(
+        pooled::period_coverage(&engine.db, before_start, before_end),
+        RangeCoverage::NotFetched
+    );
+    assert_eq!(
+        pooled::period_coverage(&engine.db, held_start, held_end),
+        RangeCoverage::Loaded
+    );
+    assert_eq!(
+        pooled::period_coverage(&engine.db, after_start, after_end),
+        RangeCoverage::Empty
+    );
+}
+
 #[test]
 fn metrics_for_ids_answers_every_id_across_the_chunk_boundary() {
     use crate::persistence::activities::pooled as activities;

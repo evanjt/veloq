@@ -421,6 +421,21 @@ describe('syncHealthConnect', () => {
   const onePage = (...sessions: PlatformSession[]) =>
     jest.fn(async () => ({ sessions, nextPageToken: undefined }));
 
+  it('does not keep the route of a session the engine refuses waiting for a later read', async () => {
+    const f = fixture({
+      readSessions: onePage(withheld('a', 1000)),
+      readSession: jest.fn(async () => withheld('a', 1000)),
+    });
+    f.engine.storeHealthSession.mockResolvedValueOnce({
+      tag: 'Refused',
+      reason: 'the session did not parse',
+    } as never);
+    await syncHealthConnect(f.platform, f.engine, f.state);
+    expect(f.platform.readSession).not.toHaveBeenCalled();
+    expect(f.memory().pendingRoutes).toBeUndefined();
+    expect(f.memory().token).toBe('token-1');
+  });
+
   it('asks for a withheld route, newest ride first, and hands the granted route on', async () => {
     const requestRoute = jest.fn(async () => granted);
     const f = fixture({

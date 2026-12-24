@@ -47,7 +47,7 @@ impl ExerciseSearch {
         Self { entries }
     }
 
-    /// Label keys best match first. An empty query returns every exercise in relevance order.
+    /// Label keys best match first, each once. An empty query returns every exercise in relevance order.
     /// `relevance` maps a label key to a score where larger is more relevant; absent is 0.
     pub fn search(&self, query: &str, relevance: &HashMap<String, f64>) -> Vec<&'static str> {
         let wanted = tokens(query);
@@ -66,7 +66,12 @@ impl ExerciseSearch {
             .collect();
         // sort_by is stable, so equal pairs keep catalogue order.
         hits.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)));
-        hits.into_iter().map(|h| h.2.exercise.label_key).collect()
+        // A label held by several categories answers once, at its best place.
+        let mut seen = std::collections::HashSet::new();
+        hits.into_iter()
+            .map(|h| h.2.exercise.label_key)
+            .filter(|key| seen.insert(*key))
+            .collect()
     }
 }
 
@@ -131,10 +136,6 @@ fn within_one_edit(a: &[char], b: &[char]) -> bool {
 /// The most suggestions answered for a name that matched no one exercise.
 const SUGGESTIONS: usize = 5;
 
-/// The last of the profile's categories that name a movement. The ones above it name the
-/// equipment or setting and repeat the labels of these.
-const LAST_MOVEMENT_CATEGORY: u16 = 32;
-
 /// A free-text exercise name set against the catalogue.
 #[derive(Debug, PartialEq)]
 pub enum NameMatch {
@@ -158,7 +159,7 @@ pub fn match_name(name: &str, equipment: Option<Equipment>) -> NameMatch {
         .map(|(_, e)| *e)
         .collect();
     narrow(&mut same, |e| Some(e.equipment) == equipment);
-    narrow(&mut same, |e| e.category <= LAST_MOVEMENT_CATEGORY);
+    narrow(&mut same, |e| e.category <= catalogue::LAST_MOVEMENT_CATEGORY);
     if let [one] = same[..] {
         return NameMatch::One(one);
     }

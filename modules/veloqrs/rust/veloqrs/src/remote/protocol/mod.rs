@@ -26,6 +26,7 @@
 //! rows outright. A screen that shows a phone-only operation's state is a read
 //! and is answered; the operation itself is not.
 
+mod examples;
 mod handlers;
 mod methods;
 mod params;
@@ -33,6 +34,7 @@ mod periods;
 #[cfg(test)]
 mod tests;
 
+use examples::{ASKED_RECORDS, example};
 pub use handlers::*;
 pub use methods::*;
 pub use params::*;

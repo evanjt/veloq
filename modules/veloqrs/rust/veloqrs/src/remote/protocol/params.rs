@@ -865,8 +865,8 @@ pub struct FfiLinkGeoSectionLineAsk {
     pub packed: bool,
 }
 
-/// What `nearby.places` is asked: the point and sport, the route followed, and how each line
-/// comes back.
+/// What `nearby.places` is asked: the point and sport, the kinds of place wanted, the route
+/// followed, and how each line comes back.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiLinkNearbyAsk {
@@ -875,6 +875,9 @@ pub struct FfiLinkNearbyAsk {
     /// Unit: degree.
     pub longitude: f64,
     pub sport: String,
+    /// The kinds of place to list, so the limit counts only these. Absent or empty lists both.
+    #[serde(default)]
+    pub kinds: Vec<crate::persistence::nearby_routes::NearbyKind>,
     #[serde(default)]
     pub followed_route_id: Option<String>,
     /// Cap each line to at most this many points. Absent or zero keeps the read's default.

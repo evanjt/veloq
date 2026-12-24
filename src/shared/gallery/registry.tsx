@@ -285,7 +285,7 @@ type SearchFixture = { value: string };
 type SectionTitleFixture = React.ComponentProps<typeof SectionTitle>;
 type SpinnerFixture = React.ComponentProps<typeof Spinner>;
 type InfoButtonFixture = { title: string; message: string };
-type GoldTrophyFixture = { size: number };
+type GoldTrophyFixture = { size: number; shine?: boolean | undefined };
 type GoldShineFixture = { mark: 'trophy' | 'record' };
 type WorkoutStepBarFixture = React.ComponentProps<typeof WorkoutStepBar>;
 type DotFixture = React.ComponentProps<typeof Dot> & { secondary?: boolean };
@@ -862,10 +862,11 @@ const sharedEntries: GalleryEntry[] = [
     id: 'gold-trophy',
     title: 'GoldTrophy',
     source: 'src/shared/ui/GoldTrophy.tsx',
-    render: ({ size }) => <GoldTrophy size={size} />,
+    render: ({ size, shine }) => <GoldTrophy size={size} shine={shine} />,
     variants: [
       { name: 'medium', props: { size: iconSize.md } },
       { name: 'small', props: { size: iconSize.sm } },
+      { name: 'still', props: { size: iconSize.md, shine: false } },
     ],
   }),
   entry<WorkoutStepBarFixture>({

@@ -585,11 +585,10 @@ fn a_body_stored_again_reads_back_under_its_new_check() {
     )];
     engine.upsert_activity_bodies(&rows).unwrap();
 
-    // The body is stored with its keys in sorted order and no figure the file
-    // did not give.
+    // The served text is kept as it came, with no figure the file did not give.
     assert_eq!(
         engine.get_activity_body(&key).as_deref(),
-        Some(r#"{"distance":1234,"id":"x"}"#)
+        Some(r#"{"id":"x","distance":1234}"#)
     );
     let crc: Option<i64> = engine
         .db

@@ -54,6 +54,11 @@ class LiftField extends WatchUi.DataField {
     var mStarts as Starts = new Starts();
     // The lift was finished or discarded on the phone, which the screen says until another begins.
     var mOver as Boolean = false;
+    // What the screen is for in this activity. Outside the lift role every press, timer and
+    // phone message about a lift is ignored, and a held lift stays stored for the next Strength.
+    var mRole as Number = Lift.ROLE_LIFT;
+    // The phone spoke a later version than this field reads, so the field is the side to update.
+    var mNewer as Boolean = false;
 
     function initialize() {
         DataField.initialize();
@@ -64,28 +69,77 @@ class LiftField extends WatchUi.DataField {
             mLift.restore(kept);
             if (mLift.id == null) { saveLift(); }
         }
+        readRole();
         mOutbox.restore(Application.Storage.getValue("out"));
         // The outbox is written before the lift, so a field closed between the two holds a press
         // the lift's count has not seen.
         if (mLift.id != null) { mLift.reach(mOutbox.highest(mLift.id as String)); }
-        writeSession();
+        if (mRole == Lift.ROLE_LIFT) { writeSession(); }
         Communications.registerForPhoneAppMessages(method(:onPhone));
     }
 
     // Tells the phone the version and the plan held. It is not queued or resent: the next one
     // replaces a lost one.
     function sayHello() as Void {
-        Communications.transmit(mLift.hello(FieldVersion.VALUE), null, new SendListener(method(:onBegun)));
+        var hello = mLift.hello(FieldVersion.VALUE);
+        hello["role"] = Lift.roleName(mRole);
+        if (mRole != Lift.ROLE_LIFT) {
+            hello.remove("id");
+            hello.remove("rev");
+        }
+        Communications.transmit(hello, null, new SendListener(method(:onBegun)));
     }
+
+    // The role of the activity now running, read from its profile. A profile not yet known is the
+    // lift's. True when the role changed, as a multisport leg does.
+    function readRole() as Boolean {
+        var sport = null;
+        var sub = null;
+        if (Activity has :getProfileInfo) {
+            var profile = Activity.getProfileInfo();
+            if (profile != null) {
+                sport = profile.sport;
+                sub = profile.subSport;
+            }
+        }
+        return takeRole(Lift.role(sport, sub));
+    }
+
+    function takeRole(role as Number) as Boolean {
+        if (role == mRole) { return false; }
+        mRole = role;
+        mHeartRate = 0;
+        return true;
+    }
+
+    function inLift() as Boolean { return mRole == Lift.ROLE_LIFT; }
 
     function onPhone(message as Communications.PhoneAppMessage) as Void {
         var data = message.data;
-        if (!(data instanceof Dictionary) || Lift.whole(data["v"]) != 1) { return; }
+        if (!(data instanceof Dictionary)) { return; }
+        if (Lift.later(data)) {
+            // A phone newer than this field: its messages mean what this field cannot read, so
+            // the screen says which side to update. A hello is still answered, so the phone hears
+            // the version and can say the same.
+            mHeardAt = System.getTimer();
+            mNewer = true;
+            if ("hello".equals(data["k"])) { sayHello(); }
+            WatchUi.requestUpdate();
+            return;
+        }
+        if (Lift.whole(data["v"]) != 1) { return; }
+        mNewer = false;
         mHeardAt = System.getTimer();
+        mOutbox.heard();
         var kind = data["k"];
         var changed = false;
+        var refused = false;
         if ("hello".equals(kind)) {
+            // Its waiting presses go out before the hello, so the phone reads them first.
+            pump();
             sayHello();
+        } else if (!inLift()) {
+            return;
         } else if ("ack".equals(kind) && data["id"] instanceof String) {
             mOutbox.ack(data["id"] as String, Lift.whole(data["q"]));
             saveOutbox();
@@ -107,7 +161,10 @@ class LiftField extends WatchUi.DataField {
             }
             mStarts.take(data);
         } else if ("plan".equals(kind)) {
-            changed = mLift.takePlan(data);
+            // A plan for a lift whose stop is still waiting would start it again as live.
+            var planId = data["id"];
+            refused = planId instanceof String && mOutbox.stops(planId);
+            changed = !refused && mLift.takePlan(data);
             if (changed) {
                 mOver = false;
                 mLift.reach(mOutbox.highest(mLift.id as String));
@@ -118,7 +175,7 @@ class LiftField extends WatchUi.DataField {
             changed = mLift.takePlace(data);
             if (changed && mLift.resting) { mBuzzed = mLift.restEnd == 0 || mLift.restEnd <= now(); }
         }
-        if (("plan".equals(kind) || "place".equals(kind)) && data["id"] instanceof String) {
+        if (!refused && ("plan".equals(kind) || "place".equals(kind)) && data["id"] instanceof String) {
             mOutbox.ack(data["id"] as String, Lift.whole(data["q"]));
             saveOutbox();
         }
@@ -130,43 +187,53 @@ class LiftField extends WatchUi.DataField {
         WatchUi.requestUpdate();
     }
 
-    function onTimerLap() as Void { step(true); }
+    function onTimerLap() as Void {
+        if (!inLift()) { return; }
+        step(true);
+    }
 
     // The timer stops while the field still runs, so the phone hears it before any save.
     function onTimerStop() as Void {
+        if (!inLift()) { return; }
         mPulse.pause();
         queue(mLift.pause(now()));
     }
 
     function onTimerPause() as Void {
+        if (!inLift()) { return; }
         mPulse.pause();
         queue(mLift.pause(now()));
     }
 
     function onTimerStart() as Void {
+        if (!inLift()) { return; }
         mPulse.resume();
         queue(mLift.resume(now()));
     }
 
     function onTimerResume() as Void {
+        if (!inLift()) { return; }
         mPulse.resume();
         queue(mLift.resume(now()));
     }
 
     // The activity is saved or discarded: the session's clock stops with it.
     function onTimerReset() as Void {
+        if (!inLift()) { return; }
         mStarts.clear();
         queue(mLift.stop(now()));
     }
 
     // A correction from a tap or the menu, one step either way.
     function correct(forward as Boolean) as Void {
+        if (!inLift()) { return; }
         step(forward);
         WatchUi.requestUpdate();
     }
 
     // True when the number counted, so the menu it came from may show it.
     function setReps(count as Number, set as Array) as Boolean {
+        if (!inLift()) { return false; }
         var event = mLift.reps(count, now(), set);
         queue(event);
         WatchUi.requestUpdate();
@@ -175,6 +242,7 @@ class LiftField extends WatchUi.DataField {
 
     // True when the weight counted, so the menu it came from may show it.
     function setWeight(value, set as Array) as Boolean {
+        if (!inLift()) { return false; }
         var event = mLift.weight(value, now(), set);
         queue(event);
         WatchUi.requestUpdate();
@@ -226,6 +294,7 @@ class LiftField extends WatchUi.DataField {
 
     // The heart rate, when one is due. It goes on its own and is not resent if the link drops it.
     function sendPulse() as Void {
+        if (!inLift()) { return; }
         var at = System.getTimer();
         var reading = mPulse.take(at, now(), mLift, mHeartRate, mOutbox.size() > 0, mSendingSince != null);
         if (reading == null) { return; }
@@ -237,6 +306,7 @@ class LiftField extends WatchUi.DataField {
     // path as presses until a plan arrives. A repeat is harmless: the phone starts nothing while a
     // lift is live.
     function begin(at as Number) as Void {
+        if (!inLift()) { return; }
         mStarts.choose(at, now());
         pump();
     }
@@ -261,7 +331,7 @@ class LiftField extends WatchUi.DataField {
 
     function compute(info as Activity.Info) as Void {
         mElapsedMs = info.timerTime == null ? 0 : info.timerTime as Number;
-        mHeartRate = info.currentHeartRate == null ? 0 : info.currentHeartRate as Number;
+        mHeartRate = info.currentHeartRate == null || !inLift() ? 0 : info.currentHeartRate as Number;
         mAverageHeartRate = info.averageHeartRate == null ? 0 : info.averageHeartRate as Number;
         if (!mBuzzed && mLift.resting && mLift.restEnd > 0 && mLift.restLeft(now()) == 0) {
             mBuzzed = true;
@@ -271,8 +341,14 @@ class LiftField extends WatchUi.DataField {
             }
         }
         var linked = System.getDeviceSettings().phoneConnected;
-        if (linked && !mLinked) { sayHello(); }
+        var turned = readRole();
+        if (linked && (!mLinked || turned)) {
+            pump();
+            sayHello();
+        }
         mLinked = linked;
+        if (turned && inLift()) { writeSession(); }
+        if (!inLift()) { return; }
         pump();
         sendPulse();
     }

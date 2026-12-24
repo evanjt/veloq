@@ -598,6 +598,13 @@ fn add_in_savepoint(
              WHERE kind = ?1 AND account_ref = ?2 AND gone_at IS NULL",
             params![kind.as_str(), previous, now],
         )?;
+        // Going back to an account the library already held makes its rides
+        // live again, so the census judges them as ordinary candidates.
+        conn.execute(
+            "UPDATE ride_sources SET gone_at = NULL
+             WHERE kind = ?1 AND account_ref = ?2 AND gone_at IS NOT NULL",
+            params![kind.as_str(), incoming],
+        )?;
         // The days the first account served are shown below every connected
         // source and name none, so each is resolved again now rather than at
         // its next write.

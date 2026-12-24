@@ -13,6 +13,7 @@ import React from 'react';
 
 import { useFeedDateSpan } from '@/features/activity/hooks/useFeedDateSpan';
 import { useBestEfforts } from '@/features/stats/hooks/useBestEfforts';
+import { useBestEffortsVisit } from '@/features/fitness/hooks/useBestEffortsVisit';
 import { appQueryOptions } from '@/shared/query/QueryProvider';
 import { useClosedScreenInvalidation } from '@/shared/query/useClosedScreenInvalidation';
 import { bestEffortsOf } from '@/features/stats/hooks/useSeasonBests';
@@ -42,6 +43,7 @@ function announce(event: string) {
 
 const engine = {
   getBestEffortsData: jest.fn(),
+  beginBestEffortsVisit: jest.fn(),
   getPowerCurve: jest.fn(),
   getPaceCurve: jest.fn(),
   syncPowerCurve: jest.fn(),
@@ -336,6 +338,95 @@ describe('a read held while its screen is closed', () => {
       expect(nextVisit.result.current.data).toEqual({ oldest: '2024-01-01', newest: '2024-07-01' })
     );
     span.mockRestore();
+    appClient.clear();
+  });
+});
+
+describe('a visit over a read the page held', () => {
+  /**
+   * Scenario: the engine shows a best to the visit that begins after it is judged. A visit moves
+   * the bests judged since the last visit to shown, and a read marks the bests its visit showed.
+   * The page begins a visit on every mount, ahead of its read, and the read it holds is kept
+   * with no clock expiry.
+   *
+   * Expected behaviour: a read held from an earlier visit is dropped when a visit begins, so the
+   * read the visit draws carries the marks of that visit and no others.
+   */
+  let judgedSinceVisit = false;
+  let markedByVisit = false;
+
+  function fiveKOf(data: BestEffortsData | null | undefined) {
+    return data?.sports.find((s) => s.sport === 'Run')?.efforts.find((e) => e.checkpoint === 5000);
+  }
+
+  /** The page's own order: begin the visit, then read the screen. */
+  function visitAndRead() {
+    useBestEffortsVisit();
+    return useBestEfforts(42, ['Run']);
+  }
+
+  beforeEach(() => {
+    judgedSinceVisit = false;
+    markedByVisit = false;
+    engine.beginBestEffortsVisit.mockImplementation(() => {
+      markedByVisit = judgedSinceVisit;
+      judgedSinceVisit = false;
+    });
+    engine.getBestEffortsData.mockImplementation(() => {
+      const data = screen();
+      const fiveK = fiveKOf(data);
+      if (fiveK) fiveK.isNew = markedByVisit;
+      return data;
+    });
+  });
+
+  function appClientWith() {
+    const appClient = new QueryClient({
+      defaultOptions: { queries: { ...appQueryOptions, retry: false } },
+    });
+    const wrapper = ({ children }: { children: React.ReactNode }) =>
+      React.createElement(QueryClientProvider, { client: appClient }, children);
+    return { client: appClient, wrapper };
+  }
+
+  it('clears the mark once a later visit has shown it', async () => {
+    const { client: appClient, wrapper: appWrapper } = appClientWith();
+    judgedSinceVisit = true;
+
+    const firstVisit = await renderHook(() => visitAndRead(), { wrapper: appWrapper });
+    await waitFor(() => expect(fiveKOf(firstVisit.result.current.data)?.isNew).toBe(true));
+    firstVisit.unmount();
+
+    const secondVisit = await renderHook(() => visitAndRead(), { wrapper: appWrapper });
+    await waitFor(() => expect(secondVisit.result.current.data).toBeDefined());
+    expect(fiveKOf(secondVisit.result.current.data)?.isNew).toBe(false);
+    appClient.clear();
+  });
+
+  it('marks a best judged while the page was open, on the visit that follows', async () => {
+    const { client: appClient, wrapper: appWrapper } = appClientWith();
+    await renderHook(() => useClosedScreenInvalidation(), { wrapper: appWrapper });
+
+    const firstVisit = await renderHook(() => visitAndRead(), { wrapper: appWrapper });
+    await waitFor(() => expect(firstVisit.result.current.data).toBeDefined());
+    expect(fiveKOf(firstVisit.result.current.data)?.isNew).toBe(false);
+
+    // The sync lands a new best while the page is open. The announcement refetches the open
+    // read, which still shows nothing because no visit has begun since the best was judged.
+    judgedSinceVisit = true;
+    const readsBefore = engine.getBestEffortsData.mock.calls.length;
+    await act(async () => {
+      announce('activities');
+    });
+    await waitFor(() =>
+      expect(engine.getBestEffortsData.mock.calls.length).toBeGreaterThan(readsBefore)
+    );
+    await waitFor(() => expect(appClient.isFetching()).toBe(0));
+    firstVisit.unmount();
+
+    const secondVisit = await renderHook(() => visitAndRead(), { wrapper: appWrapper });
+    await waitFor(() => expect(secondVisit.result.current.data).toBeDefined());
+    expect(fiveKOf(secondVisit.result.current.data)?.isNew).toBe(true);
     appClient.clear();
   });
 });

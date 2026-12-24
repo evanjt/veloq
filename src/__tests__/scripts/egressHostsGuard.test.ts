@@ -4,8 +4,7 @@
  *
  * Expected behaviour: a request host literal missing from config/egress-hosts.json, a listed
  * host the source no longer uses, and a listed host missing from one language table of the
- * privacy page are each refused with the host. A merged release manifest naming a component
- * outside the accepted list is refused by name.
+ * privacy page are each refused with the host.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -16,7 +15,6 @@ import { join } from 'node:path';
 import { gitFreeEnv, initFixtureRepo } from '../__shared__/gitFixture';
 
 const RULE_SCRIPT = join(__dirname, '../../../scripts/lint-source-rules.mjs');
-const MANIFEST_SCRIPT = join(__dirname, '../../../scripts/check-release-manifest.mjs');
 const roots: string[] = [];
 
 const entry = (host: string) => ({
@@ -131,46 +129,5 @@ describe('egress hosts rule', () => {
     const { status, output } = rule(root);
     expect(status).toBe(1);
     expect(output).toMatch(/fr.*api\.fixture-one\.net|api\.fixture-one\.net.*fr/);
-  });
-});
-
-describe('release manifest check', () => {
-  const manifest = (components: string[]) =>
-    `<manifest><application>${components
-      .map((name) => `<service android:name="${name}"/>`)
-      .join('')}</application></manifest>`;
-
-  function check(components: string[], accepted: string[]) {
-    const dir = mkdtempSync(join(tmpdir(), 'egress-manifest-'));
-    roots.push(dir);
-    writeFileSync(join(dir, 'AndroidManifest.xml'), manifest(components));
-    writeFileSync(join(dir, 'accepted.json'), JSON.stringify({ androidComponents: accepted }));
-    return run(MANIFEST_SCRIPT, [
-      join(dir, 'AndroidManifest.xml'),
-      '--accepted',
-      join(dir, 'accepted.json'),
-    ]);
-  }
-
-  it('accepts components on the list', () => {
-    expect(check(['com.fixture.Push'], ['com.fixture.Push']).status).toBe(0);
-  });
-
-  it('refuses a component the list does not name', () => {
-    const { status, output } = check(
-      [
-        'com.fixture.Push',
-        'com.google.android.datatransport.runtime.backends.TransportBackendDiscovery',
-      ],
-      ['com.fixture.Push']
-    );
-    expect(status).toBe(1);
-    expect(output).toContain('TransportBackendDiscovery');
-  });
-
-  it('refuses an accepted entry the manifest no longer carries', () => {
-    const { status, output } = check(['com.fixture.Push'], ['com.fixture.Push', 'com.fixture.Old']);
-    expect(status).toBe(1);
-    expect(output).toContain('com.fixture.Old');
   });
 });

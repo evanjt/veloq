@@ -4,7 +4,7 @@
 // lap's delta curve. The engine computes every figure; this only selects and
 // lays out what it answered. Pure, so a test drives it without a browser.
 
-import { preset, rangeDays, type Period } from './period';
+import { preset, rangeDays, windowOf, type Period } from './period';
 import type { Methods } from './schema';
 
 export type Performance = Methods['section.performance']['result'];
@@ -13,14 +13,18 @@ export type Detail = Methods['section.detail']['result'];
 /** The period a section or route opens on when its address names none. */
 export const SECTION_PERIOD: Period = preset('last12Months');
 
-/** The ask of `section.performance` for a period and a sport; no sport lets the engine choose. */
+/**
+ * The ask of `section.performance` for a period and a sport; no sport lets the engine choose. The
+ * engine cuts the start back from today, so the days come from `rangeDays`; a period that ends
+ * before today is bounded at its last second by `windowOf`, or its figures run on to the present.
+ */
 export function askOf(id: string, period: Period, sport: string | null, today: Date) {
   return {
     id,
     timeRangeDays: rangeDays(period, today),
     sportFilter: sport,
     highlightActivityId: null,
-    timeRangeEnd: null,
+    timeRangeEnd: windowOf(period, today).endTs,
   };
 }
 

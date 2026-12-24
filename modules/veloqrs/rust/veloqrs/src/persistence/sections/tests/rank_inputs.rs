@@ -533,3 +533,49 @@ fn five_outings_have_no_stored_arrow() {
     let engine = ridden_daily("few", &[600.0, 600.0, 600.0, 400.0, 400.0]);
     assert_eq!(stored_trend(&engine, "few"), 0);
 }
+
+/// The virtual machine steps one refresh takes after a single traversal of
+/// section `s0` changes, in a library of `sections` sections.
+fn refresh_steps_after_one_change(sections: usize) -> u64 {
+    let engine = library(sections, 8);
+    refresh_rank_inputs(&engine.db).unwrap();
+    engine
+        .db
+        .execute(
+            "UPDATE section_activities SET lap_time = 150.0
+             WHERE section_id = 's0' AND activity_id = 'a0_7'",
+            [],
+        )
+        .expect("mark s0");
+    assert_eq!(dirty(&engine), 1);
+    let steps = std::rc::Rc::new(std::cell::Cell::new(0u64));
+    let counter = steps.clone();
+    engine
+        .db
+        .progress_handler(
+            1,
+            Some(move || {
+                counter.set(counter.get() + 1);
+                false
+            }),
+        )
+        .unwrap();
+    refresh_rank_inputs(&engine.db).unwrap();
+    engine.db.progress_handler(1, None::<fn() -> bool>).unwrap();
+    steps.get()
+}
+
+/// Scenario: one section's traversal changes in a small library and in one
+/// five times the size.
+///
+/// Expected behaviour: the refresh takes the same steps in both, because it
+/// reads and writes the one marked section and nothing it did not mark.
+#[test]
+fn a_refresh_of_one_section_costs_the_same_in_a_larger_library() {
+    let small = refresh_steps_after_one_change(6);
+    let large = refresh_steps_after_one_change(30);
+    assert!(
+        large as f64 <= small as f64 * 1.5,
+        "refreshing one section took {large} steps in a library of 30 sections and {small} in 6"
+    );
+}

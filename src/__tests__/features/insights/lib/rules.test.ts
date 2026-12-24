@@ -10,9 +10,8 @@ import {
   signalScore,
   specificityScore,
 } from '@/features/insights/lib/rules';
-import { generateSectionTrendInsights } from '@/features/insights/generators/sectionTrend';
+import { sectionTrendCard } from '@/__tests__/__shared__/sectionTrendCandidate';
 import type {
-  SectionRankingScores,
   SectionTrendData,
   Insight as InsightInsightSpecificity,
 } from '@/features/insights/types';
@@ -151,7 +150,7 @@ describe('insightRules', () => {
   describe('section trend summary tone', () => {
     const sections = [sectionTrend('s1', 3, 5, 1), sectionTrend('s2', 3, 5, -1)];
     const summary = (faster: number, slower: number) =>
-      generateSectionTrendInsights(sections, new Set(), NOW, mockT, { faster, slower })[0];
+      sectionTrendCard(sections, NOW, mockT, { faster, slower });
 
     it('draws a tie as neutral with a minus icon', () => {
       expect(summary(3, 3)).toMatchObject({ icon: 'minus', iconTone: 'neutral' });
@@ -164,69 +163,10 @@ describe('insightRules', () => {
     it('draws more slower than faster as negative', () => {
       expect(summary(3, 4)).toMatchObject({ icon: 'trending-down', iconTone: 'negative' });
     });
-  });
 
-  describe('Ranking breakdown on section_trend insights', () => {
-    const scores = {
-      relevance: 0.82,
-      recency: 0.7,
-      improvement: 0.55,
-      anomaly: 0.2,
-      engagement: 0.4,
-    };
-
-    function ranked(
-      id: string,
-      ranking: SectionRankingScores,
-      traversalCount = 5
-    ): SectionTrendData {
-      return { ...sectionTrend(id, 3, traversalCount, 1), ranking };
-    }
-
-    it('orders equal-trend candidates by relevance, not traversal count', () => {
-      const weak = ranked('weak', { ...scores, relevance: 0.2 }, 50);
-      const strong = ranked('strong', { ...scores, relevance: 0.9 }, 5);
-
-      const result = generateSectionTrendInsights([weak, strong], new Set(), NOW, mockT);
-      expect(result[0].supportingData?.sections?.map((s) => s.sectionId)).toEqual([
-        'strong',
-        'weak',
-      ]);
-    });
-
-    it('falls back to traversal count when neither candidate is ranked', () => {
-      const few = sectionTrend('few', 3, 5, 1);
-      const many = sectionTrend('many', 3, 50, 1);
-
-      const result = generateSectionTrendInsights([few, many], new Set(), NOW, mockT);
-      expect(result[0].supportingData?.sections?.map((s) => s.sectionId)).toEqual(['many', 'few']);
-    });
-  });
-
-  describe('section trend summary', () => {
-    it('keeps every eligible section and sport in one card after the two-card surface cap', () => {
-      const trends = Array.from({ length: 7 }, (_, index) => ({
-        ...sectionTrend(`hill-${index}`, 2, 6, index < 5 ? 1 : -1),
-        sportType: index === 1 ? 'Run' : 'Ride',
-      }));
-      const result = generateSectionTrendInsights(trends, new Set(), NOW, mockT);
-
-      expect(result).toHaveLength(1);
-      expect(result[0].supportingData?.sections).toHaveLength(7);
-      expect(result[0].title).toContain('count: 5');
-      expect(result[0].title).toContain('count: 2');
-    });
-
-    it('filters age and covered pairs before placing rows in the summary', () => {
-      const candidates = [
-        sectionTrend('fresh', 2, 6, 1),
-        sectionTrend('stale', INSIGHTS_CONFIG.activeWindowDays + 1, 6, -1),
-        sectionTrend('covered', 2, 6, -1),
-      ];
-      const result = generateSectionTrendInsights(candidates, new Set(['covered']), NOW, mockT);
-      expect(result[0].supportingData?.sections?.map((section) => section.sectionId)).toEqual([
-        'fresh',
-      ]);
+    it("words the read's counts, not the rows it lists", () => {
+      expect(summary(5, 2).title).toContain('count: 5');
+      expect(summary(5, 2).title).toContain('count: 2');
     });
   });
 

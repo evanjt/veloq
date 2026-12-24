@@ -66,9 +66,41 @@ pub fn owed_original_bytes(count: u64) -> u64 {
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
-/// Whether a pass is downloading original files now.
+/// Whether any part of the original files job is working now: the
+/// intervals.icu pass, the Garmin pass or the re-encode.
 pub(crate) fn running() -> bool {
-    RUNNING.load(Ordering::SeqCst)
+    any_running(&[
+        &RUNNING,
+        &REENCODING,
+        &crate::net::garmin::redownload::BACKFILLING,
+    ])
+}
+
+pub(crate) fn any_running(parts: &[&AtomicBool]) -> bool {
+    parts.iter().any(|part| part.load(Ordering::SeqCst))
+}
+
+/// The parts of the job that record a run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Part {
+    Intervals,
+    Garmin,
+}
+
+impl Part {
+    fn flag(self) -> &'static AtomicBool {
+        match self {
+            Self::Intervals => &RUNNING,
+            Self::Garmin => &crate::net::garmin::redownload::BACKFILLING,
+        }
+    }
+
+    fn other(self) -> Self {
+        match self {
+            Self::Intervals => Self::Garmin,
+            Self::Garmin => Self::Intervals,
+        }
+    }
 }
 
 /// The setting that records the athlete's pause of this download. It is kept
@@ -118,7 +150,7 @@ pub fn resume_originals() -> bool {
     was
 }
 
-static REENCODING: AtomicBool = AtomicBool::new(false);
+pub(crate) static REENCODING: AtomicBool = AtomicBool::new(false);
 
 /// Activities one re-encode batch holds the engine for.
 const REENCODE_BATCH: usize = 8;
@@ -147,6 +179,10 @@ fn autostart_reencode() {
             match pass.next {
                 Some(next) => after = next,
                 None => break,
+            }
+            // Local work, so the pause is read and no request share is spent.
+            if PAUSE_REQUESTED.load(Ordering::SeqCst) {
+                break;
             }
         }
     });
@@ -276,7 +312,7 @@ pub(crate) fn refusal_in(results: &[(String, Fetched)]) -> Option<Refusal> {
 
 /// Why a pass ended before its queue did.
 #[derive(Debug)]
-enum Stopped {
+pub(crate) enum Stopped {
     Unauthorized,
     Refused(Refusal),
     Offline,
@@ -284,11 +320,12 @@ enum Stopped {
     Superseded,
     NothingToWorkWith,
     Paused,
+    Failed,
 }
 
 impl Stopped {
     /// Why the run ended, as its record says it.
-    fn end(&self) -> (RunOutcome, FfiRunEnd) {
+    pub(crate) fn end(&self) -> (RunOutcome, FfiRunEnd) {
         use crate::persistence::job_failures::FfiJobFailureReason as Reason;
         match self {
             Self::Unauthorized => (RunOutcome::Failed, FfiRunEnd::error(Reason::SignInExpired)),
@@ -297,6 +334,7 @@ impl Stopped {
             Self::StorageFull => (RunOutcome::Failed, FfiRunEnd::error(Reason::StorageFull)),
             Self::Superseded => (RunOutcome::Stopped, FfiRunEnd::AppClosed),
             Self::Paused => (RunOutcome::Paused, FfiRunEnd::Stopped),
+            Self::Failed => (RunOutcome::Failed, FfiRunEnd::error(Reason::Other)),
         }
     }
 }
@@ -311,6 +349,23 @@ pub(crate) fn record_run(
     stopped: Option<(RunOutcome, FfiRunEnd)>,
     started_at: i64,
 ) {
+    record_part_run(conn, Part::Intervals, handled, applied, stopped, started_at);
+}
+
+/// Record the run of one `part`. The row keeps one last run, so when the other
+/// recording part is still working this one leaves the record to it, and the
+/// part that ends last writes it.
+pub(crate) fn record_part_run(
+    conn: &rusqlite::Connection,
+    part: Part,
+    handled: u32,
+    applied: &Applied,
+    stopped: Option<(RunOutcome, FfiRunEnd)>,
+    started_at: i64,
+) {
+    if part.other().flag().load(Ordering::SeqCst) {
+        return;
+    }
     let left = handled.saturating_sub(applied.kept.saturating_add(applied.absent));
     let (outcome, ended_because) = stopped.unwrap_or(if left == 0 {
         (RunOutcome::Complete, FfiRunEnd::Finished)

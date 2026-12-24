@@ -379,6 +379,53 @@ fn test_feed_card_sorts_a_file_ride_by_its_device_peak() {
     }
 }
 
+/// Scenario: a ride with long stops stores an average speed over elapsed
+/// time, and another ride has no distance or moving time.
+///
+/// Expected behaviour: the card and the speed order use distance over moving
+/// time (13536 m in 3600 s is 3.76 m/s), the stored speed standing only where
+/// either is missing, so the stopped ride sorts above the 3.0 m/s one.
+#[test]
+fn test_feed_card_average_speed_is_over_moving_time() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    store(
+        &mut engine,
+        &[
+            (
+                "stops",
+                NOW,
+                r#"{"id":"stops","type":"Ride","average_speed":2.07,"distance":13536.0,
+                    "moving_time":3600,"elapsed_time":6540}"#,
+            ),
+            (
+                "bare",
+                NOW - DAY,
+                r#"{"id":"bare","type":"Ride","average_speed":3.0}"#,
+            ),
+        ],
+    );
+    let cards = pooled::feed_card_page(&engine.db, &query("", 0, None))
+        .expect("page")
+        .cards;
+    let speed = |id: &str| cards.iter().find(|c| c.id == id).unwrap().average_speed;
+    assert!((speed("stops").unwrap() - 3.76).abs() < 1e-9);
+    assert_eq!(speed("bare"), Some(3.0));
+    for (descending, expected) in [(false, ["bare", "stops"]), (true, ["stops", "bare"])] {
+        let mut q = query("", 0, None);
+        q.sort = Some(crate::FfiFeedSort {
+            key: crate::FfiFeedSortKey::AverageSpeed,
+            descending,
+        });
+        let ids: Vec<String> = pooled::feed_card_page(&engine.db, &q)
+            .expect("page")
+            .cards
+            .into_iter()
+            .map(|c| c.id)
+            .collect();
+        assert_eq!(ids, expected, "descending {descending}");
+    }
+}
+
 /// Scenario: a body carries the further figures a table column shows.
 ///
 /// Expected behaviour: the card carries each as the body holds it, and a

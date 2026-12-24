@@ -69,7 +69,7 @@ pub fn redownload_original(
         Ok(None) => return Ok(Redownloaded::Refused("Garmin holds no FIT original".into())),
         Err(reason) => return Ok(Redownloaded::Unavailable(reason)),
     };
-    if crate::fit::file_type(&fit).is_none() {
+    if !is_activity_fit(&fit) {
         return Ok(Redownloaded::Refused(
             "the download is not a FIT file".into(),
         ));
@@ -119,6 +119,14 @@ pub fn backfill_owed(
     Ok(done)
 }
 
+/// Whether `bytes` is a FIT activity: the header names the format, and a
+/// `file_id` that carries a type names an activity. A file with no typed
+/// `file_id` is still a FIT file and is read as before.
+fn is_activity_fit(bytes: &[u8]) -> bool {
+    bytes.get(8..12) == Some(b".FIT")
+        && crate::fit::file_type(bytes).is_none_or(|kind| kind == crate::fit::FILE_TYPE_ACTIVITY)
+}
+
 /// Keep, mark or leave `owed` by what Garmin answered, and count it in `done`.
 fn settle_answer(
     conn: &Connection,
@@ -128,7 +136,7 @@ fn settle_answer(
     done: &mut Backfilled,
 ) -> rusqlite::Result<()> {
     match answer {
-        Ok(Some(fit)) if crate::fit::file_type(&fit).is_some() => {
+        Ok(Some(fit)) if is_activity_fit(&fit) => {
             keep_original(
                 conn,
                 &owed.activity_id,
@@ -140,7 +148,7 @@ fn settle_answer(
             done.kept += 1;
         }
         Ok(_) => {
-            crate::persistence::originals::mark_original_absent(conn, &owed.activity_id, now)?;
+            crate::persistence::originals::mark_garmin_original_absent(conn, &owed.activity_id, now)?;
             done.refused += 1;
         }
         Err(_) => done.stopped = true,
@@ -148,7 +156,12 @@ fn settle_answer(
     Ok(())
 }
 
-static BACKFILLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(crate) static BACKFILLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the pass over stored Garmin activities is running.
+pub(crate) fn running() -> bool {
+    BACKFILLING.load(std::sync::atomic::Ordering::SeqCst)
+}
 
 /// Stored activities asked for between two pauses.
 const PASS_BATCH: usize = 20;
@@ -177,7 +190,7 @@ pub fn autostart_backfill() -> bool {
         return false;
     };
     let install = crate::persistence::engine_install();
-    crate::threads::spawn_background("veloq-garmin-originals", move || {
+    crate::threads::spawn_background("veloq-gmn-orig", move || {
         let _slot = slot;
         run_backfill(install, &Live);
     });
@@ -197,25 +210,80 @@ fn may_ask(conn: &Connection) -> rusqlite::Result<u64> {
     }
 }
 
+/// What the next step of the pass is.
+enum Next {
+    /// Ask for these.
+    Batch(Vec<crate::persistence::originals::OwedGarminOriginal>),
+    /// Nothing is owed.
+    Done,
+    /// The athlete's stop or pause is on.
+    Held,
+}
+
+use crate::net::original_backfill::{Part, Stopped};
+
+/// Record a pass over `handled` activities as the original files job's run:
+/// what it kept, what Garmin holds no file for, what is left and why it ended,
+/// `None` for a pass that walked its whole queue.
+pub(crate) fn record_pass(
+    conn: &Connection,
+    handled: u32,
+    done: &Backfilled,
+    stopped: Option<&Stopped>,
+    started_at: i64,
+) {
+    crate::net::original_backfill::record_part_run(
+        conn,
+        Part::Garmin,
+        handled,
+        &crate::net::original_backfill::Applied {
+            kept: done.kept,
+            absent: done.refused,
+        },
+        stopped.map(Stopped::end),
+        started_at,
+    );
+}
+
 /// Walk the owed activities in batches until none is owed, a download cannot be
 /// made, the athlete stops downloads or the library closes. The engine is taken
-/// for the writes alone, never across a request.
+/// for the writes alone, never across a request. The run is recorded as the
+/// original files job's.
 fn run_backfill(install: u64, source: &dyn OriginalSource) {
+    let started_at = crate::persistence::attempts::now_ms();
     let mut total = Backfilled::default();
+    let mut handled = 0u32;
     let mut first = true;
-    loop {
-        let Some(Ok(batch)) = crate::persistence::with_persistent_engine_for(install, |engine| {
+    let stopped = 'pass: loop {
+        let next = crate::persistence::with_persistent_engine_for(install, |engine| {
             if may_ask(&engine.db)? == 0 {
-                return Ok(Vec::new());
+                let held = crate::net::original_backfill::originals_paused(&engine.db)?
+                    || crate::net::stream_backfill::current_series_permission(&engine.db)?
+                        != crate::net::stream_backfill::SeriesPermission::Granted;
+                return Ok((0, if held { Next::Held } else { Next::Done }));
             }
             let mut owed = crate::persistence::originals::garmin_originals_owed(&engine.db)?;
+            let owing = u32::try_from(owed.len()).unwrap_or(u32::MAX);
             owed.truncate(PASS_BATCH);
-            Ok::<_, rusqlite::Error>(owed)
-        }) else {
-            break;
+            Ok::<_, rusqlite::Error>((owing, Next::Batch(owed)))
+        });
+        let batch = match next {
+            None => break Some(Stopped::Superseded),
+            Some(Err(_)) => break Some(Stopped::Failed),
+            Some(Ok((_, Next::Held))) => break Some(Stopped::Paused),
+            Some(Ok((_, Next::Done))) => break None,
+            Some(Ok((owing, Next::Batch(batch)))) => {
+                if first {
+                    handled = owing;
+                }
+                batch
+            }
         };
-        if batch.is_empty() || crate::net::connectivity::is_offline() {
-            break;
+        if batch.is_empty() {
+            break None;
+        }
+        if crate::net::connectivity::is_offline() {
+            break Some(Stopped::Offline);
         }
         if !first {
             crate::net::pacing::pause();
@@ -239,8 +307,8 @@ fn run_backfill(install: u64, source: &dyn OriginalSource) {
                     total.kept += done.kept;
                     total.refused += done.refused;
                     if done.stopped {
-                        log::info!("[Originals] Garmin pass stopped: {total:?}");
-                        return;
+                        total.stopped = true;
+                        break 'pass Some(Stopped::Offline);
                     }
                 }
                 Some(Err(e)) => {
@@ -248,13 +316,24 @@ fn run_backfill(install: u64, source: &dyn OriginalSource) {
                         "[Originals] Garmin original of {} not kept: {e}",
                         owed.activity_id
                     );
-                    return;
+                    let full = matches!(
+                        crate::net::transport::NetError::storage("keeping a Garmin original", &e),
+                        crate::net::transport::NetError::StorageFull(_)
+                    );
+                    break 'pass Some(if full {
+                        Stopped::StorageFull
+                    } else {
+                        Stopped::Failed
+                    });
                 }
-                None => return,
+                None => break 'pass Some(Stopped::Superseded),
             }
         }
-    }
-    log::info!("[Originals] Garmin pass ended: {total:?}");
+    };
+    log::info!("[Originals] Garmin pass ended: {total:?}, stopped: {stopped:?}");
+    let _ = crate::persistence::with_persistent_engine_for(install, |engine| {
+        record_pass(&engine.db, handled, &total, stopped.as_ref(), started_at);
+    });
 }
 
 /// The Garmin key the app holds, drawing through the shared governor.

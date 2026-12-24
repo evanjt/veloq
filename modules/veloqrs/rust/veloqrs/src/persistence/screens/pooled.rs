@@ -615,7 +615,7 @@ pub(crate) fn best_effort_sports(
 
     let mut sports = Vec::with_capacity(super::BEST_EFFORT_SPORTS.len());
     for sport in super::BEST_EFFORT_SPORTS {
-        let (fetched, efforts) = if sport == "Ride" {
+        let (fetched, mut efforts) = if sport == "Ride" {
             let (fetched, curve) = power_curve_ending(conn, sport, days, end, clock)?;
             (fetched, super::power_bests(curve.as_ref()))
         } else {
@@ -630,6 +630,7 @@ pub(crate) fn best_effort_sports(
                 super::pace_bests(curve.as_ref(), sport, checkpoints),
             )
         };
+        super::key_efforts_by_library(conn, &mut efforts)?;
         sports.push(crate::FfiBestEffortsSport {
             sport: sport.to_string(),
             fetched,
@@ -2007,6 +2008,13 @@ pub(super) fn insights_data_at(
         log::warn!("veloqrs: [insights] served ride count failed: {e}");
         0
     });
+    let candidates =
+        crate::persistence::insights::candidates(&crate::persistence::insights::Inputs {
+            trend_sections: &full_ranked_sections,
+            trend_faster_count,
+            trend_slower_count,
+            now: now_secs,
+        });
 
     crate::FfiInsightsData {
         blocks: crate::persistence::screen_layout::read(
@@ -2047,6 +2055,7 @@ pub(super) fn insights_data_at(
         recent_section_changes,
         stale_pr_opportunities,
         served_rides,
+        candidates,
     }
 }
 

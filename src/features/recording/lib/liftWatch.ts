@@ -11,7 +11,7 @@ import { debug } from '@/shared/debug/debug';
 import { getEngine } from '@/shared/native/engine';
 
 import { holdLiveLiftActions } from './recordingNotification';
-import { drawStrengthSurfaces, settleStrengthSurfaces } from './strengthSurfaces';
+import { drawStrengthSurfaces, endStrengthSurfaces, settleStrengthSurfaces } from './strengthSurfaces';
 import {
   followStrengthWatch,
   isFollowingStrengthWatch,
@@ -25,8 +25,8 @@ let unsubscribeEngine: (() => void) | null = null;
 
 /**
  * A lift stopped elsewhere, as in a linked browser, is announced on the engine's strength channel.
- * With no lift screen open nothing else reads it, so the link's owner settles the surfaces by the
- * same rule as a stop from the watch.
+ * With no lift screen open nothing else reads it, so the link's owner takes down the countdown and
+ * keeps the link, as for a stop on the phone: the review closes it.
  */
 function settleOnEngineChange(): void {
   if (!isFollowingStrengthWatch()) return;
@@ -40,11 +40,12 @@ function settleOnEngineChange(): void {
 /**
  * Apply a change the watch made to the lift. A running lift is drawn on the lock screen. A stopped
  * one is settled by the pause rule: a pause from the watch ends the countdown and keeps the link,
- * any other stop ends both.
+ * any other stop from the watch ends both.
  */
 export function applyWatchOutcome(outcome: FfiLiveStrengthOutcome): void {
   if (outcome.session.endedAt == null) drawStrengthSurfaces(outcome.session, outcome.focus);
-  else settleStrengthSurfaces(outcome.session);
+  else if (outcome.session.watchPausedAt != null) settleStrengthSurfaces(outcome.session);
+  else endStrengthSurfaces();
 }
 
 /** Follow the live lift on the watch, each change it makes applied whichever screen is open. */

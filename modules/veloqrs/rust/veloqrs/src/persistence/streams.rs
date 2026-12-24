@@ -571,10 +571,32 @@ impl PersistentEngine {
                  VALUES (?1, 1, strftime('%s', 'now'), ({STREAM_CENSUS_VERSION}))
                  ON CONFLICT(activity_id) DO UPDATE SET
                     attempts = attempts + 1,
+                    failure = NULL,
                     settled_version = excluded.settled_version,
                     updated_at = excluded.updated_at"
             ),
             params![activity_id],
+        )?;
+        Ok(())
+    }
+
+    /// Count one ask that failed for a cause the athlete can read, and keep
+    /// the reason so the job's error list names the activity and says why.
+    /// The ask counts against the attempt limit like any other that settled
+    /// nothing. A later answer, empty or stored, ends the failure.
+    pub fn record_stream_backfill_failure(&self, activity_id: &str, reason: &str) -> SqlResult<()> {
+        self.db.execute(
+            &format!(
+                "INSERT INTO activity_stream_backfill
+                    (activity_id, attempts, updated_at, settled_version, failure)
+                 VALUES (?1, 1, strftime('%s', 'now'), ({STREAM_CENSUS_VERSION}), ?2)
+                 ON CONFLICT(activity_id) DO UPDATE SET
+                    attempts = attempts + 1,
+                    failure = excluded.failure,
+                    settled_version = excluded.settled_version,
+                    updated_at = excluded.updated_at"
+            ),
+            params![activity_id, reason],
         )?;
         Ok(())
     }
@@ -620,6 +642,7 @@ impl PersistentEngine {
                  VALUES (?1, ?2, strftime('%s', 'now'), ({STREAM_CENSUS_VERSION}))
                  ON CONFLICT(activity_id) DO UPDATE SET
                     attempts = MAX(attempts, excluded.attempts),
+                    failure = NULL,
                     settled_version = excluded.settled_version,
                     updated_at = excluded.updated_at"
             ),

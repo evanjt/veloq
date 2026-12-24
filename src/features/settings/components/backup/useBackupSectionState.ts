@@ -53,6 +53,7 @@ import {
 import { onBackupCarrierSignedIn } from '@/features/settings/lib/autobackup/autoBackup';
 import { askHealthBackupNotice } from '@/features/settings/lib/autobackup/healthNotice';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
+import { clearOwedRestoreFor } from '@/features/settings/lib/backup/restorePackOffer';
 import { backupKey, type RecoveryStatus } from '@/features/settings/lib/backup/backupKey';
 import { openRecoverySetupStep } from '@/features/settings/lib/backup/recoverySetup';
 import { describeBackupFailure } from '@/features/settings/lib/backup/backupFailure';
@@ -337,6 +338,7 @@ export function useBackupDestinations(backingUp: boolean, carriedMonths = 0) {
 
   const handleGoogleDriveSignOut = useCallback(() => {
     forgetGoogleDrive().catch(() => {});
+    clearOwedRestoreFor('googleDrive');
     setDriveAccount(null);
   }, []);
 
@@ -345,6 +347,7 @@ export function useBackupDestinations(backingUp: boolean, carriedMonths = 0) {
   const handleRemoveFolder = useCallback(() => {
     if (Platform.OS !== 'android') forgetBackupFolder();
     else if (stopBackupFolder() === false) return;
+    clearOwedRestoreFor('folder');
     setFolderName(null);
     setSharedFolder(false);
   }, []);
@@ -352,6 +355,7 @@ export function useBackupDestinations(backingUp: boolean, carriedMonths = 0) {
   // The stored server is the owner's state, so removing it re-renders the row by itself.
   const handleRemoveWebdav = useCallback(async () => {
     await clearWebdavConfig();
+    clearOwedRestoreFor('webdav');
   }, []);
 
   // The sheet saves or removes the server itself. Removing one carrier leaves the switch and the

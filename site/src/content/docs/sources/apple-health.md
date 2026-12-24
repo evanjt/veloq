@@ -22,7 +22,9 @@ On an iPhone, Apple Health is a source of its own. It holds workouts from your w
 
 ## Adding it
 
-Add Apple Health from the Sources list on your account page. Veloq asks before it asks the phone: sealed copies of your Apple Health data can go to the backup storage you chose, and nothing there can be read without your backup key. Then the phone asks which kinds of data to share. You can allow less, and Veloq reads only what you allow.
+Add Apple Health from the **{{label sources.title}}** list on your account page, with **{{label feed.emptyLibrary.addSource}}**. Veloq asks before it asks the phone: sealed copies of your Apple Health data can go to the backup storage you chose, and nothing there can be read without your backup key. Then the phone asks which kinds of data to share. You can allow less, and Veloq reads only what you allow.
+
+{{gallery sources-screen held}}
 
 ## Wellness is a second switch
 

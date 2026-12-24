@@ -85,6 +85,7 @@ function screenData(): StrengthScreenData {
           {
             exerciseName: 'Curl',
             exerciseCategory: 7,
+            exerciseNameId: undefined,
             totalSets: 6,
             totalReps: 48,
             volumeKg: 1920,

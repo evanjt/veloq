@@ -1150,7 +1150,7 @@
     "fitSourceRebuilt": "Bygget af Veloq ud fra de gemte data.",
     "gpxTrimmedAway": "Intet at eksportere. Beskæring omkring hjemmet efterlod for lidt af sporet.",
     "privacyAskTitle": "Udelad start og slut?",
-    "privacyAskMessage": "Delte filer viser, hvor du starter og slutter, ofte lige ved din hoveddør. Udelad de første og sidste 250 m af hver aktivitet, eller del hele ruten. Du spørges kun én gang; Indstillinger, Sikkerhedskopi, Udelad hjem ændrer det.",
+    "privacyAskMessage": "Delte filer viser, hvor du starter og slutter, ofte lige ved din hoveddør. Udelad de første og sidste 250 m af hver aktivitet eller rute, eller del hele ruten. Du spørges kun én gang; Indstillinger, Sikkerhedskopi, Udelad hjem ændrer det.",
     "privacyAskLeaveOut": "Udelad start og slut",
     "privacyAskWhole": "Del hele ruten",
     "failedTitle": "Eksport mislykkedes",
@@ -3728,12 +3728,9 @@
     "unpairFailed": "Parringen kunne ikke ophæves",
     "watch": {
       "undo": "Fortryd sidste tryk på uret",
-      "lockedTitle": "Hold uret forbundet",
-      "lockedMessage": "Tillad enheder i nærheden, så dit ur når Veloq, mens telefonen er låst. Uden det følger uret stadig med, mens Veloq er på skærmen.",
-      "lockedAllow": "Tillad",
-      "lockedNotNow": "Ikke nu",
       "sheet": {
         "title": "Urforbindelse",
+        "nearbyNote": "Med telefonen låst venter uret, indtil du åbner Veloq.",
         "open": "Viser status for urforbindelsen",
         "noWatch": "Intet ur",
         "heard": "Sidst hørt",
@@ -3756,7 +3753,8 @@
           "openNoLift": "Træningsskærmen er åben. Start en styrketræning for at sende planen.",
           "planOnItsWay": "Planen er på vej til uret.",
           "planOnWatch": "Uret har planen.",
-          "watchGone": "Uret er uden for rækkevidde."
+          "watchGone": "Uret er uden for rækkevidde.",
+          "fieldNeedsUpdate": "Veloq-skærmen på uret skal opdateres. Opdatér den fra Connect IQ-butikken."
         },
         "action": {
           "sendPlanAgain": "Send planen igen",
@@ -8770,6 +8768,7 @@
     "installedVersion": "Installeret, version {{version}}",
     "linkTitle": "Ur",
     "noWatch": "Intet ur inden for rækkevidde",
+    "nearbyNote": "Med telefonen låst venter uret, indtil du åbner Veloq.",
     "fieldsTitle": "Løfteskærme",
     "field": {
       "lift": "Løft"
@@ -8811,7 +8810,8 @@
       "openNoLift": "Åben, ingen styrketræning startet",
       "planOnItsWay": "Planen er på vej",
       "planOnWatch": "Planen er på uret",
-      "watchGone": "Uret er kommet uden for rækkevidde"
+      "watchGone": "Uret er kommet uden for rækkevidde",
+      "fieldNeedsUpdate": "Veloq-skærmen skal opdateres"
     },
     "action": {
       "sendPlanAgain": "Send planen igen",

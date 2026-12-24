@@ -117,7 +117,7 @@ fn a_phone_edit_owes_a_place_and_makes_a_queued_press_stale() {
     engine
         .watch_message(&event(1, 1, T0 + 40, 0, "end"))
         .unwrap();
-    assert_sets_screen_place_only(&engine.watch_owed(T0 + 41).unwrap());
+    assert!(engine.watch_owed(T0 + 41).unwrap().is_empty());
 
     engine
         .edit_live_strength_session(
@@ -214,9 +214,8 @@ fn presses_made_before_a_weight_change_on_the_phone_are_kept() {
 /// presses are heard.
 ///
 /// Expected behaviour: the presses are applied after the join, and the watch
-/// is owed one place naming the set after them, so both ends agree. A press
-/// made after the join owes the lift screen nothing, and the sets screen only
-/// its own place.
+/// is owed one place naming the set after them, so both ends agree. A press made after the join
+/// owes nothing.
 #[test]
 fn presses_made_before_a_join_and_applied_after_it_owe_one_place() {
     let (_dir, engine) = with_live_lift();
@@ -250,18 +249,8 @@ fn presses_made_before_a_join_and_applied_after_it_owe_one_place() {
     let later = engine
         .watch_message(&event(4, 1, T0 + 150, 2, "start"))
         .unwrap();
-    assert!(later.owed);
-    assert_sets_screen_place_only(&engine.watch_owed(T0 + 151).unwrap());
-}
-
-/// What is owed is one place addressed to the sets screen alone, which the lift
-/// screen never takes.
-fn assert_sets_screen_place_only(owed: &[serde_json::Value]) {
-    assert_eq!(owed.len(), 1, "one message: {owed:?}");
-    assert_eq!(
-        (&owed[0]["k"], &owed[0]["to"]),
-        (&serde_json::json!("place"), &serde_json::json!("list"))
-    );
+    assert!(!later.owed);
+    assert!(engine.watch_owed(T0 + 151).unwrap().is_empty());
 }
 
 /// Scenario: the live lift is discarded while a watch follows it.
@@ -607,6 +596,62 @@ fn a_hello_naming_an_old_plan_owes_the_watch_the_live_one() {
     assert_eq!(status.field_version.as_deref(), Some("0.5.0"));
 }
 
+/// Scenario: the watch joined and took the plan, then the field opens holding
+/// none and says hello with no plan.
+///
+/// Expected behaviour: the plan is owed again, and the status says it is on its way.
+#[test]
+fn a_bare_hello_during_a_lift_owes_the_plan() {
+    let (_dir, engine) = with_live_lift();
+    engine.watch_join(T0).unwrap();
+    engine.watch_message_at(r#"{"k":"hello","v":1,"app":"0.5.0","id":"lift-1","rev":1}"#, T0 + 2).unwrap();
+    assert!(engine.watch_owed(T0 + 3).unwrap().is_empty());
+
+    let bare = engine
+        .watch_message_at(r#"{"k":"hello","v":1,"app":"0.5.0"}"#, T0 + 5)
+        .unwrap();
+
+    assert!(bare.owed);
+    let owed = engine.watch_owed(T0 + 6).unwrap();
+    assert_eq!(owed[0]["k"], "plan");
+}
+
+/// Scenario: a lift the phone has ended is in review, and the field says a bare hello.
+///
+/// Expected behaviour: nothing is owed and nothing is answered.
+#[test]
+fn a_bare_hello_during_a_review_owes_nothing() {
+    let (_dir, engine) = with_live_lift();
+    engine.watch_join(T0).unwrap();
+    let mut lifted = engine.live_strength_session().unwrap().unwrap();
+    lifted.ended_at = Some(T0 + 3);
+    engine.save_strength_session(&lifted).unwrap();
+    engine.watch_owed(T0 + 4).unwrap();
+
+    let bare = engine
+        .watch_message_at(r#"{"k":"hello","v":1,"app":"0.5.0"}"#, T0 + 5)
+        .unwrap();
+
+    assert!(!bare.owed);
+    assert_eq!(bare.reply, None);
+    assert!(engine.watch_owed(T0 + 6).unwrap().is_empty());
+}
+
+/// Scenario: no lift is live and the field says hello with no plan.
+///
+/// Expected behaviour: the start list is the answer, and no lift starts.
+#[test]
+fn a_bare_hello_with_no_lift_is_answered_with_the_start_list() {
+    let (_dir, engine, _workout) = with_saved_workout();
+
+    let bare = engine
+        .watch_message_at(r#"{"k":"hello","v":1,"app":"0.5.0"}"#, T0 + 5)
+        .unwrap();
+
+    assert_eq!(bare.reply.as_ref().unwrap()["k"], "starts");
+    assert!(engine.live_strength_session().unwrap().is_none());
+}
+
 /// Scenario: the watch joins the lift and only an old sets field is open: its
 /// hello, marked as the sets field, holds the live plan.
 ///
@@ -730,6 +775,54 @@ fn discarding_a_followed_lift_owes_the_watch_one_over() {
     assert_eq!(over[0]["k"], "over");
     assert_eq!(over[0]["id"], "lift-1");
     assert!(engine.watch_over(T0 + 302).unwrap().is_empty());
+}
+
+/// Scenario: the phone finished a followed lift and handed the watch its `over`, but the watch was
+/// out of reach and never took it. Its field says hello again, still naming the lift.
+///
+/// Expected behaviour: the hello owes the `over` once more, handed over with what is owed. A hello
+/// naming no lift, or another, means the watch took it, and nothing is owed again.
+#[test]
+fn a_hello_naming_a_lift_that_is_over_owes_the_over_again() {
+    let (dir, engine) = with_live_lift();
+    engine.watch_join(T0).unwrap();
+    finish_lift(&dir, &engine, T0 + 300);
+    assert_eq!(engine.watch_over(T0 + 301).unwrap().len(), 1);
+    assert!(engine.watch_over(T0 + 302).unwrap().is_empty());
+
+    let hello = engine
+        .watch_message_at(
+            r#"{"k":"hello","v":1,"app":"0.5.0","id":"lift-1","rev":1}"#,
+            T0 + 310,
+        )
+        .unwrap();
+    assert!(hello.owed);
+    let owed = engine.watch_owed(T0 + 311).unwrap();
+    assert_eq!(owed.len(), 1);
+    assert_eq!(owed[0]["k"], "over");
+    assert_eq!(owed[0]["id"], "lift-1");
+    assert!(engine.watch_owed(T0 + 312).unwrap().is_empty());
+
+    let again = engine
+        .watch_message_at(
+            r#"{"k":"hello","v":1,"app":"0.5.0","id":"lift-1","rev":1}"#,
+            T0 + 320,
+        )
+        .unwrap();
+    assert!(again.owed);
+
+    let taken = engine
+        .watch_message_at(r#"{"k":"hello","v":1,"app":"0.5.0"}"#, T0 + 330)
+        .unwrap();
+    assert!(!taken.owed);
+    let after = engine
+        .watch_message_at(
+            r#"{"k":"hello","v":1,"app":"0.5.0","id":"lift-1","rev":1}"#,
+            T0 + 340,
+        )
+        .unwrap();
+    assert!(!after.owed);
+    assert!(engine.watch_owed(T0 + 341).unwrap().is_empty());
 }
 
 /// Scenario: a lift no watch follows is finished or discarded, and a followed

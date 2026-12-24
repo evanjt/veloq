@@ -15,11 +15,12 @@ use tracematch::GpsPoint;
 
 use crate::persistence::PersistentEngine;
 use crate::persistence::nearby_routes::{
-    ALL_KINDS, LineAsk, NEARBY_LIMIT, NearbyKind, NearbyPlace, pooled::nearby_places,
+    ALL_KINDS, GUIDE_MAX_POINTS, GUIDE_MIN_POINTS, LineAsk, NEARBY_LIMIT, NearbyKind, NearbyPlace,
+    pooled::{nearby_places, section_guide},
 };
 
-const FIX_LAT: f64 = 46.0;
-const FIX_LNG: f64 = 7.0;
+pub(crate) const FIX_LAT: f64 = 46.0;
+pub(crate) const FIX_LNG: f64 = 7.0;
 // One degree of latitude in metres, as the read measures it.
 const METRES_PER_DEGREE: f64 = 111_320.0;
 
@@ -64,7 +65,7 @@ fn add_route(
 }
 
 /// A route with one attempt per entry of `times`, its line `north_metres` north of the fix.
-fn add_route_of(
+pub(crate) fn add_route_of(
     engine: &mut PersistentEngine,
     id: &str,
     north_metres: f64,
@@ -323,7 +324,12 @@ fn add_long_route(engine: &mut PersistentEngine, id: &str, start_north: f64, end
 
 /// A section whose line starts `north_metres` north of the fix, passed once per `laps` entry
 /// as (seconds, date).
-fn add_section(engine: &mut PersistentEngine, id: &str, north_metres: f64, laps: &[(f64, i64)]) {
+pub(crate) fn add_section(
+    engine: &mut PersistentEngine,
+    id: &str,
+    north_metres: f64,
+    laps: &[(f64, i64)],
+) {
     let laps: Vec<(f64, i64, &str)> = laps.iter().map(|&(s, d)| (s, d, "Ride")).collect();
     add_section_of_sports(engine, id, north_metres, &laps);
 }
@@ -567,4 +573,252 @@ fn a_section_shows_only_the_asked_sports_laps_and_is_offered_by_them() {
     assert_eq!(ride[0].pass_count, 3);
     assert_eq!(ride[0].best_time_seconds, Some(60));
     assert_eq!(ride[0].last_time_seconds, Some(64));
+}
+
+const GUIDE_STEP_DEGREES: f64 = 0.0005;
+
+/// A section drawn as `line`, with one pass per entry of `passes`: whether it runs the line
+/// backwards, its date and its elapsed seconds at each sample of its own track.
+fn add_guided(
+    engine: &mut PersistentEngine,
+    id: &str,
+    name: Option<&str>,
+    line: &[GpsPoint],
+    passes: &[(bool, i64, Vec<u32>)],
+) {
+    let length: f64 = line
+        .windows(2)
+        .map(|w| {
+            crate::persistence::haversine_distance_meters(
+                w[0].latitude,
+                w[0].longitude,
+                w[1].latitude,
+                w[1].longitude,
+            )
+        })
+        .sum();
+    let lats = line.iter().map(|p| p.latitude);
+    let lngs = line.iter().map(|p| p.longitude);
+    engine
+        .db
+        .execute(
+            "INSERT INTO sections (id, section_type, name, sport_type, polyline_blob,
+                                   distance_meters, elevation_gain_m, visit_count,
+                                   bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng)
+             VALUES (?1, 'auto', ?2, 'Ride', ?3, ?4, 0.0, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                id,
+                name,
+                crate::persistence::codec::serialize_track_points(line),
+                length,
+                passes.len() as i64,
+                lats.clone().fold(f64::MAX, f64::min),
+                lats.fold(f64::MIN, f64::max),
+                lngs.clone().fold(f64::MAX, f64::min),
+                lngs.fold(f64::MIN, f64::max),
+            ],
+        )
+        .expect("insert section");
+    for (i, (reverse, date, times)) in passes.iter().enumerate() {
+        let activity = format!("{id}-act-{i}");
+        let mut track = line.to_vec();
+        if *reverse {
+            track.reverse();
+        }
+        engine
+            .add_activity(activity.clone(), track, "Ride".to_string())
+            .expect("add activity");
+        let mut m = metrics(&activity, "Ride", 10_000.0, 3_000);
+        m.date = *date;
+        engine.set_activity_metrics(vec![m]).expect("metrics");
+        engine.set_time_streams_flat(&[activity.clone()], times, &[0]);
+        engine
+            .db
+            .execute(
+                "INSERT INTO section_activities (section_id, activity_id, start_index, end_index,
+                                                 distance_meters, lap_time, direction)
+                 VALUES (?1, ?2, 0, ?3, ?4, ?5, ?6)",
+                params![
+                    id,
+                    activity,
+                    line.len() as i64,
+                    length,
+                    f64::from(*times.last().unwrap()),
+                    if *reverse { "reverse" } else { "same" },
+                ],
+            )
+            .expect("insert pass");
+    }
+}
+
+/// A straight line `intervals` steps long running north from the fix.
+fn straight(intervals: usize) -> Vec<GpsPoint> {
+    (0..=intervals)
+        .map(|i| GpsPoint::new(FIX_LAT + i as f64 * GUIDE_STEP_DEGREES, FIX_LNG))
+        .collect()
+}
+
+/// A line of `vertices` points swinging 23 m either side of a northward course.
+fn zigzag(vertices: usize) -> Vec<GpsPoint> {
+    (0..vertices)
+        .map(|i| {
+            let side = if i % 2 == 0 { -0.0003 } else { 0.0003 };
+            GpsPoint::new(FIX_LAT + i as f64 * GUIDE_STEP_DEGREES, FIX_LNG + side)
+        })
+        .collect()
+}
+
+/// Scenario: the watch follows a section run up in 252 seconds and down in 180.
+///
+/// Expected behaviour: the guide answers a clock for each direction, each from 0 at its start
+/// gate to its own best time at its end gate and never falling, with the best and the latest
+/// time of each.
+#[test]
+fn a_guide_answers_a_clock_for_each_direction_run() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    let line = straight(36);
+    let up: Vec<u32> = (0..=36).map(|i| i * 7).collect();
+    let slower_up: Vec<u32> = (0..=36).map(|i| i * 8).collect();
+    let down: Vec<u32> = (0..=36).map(|i| i * 5).collect();
+    add_guided(
+        &mut engine,
+        "gx",
+        Some("Hill"),
+        &line,
+        &[
+            (false, 1_690_000_000, up),
+            (true, 1_695_000_000, down),
+            (false, 1_699_000_000, slower_up),
+        ],
+    );
+
+    let guide = section_guide(&engine.db, "gx", "Ride").expect("guide");
+
+    assert_eq!(guide.name, "Hill");
+    assert_eq!(guide.directions.len(), 2);
+    let (forward, reverse) = (&guide.directions[0], &guide.directions[1]);
+    assert!(!forward.reverse && reverse.reverse);
+    assert_eq!((forward.best_seconds, forward.last_seconds), (252.0, 288.0));
+    assert_eq!((reverse.best_seconds, reverse.last_seconds), (180.0, 180.0));
+    for (direction, total) in [(forward, 252.0), (reverse, 180.0)] {
+        assert_eq!(direction.seconds.len(), guide.points.len());
+        assert_eq!(direction.seconds.first().copied(), Some(0.0));
+        assert!((direction.seconds.last().unwrap() - total).abs() < 1e-6);
+        assert!(direction.seconds.windows(2).all(|w| w[1] >= w[0]));
+    }
+    assert_eq!(guide.points.len(), GUIDE_MIN_POINTS);
+}
+
+/// Scenario: a section with no name of its own is opened on the watch.
+///
+/// Expected behaviour: the guide's name is the label the athlete sees elsewhere, never the id.
+#[test]
+fn a_guide_for_an_unnamed_section_answers_its_shown_name() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    let times: Vec<u32> = (0..=36).map(|i| i * 7).collect();
+    add_guided(
+        &mut engine,
+        "gx",
+        None,
+        &straight(36),
+        &[(false, 1_690_000_000, times)],
+    );
+
+    let guide = section_guide(&engine.db, "gx", "Ride").expect("guide");
+
+    assert!(!guide.name.is_empty());
+    assert_ne!(guide.name, "gx");
+}
+
+/// Scenario: the best pass of a straight 2 km section climbs slowly for half of it then
+/// descends fast.
+///
+/// Expected behaviour: the guide's line is thinned for time as well as shape, so no time
+/// interpolated between its points lies more than 6 seconds from the pass's own clock.
+#[test]
+fn a_guide_keeps_the_points_where_the_pace_changes() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    let line = straight(200);
+    let times: Vec<u32> = (0..=200)
+        .map(|i| {
+            if i <= 70 {
+                i * 4
+            } else {
+                280 + (i - 70) * 6 / 10
+            }
+        })
+        .collect();
+    add_guided(
+        &mut engine,
+        "gx",
+        Some("Hill"),
+        &line,
+        &[(false, 1_690_000_000, times.clone())],
+    );
+
+    let guide = section_guide(&engine.db, "gx", "Ride").expect("guide");
+
+    let clock = &guide.directions[0].seconds;
+    let total = f64::from(*times.last().unwrap());
+    let metres: Vec<f64> = guide.points.iter().map(|p| p[1]).collect();
+    let span = metres.last().unwrap();
+    // The pass's own clock at a vertex, read at its distance along the straight line.
+    let own = |m: f64| f64::from(times[(m / span * 200.0).round() as usize]);
+    for i in 0..=200 {
+        let m = i as f64 / 200.0 * span;
+        let after = metres
+            .partition_point(|&p| p <= m)
+            .clamp(1, metres.len() - 1);
+        let (m0, m1) = (metres[after - 1], metres[after]);
+        let at = clock[after - 1] + (m - m0) / (m1 - m0) * (clock[after] - clock[after - 1]);
+        assert!(
+            (at - own(m)).abs() <= 6.0,
+            "{at} against {} at {m} m",
+            own(m)
+        );
+    }
+    assert!((clock.last().unwrap() - total).abs() < 1e-6);
+    assert!(guide.within_tolerance);
+}
+
+/// Scenario: a winding section whose shape needs more than the 32 points a guide starts with.
+///
+/// Expected behaviour: the guide adds points until the line is within tolerance, and a section
+/// still missing at the cap says so.
+#[test]
+fn a_winding_guide_gets_the_points_it_needs_up_to_a_cap() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    let steady = |vertices: usize| -> Vec<u32> { (0..vertices as u32).map(|i| i * 3).collect() };
+    add_guided(
+        &mut engine,
+        "few",
+        Some("Few"),
+        &zigzag(45),
+        &[(false, 1_690_000_000, steady(45))],
+    );
+    add_guided(
+        &mut engine,
+        "many",
+        Some("Many"),
+        &zigzag(100),
+        &[(false, 1_690_000_000, steady(100))],
+    );
+
+    let few = section_guide(&engine.db, "few", "Ride").expect("guide");
+    let many = section_guide(&engine.db, "many", "Ride").expect("guide");
+
+    assert!(few.points.len() > GUIDE_MIN_POINTS);
+    assert!(few.within_tolerance);
+    assert_eq!(many.points.len(), GUIDE_MAX_POINTS);
+    assert!(!many.within_tolerance);
+}
+
+/// Scenario: a section the athlete has never timed a pass over is asked for.
+///
+/// Expected behaviour: there is no guide to follow.
+#[test]
+fn a_section_with_no_counted_pass_has_no_guide() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+
+    assert_eq!(section_guide(&engine.db, "none", "Ride"), None);
 }

@@ -94,6 +94,7 @@ export enum FfiHealthSessionOutcome_Tags {
   Stored = 'Stored',
   AlreadyHeld = 'AlreadyHeld',
   Linked = 'Linked',
+  Refused = 'Refused',
 }
 
 /** `FfiActivityEditField` as generated. */
@@ -766,6 +767,7 @@ export enum FfiWatchStage {
   PlanOnItsWay = 7,
   PlanOnWatch = 8,
   WatchGone = 9,
+  FieldNeedsUpdate = 10,
 }
 
 /** `FfiWatchAction` as generated, the one thing the athlete can do about the link. */

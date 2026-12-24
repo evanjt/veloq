@@ -718,8 +718,16 @@ pub(crate) struct OpenIngest {
     /// storing, so a sync whose one run comes after the download records none.
     base: Option<SectionIdentity>,
     /// The ledger rows the last provisional save wrote, which the next save of
-    /// the ingest takes back before it writes its own.
+    /// the ingest takes back before it writes its own. Read only for an ingest
+    /// a build that kept no run key left open.
     superseded: LedgerRows,
+    /// The key of the download's run, taken by the ingest's first save and
+    /// written under by every save after it: one download is one run in the
+    /// history, and every ledger row it leaves names it. A save takes back the
+    /// rows the save before it wrote by this key. Left out of the blob while
+    /// none is held.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    run_key: Option<String>,
 }
 
 /// Inclusive row-id ranges of `section_history` and `section_geometry`.
@@ -776,6 +784,7 @@ impl SectionIdentity {
             downloading: ingest.downloading,
             base: Some(base),
             superseded: ingest.superseded,
+            run_key: ingest.run_key.clone(),
         }));
         origin
     }
@@ -804,9 +813,18 @@ impl SectionIdentity {
         self.ingest.as_deref().and_then(|i| i.base.as_ref())
     }
 
-    /// Delete the ledger rows the open ingest's last provisional save wrote,
-    /// keeping those of a section the athlete has since pinned, kept or
-    /// hidden: that section is the athlete's now, whatever the ingest does.
+    /// Delete the ledger rows the open ingest's earlier provisional saves
+    /// wrote, found by the ingest's run key, keeping those of a section the
+    /// athlete has since pinned, kept or hidden: that section is the
+    /// athlete's now, whatever the ingest does.
+    ///
+    /// A detector change is told once, by the save that met it, and no later
+    /// save of the ingest tells it again, so its rows stay. A line version
+    /// stays while a ledger row that stays names it.
+    ///
+    /// An ingest a build that kept no key left open is taken back by the
+    /// history rows' id range. Its line versions stay, since a line version's
+    /// row id is no name for it.
     pub(super) fn take_back_superseded(&self, conn: &Connection) -> rusqlite::Result<()> {
         let Some(ingest) = self.ingest.as_deref() else {
             return Ok(());
@@ -817,19 +835,50 @@ impl SectionIdentity {
              AND section_id NOT IN (SELECT id FROM sections
                                     WHERE NOT ({DERIVED_SECTION_PREDICATE}))"
         );
+        if let Some(key) = ingest.run_key.as_deref() {
+            conn.execute(
+                &format!(
+                    "DELETE FROM section_history WHERE run_key = ?1 AND kind <> ?2 AND {kept}"
+                ),
+                rusqlite::params![key, super::history::KIND_ALGORITHM_CHANGED],
+            )?;
+            conn.execute(
+                &format!(
+                    "DELETE FROM section_geometry WHERE run_key = ?1 AND {kept}
+                     AND NOT EXISTS (SELECT 1 FROM section_history h
+                                     WHERE h.section_id = section_geometry.section_id
+                                       AND h.geometry_version = section_geometry.version)"
+                ),
+                rusqlite::params![key],
+            )?;
+            return Ok(());
+        }
         if let Some((lo, hi)) = ingest.superseded.history {
             conn.execute(
                 &format!("DELETE FROM section_history WHERE id BETWEEN ?1 AND ?2 AND {kept}"),
                 rusqlite::params![lo, hi],
             )?;
         }
-        if let Some((lo, hi)) = ingest.superseded.geometry {
-            conn.execute(
-                &format!("DELETE FROM section_geometry WHERE rowid BETWEEN ?1 AND ?2 AND {kept}"),
-                rusqlite::params![lo, hi],
-            )?;
-        }
         Ok(())
+    }
+
+    /// The key the open ingest's saves write under: the one its first save
+    /// took, or else `offered`, or a fresh one, which this save takes. `None`
+    /// with no ingest open.
+    pub(super) fn ingest_run_key(
+        &mut self,
+        offered: Option<&crate::persistence::job_runs::RunKey>,
+    ) -> Option<crate::persistence::job_runs::RunKey> {
+        use crate::persistence::job_runs::RunKey;
+        let ingest = self.ingest.as_deref_mut()?;
+        let key = ingest.run_key.get_or_insert_with(|| {
+            offered
+                .cloned()
+                .unwrap_or_else(RunKey::mint)
+                .as_str()
+                .to_string()
+        });
+        Some(RunKey::from_stored(key.clone()))
     }
 
     /// Name the ledger rows a provisional save wrote between the marks `from`
@@ -1573,8 +1622,16 @@ impl PersistentEngine {
             return BTreeSet::new();
         };
         let held_before: BTreeSet<&str> = base.real_ids().collect();
+        // The rows the earlier runs wrote: those under the ingest's key, or
+        // with none the ranges the last of them recorded. Each statement binds
+        // the key and both ranges, and reads the ranges only with no key.
+        let key = ingest.run_key.as_deref();
         let LedgerRows { history, geometry } = ingest.superseded;
         let (history, geometry) = (history.unwrap_or((1, 0)), geometry.unwrap_or((1, 0)));
+        let wrote_history = "(CASE WHEN ?1 IS NOT NULL THEN run_key IS ?1
+                                   ELSE id BETWEEN ?2 AND ?3 END)";
+        let wrote_geometry = "(CASE WHEN ?1 IS NOT NULL THEN run_key IS ?1
+                                    ELSE rowid BETWEEN ?4 AND ?5 END)";
         let mut candidates: BTreeSet<String> = self
             .identity
             .real_ids()
@@ -1587,43 +1644,45 @@ impl PersistentEngine {
             .filter(|id| !held_before.contains(id))
             .map(str::to_string)
             .collect();
-        let named = |sql: &str, (lo, hi): (i64, i64)| -> Vec<String> {
+        let named = |sql: &str| -> Vec<String> {
             self.db
                 .prepare(sql)
                 .and_then(|mut stmt| {
-                    stmt.query_map(rusqlite::params![lo, hi], |row| row.get::<_, String>(0))
-                        .map(|rows| rows.filter_map(|r| r.ok()).collect())
+                    stmt.query_map(
+                        rusqlite::params![key, history.0, history.1, geometry.0, geometry.1],
+                        |row| row.get::<_, String>(0),
+                    )
+                    .map(|rows| rows.filter_map(|r| r.ok()).collect())
                 })
                 .unwrap_or_default()
         };
         candidates.extend(
-            named(
-                "SELECT DISTINCT section_id FROM section_history WHERE id BETWEEN ?1 AND ?2",
-                history,
-            )
-            .into_iter()
-            .chain(named(
-                "SELECT DISTINCT section_id FROM section_geometry WHERE rowid BETWEEN ?1 AND ?2",
-                geometry,
+            named(&format!(
+                "SELECT DISTINCT section_id FROM section_history WHERE {wrote_history}"
             ))
+            .into_iter()
+            .chain(named(&format!(
+                "SELECT DISTINCT section_id FROM section_geometry WHERE {wrote_geometry}"
+            )))
             .filter(|id| !held_before.contains(id.as_str())),
         );
+        // The section's id goes in as ?6, after the marks.
         let Ok(mut held) = self.db.prepare(&format!(
             "SELECT EXISTS (SELECT 1 FROM section_history
-                            WHERE section_id = ?1 AND id NOT BETWEEN ?2 AND ?3)
+                            WHERE section_id = ?6 AND NOT {wrote_history})
                  OR EXISTS (SELECT 1 FROM section_geometry
-                            WHERE section_id = ?1 AND rowid NOT BETWEEN ?4 AND ?5)
-                 OR EXISTS (SELECT 1 FROM section_pins WHERE section_id = ?1)
-                 OR EXISTS (SELECT 1 FROM section_intents WHERE id = ?1)
+                            WHERE section_id = ?6 AND NOT {wrote_geometry})
+                 OR EXISTS (SELECT 1 FROM section_pins WHERE section_id = ?6)
+                 OR EXISTS (SELECT 1 FROM section_intents WHERE id = ?6)
                  OR EXISTS (SELECT 1 FROM sections
-                            WHERE id = ?1 AND NOT ({DERIVED_SECTION_PREDICATE}))"
+                            WHERE id = ?6 AND NOT ({DERIVED_SECTION_PREDICATE}))"
         )) else {
             return BTreeSet::new();
         };
         candidates.retain(|id| {
             !held
                 .query_row(
-                    rusqlite::params![id, history.0, history.1, geometry.0, geometry.1],
+                    rusqlite::params![key, history.0, history.1, geometry.0, geometry.1, id],
                     |row| row.get::<_, bool>(0),
                 )
                 .unwrap_or(true)

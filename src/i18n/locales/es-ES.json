@@ -197,5 +197,21 @@
         "hrv_trend": "Variabilidad de la frecuencia cardíaca"
       }
     }
+  },
+  "strength": {
+    "watch": {
+      "sheet": {
+        "nearbyNote": "Con el móvil bloqueado, el reloj espera a que abras Veloq.",
+        "stage": {
+          "fieldNeedsUpdate": "La pantalla de Veloq del reloj necesita una actualización. Actualízala desde la tienda Connect IQ."
+        }
+      }
+    }
+  },
+  "garminWatch": {
+    "nearbyNote": "Con el móvil bloqueado, el reloj espera a que abras Veloq.",
+    "stage": {
+      "fieldNeedsUpdate": "La pantalla de Veloq necesita una actualización"
+    }
   }
 }

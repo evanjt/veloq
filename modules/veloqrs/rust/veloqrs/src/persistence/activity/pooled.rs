@@ -315,6 +315,13 @@ pub(crate) fn garmin_library_coverage(conn: &Connection) -> LibraryCoverage {
     bodies_coverage(conn, true)
 }
 
+/// Whether the Garmin backfill has listed the local day `from`: it is done, or
+/// its cursor has reached back to `from`. The one rule a range and a period
+/// are both judged by. Before that the day is owed, whatever is stored in it.
+fn garmin_reaches_day(conn: &Connection, from: chrono::NaiveDate) -> bool {
+    garmin_backfill_done(conn) || garmin_backfill_reached(conn).is_some_and(|cursor| from >= cursor)
+}
+
 /// A range of a Garmin library is judged only where the backfill has
 /// listed: from its cursor on, or anywhere once it has passed the oldest
 /// ride. Before that the range is owed, whatever is stored in it.
@@ -322,9 +329,7 @@ fn garmin_range_coverage(conn: &Connection, oldest: &str, newest: &str) -> Range
     let Ok(from) = chrono::NaiveDate::parse_from_str(oldest, "%Y-%m-%d") else {
         return RangeCoverage::NotFetched;
     };
-    let reached = garmin_backfill_done(conn)
-        || garmin_backfill_reached(conn).is_some_and(|cursor| from >= cursor);
-    if !reached {
+    if !garmin_reaches_day(conn, from) {
         return RangeCoverage::NotFetched;
     }
     let inside: SqlResult<i64> = conn.query_row(
@@ -1165,7 +1170,11 @@ fn order_clause(sort: Option<crate::FfiFeedSort>) -> String {
         ),
         Key::NormalisedPower => body("icu_weighted_avg_watts"),
         Key::Intensity => body("icu_intensity"),
-        Key::AverageSpeed => body("average_speed"),
+        Key::AverageSpeed => crate::persistence::feed_match::shown_average_speed_sql(
+            "b.raw",
+            &format!("COALESCE(m.distance, {})", body("distance")),
+            &format!("COALESCE(m.moving_time, {})", body("moving_time")),
+        ),
         Key::MaxSpeed => body("max_speed"),
         Key::Cadence => crate::sport::cadence_per_minute_sql(
             &body("average_cadence"),
@@ -1318,27 +1327,54 @@ pub(crate) fn period_is_covered(conn: &Connection, start: i64, end: i64) -> bool
 /// `activity_metrics.date` keeps. A comparison of two periods asks this of
 /// each, so a total summed from part of a period is never set against a
 /// whole one. A library with no remote source is judged from the bodies it
-/// stores, as [`range_coverage`] judges it.
+/// stores, and a Garmin library by how far its backfill has got, as
+/// [`range_coverage`] judges each.
 pub(crate) fn period_coverage(conn: &Connection, start: i64, end: i64) -> RangeCoverage {
     let athlete = crate::persistence::stored_athlete_id(conn);
-    if library_kind(conn, &athlete) == LibraryKind::Held {
-        return held_period_coverage(conn, start, end);
+    match library_kind(conn, &athlete) {
+        LibraryKind::Held => held_period_coverage(conn, start, end),
+        LibraryKind::Garmin => garmin_period_coverage(conn, start, end),
+        LibraryKind::Census(athlete_id) => {
+            let counted = conn.query_row(
+                &format!(
+                    "SELECT COUNT(*), COUNT(*) FILTER (WHERE {owed})
+                     FROM activity_census c
+                     WHERE c.athlete_id = ?1
+                       AND unixepoch(c.start_date_local) BETWEEN ?2 AND ?3",
+                    owed = CENSUS_ROW_OWED.as_str(),
+                ),
+                params![athlete_id, start, end],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            );
+            census_coverage(conn, athlete_id, counted)
+        }
     }
-    if athlete.is_empty() {
+}
+
+/// [`period_coverage`] for a Garmin library. The period is judged by the
+/// backfill rule a range is, from the period's first local day, and answered
+/// from every stored body in it: the period's totals count the activities of
+/// every source, not only the Garmin ones.
+fn garmin_period_coverage(conn: &Connection, start: i64, end: i64) -> RangeCoverage {
+    let Some(first) = chrono::DateTime::from_timestamp(start, 0).map(|at| at.date_naive()) else {
+        return RangeCoverage::NotFetched;
+    };
+    if !garmin_reaches_day(conn, first) {
         return RangeCoverage::NotFetched;
     }
-    let counted = conn.query_row(
-        &format!(
-            "SELECT COUNT(*), COUNT(*) FILTER (WHERE {owed})
-             FROM activity_census c
-             WHERE c.athlete_id = ?1
-               AND unixepoch(c.start_date_local) BETWEEN ?2 AND ?3",
-            owed = CENSUS_ROW_OWED.as_str(),
-        ),
-        params![athlete, start, end],
-        |row| Ok((row.get(0)?, row.get(1)?)),
+    let inside: SqlResult<bool> = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM activity_bodies b WHERE b.date BETWEEN ?1 AND ?2)",
+        params![start, end],
+        |row| row.get(0),
     );
-    census_coverage(conn, &athlete, counted)
+    match inside {
+        Ok(true) => RangeCoverage::Loaded,
+        Ok(false) => RangeCoverage::Empty,
+        Err(e) => {
+            log::warn!("veloqrs: [garmin] period coverage read failed: {}", e);
+            RangeCoverage::NotFetched
+        }
+    }
 }
 
 /// The stored signature line for each of `ids`, for the route detail map.

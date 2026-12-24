@@ -313,9 +313,15 @@ export async function syncHealthConnect(
   };
   const handled = (session: PlatformSession, outcome: unknown) => {
     noteStart(session.startUnix);
+    const tag = (outcome as { tag?: string } | undefined)?.tag;
+    // A session the engine refused is stored nowhere, so no route of it waits
+    // for a later read: the read has gone on past it.
+    if (tag === FfiHealthSessionOutcome_Tags.Refused) {
+      pending.delete(session.id);
+      return;
+    }
     // A ride another source holds takes its track from that source.
-    const linked =
-      (outcome as { tag?: string } | undefined)?.tag === FfiHealthSessionOutcome_Tags.Linked;
+    const linked = tag === FfiHealthSessionOutcome_Tags.Linked;
     if (session.routeWithheld && !linked) pending.add(session.id);
     else pending.delete(session.id);
   };
@@ -531,8 +537,12 @@ interface SleepSession {
   stages?: { startTime: string; endTime: string; stage: number }[];
 }
 
-function unixOf(iso: string): number {
-  return Date.parse(iso) / 1000;
+/**
+ * The whole second an ISO instant falls in, rounded down as the iPhone readers
+ * do. The engine takes these as integers, so a fraction would refuse the session.
+ */
+export function unixOf(iso: string): number {
+  return Math.floor(Date.parse(iso) / 1000);
 }
 
 /** The record's own offset, or the phone's at that instant when it has none. */

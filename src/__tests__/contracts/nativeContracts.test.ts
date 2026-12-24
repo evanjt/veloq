@@ -1530,8 +1530,10 @@ const CONTRACTS: Contract[] = [
   {
     agree: 'the small iOS widget shows the snapshot age under the sparkline',
     a: {
+      // The small size is the square, drawn by the Summary card's `square`: the plot, then the age
+      // line beneath it whenever the size rule has not moved the age onto the name's line.
       file: 'widget/ios/VeloqWidget/WidgetViews.swift',
-      has: /case \.small:[\s\S]*?SummaryChartView[\s\S]*?SnapshotAgeLine\(snapshot: snapshot[\s\S]*?case \.medium, \.large:/,
+      has: /case \.small: parts\.square\b[\s\S]*?var square: some View \{[\s\S]*?heroPlot\(height: g\.plot\)[\s\S]*?if !g\.ageUp \{[\s\S]*?SnapshotAgeLine\(snapshot: snapshot[\s\S]*?\/\/\/ The wide row/,
     },
     b: { file: 'widget/ios/VeloqWidget/WidgetViews.swift', has: 'struct SnapshotAgeLine' },
   },

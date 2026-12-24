@@ -198,7 +198,6 @@ interface VeloqWatchModule {
   start(
     appId: string,
     notificationTitle: string,
-    companionAppId?: string | null,
     /** The lift the service's notification opens and ends, with the label of its Finish button. */
     liftSession?: number,
     finishLabel?: string
@@ -206,9 +205,10 @@ interface VeloqWatchModule {
   /** Ask for one `onRetry` event after `delayMs`, run by the link's own thread. Replaces any earlier. */
   askRetry(delayMs: number): void;
   cancelRetry(): void;
+  /** Releases the lift's and the page's holds. A section sync's hold keeps the link open. */
   stop(): void;
-  /** Opens the link with no foreground service, to read the watch from Settings. */
-  probe(appId: string, companionAppId?: string): string;
+  /** The watch page's hold: opens the link with no foreground service. `stop` releases it. */
+  probe(appId: string): string;
   info(appIds: string[]): Promise<{
     watchName: string | null;
     installed: Record<string, boolean>;

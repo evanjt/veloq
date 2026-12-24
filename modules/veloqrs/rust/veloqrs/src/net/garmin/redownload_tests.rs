@@ -243,3 +243,131 @@ fn a_ride_intervals_holds_is_left_to_its_own_backfill() {
     assert_eq!(done, Backfilled::default());
     assert!(source.asked.borrow().is_empty());
 }
+
+/// Records the intervals.icu link on a stored ride, and that intervals.icu
+/// answered it holds no file.
+fn linked_and_refused_by_intervals(engine: &PersistentEngine, key: &str) {
+    crate::persistence::ride_sources::record(
+        &engine.db,
+        key,
+        crate::persistence::SourceKind::Intervals,
+        "",
+        "i77",
+        1,
+    )
+    .unwrap();
+    crate::persistence::originals::mark_original_absent(&engine.db, key, 2).unwrap();
+}
+
+#[test]
+fn a_ride_intervals_has_no_file_for_is_asked_of_garmin_and_kept() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    let key = stored_without_original(&mut engine, 4242);
+    linked_and_refused_by_intervals(&engine, &key);
+    let fit = crate::fit::synthetic::outdoor_ride().to_fit();
+    let source = Counting::new(Ok(Some(fit.clone())));
+
+    let done = backfill_owed(&engine.db, &source, 10, 9).unwrap();
+
+    assert_eq!(done.kept, 1);
+    assert_eq!(*source.asked.borrow(), vec![4242]);
+    assert_eq!(original_of(&engine.db, &key).unwrap(), Some(fit));
+}
+
+#[test]
+fn a_ride_both_sources_refuse_is_asked_of_garmin_once() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    let key = stored_without_original(&mut engine, 4242);
+    linked_and_refused_by_intervals(&engine, &key);
+    let source = Counting::new(Ok(None));
+
+    let first = backfill_owed(&engine.db, &source, 10, 9).unwrap();
+    let second = backfill_owed(&engine.db, &source, 10, 10).unwrap();
+
+    assert_eq!(first.refused, 1);
+    assert_eq!(second, Backfilled::default());
+    assert_eq!(*source.asked.borrow(), vec![4242]);
+    assert_eq!(
+        crate::persistence::originals::garmin_originals_owed_count(&engine.db).unwrap(),
+        0
+    );
+}
+
+#[test]
+fn garmins_refusal_does_not_hide_the_ride_from_the_intervals_pass() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    let key = stored_without_original(&mut engine, 4242);
+    crate::persistence::ride_sources::record(
+        &engine.db,
+        &key,
+        crate::persistence::SourceKind::Intervals,
+        "",
+        "i77",
+        1,
+    )
+    .unwrap();
+    crate::persistence::originals::mark_garmin_original_absent(&engine.db, &key, 2).unwrap();
+
+    let owed = crate::persistence::originals::originals_owed(&engine.db).unwrap();
+
+    assert_eq!(owed.len(), 1);
+    assert_eq!(owed[0].activity_id, key);
+}
+
+#[test]
+fn a_pass_that_keeps_two_files_and_loses_the_connection_records_a_run_with_one_left() {
+    use crate::net::original_backfill::Stopped;
+    use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, RunOutcome, job_runs};
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let done = Backfilled {
+        kept: 2,
+        refused: 0,
+        stopped: true,
+    };
+
+    super::record_pass(&engine.db, 3, &done, Some(&Stopped::Offline), 1_000);
+
+    let runs = job_runs(&engine.db).unwrap();
+    assert_eq!(runs.len(), 1);
+    let run = &runs[0];
+    assert_eq!(run.job, BackgroundJob::OriginalFiles);
+    assert_eq!((run.handled, run.changed, run.retired), (3, 2, 0));
+    assert_eq!(run.left, Some(1));
+    assert_eq!(run.outcome, RunOutcome::Deferred);
+    assert_eq!(run.ended_because, Some(FfiRunEnd::Offline));
+}
+
+#[test]
+fn a_pass_that_walks_its_whole_queue_records_a_complete_run() {
+    use crate::persistence::job_runs::{RunOutcome, job_runs};
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let done = Backfilled {
+        kept: 1,
+        refused: 1,
+        stopped: false,
+    };
+
+    super::record_pass(&engine.db, 2, &done, None, 1_000);
+
+    let run = job_runs(&engine.db).unwrap().remove(0);
+    assert_eq!((run.outcome, run.left, run.retired), (RunOutcome::Complete, Some(0), 1));
+}
+
+#[test]
+fn the_garmin_queue_counts_toward_the_original_files_owed() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    stored_without_original(&mut engine, 4242);
+
+    let rows = crate::persistence::screens::jobs_list_data_under(
+        &engine.db,
+        &crate::persistence::job_registry::LiveJobs::resting(),
+    )
+    .unwrap()
+    .rows;
+    let row = rows
+        .iter()
+        .find(|row| row.job == crate::persistence::job_runs::BackgroundJob::OriginalFiles)
+        .unwrap();
+
+    assert_eq!(row.owed, 1);
+}

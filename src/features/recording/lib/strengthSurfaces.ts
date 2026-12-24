@@ -73,23 +73,18 @@ export function endStrengthSurfaces(): void {
 }
 
 /**
- * The surfaces a session the engine answered leaves standing. A lift that is stopped takes them
- * all down, unless `keepLink` is set. A lift the watch paused, or one the phone stopped for a
- * review that can still undo it, takes down its countdown only: the watch's resume comes over the
- * link and the engine owes the watch an `over` once the lift is saved or discarded, so the link
- * stays up until then. A running lift leaves them as they are.
+ * The surfaces a session the engine answered leaves standing. A lift that is stopped takes down
+ * its countdown only, whoever stopped it: the review can still undo the stop, and the watch is
+ * told the lift is over when it is saved or discarded, so the link stays up until then. A lift
+ * the watch paused is held the same way. A running lift leaves them as they are. The link closes
+ * on a finish, a discard, a sign-out or a stop from the watch, which `endStrengthSurfaces` does.
  */
-export function settleStrengthSurfaces(
-  session: FfiLiveStrengthSession | null | undefined,
-  options: { keepLink?: boolean } = {}
-): void {
+export function settleStrengthSurfaces(session: FfiLiveStrengthSession | null | undefined): void {
   if (session?.endedAt == null) return;
-  if (session.watchPausedAt != null || options.keepLink) {
-    endStrengthCountdown({
-      kind: session.watchPausedAt != null ? 'paused' : 'review',
-      session: session.startedAt ?? 0,
-    });
-  } else endStrengthSurfaces();
+  endStrengthCountdown({
+    kind: session.watchPausedAt != null ? 'paused' : 'review',
+    session: session.startedAt ?? 0,
+  });
 }
 
 /** Drop the live workout and everything in it, with its lock-screen surfaces. */

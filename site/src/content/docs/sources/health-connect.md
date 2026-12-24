@@ -22,7 +22,9 @@ On Android, Health Connect is where the apps on your phone put their workouts an
 
 ## Adding it
 
-Add Health Connect from the Sources list on your account page. Veloq asks first whether sealed copies of its data may go to your backup storage, then Android asks which kinds of data to share. If access is not given, the source page says so and points you to the phone's settings. Veloq reads only and declares no write.
+Add Health Connect from the **{{label sources.title}}** list on your account page, with **{{label feed.emptyLibrary.addSource}}**. Veloq asks first whether sealed copies of its data may go to your backup storage, then Android asks which kinds of data to share. If access is not given, the source page says so and points you to the phone's settings. Veloq reads only and declares no write.
+
+{{gallery sources-screen held}}
 
 ## Thirty days, unless you allow more
 

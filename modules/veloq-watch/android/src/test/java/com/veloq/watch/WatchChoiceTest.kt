@@ -47,6 +47,19 @@ class WatchChoiceTest {
   }
 
   @Test
+  fun aDeviceThatHasNotAnsweredIsTakenBeforeOneKnownToLackTheScreenAndReadsNotMissing() {
+    val choice = chooseWatch(listOf(bikeComputer, watch), current = null, hasLift = mapOf(1L to false))
+    assertEquals(watch, choice.device)
+    assertTrue(!choice.liftMissing)
+  }
+
+  @Test
+  fun aCurrentDeviceThatHasNotAnsweredGivesWayToOneKnownToHaveTheScreen() {
+    val choice = chooseWatch(listOf(bikeComputer, watch), current = bikeComputer, hasLift = mapOf(2L to true))
+    assertEquals(watch, choice.device)
+  }
+
+  @Test
   fun aCurrentDeviceWithNoLiftScreenStaysWhenNoOtherHasOne() {
     val choice = chooseWatch(listOf(bikeComputer, watch), current = bikeComputer, hasLift = mapOf(1L to false, 2L to false))
     assertEquals(bikeComputer, choice.device)

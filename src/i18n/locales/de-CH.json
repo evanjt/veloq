@@ -1038,7 +1038,7 @@
     "fitSourceRebuilt": "Von Veloq aus den gespeicherten Daten erstellt.",
     "gpxTrimmedAway": "Nüt zum Exportiere. Das Kürze ums Dehei het z wenig vom Track übrig glah.",
     "privacyAskTitle": "Start und Ändi usla?",
-    "privacyAskMessage": "Teilti Dateie zeige, wo du startisch und ufhörsch, oft vor dinere Hustür. Lah die erste und letschte 250 m vo jeder Aktivität wäg oder teil de ganz Track. Du wirsch nume einisch gfrögt; under Istellige, Sicherig, Dehei usla chasch es ändere.",
+    "privacyAskMessage": "Teilti Dateie zeige, wo du startisch und ufhörsch, oft vor dinere Hustür. Lah die erste und letschte 250 m vo jeder Aktivität oder Route wäg oder teil de ganz Track. Du wirsch nume einisch gfrögt; under Istellige, Sicherig, Dehei usla chasch es ändere.",
     "privacyAskLeaveOut": "Start und Ändi usla",
     "privacyAskWhole": "Ganze Track teile",
     "failedTitle": "Export hät nöd klappet",
@@ -3059,12 +3059,9 @@
     },
     "watch": {
       "undo": "Letschte Druck uf de Uhr rückgängig mache",
-      "lockedTitle": "Uhr verbunde bhalte",
-      "lockedMessage": "Erlaub Gerät i de Nöchi, dänn erreicht dini Uhr Veloq au mit gsperrtem Handy. Ohni das lauft d Uhr nur mit, solang Veloq offe isch.",
-      "lockedAllow": "Erlaube",
-      "lockedNotNow": "Jetzt nöd",
       "sheet": {
         "title": "Uhrverbindung",
+        "nearbyNote": "Bei gesperrtem Handy wartet die Uhr, bis du Veloq öffnest.",
         "open": "Zeigt den Stand der Uhrverbindung",
         "noWatch": "Keine Uhr",
         "heard": "Zuletzt gehört",
@@ -3087,7 +3084,8 @@
           "openNoLift": "Der Training-Bildschirm ist offen. Starte ein Training, um den Plan zu senden.",
           "planOnItsWay": "Der Plan ist auf dem Weg zur Uhr.",
           "planOnWatch": "Die Uhr hat den Plan.",
-          "watchGone": "Die Uhr ist außer Reichweite."
+          "watchGone": "Die Uhr ist außer Reichweite.",
+          "fieldNeedsUpdate": "Der Veloq-Bildschirm auf der Uhr braucht ein Update. Aktualisiere ihn im Connect-IQ-Store."
         },
         "action": {
           "sendPlanAgain": "Plan erneut senden",
@@ -5294,5 +5292,11 @@
     "fillFromActivities": "Aktivitäte vo {{from}} bis {{to}}, will die Wuche kei Lischte gha het",
     "fillEmpty": "Us dere Wuche gits nüt zum Übernäh",
     "notSaved": "De Wochenplan het nöd chöne gänderet werde: {{reason}}"
+  },
+  "garminWatch": {
+    "nearbyNote": "Bei gesperrtem Handy wartet die Uhr, bis du Veloq öffnest.",
+    "stage": {
+      "fieldNeedsUpdate": "Der Veloq-Bildschirm braucht ein Update"
+    }
   }
 }

@@ -30,6 +30,7 @@ import {
 } from '../calendarPage';
 import { useCalendarWeek, type CalendarRead } from '../calendarReads';
 import { totalClock, dayTextOf, km, weekdayOf } from '../format';
+import { changesOf } from '../comparison';
 import { localDay } from '../insightsPage';
 import { go, inField, replaceRoute } from '../router';
 import { registerShortcuts, useSingleKeyShortcuts } from '../shortcuts';
@@ -360,38 +361,48 @@ function WeekTotals({ week }: { week: CalendarWeek | null }) {
   const load = (value: number) => String(Math.round(value));
   const count = (value: number) => String(Math.round(value));
   const planned = weekPlanned(week);
+  const changes = changesOf(week.comparison);
+  const delta = (allowed: boolean, change: number, size: (value: number) => string) =>
+    allowed ? { change, label: vs, size } : undefined;
   return (
     <div id="calendar-week-totals">
       <StatStrip id="calendar-week-done" label={t('connectPage.calendar.week')}>
         <StatTile
           label={t('connectPage.library.activities')}
           value={count(now.count)}
-          delta={{ change: now.count - before.count, label: vs, size: count }}
+          delta={delta(changes.figures, now.count - before.count, count)}
         />
         <StatTile
           label={t('connectPage.facts.time')}
           value={totalClock(now.totalDuration)}
-          delta={{
-            change: now.totalDuration - before.totalDuration,
-            label: vs,
-            size: (value) => totalClock(value) ?? '',
-          }}
+          delta={delta(
+            changes.figures,
+            now.totalDuration - before.totalDuration,
+            (value) => totalClock(value) ?? ''
+          )}
         />
         <StatTile
           label={t('connectPage.facts.distance')}
           value={km(now.totalDistance)}
-          delta={{
-            change: now.totalDistance - before.totalDistance,
-            label: vs,
-            size: (value) => km(value) ?? '',
-          }}
+          delta={delta(
+            changes.figures,
+            now.totalDistance - before.totalDistance,
+            (value) => km(value) ?? ''
+          )}
         />
         <StatTile
           label={t('connectPage.fitness.colLoad')}
           value={load(now.totalTss)}
-          delta={{ change: now.totalTss - before.totalTss, label: vs, size: load }}
+          delta={delta(changes.figures && changes.load, now.totalTss - before.totalTss, load)}
         />
       </StatStrip>
+      {changes.note ? (
+        <p className="calendar-note">
+          {changes.note.key === 'partial'
+            ? t('connectPage.periods.partial')
+            : t('connectPage.volume.loadless', { n: changes.note.n })}
+        </p>
+      ) : null}
       {planned ? (
         <p id="calendar-week-planned" className="calendar-note">
           {t('connectPage.calendar.weekPlanned', {

@@ -69,8 +69,15 @@ pub fn is_spool_bytes(name: &str) -> bool {
     method(name).is_some_and(|method| matches!(method.run, Run::SpoolRaw(..)))
 }
 
+/// An example from `examples.rs` as the JSON it is written in.
+fn example_value(text: &str) -> Value {
+    serde_json::from_str(text).expect("an example ask is JSON")
+}
+
 /// The text of `web/connect/methods.json`: the newest and oldest version and
-/// the table.
+/// the table. Each row carries the smallest ask it accepts, and `askRecords`
+/// the smallest value of each record an ask holds in a field, so the published
+/// schema can mark as required only the fields the engine refuses to miss.
 pub fn methods_json() -> String {
     let methods: Vec<Value> = METHODS
         .iter()
@@ -78,6 +85,7 @@ pub fn methods_json() -> String {
             json!({
                 "name": method.name,
                 "doc": method.doc,
+                "example": example(method.name).map(example_value),
                 "params": method.params,
                 "result": method.result,
                 "write": method.is_write(),
@@ -93,9 +101,14 @@ pub fn methods_json() -> String {
             })
         })
         .collect();
+    let asked_records: serde_json::Map<String, Value> = ASKED_RECORDS
+        .iter()
+        .map(|(name, text)| ((*name).to_owned(), example_value(text)))
+        .collect();
     let mut text = serde_json::to_string_pretty(&json!({
         "protocol": PROTOCOL_VERSION,
         "minProtocol": MIN_PROTOCOL_VERSION,
+        "askRecords": asked_records,
         "itemOmits": { "topLevel": LIBRARY_COUNTS, "anyDepth": LIBRARY_RANKS },
         "methods": methods,
     }))
@@ -585,13 +598,18 @@ pub(super) fn nearby_places(conn: &Connection, ask: Value) -> Result<Value, Stri
     if !ask.latitude.is_finite() || !ask.longitude.is_finite() {
         return Err("the point is not finite".to_owned());
     }
+    let kinds = if ask.kinds.is_empty() {
+        crate::persistence::nearby_routes::ALL_KINDS.to_vec()
+    } else {
+        ask.kinds
+    };
     to_result(&FfiLinkNearbyPlaces {
         places: crate::persistence::nearby_routes::pooled::nearby_places(
             conn,
             ask.latitude,
             ask.longitude,
             &ask.sport,
-            crate::persistence::nearby_routes::ALL_KINDS,
+            &kinds,
             ask.followed_route_id.as_deref(),
             crate::persistence::nearby_routes::LineAsk {
                 max_points: ask.max_points,

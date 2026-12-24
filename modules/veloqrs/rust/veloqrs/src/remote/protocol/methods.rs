@@ -1116,7 +1116,7 @@ const READS: &[Method] = &[
     },
     Method {
         name: "nearby.places",
-        doc: "Routes and sections near a point, nearest first, each line packed and capped when asked.",
+        doc: "Routes done at least twice and sections near a point, of the kinds asked, nearest first: at most ten starting within two kilometres, each line packed and capped when asked.",
         params: "FfiLinkNearbyAsk",
         result: "FfiLinkNearbyPlaces",
         read: Some(Reading::LIVE),

@@ -1150,7 +1150,7 @@
     "fitSourceRebuilt": "Veloqが保存済みのデータから作成したファイルです。",
     "gpxTrimmedAway": "エクスポートするものがありません。自宅付近のトリミングで、トラックがほとんど残りませんでした。",
     "privacyAskTitle": "開始と終了地点を除きますか?",
-    "privacyAskMessage": "共有したファイルには、出発点と到着点(多くは自宅の玄関)が含まれます。各アクティビティの最初と最後の250 mを除くか、トラック全体を共有できます。確認は一度だけで、設定、バックアップ、自宅を除外で変更できます。",
+    "privacyAskMessage": "共有したファイルには、出発点と到着点(多くは自宅の玄関)が含まれます。各アクティビティまたはルートの最初と最後の250 mを除くか、トラック全体を共有できます。確認は一度だけで、設定、バックアップ、自宅を除外で変更できます。",
     "privacyAskLeaveOut": "開始と終了を除く",
     "privacyAskWhole": "トラック全体を共有",
     "failedTitle": "エクスポートに失敗しました",
@@ -3728,12 +3728,9 @@
     "unpairFailed": "ペアを解除できませんでした",
     "watch": {
       "undo": "ウォッチの最後の操作を取り消す",
-      "lockedTitle": "ウォッチの接続を保つ",
-      "lockedMessage": "付近のデバイスを許可すると、スマートフォンがロック中でもウォッチが Veloq に届きます。許可しない場合も、Veloq を画面に表示している間はウォッチが連動します。",
-      "lockedAllow": "許可",
-      "lockedNotNow": "後で",
       "sheet": {
         "title": "ウォッチとの接続",
+        "nearbyNote": "スマホがロックされている間は、Veloqを開くまでウォッチは待機します。",
         "open": "ウォッチとの接続状況を表示します",
         "noWatch": "ウォッチなし",
         "heard": "最後の受信",
@@ -3756,7 +3753,8 @@
           "openNoLift": "ワークアウト画面が開いています。ワークアウトを開始するとプランが送信されます。",
           "planOnItsWay": "プランをウォッチに送信中です。",
           "planOnWatch": "ウォッチにプランがあります。",
-          "watchGone": "ウォッチが範囲外に出ました。"
+          "watchGone": "ウォッチが範囲外に出ました。",
+          "fieldNeedsUpdate": "ウォッチのVeloq画面の更新が必要です。Connect IQストアから更新してください。"
         },
         "action": {
           "sendPlanAgain": "プランを再送信",
@@ -8770,6 +8768,7 @@
     "installedVersion": "インストール済み、バージョン {{version}}",
     "linkTitle": "ウォッチ",
     "noWatch": "近くにウォッチがありません",
+    "nearbyNote": "スマホがロックされている間は、Veloqを開くまでウォッチは待機します。",
     "fieldsTitle": "筋トレ画面",
     "field": {
       "lift": "トレーニング"
@@ -8811,7 +8810,8 @@
       "openNoLift": "開いていますが、トレーニングは開始されていません",
       "planOnItsWay": "プランを送信中",
       "planOnWatch": "プランはウォッチにあります",
-      "watchGone": "ウォッチが通信範囲外に出ました"
+      "watchGone": "ウォッチが通信範囲外に出ました",
+      "fieldNeedsUpdate": "Veloq画面の更新が必要です"
     },
     "action": {
       "sendPlanAgain": "プランを再送信",

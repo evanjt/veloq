@@ -1,0 +1,115 @@
+---
+title: Krafttraining
+description: Eine Krafteinheit Satz für Satz aufzeichnen, zwischen den Sätzen pausieren, Stangen und Hantelscheiben einrichten und Trainings hinein- und herausbekommen.
+sidebar:
+  order: 5
+translatedFrom: 518eb24e0dac4b3cc2e786155fdcbd90742a672e
+claims:
+  - says: Weight Training opens the strength recorder, which starts empty, from a plan, from a previous session or from a saved workout.
+    proof: src/features/recording/components/StrengthStart.tsx
+  - says: A workout can be saved and started again, and the phone cannot rename or delete a saved workout.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/saved.rs
+  - says: Lifts grouped as a superset or circuit alternate set by set, and rest waits for the end of the round.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/live.rs
+  - says: An exercise that is added brings the sets from the last session that had it.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/live.rs
+  - says: Rest is off until it is set, and has presets to choose from.
+    proof: src/features/recording/lib/strengthRest.ts
+  - says: A live workout is kept in the database as it changes, so it survives a restart, and only one is live at a time.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/live.rs
+  - says: Warm-up sets are left out of the saved file and the summary.
+    proof: modules/veloqrs/rust/veloqrs/src/strength/summary.rs
+  - says: The equipment screen lists bars, plates and fixed weights, and the focus view draws the plates for each side.
+    proof: modules/veloqrs/rust/veloqrs/src/strength/loading.rs
+  - says: Plates are chosen by the fewest plates, then the heaviest first, and when a weight cannot be made the nearest two are named.
+    proof: modules/veloqrs/rust/veloqrs/src/strength/loading.rs
+  - says: On Android a Garmin watch running Veloq's data field follows the live workout, its presses move the workout on the phone, and the last one can be undone.
+    proof: src/features/recording/lib/strengthWatch.ts
+  - says: A workout is finished with a name, a rating and an option to save it as a workout, and one line per exercise can be written into the activity's description.
+    proof: modules/veloqrs/rust/veloqrs/src/strength/summary.rs
+  - says: On a lift this phone recorded, the page lists the recordings of that day from elsewhere to pair with, and offers to unpair a pair.
+    proof: src/features/activity/components/LiftPairingControl.tsx#LiftPairingControl
+  - says: Pairing puts the phone's session, sets and sources onto the watch's recording, keeps the phone's file beside the watch's, and the phone's own row goes.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/lift_pairing.rs#pair_lift
+  - says: The watch's sets are set aside when the phone's sets replace them, so parting gives them back.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/lift_pairing.rs#set_aside_partner_sets
+  - says: Unpairing stores the phone's side again from its own file, and the row keeps the rest.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/lift_pairing.rs#part_lift
+  - says: A pair made or parted by hand is kept through later syncs, and a recording parted from its pair is not paired again by Veloq.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/lift_pairing.rs#holds_parted
+  - says: When intervals.icu already holds the watch's copy, the phone's lift upload is closed as landed and nothing is sent; otherwise it is owed under the paired workout.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/ride_uploads.rs#settle_on_join
+---
+
+Eine Krafteinheit wird Satz für Satz aufgezeichnet, nicht als Uhr und Karte. Veloq hält Gewicht, Wiederholungen und Pause für jeden Satz fest, dazu eine Herzfrequenz, wenn ein Sensor gekoppelt ist.
+
+## Starten
+
+Öffne **{{label recording.startActivity}}**, wähle Krafttraining und starte es. Der Startbildschirm bietet:
+
+- **{{label strength.recorder.startEmpty}}**.
+- **{{label recording.startWithPlan}}**, wenn dein Kalender für heute ein Krafttraining enthält.
+- **{{label strength.recorder.logPast}}**, ein Formular für eine Einheit, die du nicht live aufgezeichnet hast.
+- **{{label strength.recorder.import}}**, für eine Trainingsdatei.
+- Eine Liste deiner letzten Trainings, um sie noch einmal zu starten. Zwei Einheiten mit denselben Übungen zählen als ein Eintrag.
+- **{{label strength.recorder.savedWorkouts}}** und **{{label strength.recorder.removedWorkouts}}**, die du wiederherstellen kannst. Ein gespeichertes Training kann vom Telefon aus gestartet und geteilt werden. Umbenennen oder Löschen geht im verknüpften Browser, nicht auf dem Telefon.
+
+{{gallery strength-start history}}
+
+## Während des Trainings
+
+Jede Übung hat für jeden Satz eine Zeile: das Gewicht, die Wiederholungen und ein Häkchen. Tippe auf eine Zahl, um sie einzugeben, tippe auf das Häkchen, wenn der Satz fertig ist. Eine Änderung an einem Satz wird auf die Sätze darunter übertragen, die denselben Wert hatten. Das Menü an einem Satz markiert ihn als Aufwärmsatz, als linke oder rechte Seite oder macht ihn zum nächsten Satz. Das Menü an einer Übung legt ihre Pause fest, entfernt sie oder gruppiert sie mit der darüber oder darunter.
+
+Zwei gruppierte Übungen sind ein **{{label strength.recorder.superset}}**, drei oder mehr ein **{{label strength.recorder.circuit}}**. Sie wechseln sich Satz für Satz ab, und die Pause wartet bis zum Ende der Runde.
+
+Eine Übung, die du hinzufügst, bringt die Sätze aus der letzten Einheit mit, die sie hatte, markiert mit der Angabe, wie lange das her ist, sodass du von dem ausgehst, was du zuletzt gemacht hast. Eine Übung, die neu für dich ist, beginnt mit einem leeren Satz.
+
+{{gallery strength-live-workout mid-set}}
+
+Die Leiste unten nennt den aktuellen Satz. Während einer Pause zählt sie herunter, mit einer Taste, um sie zu verlängern oder zu verkürzen, und einer, um den nächsten Satz zu starten.
+
+Wenn du einen Satz beendest, zeigt sein Blatt die Zahl, die du geschafft hast, und zählt in seiner Bestätigungstaste von {{fact recording.setConfirmSeconds}} herunter. Tust du nichts, wird die Zahl bestätigt, wenn der Countdown null erreicht. Ein Tippen auf das Blatt hält den Countdown an, und der Satz wartet darauf, dass du ihn bestätigst.
+
+{{gallery strength-live-workout resting}}
+
+**{{label strength.focus.open}}** zeigt jeweils einen Satz in großer Schrift, mit dem Pausen-Countdown und den trainierten Muskeln. Seine Zuklapp-Taste in der unteren Ecke oder Zurück bringt dich mit demselben aktuellen Satz zurück zum vollständigen Training.
+
+{{gallery strength-focus set}}
+
+{{gallery strength-focus rest}}
+
+Auf Android folgt eine Garmin-Uhr, auf der das Datenfeld von Veloq läuft, dem Training mit dir. Sie bekommt den Plan, wenn das Training startet, und nach jeder Änderung, die du auf dem Telefon machst, und ein Druck auf die Rundentaste der Uhr hakt den Satz auch hier ab. Ein kleines Uhrsymbol in der Kopfzeile sagt, ob die Uhr verbunden ist, noch auf den Plan wartet oder nicht mehr antwortet. **{{label strength.watch.undo}}** nimmt den letzten Druck von der Uhr zurück und bewegt die Uhr mit zurück. Ohne Uhr ändert sich nichts.
+
+Um die Uhr auch bei gesperrtem Telefon weiter zu hören, braucht Android für Veloq die Berechtigung für Geräte in der Nähe. Sagst du Nein, folgt die Uhr trotzdem, solange Veloq auf dem Bildschirm ist.
+
+Die Pause ist aus, bis du sie einschaltest. Wähle einen Standard unter **{{label recording.settings}}** oder lege sie für eine einzelne Übung fest. Wenn eine Pause endet, bekommst du eine Benachrichtigung mit dem nächsten Satz, auf Android und iPhone, sodass du den Bildschirm verlassen kannst. Auf Android kann eine Benachrichtigung verspätet eintreffen, weil Veloq keine exakten Alarme anfordert.
+
+Wenn du vergisst, abzuschließen, fragt Veloq nach {{fact recording.forgottenHours}} Stunden, in denen nichts abgehakt wurde, ob das Training ab dem Zeitpunkt beendet werden soll, an dem du zuletzt etwas getan hast. Jede Änderung wird gespeichert, während du sie machst, das Schließen der App verliert also nichts.
+
+## Stangen und Hantelscheiben
+
+Unter **{{label recording.settings}}** ist der Bildschirm **{{label strength.equipment.title}}** der Ort, an dem du die Stangen, Hantelscheiben und festen Kurzhanteln und Kettlebells einträgst, die du hast.
+
+{{walk recording-equipment}}
+
+Sind sie eingetragen, zeigt die Fokusansicht, welche Scheiben auf jede Seite kommen. Sie nimmt die wenigsten Scheiben, dann die schwersten zuerst. Ein Gewicht, das sie nicht bilden kann, wird mit dem nächsten darunter und darüber gemeldet. Bei einer Langhantelübung wird zuerst die Langhantel vor einer EZ-Stange angeboten. **{{label strength.equipment.share}}** und **{{label strength.equipment.import}}** bringen die Einrichtung zwischen Telefonen hin und her.
+
+## Mit einer Uhr aufzeichnen
+
+Ein Krafttraining kann gleichzeitig auf diesem Telefon und auf einer Uhr aufgezeichnet werden. Die Aufzeichnung des Telefons ist die Einheit, die du hier gemacht hast, mit ihren Sätzen, Wiederholungen und Pausen. Die Aufzeichnung der Uhr ist die eigene Datei der Uhr, mit den Messwerten, die die Uhr aufgenommen hat, und sie erreicht Veloq über die verbundene Quelle, über die sie gekommen ist.
+
+Wenn die beiden mindestens zur Hälfte der kürzeren gleichzeitig laufen, macht Veloq daraus ein Training, wie [welcher Wert gewinnt](../../sources/advanced/which-figure-wins/) beschreibt. Tun sie das nicht, koppelst du sie selbst. Öffne das Krafttraining auf diesem Telefon, wähle **{{label strength.pairWithWatch}}** und such die Aufzeichnung dieses Tages aus. Die Sätze des Telefons ersetzen dann die Sätze der Uhr im gemeinsamen Training, und die Datei des Telefons wird neben der der Uhr aufbewahrt.
+
+**{{label strength.unpair}}** auf derselben Seite gibt beide so zurück, wie sie waren: Das Krafttraining des Telefons wird wieder aus seiner eigenen Datei gespeichert, und die Sätze der Uhr kommen zurück.
+
+Eine Kopplung von Hand bleibt über spätere Synchronisierungen gekoppelt, und eine Trennung bleibt getrennt. Veloq koppelt eine getrennte Aufzeichnung nicht von selbst wieder.
+
+Das Krafttraining des Telefons wird wie jede Aufzeichnung an intervals.icu gesendet. Hat intervals.icu die Kopie der Uhr schon, wird für das Krafttraining des Telefons nichts weiter gesendet. Sonst wird es unter dem gekoppelten Training gesendet.
+
+## Abschließen
+
+Beim Abschließen siehst du die Dauer, die Sätze, das Gesamtvolumen und die durchschnittliche Herzfrequenz, falls es eine gibt. Gib der Einheit einen Namen und eine Bewertung und wähle **{{label strength.recorder.saveAsWorkout}}**, wenn du wieder von ihr aus starten willst.
+
+Aufwärmsätze bleiben aus der gespeicherten Datei und der Zusammenfassung heraus. Lässt du **Krafttraining-Zusammenfassung** in den Aufzeichnungseinstellungen eingeschaltet, wird eine Zeile pro Übung in die Beschreibung der Aktivität auf intervals.icu geschrieben, danach deine eigenen Notizen.
+
+Einheiten werden nach denselben Regeln wie jede Aufzeichnung hochgeladen. Siehe [deine erste Aktivität](../your-first-activity/). Für den Rest, Scheiben- und Grenzzahlen, siehe [Pausen und Hantelscheiben](../advanced/rest-and-plates/).

@@ -1881,7 +1881,7 @@
       "item": null,
       "clock": [],
       "hold": "live",
-      "description": "Routes and sections near a point, nearest first, each line packed and capped when asked.",
+      "description": "Routes done at least twice and sections near a point, of the kinds asked, nearest first: at most ten starting within two kilometres, each line packed and capped when asked.",
       "params": {
         "$ref": "#/$defs/FfiLinkNearbyAsk"
       },
@@ -9347,9 +9347,7 @@
         }
       },
       "required": [
-        "figure",
-        "min",
-        "max"
+        "figure"
       ],
       "additionalProperties": false,
       "description": "A bound on one figure, inclusive at either end. None is unbounded."
@@ -9526,9 +9524,7 @@
         "figures",
         "sports",
         "devices",
-        "flags",
-        "labels",
-        "importRun"
+        "flags"
       ],
       "additionalProperties": false,
       "description": "What a feed read narrows by beyond the window, the search, the sport\nfamilies and the size bounds. Empty lists narrow nothing."
@@ -10955,7 +10951,7 @@
               "type": "null"
             }
           ],
-          "description": "Great-circle distance from the athlete's position to the centre of the\nroute's bounds, the figure the Nearby order sorts by. `None` without a\nposition or without bounds.",
+          "description": "Distance from the athlete's position to the route's start, the figure\nthe Nearby order sorts by, or to the centre of its bounds when no start\nis stored. `None` without a position or without either.",
           "unit": "metre"
         },
         "usualTimeS": {
@@ -10968,6 +10964,30 @@
             }
           ],
           "description": "The median moving time of the route's counted attempts in the chosen\nsport families, `None` when none counts.",
+          "unit": "second"
+        },
+        "climbMeters": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The representative's climb by the feed's climb rule, the figure the\nclimb filters judge. `None` when it has no climb.",
+          "unit": "metre"
+        },
+        "lastDate": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The start of the newest counted attempt in the chosen sport families,\nin epoch seconds on the athlete's wall clock. `None` when none counts.",
           "unit": "second"
         }
       },
@@ -10982,7 +11002,9 @@
         "sportTypes",
         "bestTime",
         "nearbyDistanceMeters",
-        "usualTimeS"
+        "usualTimeS",
+        "climbMeters",
+        "lastDate"
       ],
       "additionalProperties": false,
       "description": "Group summary with the representative polyline for the Routes screen.\nOne list read carries every line, so a row asks for none of its own."
@@ -11403,8 +11425,7 @@
         }
       },
       "required": [
-        "kind",
-        "reason"
+        "kind"
       ],
       "additionalProperties": false,
       "description": "Which entries of a scanned run a list shows."
@@ -12275,6 +12296,239 @@
       ],
       "description": "What an improvement change was measured between."
     },
+    "FfiInsightArg": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "number": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "varies"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "number",
+        "text"
+      ],
+      "additionalProperties": false,
+      "description": "One argument of an insight's message, by the name its words use. A number\nis formatted where the words are, in the athlete's units; a text is put in\nas it stands."
+    },
+    "FfiInsightCandidate": {
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string",
+          "description": "The insight category, as the layout names its block."
+        },
+        "key": {
+          "type": "string",
+          "description": "The message the app words the card with."
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiInsightArg"
+          },
+          "description": "The message's arguments, by name."
+        },
+        "sourceDate": {
+          "type": "number",
+          "description": "When the event the insight reports happened.",
+          "unit": "epoch_second"
+        },
+        "sectionId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The one section the insight is about, when it is about one."
+        },
+        "routeId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The one route the insight is about, when it is about one."
+        },
+        "sportType": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The sport of that section or route."
+        },
+        "priority": {
+          "type": "number",
+          "description": "1 is the highest and 5 the lowest.",
+          "unit": "code"
+        },
+        "confidence": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How much population the claim stands on, 0 to 1, or `None` where the\ncategory has none to count.",
+          "unit": "ratio"
+        },
+        "repetitionCount": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Lifetime count of the repeated behaviour the claim rests on.",
+          "unit": "count"
+        },
+        "signalDelta": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How far the reported value sits from its baseline.",
+          "unit": "standard_deviation"
+        },
+        "direction": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Which way the reported figure moved: `up`, `down` or `flat`."
+        },
+        "verdict": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Whether that move was good: `improved`, `declined`, `moved` or `flat`."
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiInsightRow"
+          },
+          "description": "What the card lists, in the order its sheet lists it."
+        },
+        "history": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiSeriesPoint"
+          },
+          "description": "The series the card draws, oldest first."
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiInsightChange"
+          },
+          "description": "The signed changes the card draws as bars, in the order it draws them."
+        }
+      },
+      "required": [
+        "category",
+        "key",
+        "args",
+        "sourceDate",
+        "sectionId",
+        "routeId",
+        "sportType",
+        "priority",
+        "confidence",
+        "repetitionCount",
+        "signalDelta",
+        "direction",
+        "verdict",
+        "rows",
+        "history",
+        "changes"
+      ],
+      "additionalProperties": false,
+      "description": "One insight the engine found worth saying, with no sentence in it.\n\nThe engine decides what qualifies and the app puts it into words: `key`\nnames the message, `args` fill it, and everything else is what the card,\nits sheet and the ranking read. A category not yet decided here sends no\ncandidate, and its card is still made from the rest of the bundle."
+    },
+    "FfiInsightChange": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "value": {
+          "type": "number",
+          "unit": "ratio"
+        }
+      },
+      "required": [
+        "key",
+        "value"
+      ],
+      "additionalProperties": false,
+      "description": "One signed change an insight pictures as a bar: what `key` names and the\nchange the engine measured for it, above zero the better way."
+    },
+    "FfiInsightRow": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "sportType": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "sportType"
+      ],
+      "additionalProperties": false,
+      "description": "One thing an insight lists, a section or a route in one sport, in the\norder its sheet lists them."
+    },
     "FfiInsightsData": {
       "type": "object",
       "properties": {
@@ -12471,6 +12725,13 @@
           "type": "number",
           "description": "How many rides of the active window intervals.icu served the figures of.",
           "unit": "count"
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiInsightCandidate"
+          },
+          "description": "The insights the engine found worth saying, for the categories it\ndecides, in no particular order: the app words and ranks them."
         }
       },
       "required": [
@@ -12504,7 +12765,8 @@
         "hrvWithheldSince",
         "recentSectionChanges",
         "stalePrOpportunities",
-        "servedRides"
+        "servedRides",
+        "candidates"
       ],
       "additionalProperties": false,
       "description": "Batch insights data: combines period stats, trends, patterns, and recent PRs.\nReduces Insights hook FFI calls from 13-16 to 1."
@@ -13947,9 +14209,7 @@
       },
       "required": [
         "startTs",
-        "endTs",
-        "sportFamilies",
-        "pair"
+        "endTs"
       ],
       "additionalProperties": false,
       "description": "What `fitness.activities` is asked: an inclusive window of wall-clock\nseconds, the sport families to read (none reads them all) and the pair of\ncolumns to fit a line through."
@@ -14108,8 +14368,7 @@
       },
       "required": [
         "activityId",
-        "edit",
-        "changed"
+        "edit"
       ],
       "additionalProperties": false,
       "description": "What `activity.setEdit` is asked: the activity and the edit the athlete\nsets on it. A field left out is the source's value; every field out clears\nthe edit. With `changed` given, only those fields of `edit` are written,\nover the edit the activity holds when the write runs, and every other field\nkeeps what it holds; without it the whole edit is replaced."
@@ -14462,8 +14721,7 @@
         }
       },
       "required": [
-        "days",
-        "endTs"
+        "days"
       ],
       "additionalProperties": false,
       "description": "What `fitness.bestEfforts` is asked: a window in days, where 0 is all time,\nending at `end_ts` or today."
@@ -14643,10 +14901,7 @@
           "unit": "count"
         }
       },
-      "required": [
-        "epoch",
-        "revision"
-      ],
+      "required": [],
       "additionalProperties": false,
       "description": "What `sync.changes` is asked: the epoch and revision of the copy the\nclient holds. A client with no copy asks with an empty epoch."
     },
@@ -14700,11 +14955,7 @@
         }
       },
       "required": [
-        "kind",
-        "userAgent",
-        "tool",
-        "toolVersion",
-        "keepsCopy"
+        "kind"
       ],
       "additionalProperties": false,
       "description": "What a client says it is in `link.hello`: a browser sends its user agent,\na computer tool its name and version. The phone shows it as the client's\nown claim, never as verified."
@@ -14860,8 +15111,7 @@
       "required": [
         "ids",
         "axis",
-        "types",
-        "points"
+        "types"
       ],
       "additionalProperties": false,
       "description": "What `compare.series` is asked: two to ten activities, the x axis, the\nstreams and how many grid points."
@@ -14909,9 +15159,7 @@
           "unit": "count"
         }
       },
-      "required": [
-        "limit"
-      ],
+      "required": [],
       "additionalProperties": false,
       "description": "What `status.connections` is asked: how many of the asking browser's\nconnections to answer, at most the history keeps."
     },
@@ -14948,8 +15196,7 @@
       "required": [
         "activityId",
         "setOrders",
-        "category",
-        "name"
+        "category"
       ],
       "additionalProperties": false,
       "description": "What `strength.correctSets` is asked: the sets of one watch-recorded session\nto take one exercise, the name absent for an exercise with none."
@@ -14972,8 +15219,7 @@
         }
       },
       "required": [
-        "id",
-        "sport"
+        "id"
       ],
       "additionalProperties": false,
       "description": "What the route and section export methods are asked: the route or section, and the sport its\nline is written under, as the phone's own screen passes it."
@@ -15102,7 +15348,6 @@
       "required": [
         "kind",
         "sport",
-        "gap",
         "windows"
       ],
       "additionalProperties": false,
@@ -15171,8 +15416,7 @@
         }
       },
       "required": [
-        "days",
-        "endTs"
+        "days"
       ],
       "additionalProperties": false,
       "description": "One window of the set: the days it spans, ending at `end_ts` or today."
@@ -15875,8 +16119,7 @@
         }
       },
       "required": [
-        "exerciseCategory",
-        "exerciseNameId"
+        "exerciseCategory"
       ],
       "additionalProperties": false,
       "description": "What `strength.exercise` is asked: the exercise, a category and a name."
@@ -16335,11 +16578,7 @@
         }
       },
       "required": [
-        "since",
-        "until",
-        "form",
-        "sports",
-        "keys"
+        "form"
       ],
       "additionalProperties": false,
       "description": "What `export.begin` is asked: which rides the library export carries and\nin which form."
@@ -16678,17 +16917,7 @@
           "$ref": "#/$defs/FfiFeedFilters"
         }
       },
-      "required": [
-        "needle",
-        "sportFamilies",
-        "oldestTs",
-        "newestTs",
-        "minDistance",
-        "maxDistance",
-        "minMovingTime",
-        "maxMovingTime",
-        "filters"
-      ],
+      "required": [],
       "additionalProperties": false,
       "description": "What `feed.labelTotals` is asked: the feed filter whose matches are\ntotalled per label."
     },
@@ -16863,21 +17092,7 @@
           "description": "Answer `rows` in place of cards and previews."
         }
       },
-      "required": [
-        "offset",
-        "limit",
-        "needle",
-        "sportFamilies",
-        "oldestTs",
-        "newestTs",
-        "minDistance",
-        "maxDistance",
-        "minMovingTime",
-        "maxMovingTime",
-        "sort",
-        "filters",
-        "lean"
-      ],
+      "required": [],
       "additionalProperties": false,
       "description": "What `feed.page` is asked: a window of the feed, narrowed by a search, a\nset of sport families and a span of start times, as the phone's own filter\nchips narrow it."
     },
@@ -16978,18 +17193,7 @@
           "$ref": "#/$defs/FfiFeedFilters"
         }
       },
-      "required": [
-        "ids",
-        "needle",
-        "sportFamilies",
-        "oldestTs",
-        "newestTs",
-        "minDistance",
-        "maxDistance",
-        "minMovingTime",
-        "maxMovingTime",
-        "filters"
-      ],
+      "required": [],
       "additionalProperties": false,
       "description": "What `feed.totals` is asked: the activities a feed filter matches, or\nthe ones named by `ids`, which the filter then does not narrow."
     },
@@ -17028,7 +17232,6 @@
         }
       },
       "required": [
-        "spanDays",
         "windows"
       ],
       "additionalProperties": false,
@@ -17176,9 +17379,7 @@
         }
       },
       "required": [
-        "sectionId",
-        "maxPoints",
-        "packed"
+        "sectionId"
       ],
       "additionalProperties": false,
       "description": "What `geo.section` is asked: one section, and how its line comes back. With neither field the\nreply is the GeoJSON it has always been."
@@ -17347,15 +17548,7 @@
       "required": [
         "startDate",
         "endDate",
-        "sportTypes",
         "distanceBand",
-        "isMetric",
-        "nameNeedle",
-        "sportFamilies",
-        "minDistance",
-        "maxDistance",
-        "minMovingTime",
-        "maxMovingTime",
         "limit"
       ],
       "additionalProperties": false,
@@ -17474,8 +17667,7 @@
       },
       "required": [
         "sport",
-        "days",
-        "endTs"
+        "days"
       ],
       "additionalProperties": false,
       "description": "What `fitness.hrCurve` is asked: a sport, and a window in days ending at\n`end_ts` or today. The curve is worked out from the activities of the\nsport's family in the window, in any library."
@@ -17655,10 +17847,7 @@
       },
       "required": [
         "protocol",
-        "minProtocol",
-        "page",
-        "client",
-        "onlyDirect"
+        "page"
       ],
       "additionalProperties": false,
       "description": "What `link.hello` is asked: the newest protocol the page speaks, the\noldest when it speaks more than one, and a name for the page. A page that\nnames no oldest speaks `protocol` alone."
@@ -18014,10 +18203,7 @@
           "unit": "identifier"
         }
       },
-      "required": [
-        "importId",
-        "runId"
-      ],
+      "required": [],
       "additionalProperties": false,
       "description": "Which import `import.result` reads: one the link holds by its id, or a\npast run of the phone's history by its run id. `importId` wins when both\nare given."
     },
@@ -18086,10 +18272,7 @@
         }
       },
       "required": [
-        "importId",
-        "runId",
         "filter",
-        "reason",
         "offset",
         "limit"
       ],
@@ -18332,9 +18515,7 @@
         }
       },
       "required": [
-        "activityIds",
-        "add",
-        "remove"
+        "activityIds"
       ],
       "additionalProperties": false,
       "description": "What `activity.setLabels` is asked: the activities and the labels to add\nto and take off all of them, as one change; at most [`MAX_TOTAL_IDS`]\nactivities."
@@ -18433,7 +18614,6 @@
       },
       "required": [
         "category",
-        "name",
         "nowWallSeconds"
       ],
       "additionalProperties": false,
@@ -18824,15 +19004,7 @@
       "required": [
         "startDate",
         "endDate",
-        "sportTypes",
-        "distanceBand",
-        "isMetric",
-        "nameNeedle",
-        "sportFamilies",
-        "minDistance",
-        "maxDistance",
-        "minMovingTime",
-        "maxMovingTime"
+        "distanceBand"
       ],
       "additionalProperties": false,
       "description": "What `map.screen` is asked: the phone's map filters. The date window is in\nepoch seconds, as the phone reads it; an empty `sportTypes` keeps every sport."
@@ -19084,6 +19256,13 @@
         "sport": {
           "type": "string"
         },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiNearbyKind"
+          },
+          "description": "The kinds of place to list, so the limit counts only these. Absent or empty lists both."
+        },
         "followedRouteId": {
           "anyOf": [
             {
@@ -19107,13 +19286,10 @@
       "required": [
         "latitude",
         "longitude",
-        "sport",
-        "followedRouteId",
-        "maxPoints",
-        "packed"
+        "sport"
       ],
       "additionalProperties": false,
-      "description": "What `nearby.places` is asked: the point and sport, the route followed, and how each line\ncomes back."
+      "description": "What `nearby.places` is asked: the point and sport, the kinds of place wanted, the route\nfollowed, and how each line comes back."
     },
     "FfiLinkNearbyPlaces": {
       "type": "object",
@@ -19145,9 +19321,7 @@
           ]
         }
       },
-      "required": [
-        "unused"
-      ],
+      "required": [],
       "additionalProperties": false,
       "description": "What a read that takes nothing is asked."
     },
@@ -19220,9 +19394,7 @@
       },
       "required": [
         "sport",
-        "days",
-        "gap",
-        "endTs"
+        "days"
       ],
       "additionalProperties": false,
       "description": "What `fitness.paceCurve` is asked: a sport, a window in days ending at\n`end_ts` or today, and whether the pace is grade adjusted. A window that\nended before today has no grade adjusted curve."
@@ -19272,10 +19444,7 @@
       },
       "required": [
         "id",
-        "timeRangeDays",
-        "timeRangeEnd",
-        "sportFilter",
-        "highlightActivityId"
+        "timeRangeDays"
       ],
       "additionalProperties": false,
       "description": "What `route.performance` and `section.performance` are asked: the route or\nsection, how many days back the range reaches and where it ends, the sport\nand the activity to mark."
@@ -19480,8 +19649,7 @@
       },
       "required": [
         "current",
-        "previous",
-        "sportFamilies"
+        "previous"
       ],
       "additionalProperties": false,
       "description": "What `fitness.periods` is asked: two windows, and the sport families to\nreport, where none named means every family with activity in either window."
@@ -19546,12 +19714,6 @@
         }
       },
       "required": [
-        "equipment",
-        "region",
-        "muscle",
-        "query",
-        "afterCategory",
-        "afterName",
         "nowWallSeconds"
       ],
       "additionalProperties": false,
@@ -19657,8 +19819,7 @@
       },
       "required": [
         "sport",
-        "days",
-        "endTs"
+        "days"
       ],
       "additionalProperties": false,
       "description": "What `fitness.powerCurve` is asked: a sport and a window in days, where 0\nis all time, ending at `end_ts` or today. A window that ended before today\nis worked out from the rides in it, since a stored curve ends today."
@@ -19890,10 +20051,7 @@
       "required": [
         "id",
         "name",
-        "exercises",
-        "groups",
-        "createdAt",
-        "lastUsedAt"
+        "createdAt"
       ],
       "additionalProperties": false,
       "description": "What `strength.restoreWorkout` is asked: a deleted workout as it was read\nbefore the delete, to be put back under its id with its times."
@@ -19961,9 +20119,7 @@
         }
       },
       "required": [
-        "id",
-        "currentActivityId",
-        "sportTypeFilter"
+        "id"
       ],
       "additionalProperties": false,
       "description": "What `route.detail` and `route.attempts` are asked about, and what\n`route.attempts` narrows by: the route, the activity being viewed and a sport."
@@ -20086,10 +20242,7 @@
         }
       },
       "required": [
-        "id",
-        "name",
-        "exercises",
-        "groups"
+        "name"
       ],
       "additionalProperties": false,
       "description": "What `strength.saveWorkout` is asked: the workout the builder holds. With an\n`id` it replaces that saved workout."
@@ -20262,11 +20415,7 @@
       },
       "required": [
         "id",
-        "edit",
-        "activityId",
-        "startIndex",
-        "endIndex",
-        "version"
+        "edit"
       ],
       "additionalProperties": false,
       "description": "What `section.editBounds` is asked: the section, the edit and the\nparameters that edit reads. `trim` reads both indices, `expand` reads the\nactivity and both indices, `setReference` the activity and `revert` the\nversion. Any other parameter is ignored, and one the edit needs and the\nask lacks is refused."
@@ -20303,8 +20452,7 @@
         "activityId",
         "startIndex",
         "endIndex",
-        "sport",
-        "name"
+        "sport"
       ],
       "additionalProperties": false,
       "description": "What `section.create` is asked: the stored activity whose track is cut,\nthe inclusive index range and the sport, with an optional name."
@@ -20670,10 +20818,7 @@
       },
       "required": [
         "id",
-        "timeRangeDays",
-        "timeRangeEnd",
-        "sportFilter",
-        "recentLimit"
+        "timeRangeDays"
       ],
       "additionalProperties": false,
       "description": "What `section.standing` is asked: the section, how many days back the\ntrend and the attempts reach and where they end, the sport, and how many recent attempts to\nreturn (at most one page)."
@@ -20765,7 +20910,6 @@
       },
       "required": [
         "id",
-        "sportType",
         "laps",
         "series"
       ],
@@ -20884,12 +21028,7 @@
           ]
         }
       },
-      "required": [
-        "bars",
-        "plates",
-        "fixed",
-        "document"
-      ],
+      "required": [],
       "additionalProperties": false,
       "description": "What `strength.setEquipment` is asked: the whole setup, weights in the athlete's unit, or the\nshared setup document, which holds kilograms. A document replaces the lists."
     },
@@ -21041,8 +21180,7 @@
       },
       "required": [
         "id",
-        "types",
-        "packed"
+        "types"
       ],
       "additionalProperties": false,
       "description": "What `activity.streams` is asked: the activity and the series the chart\ndraws, in any order."
@@ -21088,8 +21226,7 @@
       },
       "required": [
         "text",
-        "fileName",
-        "bytes"
+        "fileName"
       ],
       "additionalProperties": false,
       "description": "What `strength.readSession` is asked: a session or workout document. JSON and\nCSV go as `text`, a FIT workout file as `bytes` beside an empty `text`."
@@ -21254,12 +21391,7 @@
       },
       "required": [
         "text",
-        "fileName",
-        "bytes",
-        "name",
-        "as",
-        "start",
-        "lengthSecs"
+        "fileName"
       ],
       "additionalProperties": false,
       "description": "What `strength.importSession` is asked. `as` is `workout`, a saved workout\nto start from, or `finished`, training already done; any other value, or\nnone, is refused. `start` and `lengthSecs` are read only for a document that\nholds none."
@@ -21624,10 +21756,7 @@
           ]
         }
       },
-      "required": [
-        "oldest",
-        "newest"
-      ],
+      "required": [],
       "additionalProperties": false,
       "description": "What `settings.thresholdHistory` is asked: an inclusive window of\n`YYYY-MM-DD` days, either end open."
     },
@@ -21689,7 +21818,6 @@
         }
       },
       "required": [
-        "startTs",
         "endTs",
         "bucket",
         "sportFamilies"
@@ -21864,8 +21992,7 @@
       },
       "required": [
         "id",
-        "days",
-        "withLater"
+        "days"
       ],
       "additionalProperties": false,
       "description": "What `calendar.weekMove` is asked: the line, how many days to move it, and\nwhether the dated lines after it move too."
@@ -22594,16 +22721,7 @@
         }
       },
       "required": [
-        "kind",
-        "exercise",
-        "set",
-        "to",
-        "groupNo",
-        "category",
-        "name",
-        "value",
-        "text",
-        "flag"
+        "kind"
       ],
       "additionalProperties": false,
       "description": "One change to the live session: its kind and the fields that kind reads.\n\n`exercise` and `set` index the exercise and its set. `to` is the place a\nmoved exercise goes to or the exercise a grouped one joins. `group_no`\nnames a group for its rest. `category` and `name` pick the exercise to add.\n`value` is the new reps, weight or duration, the rest in seconds, or the\ndirection of a stepper tap (1 up, -1 down), or the count done on a set a tick\nends; empty clears a value that may be empty. `text` is a side and `flag` a\nwarm-up, or for a stop, that the workout ends at its last tick."
@@ -27147,20 +27265,7 @@
           "unit": "metre_per_kilometre"
         }
       },
-      "required": [
-        "minAwayM",
-        "maxAwayM",
-        "minLengthM",
-        "maxLengthM",
-        "minUsualTimeS",
-        "maxUsualTimeS",
-        "months",
-        "sportFamilies",
-        "minClimbM",
-        "maxClimbM",
-        "minClimbPerKm",
-        "maxClimbPerKm"
-      ],
+      "required": [],
       "additionalProperties": false,
       "description": "What narrows the routes list past the search and the minimum, all optional\nand applied over the whole library before the page is cut. A range keeps\nboth ends. The sport families and the months are judged on the same\nattempt: a route matches Run with January only when one counted attempt is\na run in January. An excluded attempt and an attempt with no moving time\nare not counted."
     },
@@ -28105,25 +28210,7 @@
           "unit": "degree"
         }
       },
-      "required": [
-        "groupLimit",
-        "groupOffset",
-        "sectionLimit",
-        "sectionOffset",
-        "minGroupActivityCount",
-        "groupSort",
-        "groupDescending",
-        "groupSearch",
-        "sectionSort",
-        "sectionDescending",
-        "sectionSearch",
-        "sectionFilters",
-        "routeFilters",
-        "groupSportType",
-        "sectionSportType",
-        "userLat",
-        "userLng"
-      ],
+      "required": [],
       "additionalProperties": false,
       "description": "Everything the Routes screen asks for in one call. The order, the search and\nthe filters are arguments because they have to be applied before the page is\ntaken: a sort over the page returns the longest route of the first fifty,\nnot of the library."
     },
@@ -29581,28 +29668,7 @@
           "description": "Keeps only the sections of this kind. A section with no class fails."
         }
       },
-      "required": [
-        "hideCustom",
-        "hideAuto",
-        "hideDisabled",
-        "hideUnaccepted",
-        "onlyUnaccepted",
-        "recentRecordDays",
-        "recentRecordMinOutings",
-        "onlyWellnessLinks",
-        "markWellnessLinks",
-        "trendFilter",
-        "minAwayM",
-        "maxAwayM",
-        "minLengthM",
-        "maxLengthM",
-        "maxDaysSinceLast",
-        "minClimbM",
-        "maxClimbM",
-        "minGradePercent",
-        "maxGradePercent",
-        "kind"
-      ],
+      "required": [],
       "additionalProperties": false,
       "description": "The four kinds the sections list can hide, and the recent-record narrowing.\nEach kind is true when it is hidden, which is how the screen holds them.\n`recent_record_days` above zero keeps only the sections that hold a record\nset inside that many days, judged as the insights read judges its recent\nrecords with `recent_record_min_outings`; zero keeps every section."
     },

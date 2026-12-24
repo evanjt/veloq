@@ -1,6 +1,8 @@
+import { preset } from '../../../web/connect/period';
 import {
   rankedAttempts,
   referenceTimeOf,
+  routePageAsks,
   sideOf,
   spreadBins,
   type Attempt,
@@ -69,6 +71,34 @@ describe('connectPageRouteViews', () => {
         { low: 630, high: 660, count: 0 },
         { low: 660, high: 690, count: 5 },
       ]);
+    });
+  });
+
+  describe('the route page asks', () => {
+    /**
+     * Scenario: a route's page reads its performance for the period it shows.
+     *
+     * Expected behaviour: a past range ends at its last second, so the engine's figures stop
+     * there as the page shows them; a range that reaches today has no end, and the attempts
+     * read takes no range.
+     */
+    const today = new Date(2026, 10, 12, 15, 30);
+
+    it('ends the performance read at the end of a past range', () => {
+      const asks = routePageAsks(
+        'r1',
+        { kind: 'custom', from: '2024-01-01', to: '2024-12-31' },
+        today
+      );
+      expect(asks.performance.timeRangeEnd).toBe(Date.UTC(2024, 11, 31, 23, 59, 59) / 1000);
+    });
+
+    it('has no end for a range that reaches today', () => {
+      expect(routePageAsks('r1', preset('last90Days'), today).performance.timeRangeEnd).toBeNull();
+    });
+
+    it('keeps the days back from today the engine cuts its start from', () => {
+      expect(routePageAsks('r1', preset('last90Days'), today).performance.timeRangeDays).toBe(90);
     });
   });
 });

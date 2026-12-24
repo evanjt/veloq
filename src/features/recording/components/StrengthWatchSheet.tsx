@@ -123,6 +123,11 @@ export function StrengthWatchSheet() {
           />
         ) : null}
       </View>
+      {status?.action === FfiWatchAction.AllowNearby ? (
+        <Txt testID="strength-watch-nearby-note" style={styles.state}>
+          {t('strength.watch.sheet.nearbyNote')}
+        </Txt>
+      ) : null}
       <RowGroup>
         <Row
           behaviour="navigate"

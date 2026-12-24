@@ -10,6 +10,7 @@
 
 import {
   acceptPackOffer,
+  clearOwedRestoreFor,
   declineHeldPacks,
   discardOwedRestore,
   offerRestoredPacks,
@@ -24,6 +25,9 @@ import {
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 import { settings } from 'veloqrs';
 import { queryClient } from '@/shared/query/QueryProvider';
+import { backupKey } from '@/features/settings/lib/backup/backupKey';
+import { platformKey as deviceKey } from '@/features/settings/lib/platformKey';
+import { RestoreRefusedError } from '@/features/settings/lib/backup/restoreRefusal';
 import type { StagedFiles } from '@/features/settings/lib/backup/packRestore';
 import type { OwedPackLedger } from '@/features/settings/lib/backup/owedPackLedger';
 
@@ -34,7 +38,9 @@ jest.mock('expo-file-system/legacy', () => ({
 jest.mock('@/shared/query/QueryProvider', () => ({
   queryClient: { invalidateQueries: jest.fn(async () => {}) },
 }));
-jest.mock('@/features/settings/lib/backup/backupKey', () => ({ backupKey: {} }));
+jest.mock('@/features/settings/lib/backup/backupKey', () => ({
+  backupKey: { holdsRecoveryKey: jest.fn(), heldKeyId: jest.fn() },
+}));
 jest.mock('@/shared/storage/cacheFiles', () => ({ restoreCopyUri: jest.fn() }));
 
 const SEAL = { keyId: new ArrayBuffer(8) } as never;
@@ -532,6 +538,46 @@ describe('resumeOwedPackOffer', () => {
     expect(owed.value).toMatchObject({ entryId: 'rec.sealed', consented: true });
   });
 
+  it('ends the debt, downloading nothing, when the destination is listed but no longer set up', async () => {
+    const { e } = engine();
+    const owed = store();
+    owed.value = { carrierId: 'webdav', entryId: 'rec.sealed', consented: true };
+    const c = carrier();
+    const download = jest.spyOn(c, 'download');
+
+    const result = await resumeOwedPackOffer({
+      engine: e,
+      carriers: [c],
+      isSetUp: async () => false,
+      files,
+      platformKey: platform,
+      owed,
+      restoreCopy: async () => '/r',
+    });
+
+    expect(result).toBeNull();
+    expect(download).not.toHaveBeenCalled();
+    expect(owed.value).toBeNull();
+  });
+
+  it('keeps a held debt to a destination no longer set up', async () => {
+    const { e } = engine();
+    const owed = store();
+    owed.value = { carrierId: 'webdav', entryId: 'rec.sealed', consented: false, held: true };
+
+    await resumeOwedPackOffer({
+      engine: e,
+      carriers: [carrier()],
+      isSetUp: async () => false,
+      files,
+      platformKey: platform,
+      owed,
+      restoreCopy: async () => '/r',
+    });
+
+    expect(owed.value).toMatchObject({ held: true });
+  });
+
   it('runs a consented offer once the carrier answers', async () => {
     const { e, imported } = engine();
     const owed = store();
@@ -886,10 +932,133 @@ describe('an owed restore whose key is not held', () => {
     ).toBeNull();
   });
 
+  it('does not wait when the destination is listed but no longer set up', async () => {
+    const owed = store();
+    owed.write(owedEntry);
+    expect(
+      await owedRestoreAwaitingKey({
+        owed,
+        carriers: [carrier()],
+        isSetUp: async () => false,
+        holdsKey: async () => false,
+      })
+    ).toBeNull();
+  });
+
+  it('ends a debt when its destination is removed, but never a held one', () => {
+    const owed = store();
+    owed.write(owedEntry);
+    clearOwedRestoreFor('folder', owed);
+    expect(owed.value).not.toBeNull();
+    clearOwedRestoreFor('webdav', owed);
+    expect(owed.value).toBeNull();
+
+    owed.write({ ...owedEntry, consented: false, held: true });
+    clearOwedRestoreFor('webdav', owed);
+    expect(owed.value).toMatchObject({ held: true });
+  });
+
   it('clears the ledger on discard, so backups are no longer held back', () => {
     const owed = store();
     owed.write(owedEntry);
     discardOwedRestore(owed);
     expect(owed.value).toBeNull();
+  });
+});
+
+describe('an owed restore whose record the phone\'s own recovery key does not open', () => {
+  /**
+   * Scenario: a restore opened with a typed key was cut short, and after the restart this phone
+   * holds a recovery key of its own, which is offered for every key id and does not open the record.
+   * Expected behaviour: the resume is refused with `recoveryKeyNeeded` and marks the owed entry, so
+   * the card asks for the key. While the phone's key is unchanged no sync downloads the record
+   * again. A changed key, or the athlete's own tap, tries it once more, and a key that opens it
+   * takes the mark off.
+   */
+  const entry = { carrierId: 'webdav', entryId: 'rec.sealed', consented: true, keyId: 'ab12' };
+  const needsKey = {
+    openWithRecoveryKey: async () => {
+      throw new RestoreRefusedError('recoveryKeyNeeded');
+    },
+  };
+  let heldId = 'own-key';
+
+  beforeEach(() => {
+    heldId = 'own-key';
+    jest.spyOn(deviceKey, 'readPlatformKey').mockResolvedValue(undefined);
+    (backupKey.holdsRecoveryKey as jest.Mock).mockResolvedValue(true);
+    (backupKey.heldKeyId as jest.Mock).mockImplementation(() => heldId);
+  });
+
+  function resume(owed: OwedPackLedger, c = carrier(), extra = {}) {
+    return resumeOwedPackOffer({
+      engine: engine().e,
+      carriers: [c],
+      files,
+      platformKey: noPlatformKey,
+      recoveryKey: needsKey,
+      owed,
+      restoreCopy: async () => '/r',
+      ...extra,
+    });
+  }
+
+  it('shows the card after a refused resume, which the held key alone never did', async () => {
+    const owed = store();
+    owed.write(entry);
+    expect(await owedRestoreAwaitingKey({ owed, carriers: [carrier()] })).toBeNull();
+
+    expect(await resume(owed)).toBeNull();
+
+    expect(await owedRestoreAwaitingKey({ owed, carriers: [carrier()] })).toEqual({
+      carrierId: 'webdav',
+    });
+  });
+
+  it('downloads nothing while the mark stands and the held key is unchanged', async () => {
+    const owed = store();
+    owed.write(entry);
+    await resume(owed);
+    const c = carrier();
+    const download = jest.spyOn(c, 'download');
+
+    expect(await resume(owed, c)).toBeNull();
+
+    expect(download).not.toHaveBeenCalled();
+  });
+
+  it('tries again once the held key has changed, and on the athlete\'s own tap', async () => {
+    const owed = store();
+    owed.write(entry);
+    await resume(owed);
+
+    const c = carrier();
+    const download = jest.spyOn(c, 'download');
+    await resume(owed, c, { retryRefused: true });
+    expect(download).toHaveBeenCalledTimes(1);
+
+    heldId = 'new-key';
+    await resume(owed, c);
+    expect(download).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes the mark off when a key opens it, and marks nothing for an offline carrier', async () => {
+    const owed = store();
+    owed.write({ ...entry, consented: false, keyRefusedUnder: 'own-key' });
+    const result = await resume(owed, carrier(), {
+      retryRefused: true,
+      recoveryKey: typedRecoveryKey,
+    });
+    expect(result?.kind).toBe('offer');
+    expect(owed.value).toEqual(expect.not.objectContaining({ keyRefusedUnder: expect.anything() }));
+
+    const offline = store();
+    offline.write(entry);
+    const down = carrier();
+    down.download = async () => {
+      throw new Error('offline');
+    };
+    await resume(offline, down);
+    expect(offline.value).toEqual(entry);
   });
 });

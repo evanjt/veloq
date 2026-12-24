@@ -95,6 +95,21 @@ fn main() -> ExitCode {
                     }
                 }
             );
+            if !report.record_used.is_empty() {
+                println!(
+                    "read {}, passing over {} older {}",
+                    report.record_used,
+                    report.records_passed_over,
+                    if report.records_passed_over == 1 {
+                        "record"
+                    } else {
+                        "records"
+                    }
+                );
+            }
+            for folder in &report.other_libraries {
+                println!("another key id under this recovery key is in {folder}/");
+            }
             if !report.rides_without_fit.is_empty() {
                 println!(
                     "{} rides hold no FIT file: {}",

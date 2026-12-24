@@ -1923,6 +1923,9 @@ impl PersistentEngine {
             integer(&row.values, "geometry_version"),
             row.ground.as_ref(),
         ) {
+            // The version is gone from the record, so the row keeps its number
+            // and no line is stored under it.
+            (Some(imported), Some(ground)) if ground.version_missing => Some(imported),
             (Some(imported), Some(ground)) => ground_line(&self.db, ground)
                 .map(|points| {
                     store_restored_geometry(
@@ -2394,10 +2397,9 @@ impl PersistentEngine {
                 continue;
             };
             let drawn = integer(&row.values, "geometry_version").is_none()
-                || row
-                    .ground
-                    .as_ref()
-                    .is_some_and(|ground| ground_line(&self.db, ground).is_some());
+                || row.ground.as_ref().is_some_and(|ground| {
+                    ground.version_missing || ground_line(&self.db, ground).is_some()
+                });
             if !drawn {
                 unready.insert(id);
             }
@@ -2464,6 +2466,10 @@ impl PersistentEngine {
         };
         let details = string(&row.values, "details");
         let version = match integer(&row.values, "geometry_version") {
+            // A version the record no longer holds keeps its number on the
+            // section the row names by id, and none on another section, whose
+            // numbering it does not share. No line is stored for it.
+            Some(imported) if ground.version_missing => own.then_some(imported),
             // A version is drawn by its own line, which has to be here to store.
             Some(imported) => {
                 let Some(points) = points.as_deref() else {
@@ -2495,11 +2501,14 @@ impl PersistentEngine {
         }
         // A section forms once. The forming this library's detect wrote when
         // the restored rides cut the ground again is the record's, so the
-        // record's row takes its place and the ledger reads as it was.
+        // record's row takes its place and the ledger reads as it was. It is
+        // no run of this library's now, and the record carries no run, so it
+        // names none.
         let reformed = if kind == sections::history::KIND_FORMED {
             self.db
                 .execute(
-                    "UPDATE section_history SET at = ?2, details = ?3, geometry_version = ?4
+                    "UPDATE section_history SET at = ?2, details = ?3, geometry_version = ?4,
+                         run_key = NULL
                      WHERE id = (SELECT id FROM section_history
                                  WHERE section_id = ?1 AND kind = ?5 AND at > ?2
                                  ORDER BY id LIMIT 1)",

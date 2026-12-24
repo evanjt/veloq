@@ -71,7 +71,7 @@ pub(crate) struct RouteIdentity {
     /// Route id -> the absorbed route's chosen reference the last remap carried
     /// onto it. Held for the next catalogue write, which stores it as chosen.
     #[serde(skip)]
-    carried_picks: BTreeMap<String, String>,
+    pub(super) carried_picks: BTreeMap<String, String>,
 }
 
 /// The highest ordinal already baked into an `r_<n>` group id, or 0. Both reseed
@@ -280,7 +280,9 @@ impl PersistentEngine {
     ) -> (Vec<RouteGroup>, HashMap<String, String>) {
         let floor = kept_route_floor(&self.db);
         self.route_identity.ordinal = self.route_identity.ordinal.max(floor);
-        self.route_identity.remap(prior, new_groups, chosen)
+        let held = super::route_hold::read_held(&self.db);
+        self.route_identity
+            .remap_held(&held, prior, new_groups, chosen)
     }
 }
 

@@ -290,6 +290,9 @@ const MIGRATION_SQL: &[Migration] = &[
     include_str!("../migrations/m20261224_030039_rank_trend_outings.sql"),
     include_str!("../migrations/m20261224_030101_push_run_phases.sql"),
     include_str!("../migrations/m20261224_031119_route_catalogue_figures.sql"),
+    include_str!("../migrations/m20261224_054500_garmin_original_absent.sql"),
+    include_str!("../migrations/m20261224_054600_stream_backfill_failure.sql"),
+    include_str!("../migrations/m20261224_054213_run_key.sql"),
 ];
 }
 

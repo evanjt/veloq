@@ -74,8 +74,10 @@ const paragraphs = (text) =>
  * The fields of a record as a table, or the variants of an enum as a list.
  * @param {Node} node
  * @param {string} empty what to say for a record with no fields
+ * @param {boolean} asked whether the record is an ask, whose fields the engine may take as absent:
+ * its column says which are required, and an answer's says which are always present
  */
-function shapeHtml(node, empty) {
+function shapeHtml(node, empty, asked) {
   if (node.enum) {
     return `<p>One of ${node.enum.map((v) => `<code>${escapeHtml(JSON.stringify(v))}</code>`).join(', ')}.</p>`;
   }
@@ -92,26 +94,20 @@ function shapeHtml(node, empty) {
       return `<tr><td><code>${escapeHtml(name)}</code></td><td>${typeHtml(field)}</td><td>${required.has(name) ? 'yes' : 'no'}</td><td>${note}</td></tr>`;
     })
     .join('');
-  return `<table><thead><tr><th>Field</th><th>Type</th><th>Always present</th><th>Meaning</th></tr></thead><tbody>${rows}</tbody></table>`;
+  return `<table><thead><tr><th>Field</th><th>Type</th><th>${asked ? 'Required' : 'Always present'}</th><th>Meaning</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 /**
- * The definitions reachable from the methods' params and results, in name order.
- * @param {{ methods: { params: Node, result: Node }[], $defs: Record<string, Node> }} schema
+ * The definitions the nodes in `roots` name, directly or through another, in name order.
+ * @param {{ $defs: Record<string, Node> }} schema
+ * @param {Node[]} roots
  */
-function reachable(schema) {
+function reachableFrom(schema, roots) {
   const seen = new Set();
   const queue = [];
-  for (const method of schema.methods) {
-    for (const side of [method.params, method.result]) {
-      const direct = new Set();
-      collectRefs(side, direct);
-      queue.push(...direct);
-    }
-  }
-  if (schema.farewells) {
+  for (const root of roots) {
     const direct = new Set();
-    collectRefs(schema.farewells, direct);
+    collectRefs(root, direct);
     queue.push(...direct);
   }
   while (queue.length > 0) {
@@ -125,6 +121,42 @@ function reachable(schema) {
     queue.push(...next);
   }
   return [...seen].sort();
+}
+
+/**
+ * The nodes the answers side of the schema starts from: each method's result and the farewells.
+ * @param {{ methods: { result: Node }[], farewells?: Node }} schema
+ * @returns {Node[]}
+ */
+const answerRoots = (schema) => [
+  ...schema.methods.map((method) => method.result),
+  ...(schema.farewells ? [schema.farewells] : []),
+];
+
+/**
+ * The definitions reachable from the methods' params and results, in name order.
+ * @param {{ methods: { params: Node, result: Node }[], farewells?: Node, $defs: Record<string, Node> }} schema
+ */
+function reachable(schema) {
+  return reachableFrom(schema, [
+    ...schema.methods.map((method) => method.params),
+    ...answerRoots(schema),
+  ]);
+}
+
+/**
+ * The definitions only an ask reaches, which the engine takes with fields absent, so their column
+ * says which it refuses to miss and not which are always present.
+ * @param {{ methods: { params: Node, result: Node }[], farewells?: Node, $defs: Record<string, Node> }} schema
+ */
+function askedOnly(schema) {
+  const answered = new Set(reachableFrom(schema, answerRoots(schema)));
+  return new Set(
+    reachableFrom(
+      schema,
+      schema.methods.map((method) => method.params)
+    ).filter((name) => !answered.has(name))
+  );
 }
 
 /**
@@ -227,7 +259,7 @@ function overviewHtml(protocol, minProtocol) {
   <p>A method may answer with its own error text when its read or write is refused, for example a setting key the link may not read.</p>
 
   <h3 id="types">Reading the method sections</h3>
-  <p>Each method lists the fields of its params and of its reply, and links the records and enums they name to the entries under <a href="#types-index">Records and enums</a>. A field that is not always present is written <code>null</code> when it has no value. A byte or float run is <code>Base64</code>, one base64 string. A 64-bit integer is a JSON number, exact up to 2<sup>53</sup>. The same shapes, as one JSON Schema document, are <a href="https://veloq.fit/connect/schema.json">schema.json</a> beside the connect page's source.</p>
+  <p>Each method lists the fields of its params and of its reply, and links the records and enums they name to the entries under <a href="#types-index">Records and enums</a>. A params table says in its Required column which fields the phone refuses an ask without; any other may be left out. A field of a reply that is not always present is written <code>null</code> when it has no value. A byte or float run is <code>Base64</code>, one base64 string. A 64-bit integer is a JSON number, exact up to 2<sup>53</sup>. The same shapes, as one JSON Schema document, are <a href="https://veloq.fit/connect/schema.json">schema.json</a> beside the connect page's source.</p>
 </section>`;
 }
 
@@ -318,13 +350,14 @@ export function renderApiReference(schema) {
   <h3><code>${escapeHtml(method.name)}</code>${flag}</h3>
   <p>${escapeHtml(/** @type {string} */ (method.description).trim())}</p>${dependsHtml(method)}
   <h4>Params: ${typeHtml(method.params)}</h4>
-  <div class="table-wrap">${shapeHtml(params, 'Takes no fields: send an empty object.')}</div>
+  <div class="table-wrap">${shapeHtml(params, 'Takes no fields: send an empty object.', true)}</div>
   <h4>Reply: ${typeHtml(method.result)}</h4>
-  <div class="table-wrap">${shapeHtml(result, 'Has no fields.')}</div>
+  <div class="table-wrap">${shapeHtml(result, 'Has no fields.', false)}</div>
 </article>`;
     })
     .join('');
 
+  const asks = askedOnly(schema);
   const types = reachable(schema)
     .map((name) => {
       const node = schema.$defs[name];
@@ -332,7 +365,7 @@ export function renderApiReference(schema) {
 <article class="method" id="${typeId(name)}">
   <h3><code>${escapeHtml(name)}</code></h3>
   ${node.description ? paragraphs(node.description) : ''}
-  <div class="table-wrap">${shapeHtml(node, 'Has no fields.')}</div>
+  <div class="table-wrap">${shapeHtml(node, 'Has no fields.', asks.has(name))}</div>
 </article>`;
     })
     .join('');

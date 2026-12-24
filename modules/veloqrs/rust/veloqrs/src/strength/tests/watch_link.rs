@@ -860,13 +860,12 @@ fn a_phone_looking_at_a_done_set_sends_a_place_the_plan_carries() {
 }
 
 /// Scenario: the watch ends the first set, then the athlete takes it back with an undo
-/// on the lift screen, which the sets screen cannot see.
+/// on the lap button, and the phone agrees with the watch.
 ///
-/// Expected behaviour: the press that changed the lift owes the sets screen a place,
-/// addressed to it alone and naming the reopened set. A press that changed nothing, and a
-/// count correction, owe it nothing.
+/// Expected behaviour: a press the phone agrees with owes the watch nothing, so no place is
+/// sent back for it, whether it moved the lift or changed nothing.
 #[test]
-fn a_press_that_moves_the_lift_owes_the_sets_screen_its_place() {
+fn a_press_the_phone_agrees_with_owes_nothing() {
     let mut session = three_sets();
     let mut link = LinkState::default();
     let ended = apply_event(
@@ -875,10 +874,7 @@ fn a_press_that_moves_the_lift_owes_the_sets_screen_its_place() {
         &press(1, T0 + 10, 0, Meaning::SetEnd),
     );
     assert!(ended.changed);
-    let first = link.take_owed(&session, T0 + 11);
-    assert_eq!(kinds(&first), vec!["place"]);
-    assert_eq!(first[0]["to"], json!("list"));
-    assert_eq!(first[0]["s"], json!(1));
+    assert!(link.take_owed(&session, T0 + 11).is_empty());
 
     let undone = apply_event(
         &mut session,
@@ -886,11 +882,7 @@ fn a_press_that_moves_the_lift_owes_the_sets_screen_its_place() {
         &press(2, T0 + 20, 0, Meaning::UndoSetEnd),
     );
     assert!(undone.changed);
-    let owed = link.take_owed(&session, T0 + 21);
-    assert_eq!(kinds(&owed), vec!["place"]);
-    assert_eq!(owed[0]["to"], json!("list"));
-    assert_eq!((&owed[0]["e"], &owed[0]["s"]), (&json!(0), &json!(0)));
-    assert!(link.take_owed(&session, T0 + 22).is_empty());
+    assert!(link.take_owed(&session, T0 + 21).is_empty());
 
     let repeat = apply_event(
         &mut session,
@@ -899,12 +891,17 @@ fn a_press_that_moves_the_lift_owes_the_sets_screen_its_place() {
     );
     assert!(!repeat.changed);
     assert!(link.take_owed(&session, T0 + 31).is_empty());
+}
 
-    // A place for both screens already reaches the sets screen, so it carries no address.
-    link.owed = Owed::SetsPlace.max(Owed::Place);
-    let both = link.take_owed(&session, T0 + 40);
-    assert_eq!(kinds(&both), vec!["place"]);
-    assert!(both[0].get("to").is_none());
+/// Scenario: a debt stored by an earlier build under the retired sets-screen code, 3.
+///
+/// Expected behaviour: it reads as nothing owed, and no debt is ever written under it.
+#[test]
+fn the_retired_sets_place_code_reads_as_nothing_owed() {
+    assert_eq!(Owed::from_code(3), Owed::Nothing);
+    for owed in [Owed::Nothing, Owed::Place, Owed::Plan] {
+        assert_ne!(owed.code(), 3);
+    }
 }
 
 /// Scenario: the watch corrects the count of a set it ended, and of a set
@@ -1344,6 +1341,61 @@ fn a_watch_file_fills_a_superset_in_the_order_the_watch_walks_it() {
     assert_eq!(session.exercises[1].sets[0].weight_kg, Some(42.0));
 }
 
+/// Scenario: exercise A planned for three sets and B for two, followed on the
+/// watch. The athlete did two sets of A, pressed Next exercise on the phone,
+/// did both sets of B and finished, so the phone holds four done sets and the
+/// file holds those four.
+///
+/// Expected behaviour: each file set is the phone's set it ends with, so the
+/// skipped third set of A is not filled from the file's third set.
+#[test]
+fn a_set_skipped_on_the_phone_is_not_filled_from_a_later_file_set() {
+    let mut session = live(vec![
+        exercise(ROW, vec![planned(8, 31.0), planned(8, 31.0), planned(8, 31.0)], 0),
+        exercise(BENCH, vec![planned(10, 42.0), planned(10, 42.0)], 0),
+    ]);
+    for (e, s, end) in [(0, 0, 30), (0, 1, 130), (1, 0, 230), (1, 1, 330)] {
+        session.complete_set(e, s, None, T0 + end + 3).unwrap();
+    }
+    let file: Vec<_> = (0..4)
+        .map(|i| file_set(i, 100 * i64::from(i), 30.0))
+        .collect();
+
+    assert_eq!(fill_from_watch_file(&mut session, &file), 0);
+    assert!(!session.exercises[0].sets[2].done);
+    assert_eq!(filled(&session).len(), 4);
+}
+
+/// Scenario: the same plan, the phone heard only the first set of A and the
+/// last set of B, and the file holds four sets.
+///
+/// Expected behaviour: the two file sets between them in time fill the first
+/// two undone sets in the walk's order, and the third undone set stays undone.
+#[test]
+fn file_sets_between_two_heard_sets_fill_the_sets_between_them() {
+    let mut session = live(vec![
+        exercise(ROW, vec![planned(8, 31.0), planned(8, 31.0), planned(8, 31.0)], 0),
+        exercise(BENCH, vec![planned(10, 42.0), planned(10, 42.0)], 0),
+    ]);
+    session.complete_set(0, 0, None, T0 + 30).unwrap();
+    session.complete_set(1, 1, None, T0 + 330).unwrap();
+    let file: Vec<_> = (0..4)
+        .map(|i| file_set(i, 100 * i64::from(i), 30.0))
+        .collect();
+
+    assert_eq!(fill_from_watch_file(&mut session, &file), 2);
+    assert_eq!(
+        filled(&session),
+        vec![
+            (0, 0, Some(T0 + 30), false),
+            (0, 1, Some(T0 + 130), true),
+            (0, 2, Some(T0 + 230), true),
+            (1, 1, Some(T0 + 330), false),
+        ]
+    );
+    assert!(!session.exercises[1].sets[0].done);
+}
+
 /// Scenario: the watch's file holds more active sets than the plan, as when
 /// the athlete pressed the lap button once too often.
 ///
@@ -1465,6 +1517,40 @@ fn a_hello_naming_a_later_revision_owes_the_plan_above_it() {
     assert_eq!(link.plan_rev, 6);
 }
 
+/// Scenario: the plan was delivered at `T0 + 10` and all of it was heard, then
+/// the field says hello with no plan.
+///
+/// Expected behaviour: the field holds none, so the status is the plan on its way,
+/// and the plan is owed to a lift that runs, not to one in review.
+#[test]
+fn a_bare_hello_after_delivery_says_the_plan_is_not_held() {
+    let facts = LinkFacts {
+        delivered_at: Some(WholeNumber(T0 + 10)),
+        ..connected()
+    };
+    let mut heard = WatchHeard::default();
+    heard.hello(hello(r#"{"k":"hello","v":1,"app":"0.5.0"}"#), T0 + 20);
+    let status = watch_status(&facts, &heard, Some(&live_plan(1)));
+    assert_eq!(status.stage, WatchStage::PlanOnItsWay);
+    assert!(!status.plan_on_watch);
+
+    let mut link = LinkState::default();
+    let running = live(Vec::new());
+    let bare = hello(r#"{"k":"hello","v":1,"app":"0.5.0"}"#);
+    assert!(bare.holds.is_none());
+    assert!(link.hello_holds_none(&running, T0));
+    assert_eq!(link.owed, Owed::Plan);
+
+    link.owed = Owed::Nothing;
+    let mut review = live(Vec::new());
+    review.ended_at = Some(T0);
+    assert!(!link.hello_holds_none(&review, T0 + 1));
+    assert_eq!(link.owed, Owed::Nothing);
+
+    link.paused_at = Some(T0);
+    assert!(link.hello_holds_none(&review, T0 + 1));
+}
+
 /// Scenario: a hello from another session's plan, one that names no plan, and
 /// messages that are not a hello of this version.
 ///
@@ -1490,9 +1576,10 @@ fn a_hello_owes_the_plan_only_when_it_names_one_that_is_not_live() {
     let half = hello(r#"{"k":"hello","v":1,"app":"0.5.0","id":"lift-1"}"#);
     assert_eq!(half.holds, None);
     assert_eq!(
-        read_hello(r#"{"k":"hello","v":2,"app":"9"}"#).unwrap(),
+        read_hello(r#"{"k":"hello","v":0,"app":"9"}"#).unwrap(),
         None
     );
+    assert_eq!(read_hello(r#"{"k":"hello","app":"9"}"#).unwrap(), None);
     assert_eq!(
         read_hello(r#"{"k":"hr","v":1,"id":"lift-1","t":1,"b":90}"#).unwrap(),
         None
@@ -1537,6 +1624,34 @@ fn an_old_sets_field_hello_changes_no_lift_field_status() {
     let status = watch_status(&connected(), &heard, Some(&live_plan(2)));
     assert_eq!(status.stage, WatchStage::PlanOnWatch);
     assert_eq!(status.field_version.as_deref(), Some("0.5.0"));
+}
+
+/// Scenario: the watch is in a run and its screen says it shows sections, or
+/// says it has nothing for the sport, and one hello names no role at all.
+///
+/// Expected behaviour: only the lift role, or no role, counts the lift screen
+/// open; a sections hello leaves the stage at not open and nothing heard.
+#[test]
+fn a_sections_hello_never_opens_the_lift_screen() {
+    let sections = hello(r#"{"k":"hello","v":1,"role":"sections","app":"0.5.0","id":"lift-1","rev":2}"#);
+    assert!(!sections.is_lift_screen());
+    assert!(!hello(r#"{"k":"hello","v":1,"role":"none","app":"0.5.0"}"#).is_lift_screen());
+    assert!(hello(r#"{"k":"hello","v":1,"role":"lift","app":"0.5.0"}"#).is_lift_screen());
+    assert!(hello(r#"{"k":"hello","v":1,"app":"0.5.0"}"#).is_lift_screen());
+
+    let mut heard = WatchHeard::default();
+    heard.hello(sections, T0 + 10);
+    let status = watch_status(&connected(), &heard, Some(&live_plan(2)));
+    assert_eq!(status.stage, WatchStage::FieldNotOpen);
+    assert!(!status.field_open);
+    assert_eq!(status.last_heard_at, None);
+
+    heard.hello(
+        hello(r#"{"k":"hello","v":1,"role":"lift","app":"0.5.0","id":"lift-1","rev":2}"#),
+        T0 + 20,
+    );
+    let status = watch_status(&connected(), &heard, Some(&live_plan(2)));
+    assert_eq!(status.stage, WatchStage::PlanOnWatch);
 }
 
 /// Scenario: the link is connected and every part of the plan was delivered,
@@ -1626,6 +1741,67 @@ fn a_watch_gone_after_it_was_heard_says_when_it_was_last_heard() {
     assert_eq!(status.action, WatchAction::AllowNearby);
 }
 
+/// Scenario: the watch is linked, either holding the live plan or with the lift
+/// screen open and no lift live, and the nearby devices grant is refused. Or the
+/// grant reads as unknown and Android kept the link out of the lock.
+///
+/// Expected behaviour: the stage holds and the one action is to allow nearby
+/// devices. Granted, or with the grant unknown and the link held through the
+/// lock, the linked stage has no action.
+#[test]
+fn a_linked_watch_without_the_grant_keeps_its_stage_and_asks_for_nearby_devices() {
+    let mut on_watch = WatchHeard::default();
+    on_watch.hello(
+        hello(r#"{"k":"hello","v":1,"app":"0.5.0","id":"lift-1","rev":1}"#),
+        T0 + 5,
+    );
+    let mut open = WatchHeard::default();
+    open.message(T0 + 3);
+
+    let refused = LinkFacts {
+        nearby_granted: Some(false),
+        ..connected()
+    };
+    let status = watch_status(&refused, &on_watch, Some(&live_plan(1)));
+    assert_eq!(status.stage, WatchStage::PlanOnWatch);
+    assert_eq!(status.action, WatchAction::AllowNearby);
+    assert!(status.plan_on_watch);
+    let status = watch_status(&refused, &open, None);
+    assert_eq!(status.stage, WatchStage::OpenNoLift);
+    assert_eq!(status.action, WatchAction::AllowNearby);
+
+    let granted = LinkFacts {
+        nearby_granted: Some(true),
+        ..connected()
+    };
+    assert_eq!(
+        watch_status(&granted, &on_watch, Some(&live_plan(1))).action,
+        WatchAction::Nothing
+    );
+
+    let held_out = LinkFacts {
+        held_locked: Some(false),
+        ..connected()
+    };
+    let status = watch_status(&held_out, &on_watch, Some(&live_plan(1)));
+    assert_eq!(status.stage, WatchStage::PlanOnWatch);
+    assert_eq!(status.action, WatchAction::AllowNearby);
+
+    let held_out_but_granted = LinkFacts {
+        held_locked: Some(false),
+        nearby_granted: Some(true),
+        ..connected()
+    };
+    assert_eq!(
+        watch_status(&held_out_but_granted, &on_watch, Some(&live_plan(1))).action,
+        WatchAction::Nothing
+    );
+    assert_eq!(
+        watch_status(&connected(), &on_watch, Some(&live_plan(1))).action,
+        WatchAction::Nothing
+    );
+}
+
 /// Scenario: the link answers unavailable, with Garmin Connect's presence
 /// unknown, then reported installed.
 ///
@@ -1695,6 +1871,40 @@ fn starting_a_missing_field_and_an_open_field_with_no_lift_are_stages_of_their_o
     assert_eq!(status.action, WatchAction::Nothing);
     assert!(status.field_open);
     assert!(!status.plan_on_watch);
+}
+
+/// Scenario: the watch connected with the lift screen read as not installed, and
+/// the screen then opened and spoke, as after the athlete added it while the
+/// phone was on the watch page. The read was taken once, at the connect.
+///
+/// Expected behaviour: a field heard since the connect is installed whatever the
+/// read says, so the stage is the open field's, and a hello holding the live plan
+/// puts it on the watch. A message heard before the connect does not count, so the
+/// read still says missing.
+#[test]
+fn a_field_heard_since_the_connect_is_installed_whatever_the_read_says() {
+    let missing = LinkFacts {
+        lift_field_installed: Some(false),
+        ..connected()
+    };
+    let mut spoke = WatchHeard::default();
+    spoke.message(T0 + 3);
+    let status = watch_status(&missing, &spoke, None);
+    assert_eq!(status.stage, WatchStage::OpenNoLift);
+    assert_eq!(status.action, WatchAction::Nothing);
+    assert!(status.field_open);
+
+    let mut heard = WatchHeard::default();
+    heard.hello(hello(r#"{"k":"hello","v":1,"app":"0.5.0","id":"lift-1","rev":2}"#), T0 + 4);
+    let status = watch_status(&missing, &heard, Some(&live_plan(2)));
+    assert_eq!(status.stage, WatchStage::PlanOnWatch);
+    assert_eq!(status.action, WatchAction::Nothing);
+    assert!(status.plan_on_watch);
+
+    let mut earlier = WatchHeard::default();
+    earlier.message(T0 - 5);
+    let status = watch_status(&missing, &earlier, None);
+    assert_eq!(status.stage, WatchStage::FieldNotInstalled);
 }
 
 /// Scenario: the athlete saves on the watch, which sends a pause and then a
@@ -2070,4 +2280,61 @@ fn every_message_to_the_watch_equals_its_file() {
             "{name} differs from its file: run with VELOQ_REWRITE_WIRE=1 and read the diff"
         );
     }
+}
+
+/// Scenario: a hello lists what the field can do, and one is of a newer version.
+///
+/// Expected behaviour: the list is read, a hello with none lists nothing, and a
+/// hello of a later `v` is read as one that is newer rather than dropped.
+#[test]
+fn a_hello_lists_what_the_field_can_do_and_a_later_version_is_read_as_newer() {
+    let capable = hello(r#"{"k":"hello","v":1,"app":"1.2.0","can":["lift","sections"]}"#);
+    assert!(capable.can("sections"));
+    assert!(capable.can("lift"));
+    assert!(!capable.newer);
+
+    let old = hello(r#"{"k":"hello","v":1,"app":"1.1.0"}"#);
+    assert!(!old.can("sections"));
+
+    let later = hello(r#"{"k":"hello","v":2,"app":"9.0.0","can":["x"]}"#);
+    assert!(later.newer);
+    assert_eq!(later.version.as_deref(), Some("9.0.0"));
+    assert_eq!(later.holds, None);
+}
+
+/// Scenario: the open field's hello is of a later version than the phone reads.
+///
+/// Expected behaviour: the status says the field needs an update, and the
+/// plan is never counted as held by it.
+#[test]
+fn a_hello_of_a_later_version_gives_the_update_stage() {
+    let mut heard = WatchHeard::default();
+    heard.hello(hello(r#"{"k":"hello","v":2,"app":"9.0.0"}"#), T0 + 10);
+
+    let idle = watch_status(&connected(), &heard, None);
+    assert_eq!(idle.stage, WatchStage::FieldNeedsUpdate);
+    assert!(idle.field_open);
+
+    let live = watch_status(&connected(), &heard, Some(&live_plan(2)));
+    assert_eq!(live.stage, WatchStage::FieldNeedsUpdate);
+    assert!(!live.plan_on_watch);
+}
+
+/// Scenario: a hello of a later version owes nothing, as it names no plan.
+#[test]
+fn a_hello_of_a_later_version_is_owed_no_plan() {
+    let mut link = LinkState { plan_rev: 2, ..LinkState::default() };
+    let later = hello(r#"{"k":"hello","v":2,"app":"9.0.0","id":"lift-1","rev":1}"#);
+    assert!(!link.hello_holds("lift-1", &later));
+}
+
+/// Scenario: a field that does not list sections is open beside a live plan.
+///
+/// Expected behaviour: it is owed no sections, and a field that lists them is.
+#[test]
+fn a_field_without_sections_is_owed_none() {
+    let old = hello(r#"{"k":"hello","v":1,"app":"1.1.0"}"#);
+    let new = hello(r#"{"k":"hello","v":1,"app":"1.2.0","can":["lift","sections"]}"#);
+    assert!(!old.owed_sections());
+    assert!(new.owed_sections());
 }

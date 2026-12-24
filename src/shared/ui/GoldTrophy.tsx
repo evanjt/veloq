@@ -13,66 +13,77 @@ import {
 } from 'react-native-reanimated';
 
 import { useTheme } from '@/shared/app';
-import { colorWithOpacity, duration, opacity, trophyMetal } from '@/theme';
-import { Icon } from './Icon';
+import { colorWithOpacity, duration, iconSize, opacity, trophyMetal } from '@/theme';
+import { Icon, hiddenFromScreenReader } from './Icon';
+import {
+  BAND_DROP,
+  BAND_WIDTH,
+  SPARKLE_PATH,
+  SPARKLES,
+  TROPHY_BOX,
+  TROPHY_PATH,
+  sparkleLevel,
+} from './goldTrophyShape';
 import { Canvas } from './SkiaCanvas';
 import { useReduceMotion } from './reduceMotion';
-
-/**
- * The `trophy` glyph's outline from the icon font the app ships, flipped upright into a 426 unit
- * box. The cup's two handle holes are inner subpaths, filled even-odd.
- */
-const TROPHY_PATH =
-  'M341 0Q326 0 312 13.5Q298 27 298 42H128Q128 27 114 13.5Q100 0 85 0H0V192Q0 208 13 221Q26 234 42 234H89Q96 270 119 291Q145 315 192 320V364Q170 367 155 378Q143 386 136 399Q131 408 129 418L128 426H298L297 418Q295 408 290 399Q283 386 271 378Q256 367 234 364V320Q281 315 307 291Q330 270 337 234H384Q400 234 413 221Q426 208 426 192V0ZM85 192H42V42H85ZM384 192H341V42H384Z';
-const BOX = 426;
-
-/** A four-point star of radius 1 about the origin. */
-const SPARKLE_PATH = 'M0 -1Q0.12 -0.12 1 0Q0.12 0.12 0 1Q-0.12 0.12 -1 0Q-0.12 -0.12 0 -1Z';
-
-/** Where each sparkle sits on the rim, in box units, how large, and when in a pass it peaks. */
-const SPARKLES = [
-  { x: 40, y: 400, radius: 62, start: 0 },
-  { x: 396, y: 330, radius: 50, start: 0.25 },
-  { x: 300, y: 20, radius: 44, start: 0.5 },
-] as const;
-
-/** How much of a pass one sparkle takes. */
-const SPARKLE_SPAN = 0.5;
 
 /** How many times the light crosses before the trophy settles on its still gold. */
 const SHINE_PASSES = 3;
 
-/** The sweeping band's width and drop, in box units. */
-const BAND_WIDTH = BOX * 0.5;
-const BAND_DROP = BOX * 0.4;
-
-/** The sparkle's scale and fade at a point in a pass: nothing at either end, full midway. */
-function sparkleLevel(progress: number, start: number): number {
-  'worklet';
-  const local = Math.min(1, Math.max(0, (progress - start) / SPARKLE_SPAN));
-  return Math.sin(Math.PI * local);
-}
-
 interface GoldTrophyProps {
   /** Drawn size in dp. */
   size: number;
+  /** Shining, the default, plays the light; false draws the still gold glyph and no canvas. */
+  shine?: boolean | undefined;
+  /** What the mark says. Without it the mark is hidden from the reader, for a caller that speaks for it. */
+  label?: string | undefined;
   testID?: string;
 }
 
 /**
- * The new-best trophy drawn in gold on its own, with no ground behind it. A bright band crosses
- * only the metal and a few small stars flare at the rim, a few passes and then still. Gold marks
- * something new that was earned. Reduce motion draws the still gold with no band or stars, and
- * the plain gold glyph shows until the canvas has measured, so nothing blinks in. The light stops
- * while another tab is in front.
+ * The one gold PR mark. Shining, a bright band crosses only the metal and a few small stars flare
+ * at the rim, a few passes and then still; below `iconSize.md` the stars are too small to read
+ * and only the band plays. Still, it is the plain gold glyph with no canvas. Gold marks something
+ * new that was earned. Reduce motion draws the still gold with no band or stars, and the plain
+ * gold glyph shows until the canvas has measured, so nothing blinks in. The light stops while
+ * another tab is in front.
  */
-export function GoldTrophy({ size, testID }: GoldTrophyProps) {
+export function GoldTrophy({ size, shine = true, label, testID }: GoldTrophyProps) {
+  const speech =
+    label === undefined
+      ? hiddenFromScreenReader
+      : ({ accessible: true, accessibilityRole: 'image', accessibilityLabel: label } as const);
+  return (
+    <View style={{ width: size, height: size }} testID={testID} {...speech}>
+      {shine ? (
+        <ShiningTrophy size={size} testID={testID} />
+      ) : (
+        <StillTrophy size={size} testID={testID} />
+      )}
+    </View>
+  );
+}
+
+function StillTrophy({ size, testID }: { size: number; testID: string | undefined }) {
+  const { isDark } = useTheme();
+  return (
+    <Icon
+      testID={testID === undefined ? undefined : `${testID}-glyph`}
+      name="trophy"
+      size={size}
+      color={trophyMetal(isDark).top}
+    />
+  );
+}
+
+function ShiningTrophy({ size, testID }: { size: number; testID: string | undefined }) {
   const { isDark } = useTheme();
   const reduceMotion = useReduceMotion();
   const focused = useIsFocused();
   const [ready, setReady] = React.useState(false);
   const progress = useSharedValue(0);
   const animate = ready && focused && !reduceMotion;
+  const stars = animate && size >= iconSize.md;
 
   React.useEffect(() => {
     if (!animate) {
@@ -90,15 +101,15 @@ export function GoldTrophy({ size, testID }: GoldTrophyProps) {
   const { top, bottom, glint } = trophyMetal(isDark);
 
   const bandStart = useDerivedValue(() =>
-    vec(-BAND_WIDTH + progress.value * (BOX + BAND_WIDTH), 0)
+    vec(-BAND_WIDTH + progress.value * (TROPHY_BOX + BAND_WIDTH), 0)
   );
-  const bandEnd = useDerivedValue(() => vec(progress.value * (BOX + BAND_WIDTH), BAND_DROP));
+  const bandEnd = useDerivedValue(() => vec(progress.value * (TROPHY_BOX + BAND_WIDTH), BAND_DROP));
 
   const onLayout = (event: LayoutChangeEvent) => setReady(event.nativeEvent.layout.width > 0);
-  const scale = size / BOX;
+  const scale = size / TROPHY_BOX;
 
   return (
-    <View style={{ width: size, height: size }} testID={testID}>
+    <>
       {ready ? null : (
         <Icon
           testID={testID === undefined ? undefined : `${testID}-glyph`}
@@ -114,7 +125,7 @@ export function GoldTrophy({ size, testID }: GoldTrophyProps) {
       >
         <Group transform={[{ scale }]}>
           <Path path={TROPHY_PATH} fillType="evenOdd">
-            <LinearGradient start={vec(0, BOX)} end={vec(0, 0)} colors={[bottom, top]} />
+            <LinearGradient start={vec(0, TROPHY_BOX)} end={vec(0, 0)} colors={[bottom, top]} />
           </Path>
           {animate ? (
             <Path path={TROPHY_PATH} fillType="evenOdd">
@@ -130,14 +141,14 @@ export function GoldTrophy({ size, testID }: GoldTrophyProps) {
               />
             </Path>
           ) : null}
-          {animate
+          {stars
             ? SPARKLES.map((sparkle, index) => (
                 <Sparkle key={index} {...sparkle} color={glint} progress={progress} />
               ))
             : null}
         </Group>
       </Canvas>
-    </View>
+    </>
   );
 }
 

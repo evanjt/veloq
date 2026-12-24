@@ -41,6 +41,7 @@ import {
 } from '../ui';
 import { PageHeader } from '../ui/PageHeader';
 import { PeriodPicker } from '../ui/PeriodPicker';
+import { changesOf } from '../comparison';
 import {
   axisDuration as clock,
   dayText,
@@ -596,27 +597,48 @@ export function comparisonFigures(
   t: (
     key: 'connectPage.facts.time' | 'connectPage.facts.distance' | 'connectPage.fitness.colLoad'
   ) => string
-): [string, string, StatDelta][] {
+): [string, string, StatDelta | undefined][] {
   const now = data.currentStats;
   const before = data.previousStats;
+  const changes = changesOf(data);
   const load = (value: number) => String(Math.round(value));
   return [
     [
       t('connectPage.facts.time'),
       clock(now.totalDuration),
-      { change: now.totalDuration - before.totalDuration, label: vs, size: clock },
+      changes.figures
+        ? { change: now.totalDuration - before.totalDuration, label: vs, size: clock }
+        : undefined,
     ],
     [
       t('connectPage.facts.distance'),
       km(now.totalDistance),
-      { change: now.totalDistance - before.totalDistance, label: vs, size: km },
+      changes.figures
+        ? { change: now.totalDistance - before.totalDistance, label: vs, size: km }
+        : undefined,
     ],
     [
       t('connectPage.fitness.colLoad'),
       load(now.totalTss),
-      { change: now.totalTss - before.totalTss, label: vs, size: load },
+      changes.figures && changes.load
+        ? { change: now.totalTss - before.totalTss, label: vs, size: load }
+        : undefined,
     ],
   ];
+}
+
+/** The reason a comparison draws no change, or nothing where every change is drawn. */
+function ChangeNote({ data }: { data: Comparison }) {
+  const { t } = useTranslation();
+  const note = changesOf(data).note;
+  if (!note) return null;
+  return (
+    <p data-kit="stat-note" className="fitness-change-note">
+      {note.key === 'partial'
+        ? t('connectPage.periods.partial')
+        : t('connectPage.volume.loadless', { n: note.n })}
+    </p>
+  );
 }
 
 /** This week's time, distance and load against the seven days before, under the tiles. */
@@ -632,6 +654,7 @@ function WeekStrip({ data }: { data: Screen }) {
           <StatTile key={name} label={name} value={value} delta={delta} />
         ))}
       </StatStrip>
+      <ChangeNote data={data.comparisons.week} />
     </div>
   );
 }
@@ -648,20 +671,25 @@ function YearStrip({ data }: { data: Screen }) {
     t
   );
   return (
-    <dl id="fitness-year" className="fitness-figures">
-      {figures.map(([name, value, delta]) => {
-        const change = deltaText(delta.change, delta.size);
-        return (
-          <div key={name}>
-            <dt data-kit="stat-label">{name}</dt>
-            <dd className="figure">{value}</dd>
-            <dd data-kit="stat-delta" data-trend={change.trend}>
-              {change.text} {delta.label}
-            </dd>
-          </div>
-        );
-      })}
-    </dl>
+    <>
+      <dl id="fitness-year" className="fitness-figures">
+        {figures.map(([name, value, delta]) => {
+          const change = delta ? deltaText(delta.change, delta.size) : null;
+          return (
+            <div key={name}>
+              <dt data-kit="stat-label">{name}</dt>
+              <dd className="figure">{value}</dd>
+              {delta && change ? (
+                <dd data-kit="stat-delta" data-trend={change.trend}>
+                  {change.text} {delta.label}
+                </dd>
+              ) : null}
+            </div>
+          );
+        })}
+      </dl>
+      <ChangeNote data={data.seasonYear} />
+    </>
   );
 }
 

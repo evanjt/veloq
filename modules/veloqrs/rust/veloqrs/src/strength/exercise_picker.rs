@@ -62,8 +62,13 @@ pub fn pick(
         let Some(exercise) = used.name.and_then(|n| catalogue::lookup(used.category, n)) else {
             continue;
         };
-        last_done.insert(exercise.label_key, used.last_done_days);
-        relevance.insert(exercise.label_key.to_string(), used.relevance);
+        last_done
+            .entry(exercise.label_key)
+            .and_modify(|d| *d = (*d).min(used.last_done_days))
+            .or_insert(used.last_done_days);
+        *relevance
+            .entry(exercise.label_key.to_string())
+            .or_insert(0.0) += used.relevance;
     }
     let mut next: HashMap<&'static str, bool> = HashMap::new();
     for follower in followers {
@@ -79,8 +84,20 @@ pub fn pick(
             .or_insert(0.0) += FOLLOWER_BONUS + f64::from(follower.times);
     }
 
-    let by_key: HashMap<&'static str, catalogue::Exercise> =
-        catalogue::all().map(|e| (e.label_key, e)).collect();
+    // One entry for each label: the movement pair, the one `catalogue` names.
+    let mut by_key: HashMap<&'static str, catalogue::Exercise> = HashMap::new();
+    for e in catalogue::all() {
+        let rank =
+            |x: &catalogue::Exercise| (x.category > catalogue::LAST_MOVEMENT_CATEGORY, x.category);
+        by_key
+            .entry(e.label_key)
+            .and_modify(|held| {
+                if rank(&e) < rank(held) {
+                    *held = e;
+                }
+            })
+            .or_insert(e);
+    }
     search
         .search(&filter.query, &relevance)
         .into_iter()
@@ -142,10 +159,58 @@ mod tests {
         let curl = catalogue::all().find(|e| e.category == 7).unwrap();
         let ranked = [used(curl.category, curl.name, 3, 2.0)];
         let rows = run(PickerFilter::default(), &ranked, &[]);
-        assert_eq!(rows.len(), catalogue::all().count());
+        let labels: std::collections::HashSet<_> = catalogue::all().map(|e| e.label_key).collect();
+        assert_eq!(rows.len(), labels.len());
         assert_eq!(rows[0].label_key, curl.label_key);
         assert_eq!(rows[0].last_done_days, Some(3));
         assert!(rows[1..].iter().all(|r| r.last_done_days.is_none()));
+    }
+
+    fn row_for(rows: &[PickerRow], label: &str) -> Vec<(u16, u16)> {
+        rows.iter()
+            .filter(|r| r.label_key == label)
+            .map(|r| (r.category, r.name))
+            .collect()
+    }
+
+    #[test]
+    fn an_unfiltered_pick_holds_no_label_twice() {
+        let rows = run(PickerFilter::default(), &[], &[]);
+        let mut seen = std::collections::HashSet::new();
+        assert!(rows.iter().all(|r| seen.insert(r.label_key)));
+    }
+
+    #[test]
+    fn a_label_shared_by_categories_is_one_row_at_its_movement_pair() {
+        let rows = run(PickerFilter::default(), &[], &[]);
+        assert_eq!(row_for(&rows, "squat"), vec![(28, 61)]);
+        assert_eq!(row_for(&rows, "plank"), vec![(19, 43)]);
+        assert!(rows.iter().all(|r| {
+            r.category <= catalogue::LAST_MOVEMENT_CATEGORY
+                || catalogue::canonical_of_label(r.label_key).unwrap().category == r.category
+        }));
+    }
+
+    #[test]
+    fn the_quadriceps_filter_includes_plain_squat() {
+        let rows = run(
+            PickerFilter {
+                muscle: Some("quadriceps".into()),
+                ..Default::default()
+            },
+            &[],
+            &[],
+        );
+        assert_eq!(row_for(&rows, "squat"), vec![(28, 61)]);
+    }
+
+    #[test]
+    fn last_done_collects_across_the_pairs_of_a_label() {
+        let ranked = [used(49, 31, 4, 1.0), used(28, 61, 9, 1.0)];
+        let rows = run(PickerFilter::default(), &ranked, &[]);
+        let squat = rows.iter().find(|r| r.label_key == "squat").unwrap();
+        assert_eq!(squat.last_done_days, Some(4));
+        assert_eq!((squat.category, squat.name), (28, 61));
     }
 
     #[test]

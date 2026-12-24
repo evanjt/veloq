@@ -25,13 +25,23 @@ let root: string;
 let table: {
   protocol: number;
   minProtocol: number;
-  methods: { name: string; write: boolean; params: string; result: string }[];
+  askRecords: Record<string, Record<string, unknown>>;
+  methods: {
+    name: string;
+    write: boolean;
+    params: string;
+    result: string;
+    example: Record<string, unknown> | null;
+  }[];
 };
 let schema: {
   protocol: number;
   minProtocol: number;
   farewells: { $ref: string };
-  $defs: Record<string, { enum?: string[]; properties?: Record<string, unknown> }>;
+  $defs: Record<
+    string,
+    { enum?: string[]; properties?: Record<string, unknown>; required?: string[] }
+  >;
   methods: {
     name: string;
     write: boolean;
@@ -145,4 +155,84 @@ it('takes the demo answers to the item reads, which carry none of the figures an
 it('names the farewell reasons the engine declares, in the spelling the line carries', () => {
   const name = schema.farewells.$ref.slice('#/$defs/'.length);
   expect(schema.$defs[name]?.enum).toEqual(engineFarewellReasons());
+});
+
+describe('what an ask is required to carry', () => {
+  const nameOf = (ref: string) => ref.slice('#/$defs/'.length);
+  const validator = () => {
+    const { $schema: _schema, ...document } = schema as typeof schema & { $schema: string };
+    const ajv = new Ajv({ strictSchema: false });
+    ajv.addSchema(document, 'link');
+    return (name: string) => ajv.getSchema(`link#/$defs/${name}`)!;
+  };
+  const paramsOf = (method: string) =>
+    nameOf(schema.methods.find((m) => m.name === method)!.params.$ref);
+
+  it('requires nothing of an ask the engine takes as `{}`, and not what an optional field holds', () => {
+    expect(schema.$defs.FfiRoutesScreenQuery?.required).toEqual([]);
+    expect(schema.$defs.FfiRouteFilters?.required).toEqual([]);
+    expect(schema.$defs.FfiSectionFilters?.required).toEqual([]);
+    expect(Object.keys(schema.$defs.FfiRoutesScreenQuery?.properties ?? {}).length).toBeGreaterThan(
+      10
+    );
+    expect(validator()(paramsOf('routes.screen'))({})).toBe(true);
+  });
+
+  it('requires the three fields a nearby ask is refused without, and no more', () => {
+    const name = paramsOf('nearby.places');
+    expect(schema.$defs[name]?.required).toEqual(['latitude', 'longitude', 'sport']);
+    const validate = validator()(name);
+    const ask = { latitude: 46, longitude: 7, sport: 'Ride' };
+    expect(validate(ask)).toBe(true);
+    expect(validate({ latitude: 46, longitude: 7 })).toBe(false);
+    expect(validate({ ...ask, packed: true, maxPoints: 10 })).toBe(true);
+  });
+
+  it('requires of every params record the fields its method example names, in the record order', () => {
+    const wrong: string[] = [];
+    for (const method of table.methods) {
+      const record = schema.$defs[method.params]!;
+      if (!method.example || !record.properties) continue;
+      const named = Object.keys(method.example);
+      const expected = Object.keys(record.properties).filter((field) => named.includes(field));
+      if (JSON.stringify(record.required) !== JSON.stringify(expected)) wrong.push(method.name);
+    }
+    expect(wrong).toEqual([]);
+    expect(table.methods.filter((m) => !m.example).map((m) => m.name)).toEqual([]);
+  });
+
+  it('marks a record held in an ask, and in no answer, from its own fields', () => {
+    for (const name of Object.keys(table.askRecords)) expect(schema.$defs[name]).toBeDefined();
+    const answered = new Set(
+      definitionsReachedFrom(
+        schema.methods.map((m) => m.result),
+        schema.$defs
+      )
+    );
+    expect(schema.$defs.FfiFeedFilters?.required).toEqual([
+      'figures',
+      'sports',
+      'devices',
+      'flags',
+    ]);
+    for (const [name, example] of Object.entries(table.askRecords)) {
+      const record = schema.$defs[name]!;
+      if (answered.has(record) || !record.properties) continue;
+      expect(record.required).toEqual(
+        Object.keys(record.properties).filter((field) => field in example)
+      );
+    }
+  });
+
+  it('keeps every field of an answer record required, since the engine writes them all', () => {
+    const answers = schema.methods.map((m) => schema.$defs[nameOf(m.result.$ref)]!);
+    const reached = [...answers, ...definitionsReachedFrom(answers, schema.$defs)];
+    const asked = new Set(table.methods.map((m) => m.params));
+    for (const record of reached) {
+      if (!record.properties) continue;
+      const name = Object.keys(schema.$defs).find((key) => schema.$defs[key] === record)!;
+      if (asked.has(name)) continue;
+      expect([name, record.required]).toEqual([name, Object.keys(record.properties)]);
+    }
+  });
 });

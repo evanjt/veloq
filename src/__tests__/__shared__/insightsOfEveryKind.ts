@@ -4,7 +4,7 @@
  */
 
 import { generateSectionPRInsights } from '@/features/insights/generators/sectionPR';
-import { generateSectionTrendInsights } from '@/features/insights/generators/sectionTrend';
+import { sectionTrendCard } from '@/__tests__/__shared__/sectionTrendCandidate';
 import { generateStalePRInsights } from '@/features/insights/generators/stalePr';
 import { generateRouteInsights } from '@/features/insights/generators/routeInsights';
 import { generateFitnessMilestoneInsights } from '@/features/insights/generators/fitnessMilestone';
@@ -146,7 +146,7 @@ export function oneOfEach(t: TFunc, progressions: StrengthProgressionRecord[] = 
       NOW,
       t
     ),
-    ...generateSectionTrendInsights(
+    sectionTrendCard(
       [
         {
           sectionId: 'lowland',
@@ -169,7 +169,6 @@ export function oneOfEach(t: TFunc, progressions: StrengthProgressionRecord[] = 
           ranking: { relevance: 0.9, recency: 0, improvement: 0, anomaly: 0, engagement: 0 },
         },
       ],
-      new Set(),
       NOW,
       t
     ),

@@ -6,7 +6,8 @@
 //! holds no file for sits in `original_absent`. A Garmin ride given up sits in
 //! the pull's skipped setting and a file an import could not read on its run's
 //! entries; neither has an activity row, so a page names them by Garmin id and
-//! by file path. A job names the stores it owns
+//! by file path. Work that only opening an activity does (its chart, detail
+//! and intervals) is listed under no job. A job names the stores it owns
 //! in [`stores_of`], an exhaustive match, so a job added without an answer
 //! does not compile. [`reason_of`] maps what a store holds to one closed
 //! [`FfiJobFailureReason`], so free text never crosses to the app.
@@ -125,6 +126,14 @@ enum Store {
     GarminGivenUp,
     /// Files of a collection import that did not become a ride.
     ImportedFiles,
+    /// Series asks the server refused or that failed, and the reason each kept.
+    SeriesAsks,
+    /// Tracks whose elevation was refused or never reachable.
+    ElevationStates,
+    /// Parts of a ride a repair had nothing left to restore.
+    LostParts,
+    /// Uploads parked after their last automatic try.
+    ParkedUploads,
 }
 
 /// What a failure is about. Only an activity has a row to read a name from.
@@ -140,26 +149,23 @@ enum Subject {
 /// The stores each job owns. A job with none has no failures to list.
 fn stores_of(job: BackgroundJob) -> &'static [Store] {
     match job {
-        BackgroundJob::Sync => &[
-            Store::Attempts(&["gps_track", "detail", "intervals"]),
-            Store::CensusRefusals,
-        ],
-        BackgroundJob::StreamBackfill => &[Store::Attempts(&["streams"])],
+        BackgroundJob::Sync => &[],
+        BackgroundJob::TrackDownload => &[Store::Attempts(&["gps_track"]), Store::CensusRefusals],
+        BackgroundJob::StreamBackfill => &[Store::SeriesAsks],
+        BackgroundJob::ElevationBackfill => &[Store::ElevationStates],
+        BackgroundJob::PartRepair => &[Store::LostParts],
+        BackgroundJob::RecordingUpload => &[Store::ParkedUploads],
         BackgroundJob::OriginalFiles => &[Store::OriginalAbsent],
         BackgroundJob::GarminPull => &[Store::GarminGivenUp],
         BackgroundJob::CollectionImport => &[Store::ImportedFiles],
         BackgroundJob::Detection
-        | BackgroundJob::ElevationBackfill
         | BackgroundJob::Cutover
         | BackgroundJob::PassRecount
         | BackgroundJob::LibraryCheck
-        | BackgroundJob::PartRepair
         | BackgroundJob::TemperatureBackfill
         | BackgroundJob::PartRederive
         | BackgroundJob::Backup
-        | BackgroundJob::TrackDownload
         | BackgroundJob::ActivityRefetch
-        | BackgroundJob::RecordingUpload
         | BackgroundJob::HeatmapTiles
         | BackgroundJob::NewGround
         | BackgroundJob::OfflineMap
@@ -258,7 +264,8 @@ fn standing(
                     }
                 }
             }
-            Store::CensusRefusals | Store::GarminGivenUp if window.is_some() => {}
+            Store::CensusRefusals | Store::GarminGivenUp | Store::ElevationStates
+                if window.is_some() => {}
             Store::CensusRefusals => {
                 let mut stmt = conn.prepare(&format!(
                     "SELECT c.intervals_id, c.track_refusal FROM activity_census c WHERE {}",
@@ -274,6 +281,83 @@ fn standing(
                         _ => FfiJobFailureReason::NoTrack,
                     };
                     found.insert((Subject::Activity(id), reason));
+                }
+            }
+            Store::SeriesAsks => {
+                // An activity whose series landed has no failure standing.
+                let mut stmt = conn.prepare(
+                    "SELECT b.activity_id, b.withheld, b.failure FROM activity_stream_backfill b
+                     WHERE (b.withheld = 1 OR b.failure IS NOT NULL)
+                       AND NOT EXISTS (SELECT 1 FROM activity_streams s
+                                       WHERE s.activity_id = b.activity_id)
+                       AND (?1 IS NULL OR b.updated_at * 1000 BETWEEN ?1 AND ?2)",
+                )?;
+                let rows = stmt.query_map(params![from_ms, to_ms], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, bool>(1)?,
+                        row.get::<_, Option<String>>(2)?,
+                    ))
+                })?;
+                for row in rows {
+                    let (id, withheld, token) = row?;
+                    // A refusal is the server's, whatever an earlier ask kept.
+                    let reason = if withheld {
+                        FfiJobFailureReason::ServerRefused
+                    } else {
+                        token
+                            .as_deref()
+                            .and_then(FfiJobFailureReason::from_token)
+                            .unwrap_or(FfiJobFailureReason::Other)
+                    };
+                    found.insert((Subject::Activity(id), reason));
+                }
+            }
+            Store::ElevationStates => {
+                let mut stmt = conn.prepare(
+                    "SELECT activity_id, elevation_state FROM gps_tracks
+                     WHERE elevation_state IN (?1, ?2)",
+                )?;
+                let rows = stmt.query_map(
+                    params![
+                        i64::from(super::ELEVATION_STATE_UNREACHABLE),
+                        i64::from(super::ELEVATION_STATE_WITHHELD)
+                    ],
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+                )?;
+                for row in rows {
+                    let (id, state) = row?;
+                    // Never answered is the device's; refused is the server's.
+                    let reason = if state == i64::from(super::ELEVATION_STATE_WITHHELD) {
+                        FfiJobFailureReason::ServerRefused
+                    } else {
+                        FfiJobFailureReason::Offline
+                    };
+                    found.insert((Subject::Activity(id), reason));
+                }
+            }
+            Store::LostParts => {
+                let mut stmt = conn.prepare(
+                    "SELECT DISTINCT activity_id FROM stored_part_repairs
+                     WHERE lost_at IS NOT NULL
+                       AND (?1 IS NULL OR lost_at * 1000 BETWEEN ?1 AND ?2)",
+                )?;
+                for id in stmt.query_map(params![from_ms, to_ms], |row| row.get::<_, String>(0))? {
+                    found.insert((Subject::Activity(id?), FfiJobFailureReason::UnreadableFile));
+                }
+            }
+            Store::ParkedUploads => {
+                let mut stmt = conn.prepare(
+                    "SELECT activity_id, last_error FROM ride_uploads
+                     WHERE state = 'failed'
+                       AND (?1 IS NULL OR last_attempt_at BETWEEN ?1 AND ?2)",
+                )?;
+                let rows = stmt.query_map(params![from_ms, to_ms], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+                })?;
+                for row in rows {
+                    let (id, error) = row?;
+                    found.insert((Subject::Activity(id), reason_of(None, error.as_deref())));
                 }
             }
             Store::OriginalAbsent => {

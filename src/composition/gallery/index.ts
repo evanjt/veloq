@@ -1,6 +1,7 @@
 import { registerGalleryEntries } from '@/shared/gallery/registry';
 import { FEATURE_GALLERY_ENTRIES } from './featureEntries';
 import { SECTION_GALLERY_ENTRIES } from './sectionEntries';
+import { SOURCES_GALLERY_ENTRIES } from './sourcesEntries';
 import { STRENGTH_GALLERY_ENTRIES } from './strengthEntries';
 
 /**
@@ -10,5 +11,6 @@ import { STRENGTH_GALLERY_ENTRIES } from './strengthEntries';
 registerGalleryEntries([
   ...FEATURE_GALLERY_ENTRIES,
   ...SECTION_GALLERY_ENTRIES,
+  ...SOURCES_GALLERY_ENTRIES,
   ...STRENGTH_GALLERY_ENTRIES,
 ]);

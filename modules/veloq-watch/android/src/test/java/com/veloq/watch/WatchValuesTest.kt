@@ -61,11 +61,4 @@ class WatchValuesTest {
       heard,
     )
   }
-
-  @Test
-  fun aMessageFromTheSetsScreenIsMarkedAndKeepsWhatItCarried() {
-    val heard = WatchValues.fromSetsScreen(mapOf("k" to "hello", "v" to 1, "app" to "1.0.0"))
-
-    assertEquals(mapOf("k" to "hello", "v" to 1, "app" to "1.0.0", "field" to "sets"), heard)
-  }
 }

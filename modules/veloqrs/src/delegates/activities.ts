@@ -358,9 +358,22 @@ export function getLibraryLabels(host: DelegateHost): FfiLibraryLabel[] {
 }
 
 /**
+ * Whether an outcome wrote or linked a ride. A session the engine holds already
+ * or refuses changed nothing.
+ */
+function wroteRide(outcome: FfiHealthSessionOutcome): boolean {
+  return (
+    outcome.tag !== FfiHealthSessionOutcome_Tags.AlreadyHeld &&
+    outcome.tag !== FfiHealthSessionOutcome_Tags.Refused
+  );
+}
+
+/**
  * Hand the engine one exercise session from a health platform's store. Throws
- * while the engine is not open, so a read never moves its token past a session
- * that was not stored. Returns whether a ride was written or linked.
+ * while the engine is not open or when the store fails, so a read never moves
+ * its token past a session that was not stored. A session that does not parse
+ * is answered `Refused` and the read goes on. Returns whether a ride was
+ * written or linked.
  */
 export function storeHealthSession(
   host: DelegateHost,
@@ -371,7 +384,7 @@ export function storeHealthSession(
   const outcome = host.timed('storeHealthSession', () =>
     host.engine.activities().storeHealthSession(source, sessionJson)
   );
-  const changed = outcome.tag !== FfiHealthSessionOutcome_Tags.AlreadyHeld;
+  const changed = wroteRide(outcome);
   if (changed) host.notifyAll('activities', 'groups', 'sections');
   return changed;
 }
@@ -379,9 +392,10 @@ export function storeHealthSession(
 /**
  * Hand the engine a page of exercise sessions from a health platform's store,
  * stored on a worker thread with the page's curves and fitness worked out
- * once. Rejects while the engine is not open or when a session is refused, so
- * a read never moves its token past a page that was not stored. Resolves to
- * the outcome of each session, in the page's order.
+ * once. Rejects while the engine is not open or when the store fails, so a read
+ * never moves its token past a page that was not stored. A session that does
+ * not parse is answered `Refused` at its place and the rest are stored.
+ * Resolves to the outcome of each session, in the page's order.
  */
 export async function storeHealthSessions(
   host: DelegateHost,
@@ -393,7 +407,7 @@ export async function storeHealthSessions(
   const outcomes = await host.timedAsync('storeHealthSessions', () =>
     host.engine.activities().storeHealthSessions(source, sessionJsons)
   );
-  if (outcomes.some((outcome) => outcome.tag !== FfiHealthSessionOutcome_Tags.AlreadyHeld)) {
+  if (outcomes.some(wroteRide)) {
     host.notifyAll('activities', 'groups', 'sections');
   }
   return outcomes;

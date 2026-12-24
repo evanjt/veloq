@@ -289,6 +289,22 @@ pub struct SalvageCounts {
     pub settings_unread: bool,
     /// Keys the damaged-table reader could not read, per owned kind.
     pub unread: UnreadCounts,
+    /// A write into the fresh file was refused for want of space, so rows
+    /// that were read are missing from it and the counts above are short.
+    pub storage_full: bool,
+}
+
+impl SalvageCounts {
+    /// The counts of a source that could not be read as a whole: a file of no
+    /// bytes, one that would not open, a read refused, or a schema query that
+    /// fails. Nothing in it is known, so its settings count as unread, which the
+    /// one loss rule already reports.
+    pub(crate) fn unreadable() -> Self {
+        Self {
+            settings_unread: true,
+            ..Self::default()
+        }
+    }
 }
 
 /// Keys of the quarantined file that could not be read, per owned kind.
@@ -347,6 +363,23 @@ pub(in crate::persistence) fn version_blob(
     if reproduces { Vec::new() } else { encoded }
 }
 
+/// The next geometry version to mint for `section_id`: past every version the
+/// section stores and every version its ledger names, so a number a ledger row
+/// keeps for a pruned version is never given to another line.
+pub(in crate::persistence) fn next_geometry_version(
+    conn: &rusqlite::Connection,
+    section_id: &str,
+) -> rusqlite::Result<i64> {
+    conn.query_row(
+        "SELECT MAX(
+             COALESCE((SELECT MAX(version) FROM section_geometry WHERE section_id = ?1), 0),
+             COALESCE((SELECT MAX(geometry_version) FROM section_history WHERE section_id = ?1), 0)
+         ) + 1",
+        params![section_id],
+        |row| row.get(0),
+    )
+}
+
 /// Store `polyline` as the next geometry version of `section_id` and prune
 /// per the retention policy. Returns the version number written. Takes a bare
 /// connection so the emitter can write inside the catalogue-save transaction;
@@ -358,11 +391,7 @@ pub(super) fn record_geometry_on(
     milestone: bool,
     reference: Option<(&str, u32, u32, bool)>,
 ) -> rusqlite::Result<i64> {
-    let version: i64 = conn.query_row(
-        "SELECT COALESCE(MAX(version), 0) + 1 FROM section_geometry WHERE section_id = ?",
-        params![section_id],
-        |row| row.get(0),
-    )?;
+    let version = next_geometry_version(conn, section_id)?;
     // The stream's count at the moment of the cut, so a later re-slice can
     // tell the same stream from one a sync replaced under the same id.
     let point_count: Option<i64> = match reference {
@@ -499,11 +528,7 @@ pub(in crate::persistence) fn record_archived_geometry_on(
         )?;
         return Ok(Some(version));
     }
-    let version: i64 = conn.query_row(
-        "SELECT COALESCE(MAX(version), 0) + 1 FROM section_geometry WHERE section_id = ?",
-        params![section_id],
-        |row| row.get(0),
-    )?;
+    let version = next_geometry_version(conn, section_id)?;
     let reproduced = reference.and_then(|r| {
         let sliced = geometry::rebuild(conn, r)?;
         (line.is_empty() || codec::encode_polyline(&sliced) == codec::encode_polyline(line))
@@ -1607,11 +1632,23 @@ impl PersistentEngine {
         // suspension waits for the salvage to end.
         let Some(_read) = crate::persistence::suspension::begin_read() else {
             log::warn!("veloqrs: [salvage] Refused while the engine is suspended");
-            return SalvageCounts::default();
+            return SalvageCounts::unreadable();
         };
+        begin_writes();
         let Some(src) = open_quarantined(corrupt_path) else {
-            return SalvageCounts::default();
+            return SalvageCounts::unreadable();
         };
+        // A file with a ruined header opens lazily and only fails on its first
+        // read, which every table reader below would turn into zero rows.
+        if src
+            .query_row("SELECT COUNT(*) FROM sqlite_master", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .is_err()
+        {
+            log::warn!("veloqrs: [salvage] The quarantined file's schema cannot be read");
+            return SalvageCounts::unreadable();
+        }
         let version_of = |conn: &rusqlite::Connection| -> i32 {
             schema_info::get_integer(conn, "schema_version")
                 .ok()
@@ -1629,7 +1666,7 @@ impl PersistentEngine {
                     false
                 }
             };
-        let counts = self.salvage_by_class(&src, copy_owed);
+        let mut counts = self.salvage_by_class(&src, copy_owed);
         if let Ok(rows) = pending_baselines_on(&self.db) {
             for row in rows {
                 if let Err(error) = seed_one_baseline_on(&self.db, row, schema_from, None) {
@@ -1645,6 +1682,7 @@ impl PersistentEngine {
         {
             log::warn!("veloqrs: could not salvage the cutover archive: {error}");
         }
+        counts.storage_full = writes_ran_out_of_space();
         counts
     }
 
@@ -1719,6 +1757,7 @@ impl PersistentEngine {
                 recordings: unread_of("recordings"),
                 route_names: unread_of("route_names"),
             },
+            storage_full: false,
         }
     }
 

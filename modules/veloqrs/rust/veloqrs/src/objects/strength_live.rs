@@ -12,7 +12,7 @@ use crate::persistence::PersistentEngine;
 use crate::persistence::strength::watch_link::watch_pause;
 use crate::persistence::strength_equipment;
 use crate::persistence::strength_live::{
-    LiveEdit, LiveError, LiveOutcome, StartFrom, last_times, read_live,
+    LiveEdit, LiveError, LiveOutcome, PlanStep, StartFrom, last_times, read_live,
 };
 use crate::persistence::strength_saved::{
     SavedError, SavedWorkout, removed_workouts, saved_workouts,
@@ -29,8 +29,8 @@ use crate::strength::weight::{WeightUnit, display_weight, stored_weight_kg};
 use crate::{
     FfiFocusState, FfiLiveEdit, FfiLiveEditKind, FfiLiveHeartRate, FfiLiveStrengthExercise,
     FfiLiveStrengthGroup, FfiLiveStrengthOutcome, FfiLiveStrengthSession, FfiLiveStrengthSet,
-    FfiStrengthSavedWorkout, FfiStrengthStartData, FfiStrengthStartGroup, FfiStrengthStartKind,
-    FfiWatchAnswer,
+    FfiPlanStep, FfiStrengthSavedWorkout, FfiStrengthStartData, FfiStrengthStartGroup,
+    FfiStrengthStartKind, FfiWatchAnswer,
 };
 use rusqlite::Connection;
 
@@ -600,11 +600,12 @@ impl StrengthManager {
     /// Start the live session from the lines of a planned workout: each line
     /// that reads as an exercise becomes one with its planned sets, a rest line
     /// sets the rest after the exercise before it, and any other line is kept
-    /// as a session note. `paired_event_id` is the planned workout's event, which
-    /// the recording of the session is paired to. Refused while one is live.
+    /// as a session note. Each line's step length is held beside its text, not
+    /// in it. `paired_event_id` is the planned workout's event, which the
+    /// recording of the session is paired to. Refused while one is live.
     fn start_live_strength_session_from_plan(
         &self,
-        lines: Vec<String>,
+        lines: Vec<FfiPlanStep>,
         paired_event_id: Option<f64>,
         line_id: Option<String>,
         now: f64,
@@ -612,7 +613,13 @@ impl StrengthManager {
         with_engine(|engine| {
             let started = engine.start_live_strength_session(
                 &StartFrom::Plan {
-                    lines,
+                    lines: lines
+                        .into_iter()
+                        .map(|line| PlanStep {
+                            text: line.text,
+                            seconds: line.seconds,
+                        })
+                        .collect(),
                     paired_event_id: paired_event_id.map(crate::ffi_types::int_from_wire),
                     line_id,
                 },

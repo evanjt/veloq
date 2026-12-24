@@ -344,6 +344,46 @@ fn pace_bests_carry_the_time_and_drop_a_distance_with_no_time() {
     assert_all_finite(&data);
 }
 
+/// A ride the library stores under a key the device minted, which intervals.icu
+/// names by `i900`. The stored curve names the ride by that intervals.icu id.
+#[test]
+fn a_power_or_pace_best_names_the_library_key_of_the_ride_its_intervals_id_names() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
+                                           elapsed_time, elevation_gain, sport_type)
+             VALUES ('src-garmin-42', 'Morning 10k', ?1, 10000, 2500, 2600, 0, 'Run')",
+            [NOW - 10 * DAY],
+        )
+        .unwrap();
+    crate::persistence::ride_sources::hold_for_test(&engine.db, "src-garmin-42", "i900");
+    engine
+        .set_curve_body(
+            CurveKind::Pace,
+            "Run",
+            ALL_TIME,
+            false,
+            r#"{"list":[{"distance":[10000],"values":[2500],"activity_id":["i900"]}]}"#,
+        )
+        .unwrap();
+
+    let data = read(&engine, ALL_TIME);
+    let run = sport(&data, "Run");
+    let effort = run
+        .efforts
+        .iter()
+        .find(|e| e.checkpoint == 10000.0)
+        .unwrap();
+    assert_eq!(effort.value, Some(4.0));
+    assert_eq!(effort.activity_id.as_deref(), Some("src-garmin-42"));
+    let named = effort.activity.as_ref().expect("the ride is named");
+    assert_eq!(named.activity_id, "src-garmin-42");
+    assert_eq!(named.name, "Morning 10k");
+    assert_eq!(named.date, (NOW - 10 * DAY) as f64);
+}
+
 #[test]
 fn the_climb_best_per_window_is_the_period_and_family_maximum() {
     let _serial = crate::test_globals::serial_global_state();

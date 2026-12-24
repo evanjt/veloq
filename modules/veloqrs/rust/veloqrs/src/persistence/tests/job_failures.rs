@@ -53,6 +53,25 @@ fn fail(engine: &PersistentEngine, key: JobKey, refusal: FfiStartOutcome, error:
         .unwrap();
 }
 
+fn activity_with_track(engine: &PersistentEngine, id: &str, elevation_state: u8) {
+    engine
+        .db
+        .execute(
+            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng, start_date)
+             VALUES (?1, 'Ride', 0, 0, 0, 0, 1740000000)",
+            rusqlite::params![id],
+        )
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO gps_tracks (activity_id, track_data, point_count, elevation_state)
+             VALUES (?1, X'00', 10, ?2)",
+            rusqlite::params![id, i64::from(elevation_state)],
+        )
+        .unwrap();
+}
+
 fn counts(engine: &PersistentEngine, job: BackgroundJob) -> Vec<(Reason, u32)> {
     job_failures(&engine.db, job)
         .unwrap()
@@ -69,33 +88,185 @@ fn refused_tracks_and_failed_series_read_by_reason_and_a_landed_one_reads_in_non
     }
     refuse(&engine, &["a1", "a2", "a3"], TrackRefusalKind::NoTrack);
     for id in ["s1", "s2", "s3"] {
-        let key = JobKey::new("streams", &[id, "watts"]);
-        if id == "s3" {
-            fail(
-                &engine,
-                key.clone(),
-                FfiStartOutcome::Failed,
-                "transport error: down",
-            );
-            engine.release_job(&key, Release::Done, 3_000).unwrap();
-        } else {
-            fail(
-                &engine,
-                key,
-                FfiStartOutcome::Offline,
-                "transport error: down",
-            );
-        }
+        engine
+            .record_stream_backfill_failure(id, Reason::Offline.token())
+            .unwrap();
     }
+    // The third landed its series since, so nothing stands for it.
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_streams (activity_id, kind, data, sample_count)
+             VALUES ('s3', 'heartrate', X'00', 1)",
+            [],
+        )
+        .unwrap();
 
     assert_eq!(
-        counts(&engine, BackgroundJob::Sync),
+        counts(&engine, BackgroundJob::TrackDownload),
         vec![(Reason::NoTrack, 3)]
     );
+    assert!(counts(&engine, BackgroundJob::Sync).is_empty());
     assert_eq!(
         counts(&engine, BackgroundJob::StreamBackfill),
         vec![(Reason::Offline, 2)]
     );
+}
+
+#[test]
+fn a_series_the_server_refused_lists_its_activity_as_refused() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    engine.withhold_stream_backfill("w1").unwrap();
+    assert_eq!(
+        counts(&engine, BackgroundJob::StreamBackfill),
+        vec![(Reason::ServerRefused, 1)]
+    );
+    let page = job_failure_activities(
+        &engine.db,
+        BackgroundJob::StreamBackfill,
+        Reason::ServerRefused,
+        None,
+        50,
+    )
+    .unwrap();
+    assert_eq!(page.len(), 1);
+    assert_eq!(page[0].activity_id, "w1");
+    // The athlete asking again releases it.
+    engine.release_withheld_streams().unwrap();
+    assert!(counts(&engine, BackgroundJob::StreamBackfill).is_empty());
+}
+
+#[test]
+fn a_failed_series_ask_keeps_its_reason_and_a_later_empty_answer_ends_it() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .record_stream_backfill_failure("f1", Reason::SignInExpired.token())
+        .unwrap();
+    assert_eq!(
+        counts(&engine, BackgroundJob::StreamBackfill),
+        vec![(Reason::SignInExpired, 1)]
+    );
+    // An ask that carries no extra series is no error.
+    engine.record_stream_backfill_attempt("f1").unwrap();
+    assert!(counts(&engine, BackgroundJob::StreamBackfill).is_empty());
+    // A row from before the reason column holds none, and lists nowhere.
+    engine.record_stream_backfill_attempt("old").unwrap();
+    assert!(counts(&engine, BackgroundJob::StreamBackfill).is_empty());
+}
+
+#[test]
+fn keys_written_by_opening_an_activity_are_listed_under_no_job() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    for key in [
+        JobKey::new("streams", &["c1", "watts,heartrate"]),
+        JobKey::new("detail", &["c1"]),
+        JobKey::new("intervals", &["c1"]),
+    ] {
+        fail(&engine, key, FfiStartOutcome::Failed, "HTTP 500: oops");
+    }
+    for job in [
+        BackgroundJob::Sync,
+        BackgroundJob::StreamBackfill,
+        BackgroundJob::TrackDownload,
+        BackgroundJob::ElevationBackfill,
+    ] {
+        assert!(counts(&engine, job).is_empty(), "{}", job.token());
+    }
+}
+
+#[test]
+fn a_lost_part_lists_its_activity_under_repair_and_a_part_still_owed_does_not() {
+    use crate::persistence::part_repairs::{self, Part};
+    let engine = PersistentEngine::in_memory().unwrap();
+    part_repairs::mark_lost(&engine.db, "r1", &Part::Track, 5).unwrap();
+    part_repairs::mark_lost(&engine.db, "r1", &Part::Series("watts".into()), 5).unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO stored_part_repairs (activity_id, part, noted_at) VALUES ('r2', 'track', 1)",
+            [],
+        )
+        .unwrap();
+    assert_eq!(
+        counts(&engine, BackgroundJob::PartRepair),
+        vec![(Reason::UnreadableFile, 1)]
+    );
+}
+
+#[test]
+fn a_track_marked_unreachable_or_withheld_lists_under_elevation() {
+    use crate::persistence::{
+        ELEVATION_STATE_FETCHED, ELEVATION_STATE_UNAVAILABLE, ELEVATION_STATE_UNREACHABLE,
+        ELEVATION_STATE_WITHHELD,
+    };
+    let engine = PersistentEngine::in_memory().unwrap();
+    activity_with_track(&engine, "e1", ELEVATION_STATE_UNREACHABLE);
+    activity_with_track(&engine, "e2", ELEVATION_STATE_WITHHELD);
+    activity_with_track(&engine, "e3", ELEVATION_STATE_FETCHED);
+    activity_with_track(&engine, "e4", ELEVATION_STATE_UNAVAILABLE);
+    let mut found = counts(&engine, BackgroundJob::ElevationBackfill);
+    found.sort();
+    assert_eq!(
+        found,
+        vec![(Reason::Offline, 1), (Reason::ServerRefused, 1)]
+    );
+}
+
+#[test]
+fn an_upload_parked_for_good_lists_under_uploads_and_one_still_pending_does_not() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    for (id, state, error) in [
+        ("u1", "failed", "transport error: down"),
+        ("u2", "pending", "transport error: down"),
+        ("u3", "uploaded", ""),
+    ] {
+        engine
+            .db
+            .execute(
+                "INSERT INTO ride_uploads (activity_id, target, state, last_error, last_attempt_at)
+                 VALUES (?1, 'intervals', ?2, ?3, 5)",
+                rusqlite::params![id, state, error],
+            )
+            .unwrap();
+    }
+    assert_eq!(
+        counts(&engine, BackgroundJob::RecordingUpload),
+        vec![(Reason::Offline, 1)]
+    );
+}
+
+#[test]
+fn removing_an_activity_deletes_its_attempt_rows_and_no_others() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    activity_with_track(&engine, "g1", 0);
+    let mine = [
+        JobKey::new("gps_track", &["g1"]),
+        JobKey::new("streams", &["g1", "watts"]),
+        JobKey::new("detail", &["g1"]),
+        JobKey::new("intervals", &["g1"]),
+    ];
+    let others = [
+        JobKey::new("detail", &["g10"]),
+        JobKey::new("streams", &["g10", "watts"]),
+    ];
+    for key in mine.iter().chain(&others) {
+        fail(&engine, key.clone(), FfiStartOutcome::Failed, "HTTP 500: x");
+    }
+    engine.remove_activity("g1").unwrap();
+    for key in &mine {
+        assert!(
+            engine.job_attempt(key).unwrap().is_none(),
+            "{}",
+            key.as_str()
+        );
+    }
+    for key in &others {
+        assert!(
+            engine.job_attempt(key).unwrap().is_some(),
+            "{}",
+            key.as_str()
+        );
+    }
 }
 
 #[test]
@@ -106,22 +277,15 @@ fn reasons_are_largest_first_and_each_activity_counts_once() {
     census(&engine, "a3", "2026-03-03T07:00:00");
     refuse(&engine, &["a1"], TrackRefusalKind::TooShort);
     refuse(&engine, &["a2", "a3"], TrackRefusalKind::NoTrack);
-    // Two keys of one activity under one reason are one activity.
     fail(
         &engine,
-        JobKey::new("detail", &["d1"]),
-        FfiStartOutcome::Failed,
-        "unauthorized (401)",
-    );
-    fail(
-        &engine,
-        JobKey::new("intervals", &["d1"]),
+        JobKey::new("gps_track", &["d1"]),
         FfiStartOutcome::Failed,
         "unauthorized (401)",
     );
 
     assert_eq!(
-        counts(&engine, BackgroundJob::Sync),
+        counts(&engine, BackgroundJob::TrackDownload),
         vec![
             (Reason::NoTrack, 2),
             (Reason::SignInExpired, 1),
@@ -134,9 +298,9 @@ fn reasons_are_largest_first_and_each_activity_counts_once() {
 fn a_lease_with_no_failure_behind_it_is_no_error() {
     let engine = PersistentEngine::in_memory().unwrap();
     engine
-        .claim_job(&JobKey::new("detail", &["held"]), 1_000)
+        .claim_job(&JobKey::new("gps_track", &["held"]), 1_000)
         .unwrap();
-    assert!(counts(&engine, BackgroundJob::Sync).is_empty());
+    assert!(counts(&engine, BackgroundJob::TrackDownload).is_empty());
 }
 
 #[test]
@@ -144,12 +308,12 @@ fn an_error_no_rule_matches_reads_as_other_never_as_its_text() {
     let engine = PersistentEngine::in_memory().unwrap();
     fail(
         &engine,
-        JobKey::new("detail", &["x1"]),
+        JobKey::new("gps_track", &["x1"]),
         FfiStartOutcome::Failed,
         "the gizmo exploded in a way no rule names",
     );
     assert_eq!(
-        counts(&engine, BackgroundJob::Sync),
+        counts(&engine, BackgroundJob::TrackDownload),
         vec![(Reason::Other, 1)]
     );
 }
@@ -276,7 +440,7 @@ fn activities_under_a_reason_come_newest_first_and_pages_neither_repeat_nor_skip
     for _ in 0..5 {
         let page = job_failure_activities(
             &engine.db,
-            BackgroundJob::Sync,
+            BackgroundJob::TrackDownload,
             Reason::NoTrack,
             after.as_ref(),
             2,
@@ -312,8 +476,14 @@ fn a_page_is_capped_at_fifty_rows() {
         .map(|id| (id.clone(), TrackRefusalKind::NoTrack))
         .collect();
     engine.record_track_refusals("ath", &refusals).unwrap();
-    let page = job_failure_activities(&engine.db, BackgroundJob::Sync, Reason::NoTrack, None, 500)
-        .unwrap();
+    let page = job_failure_activities(
+        &engine.db,
+        BackgroundJob::TrackDownload,
+        Reason::NoTrack,
+        None,
+        500,
+    )
+    .unwrap();
     assert_eq!(page.len(), 50);
 }
 

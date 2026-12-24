@@ -19,7 +19,7 @@ import { fireEvent, render, within } from '@testing-library/react-native';
 
 import { InsightListCard } from '@/features/insights/components/InsightListCard';
 import { generateHrvTrendInsight } from '@/features/insights/generators/hrvTrend';
-import { generateSectionTrendInsights } from '@/features/insights/generators/sectionTrend';
+import { sectionTrendCard as wordedTrendCard } from '@/__tests__/__shared__/sectionTrendCandidate';
 import type { Insight, SectionTrendData, TFunc } from '@/features/insights/types';
 import { navigateTo } from '@/shared/app/navigation';
 import { layout } from '@/theme';
@@ -59,21 +59,18 @@ function trendSection(
   };
 }
 
-/** Three sections handed over out of order: one faster, one slower, one never compared. */
+/** Three sections in the engine's order: one faster, one never compared, one slower. */
 function sectionTrendCard(): Insight {
-  const [card] = generateSectionTrendInsights(
+  return wordedTrendCard(
     [
+      trendSection('mill', 0.9, 0.12),
       trendSection('quarry', 0.3, undefined),
       trendSection('ford', 0.6, -0.05),
-      trendSection('mill', 0.9, 0.12),
     ],
-    new Set(),
     NOW,
     t,
     { faster: 1, slower: 1 }
   );
-  if (!card) throw new Error('no section trend card');
-  return card;
 }
 
 function hrvCard(): Insight {
@@ -136,7 +133,7 @@ describe('the insight row', () => {
 });
 
 describe('the section trend summary history', () => {
-  it('carries one signed bar per compared section', () => {
+  it("carries one signed bar per compared section, in the engine's order", () => {
     const insight = sectionTrendCard();
     const history = insight.supportingData?.history;
     const rows = insight.supportingData?.sections?.map((row) => row.sectionId);
@@ -152,14 +149,11 @@ describe('the section trend summary history', () => {
   });
 
   it('carries no history when no section was compared', () => {
-    const [card] = generateSectionTrendInsights(
-      [trendSection('quarry', 0.3, undefined)],
-      new Set(),
-      NOW,
-      t,
-      { faster: 0, slower: 0 }
-    );
+    const card = wordedTrendCard([trendSection('quarry', 0.3, undefined)], NOW, t, {
+      faster: 0,
+      slower: 0,
+    });
 
-    expect(card?.supportingData?.history).toBeUndefined();
+    expect(card.supportingData?.history).toBeUndefined();
   });
 });

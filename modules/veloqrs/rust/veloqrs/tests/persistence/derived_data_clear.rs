@@ -1193,3 +1193,109 @@ fn a_clear_with_no_credential_to_send_the_rides_again_deletes_no_activity() {
     assert_eq!(cleared.activities_kept, 3);
     assert!(engine.get_activity_ids().contains(&"plain".to_string()));
 }
+
+/// Scenario: a route of three activities is named and its reference chosen.
+/// The athlete clears the cache and the activities come back one at a time,
+/// with a regroup after each.
+///
+/// Expected behaviour: the route shows the same id, name, number and reference
+/// once its members are back.
+fn route_of_three(dir: &TempDir) -> (PathBuf, String) {
+    let path = dir.path().join("route.db");
+    let mut engine = open(&path);
+    for id in ["a1", "a2", "a3"] {
+        engine
+            .add_activity(id.into(), track(), "Ride".into())
+            .expect("add activity");
+        engine
+            .update_activity_metadata(id, Some(1_600_000_000), None, None, None)
+            .expect("metadata");
+    }
+    let groups = engine.get_groups().to_vec();
+    assert_eq!(groups.len(), 1, "the three tracks form one route");
+    let id = groups[0].group_id.clone();
+    engine.set_route_name(&id, Some("Lake loop")).expect("name");
+    engine.set_route_representative(&id, "a3").expect("choose");
+    drop(engine);
+    let db = Connection::open(&path).expect("raw open");
+    db.execute(
+        "UPDATE activities SET created_at = strftime('%s', 'now') - 400 * 86400",
+        [],
+    )
+    .expect("age the activities");
+    crate::fixture_support::hold_synced_rows_for_intervals(&db);
+    (path, id)
+}
+
+fn route_read(engine: &mut PersistentEngine, db: &Connection, id: &str) -> (String, i64, String) {
+    let group = engine
+        .get_groups()
+        .iter()
+        .find(|g| g.group_id == id)
+        .unwrap_or_else(|| panic!("route {id} is gone"))
+        .clone();
+    let name: String = db
+        .query_row(
+            "SELECT custom_name FROM route_names WHERE route_id = ?",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap_or_else(|e| panic!("name of {id}: {e}"));
+    let number: i64 = db
+        .query_row(
+            "SELECT number FROM route_numbers WHERE route_id = ?",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap_or_else(|e| panic!("number of {id}: {e}"));
+    (name, number, group.representative_id)
+}
+
+#[test]
+fn a_reload_after_a_clear_brings_the_route_back_under_its_name_number_and_reference() {
+    let dir = TempDir::new().unwrap();
+    let (path, id) = route_of_three(&dir);
+    let db = Connection::open(&path).expect("raw open");
+    let number: i64 = db
+        .query_row(
+            "SELECT number FROM route_numbers WHERE route_id = ?",
+            [&id],
+            |r| r.get(0),
+        )
+        .expect("number before");
+
+    let mut engine = open(&path);
+    let cleared = engine.clear_derived().expect("clear");
+    assert_eq!(cleared.activities_removed, 3);
+
+    for activity in ["a3", "a1", "a2"] {
+        engine
+            .add_activity(activity.into(), track(), "Ride".into())
+            .expect("add activity");
+        engine
+            .update_activity_metadata(activity, Some(1_600_000_000), None, None, None)
+            .expect("metadata");
+        engine.get_groups();
+    }
+
+    let groups = engine.get_groups().to_vec();
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].group_id, id, "the route came back under a new id");
+    assert_eq!(
+        route_read(&mut engine, &db, &id),
+        ("Lake loop".to_string(), number, "a3".to_string())
+    );
+    assert_eq!(
+        count(&db, "SELECT COUNT(*) FROM route_numbers"),
+        1,
+        "the route was numbered again"
+    );
+    assert_eq!(
+        count(
+            &db,
+            "SELECT COUNT(*) FROM identity_state WHERE key = 'wiped_route_catalogue'"
+        ),
+        0,
+        "the hold outlived the route it held"
+    );
+}

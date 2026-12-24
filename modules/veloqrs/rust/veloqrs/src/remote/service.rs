@@ -297,6 +297,13 @@ pub fn set_in_front(in_front: bool) {
     }
 }
 
+/// Puts the foreground flag back to its cold-start value, which a test that
+/// sets it leaves for the next one.
+#[cfg(test)]
+pub(crate) fn reset_in_front_for_test() {
+    IN_FRONT.store(false, Ordering::Release);
+}
+
 /// Answer a request the phone's app has to answer: it waits for the app, which
 /// asks the athlete where the request needs consent.
 fn phone_answer(

@@ -41,26 +41,36 @@ class Face {
     }
 
     // What the screen says with no lift: the choice is on its way, nobody answered it, or no choice yet.
-    function waitingText(starts as Starts, over as Boolean, now as Number) as ResourceId {
+    function waitingText(starts as Starts, over as Boolean, now as Number, newer as Boolean) as ResourceId {
+        if (newer) { return Rez.Strings.UpdateField; }
         if (starts.starting(now)) { return Rez.Strings.Starting; }
         if (starts.unanswered(now)) { return Rez.Strings.NoAnswer; }
         return over ? Rez.Strings.Over : Rez.Strings.Waiting;
     }
 
     // The hint under waitingText, or null while the choice is on its way and there is nothing to add.
-    function waitingHint(starts as Starts, over as Boolean, now as Number) as ResourceId or Null {
+    function waitingHint(starts as Starts, over as Boolean, now as Number, newer as Boolean) as ResourceId or Null {
+        if (newer) { return Rez.Strings.UpdateFieldHint; }
         if (starts.starting(now)) { return null; }
         return starts.unanswered(now) ? Rez.Strings.NoAnswerHint : Rez.Strings.WaitingHint;
+    }
+
+    // What the screen says outside the lift role, whatever lift the watch still holds.
+    function otherRoleText(field as LiftField) as ResourceId {
+        return field.mRole == Lift.ROLE_SECTIONS ? Rez.Strings.SectionsWaiting : Rez.Strings.SectionsOnly;
     }
 
     function drawWhole(dc as Dc, field as LiftField, now as Number) as Void {
         var lift = field.mLift;
         mSize = dc.getWidth() < dc.getHeight() ? dc.getWidth() : dc.getHeight();
         mPen = mSize / 40 < 4 ? 4 : mSize / 40;
-        if (!lift.live()) {
+        if (!field.inLift()) {
             status(dc, field, 0.21, clock(field.mElapsedMs / 1000));
-            line(dc, 0.44, text(waitingText(field.mStarts, field.mOver, now)), "", [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], mFront);
-            var hint = waitingHint(field.mStarts, field.mOver, now);
+            line(dc, 0.44, text(otherRoleText(field)), "", [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], mFront);
+        } else if (!lift.live()) {
+            status(dc, field, 0.21, clock(field.mElapsedMs / 1000));
+            line(dc, 0.44, text(waitingText(field.mStarts, field.mOver, now, field.mNewer)), "", [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], mFront);
+            var hint = waitingHint(field.mStarts, field.mOver, now, field.mNewer);
             if (hint != null) {
                 line(dc, 0.58, text(hint), "", [Graphics.FONT_XTINY], mFront);
             }
@@ -105,13 +115,18 @@ class Face {
         return heights;
     }
 
-    // Draws the rows that fit, each at the centre its band was given. Rows with no band are dropped.
+    // Draws the rows that fit, each at the centre its band was given. Rows with no band are dropped,
+    // and so is a last-time line that fits in no font, whole or as its figure.
     function drawStack(dc as Dc, rows as Array, centres as Array) as Void {
+        var measure = new DcMeasure(dc);
         for (var i = 0; i < centres.size(); i++) {
             var row = rows[i] as Array;
             var fonts = row[3] as Array;
             var at = centres[i] as Number;
-            boxed(dc, mSize / 2, at, row[0] as String, row[1] as String, fonts, roomAt(dc, at, fonts[0]), row[4] as Number);
+            var shown = rowFit(measure, row, roomAt(dc, at, fonts[0]));
+            if (shown != null) {
+                drawFit(dc, mSize / 2, at, shown as Array, row[4] as Number);
+            }
         }
     }
 
@@ -128,7 +143,7 @@ class Face {
 
     // The lines under the set in hand, top to bottom: up to three sets ahead, then the last time.
     // The last time is the row that gives way first when the face is short of room. Each row is
-    // [text, keep, at, fonts, colour] as in restRows, and `at` is unused because the rows stack.
+    // [text, keep, at, fonts, colour, figure] as in restRows, and `at` is unused because the rows stack.
     function setRows(lift as Lift) as Array {
         var set = lift.current() as Array;
         var rows = [];
@@ -138,7 +153,7 @@ class Face {
             rows.add(restRow(same ? "" : after[Lift.SET_NAME] as String, later(after, same), 0.0, [Graphics.FONT_XTINY], mDim));
         }
         if (Lift.hasLast(set)) {
-            rows.add(restRow(Lang.format(text(Rez.Strings.LastTime), [set[Lift.SET_LAST]]), "", 0.0, [Graphics.FONT_XTINY], mDim));
+            rows.add(lastTimeRow(set));
         }
         return rows;
     }
@@ -167,11 +182,11 @@ class Face {
         drawStack(dc, under, restStack(mSize, dc.getFontHeight(timeFonts[0]), rowHeights(dc, under)));
     }
 
-    // The lines the rest screen draws, top to bottom. Each row is [text, keep, at, fonts, colour]:
-    // `at` is the fraction of the face's height, and `keep` is never cut to fit. The first row is
-    // the rest word with the count, which the status row draws beside the heart rate, above the
-    // clock. The clock sits at its fraction, and the rows after it stack under it, so their `at` is
-    // unused.
+    // The lines the rest screen draws, top to bottom. Each row is [text, keep, at, fonts, colour,
+    // figure]: `at` is the fraction of the face's height, and `keep` is never cut to fit. The first
+    // row is the rest word with the count, which the status row draws beside the heart rate, above
+    // the clock. The clock sits at its fraction, and the rows after it stack under it, so their `at`
+    // is unused.
     function restRows(lift as Lift, now as Number) as Array {
         var set = lift.current() as Array;
         var open = lift.restEnd == 0;
@@ -183,7 +198,7 @@ class Face {
         rows.add(restRow((around[0] as String) + (set[Lift.SET_NAME] as String), side(set) + (around[1] as String), 0.0, [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], mFront));
         rows.add(restRow(set[Lift.SET_TARGET] as String, "", 0.0, [Graphics.FONT_MEDIUM, Graphics.FONT_SMALL, Graphics.FONT_TINY], mFront));
         if (Lift.hasLast(set)) {
-            rows.add(restRow(Lang.format(text(Rez.Strings.LastTime), [set[Lift.SET_LAST]]), "", 0.0, [Graphics.FONT_XTINY], mDim));
+            rows.add(lastTimeRow(set));
         }
         for (var i = lift.index + 1; i < lift.sets.size() && i <= lift.index + 3; i++) {
             var after = lift.sets[i] as Array;
@@ -194,7 +209,14 @@ class Face {
     }
 
     function restRow(value as String, keep as String, at as Float, fonts as Array, colour as Number) as Array {
-        return [value, keep, at, fonts, colour];
+        return [value, keep, at, fonts, colour, false];
+    }
+
+    // The last-time line of the set in hand, its figure held whole: the row is drawn by figureFit,
+    // so its words go before its figure does, and the figure is never cut.
+    function lastTimeRow(set as Array) as Array {
+        var last = set[Lift.SET_LAST] as String;
+        return [Lang.format(text(Rez.Strings.LastTime), [last]), last, 0.0, [Graphics.FONT_XTINY], mDim, true];
     }
 
     // The text the NextSet format puts before and after the set's name, in the field's language.
@@ -241,8 +263,10 @@ class Face {
         var text2 = null;
         var keep = "";
         var colour = mFront;
-        if (!lift.live()) {
-            text1 = text(waitingText(field.mStarts, field.mOver, now));
+        if (!field.inLift()) {
+            text1 = text(otherRoleText(field));
+        } else if (!lift.live()) {
+            text1 = text(waitingText(field.mStarts, field.mOver, now, field.mNewer));
         } else if (lift.finished() && lift.doneCount() == 0) {
             text1 = text(Rez.Strings.NoSets);
         } else if (lift.finished()) {
@@ -383,17 +407,38 @@ class Face {
     // A long text shortens before it shrinks: each font is tried whole, then with `value` cut to
     // no less than ten characters, before the next smaller one. `keep` is never cut.
     function boxed(dc as Dc, x as Number, y as Number, value as String, keep as String, fonts as Array, room as Number, colour as Number) as Void {
+        drawFit(dc, x, y, fitText(new DcMeasure(dc), value, keep, fonts, room), colour);
+    }
+
+    function drawFit(dc as Dc, x as Number, y as Number, shown as Array, colour as Number) as Void {
+        dc.setColor(colour, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(x, y, shown[1] as Graphics.FontType, shown[0] as String, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+    }
+
+    // What a row shows in `room`, as [text, font], or null when the row is dropped. A last-time row
+    // is figureFit, every other row is fitText.
+    static function rowFit(measure as Measure, row as Array, room as Number) as Array or Null {
+        var fonts = row[3] as Array;
+        if (row[5] as Boolean) {
+            return figureFit(measure, row[0] as String, row[1] as String, fonts, room);
+        }
+        return fitText(measure, row[0] as String, row[1] as String, fonts, room);
+    }
+
+    // The text a line shows in `room`, as [text, font], by the rule `boxed` describes. When nothing
+    // fits, `keep` is shown in the smallest font.
+    static function fitText(measure as Measure, value as String, keep as String, fonts as Array, room as Number) as Array {
         var font = fonts[fonts.size() - 1];
         var shown = null;
         for (var i = 0; i < fonts.size() && shown == null; i++) {
-            if (dc.getTextWidthInPixels(value + keep, fonts[i]) <= room) {
+            if (measure.width(value + keep, fonts[i]) <= room) {
                 shown = value + keep;
                 font = fonts[i];
             } else {
                 var least = i == fonts.size() - 1 ? 1 : 10;
                 for (var n = value.length() - 1; n >= least && shown == null; n--) {
                     var short = value.substring(0, n) + "…" + keep;
-                    if (dc.getTextWidthInPixels(short, fonts[i]) <= room) {
+                    if (measure.width(short, fonts[i]) <= room) {
                         shown = short;
                         font = fonts[i];
                     }
@@ -401,8 +446,20 @@ class Face {
             }
         }
         if (shown == null) { shown = keep; }
-        dc.setColor(colour, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(x, y, font, shown, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+        return [shown, font];
+    }
+
+    // A last-time line, `whole` with its figure, which is never cut: the whole line in the first
+    // font it fits, else the figure alone in the first font it fits, else nothing, so the line is
+    // dropped. Returns [text, font], or null.
+    static function figureFit(measure as Measure, whole as String, figure as String, fonts as Array, room as Number) as Array or Null {
+        for (var i = 0; i < fonts.size(); i++) {
+            if (measure.width(whole, fonts[i]) <= room) { return [whole, fonts[i]]; }
+        }
+        for (var j = 0; j < fonts.size(); j++) {
+            if (measure.width(figure, fonts[j]) <= room) { return [figure, fonts[j]]; }
+        }
+        return null;
     }
 
     static function clock(secs as Number) as String {
@@ -411,5 +468,26 @@ class Face {
         var s = secs % 60;
         if (h > 0) { return h + ":" + m.format("%02d") + ":" + s.format("%02d"); }
         return m + ":" + s.format("%02d");
+    }
+}
+
+// The width a string takes in a font. The face measures with its Dc; a test measures with a model,
+// so the rule for what fits is checked without a device.
+class Measure {
+    function initialize() {}
+
+    function width(text as String, font as Graphics.FontType) as Number { return 0; }
+}
+
+class DcMeasure extends Measure {
+    var mDc as Dc;
+
+    function initialize(dc as Dc) {
+        Measure.initialize();
+        mDc = dc;
+    }
+
+    function width(text as String, font as Graphics.FontType) as Number {
+        return mDc.getTextWidthInPixels(text, font);
     }
 }

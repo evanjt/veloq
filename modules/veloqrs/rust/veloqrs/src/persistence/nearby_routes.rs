@@ -14,7 +14,7 @@ pub(crate) const NEARBY_LIMIT: usize = 10;
 pub(crate) const NEARBY_LINE_POINTS: usize = 40;
 
 /// Whether a nearby place is a route or a section.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
 #[uniffi(name = "FfiNearbyKind")]
 pub enum NearbyKind {
@@ -93,6 +93,61 @@ impl LineAsk {
             (crate::persistence::codec::encode_polyline(&line), None)
         }
     }
+}
+
+/// The most points a section guide's line carries.
+pub(crate) const GUIDE_MAX_POINTS: usize = 64;
+
+/// The fewest points a section guide's line carries, before it adds any for its error.
+pub(crate) const GUIDE_MIN_POINTS: usize = 32;
+
+/// How far, in metres, the guide's line may lie from the section's line.
+pub(crate) const GUIDE_SHAPE_TOLERANCE_M: f64 = 10.0;
+
+/// How far, in seconds, the guide's interpolated time may lie from the pass's own clock.
+pub(crate) const GUIDE_TIME_TOLERANCE_S: f64 = 5.0;
+
+/// How many metres of shape one second of time weighs when choosing the next point to keep.
+const GUIDE_SECONDS_WEIGHT: f64 = 3.0;
+
+/// One direction of a section guide: the record's clock along the guide's points.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GuideDirection {
+    /// The pass runs the line from its last point to its first.
+    pub reverse: bool,
+    /// Seconds at each of the guide's points in the order the pass meets them: the record
+    /// pass's clock, 0 at the start gate, [`best_seconds`](Self::best_seconds) at the end gate,
+    /// never falling. A reverse direction lists the points from the line's last to its first.
+    pub seconds: Vec<f64>,
+    /// The best counted time in this direction.
+    pub best_seconds: f64,
+    /// The most recent counted time in this direction.
+    pub last_seconds: f64,
+}
+
+/// A section as the watch follows it: its line, its gates and the record's clock in each
+/// direction run.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SectionGuide {
+    pub id: String,
+    /// The section's newest stored geometry version, 0 when none: it changes when the line does.
+    pub revision: i64,
+    /// The name the athlete sees.
+    pub name: String,
+    pub length_meters: f64,
+    /// The line in metres east and north of its first point.
+    pub points: Vec<[f64; 2]>,
+    /// The start gate's heading then the end gate's, each east then north, for the line's own
+    /// direction.
+    pub headings: [f64; 4],
+    /// One entry per direction with a counted pass in the sport's family.
+    pub directions: Vec<GuideDirection>,
+    /// Whether the line is within [`GUIDE_SHAPE_TOLERANCE_M`] and every clock within
+    /// [`GUIDE_TIME_TOLERANCE_S`] at the points the line has, which a section that still misses
+    /// at [`GUIDE_MAX_POINTS`] is not.
+    pub within_tolerance: bool,
 }
 
 /// Metres from the point to `start`.
@@ -377,6 +432,228 @@ pub(crate) mod pooled {
     }
 
     /// Every visible section whose start lies within the radius of the point, as (metres, id).
+    /// The section as the watch follows it: see [`SectionGuide`]. The record always, whatever
+    /// reference the athlete chose, because the watch says best. `None` when the section is
+    /// gone, has no line or no gates, or no pass in the sport's family has a clock to follow.
+    // Read by the watch link once it carries a section guide.
+    #[allow(dead_code)]
+    pub(crate) fn section_guide(
+        conn: &Connection,
+        section_id: &str,
+        sport: &str,
+    ) -> Option<SectionGuide> {
+        use crate::persistence::line_simplify::{Metres, distance, nearest_on_segment};
+        use crate::persistence::sections::lap_curves::pass_clock_at;
+        use crate::persistence::sections::lap_timing::SectionTiming;
+
+        let (row_name, length, blob, json, rep, rep_start, rep_end, rep_reversed) = conn
+            .query_row(
+                "SELECT name, distance_meters, polyline_blob, polyline_json,
+                        representative_activity_id, rep_start_index, rep_end_index, rep_reversed
+                 FROM sections WHERE id = ?1",
+                [section_id],
+                |row| {
+                    Ok((
+                        row.get::<_, Option<String>>(0)?,
+                        row.get::<_, f64>(1)?,
+                        row.get::<_, Option<Vec<u8>>>(2)?,
+                        row.get::<_, Option<String>>(3)?,
+                        row.get::<_, Option<String>>(4)?,
+                        row.get::<_, Option<u32>>(5)?,
+                        row.get::<_, Option<u32>>(6)?,
+                        row.get::<_, bool>(7)?,
+                    ))
+                },
+            )
+            .ok()?;
+        let line = crate::persistence::sections::geometry::line(
+            conn,
+            blob.as_deref(),
+            json.as_deref(),
+            crate::persistence::sections::geometry::reference(
+                rep.as_deref(),
+                rep_start,
+                rep_end,
+                rep_reversed,
+            ),
+        )
+        .ok()?;
+        let timing = SectionTiming::from_line(&line, length)?;
+        let first = line.first()?;
+        let per_lng = METRES_PER_DEGREE * first.latitude.to_radians().cos();
+        let metres: Vec<Metres> = line
+            .iter()
+            .map(|p| {
+                [
+                    (p.longitude - first.longitude) * per_lng,
+                    (p.latitude - first.latitude) * METRES_PER_DEGREE,
+                ]
+            })
+            .collect();
+        let mut along = vec![0.0; metres.len()];
+        for i in 1..metres.len() {
+            along[i] = along[i - 1] + distance(metres[i - 1], metres[i]);
+        }
+
+        let overlay = crate::persistence::sections::named::compute::compute_overlay(conn);
+        let name = overlay
+            .by_section
+            .get(section_id)
+            .cloned()
+            .or(row_name)
+            .or_else(|| {
+                crate::persistence::sections::numbers::unnamed_label(
+                    conn,
+                    section_id,
+                    &overlay.by_section,
+                )
+            })
+            .unwrap_or_else(|| section_id.to_string());
+
+        let family = crate::sport::family_of(sport);
+        let sports: std::collections::HashMap<String, String> = conn
+            .prepare(
+                "SELECT sa.activity_id, m.sport_type
+                 FROM section_activities sa
+                 JOIN activity_metrics m ON m.activity_id = sa.activity_id
+                 WHERE sa.section_id = ?1",
+            )
+            .and_then(|mut stmt| {
+                stmt.query_map([section_id], |row| Ok((row.get(0)?, row.get(1)?)))
+                    .map(|rows| rows.filter_map(Result::ok).collect())
+            })
+            .ok()?;
+        let passes: Vec<(crate::persistence::records::RecordPass, bool)> =
+            crate::persistence::records::directed_record_passes(conn, section_id, None)
+                .into_iter()
+                .filter(|(pass, _)| {
+                    sports
+                        .get(&pass.activity_id)
+                        .is_some_and(|s| family.contains(&s.as_str()))
+                })
+                .collect();
+
+        let all: Vec<usize> = (0..line.len()).collect();
+        let mut directions: Vec<GuideDirection> = Vec::new();
+        let mut clocks: Vec<Vec<f64>> = Vec::new();
+        for reverse in [false, true] {
+            let held: Vec<&crate::persistence::records::RecordPass> = passes
+                .iter()
+                .filter(|(_, r)| *r == reverse)
+                .map(|(p, _)| p)
+                .collect();
+            let Some(best) = held.iter().min_by(|a, b| a.time.total_cmp(&b.time)) else {
+                continue;
+            };
+            let Some(last) = held.last() else {
+                continue;
+            };
+            let Some((times, _)) = crate::persistence::fitness::performances::laps::time_stream(
+                conn,
+                &best.activity_id,
+            ) else {
+                continue;
+            };
+            let Some(track) =
+                crate::persistence::activity::pooled::gps_track(conn, &best.activity_id)
+            else {
+                continue;
+            };
+            let end = best.end_index.min(track.len()).min(times.len());
+            if track.len() != times.len() || best.start_index >= end {
+                continue;
+            }
+            let Some(clock) = pass_clock_at(
+                &line,
+                reverse,
+                &track[best.start_index..end],
+                &times[best.start_index..end],
+                best.time,
+                &all,
+            ) else {
+                continue;
+            };
+            clocks.push(clock);
+            directions.push(GuideDirection {
+                reverse,
+                seconds: Vec::new(),
+                best_seconds: best.time,
+                last_seconds: last.time,
+            });
+        }
+        if directions.is_empty() {
+            return None;
+        }
+
+        // The point worst for shape in metres, or for time in seconds times three, over every
+        // direction together, until the line is within tolerance and has the points it owes.
+        let errors = |kept: &std::collections::BTreeSet<usize>| -> (Option<usize>, f64, f64) {
+            let (mut worst, mut worst_score) = (None, -1.0_f64);
+            let (mut max_shape, mut max_time) = (0.0_f64, 0.0_f64);
+            let ordered: Vec<usize> = kept.iter().copied().collect();
+            for pair in ordered.windows(2) {
+                let (a, b) = (pair[0], pair[1]);
+                let span = along[b] - along[a];
+                for i in a + 1..b {
+                    let (nearest, _) = nearest_on_segment(metres[i], metres[a], metres[b]);
+                    let shape = distance(metres[i], nearest);
+                    let fraction = if span > 0.0 {
+                        (along[i] - along[a]) / span
+                    } else {
+                        0.0
+                    };
+                    let time = clocks
+                        .iter()
+                        .map(|c| (c[i] - (c[a] + fraction * (c[b] - c[a]))).abs())
+                        .fold(0.0_f64, f64::max);
+                    max_shape = max_shape.max(shape);
+                    max_time = max_time.max(time);
+                    let score = shape.max(time * GUIDE_SECONDS_WEIGHT);
+                    if score > worst_score {
+                        worst_score = score;
+                        worst = Some(i);
+                    }
+                }
+            }
+            (worst, max_shape, max_time)
+        };
+        let mut kept: std::collections::BTreeSet<usize> = [0, line.len() - 1].into();
+        let within = |shape: f64, time: f64| {
+            shape <= GUIDE_SHAPE_TOLERANCE_M && time <= GUIDE_TIME_TOLERANCE_S
+        };
+        let within_tolerance = loop {
+            let (worst, shape, time) = errors(&kept);
+            let satisfied = within(shape, time);
+            let owed = kept.len() < GUIDE_MIN_POINTS || !satisfied;
+            match worst {
+                Some(i) if owed && kept.len() < GUIDE_MAX_POINTS => {
+                    kept.insert(i);
+                }
+                _ => break satisfied,
+            }
+        };
+        let kept: Vec<usize> = kept.into_iter().collect();
+        for (direction, clock) in directions.iter_mut().zip(&clocks) {
+            direction.seconds = if direction.reverse {
+                kept.iter().rev().map(|&i| clock[i]).collect()
+            } else {
+                kept.iter().map(|&i| clock[i]).collect()
+            };
+        }
+        Some(SectionGuide {
+            id: section_id.to_string(),
+            revision: crate::persistence::sections::history::pooled::current_geometry_version(
+                conn, section_id,
+            ),
+            name,
+            length_meters: length,
+            points: kept.iter().map(|&i| metres[i]).collect(),
+            headings: timing.headings(),
+            directions,
+            within_tolerance,
+        })
+    }
+
     fn section_starts(conn: &Connection, latitude: f64, longitude: f64) -> Vec<(f64, String)> {
         let lat_pad = NEARBY_RADIUS_METRES / METRES_PER_DEGREE;
         let lng_pad = lat_pad / latitude.to_radians().cos().abs().max(0.01);

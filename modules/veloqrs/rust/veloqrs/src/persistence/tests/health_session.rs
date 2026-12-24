@@ -1811,3 +1811,30 @@ fn a_health_session_read_again_leaves_the_track_and_series_a_device_file_gave() 
     assert_eq!(parts_read(&engine, &row), before);
     assert_eq!(rows(&engine), 1);
 }
+
+/// Scenario: a page of three sessions holds one whose start carries a fraction
+/// of a second, which the engine's whole-second field refuses.
+///
+/// Expected behaviour: the two sessions that parse are parsed, and the page
+/// keeps three answers in order, the refused one at its own place, so the
+/// refusal cannot take the sessions beside it.
+#[test]
+fn a_session_that_does_not_parse_is_refused_at_its_place_in_the_page() {
+    let good = |id: &str, start: i64| serde_json::to_string(&session(id, start)).unwrap();
+    let fractional = r#"{"recordId":"b","kind":"BIKING","startUnix":1772352000.123}"#.to_string();
+    let page = vec![good("a", START), fractional, good("c", START + 3_600)];
+
+    let parsed = parse_page(&page);
+
+    assert_eq!(parsed.len(), 3);
+    assert_eq!(parsed[0].as_ref().unwrap().record_id, "a");
+    assert!(
+        parsed[1]
+            .as_ref()
+            .unwrap_err()
+            .contains("the session did not parse"),
+        "the middle session is refused by itself: {:?}",
+        parsed[1]
+    );
+    assert_eq!(parsed[2].as_ref().unwrap().record_id, "c");
+}

@@ -249,6 +249,52 @@ describe('connectFormat', () => {
       });
     });
 
+    describe('the changes a comparison may draw', () => {
+      const stats = (totalTss: number, loadlessCount = 0) =>
+        ({ totalDuration: 3600, totalDistance: 10000, totalTss, loadlessCount }) as never;
+      const comparison = (over: Record<string, unknown>) =>
+        ({
+          currentStats: stats(100),
+          previousStats: stats(50),
+          currentCoverage: 'loaded',
+          previousCoverage: 'loaded',
+          load: { glyph: '↑', percent: 100, change: 100 },
+          ...over,
+        }) as never;
+      const drawn = (over: Record<string, unknown>) =>
+        comparisonFigures(comparison(over), 'vs', (key) => key).map(([, , delta]) => delta);
+
+      it('draws every change for a held period', () => {
+        expect(drawn({}).every((delta) => delta !== undefined)).toBe(true);
+      });
+
+      it('draws no change for any figure while a period is not fully held', () => {
+        expect(drawn({ previousCoverage: 'notFetched' })).toEqual([undefined, undefined, undefined]);
+        expect(drawn({ currentCoverage: 'notFetched' })).toEqual([undefined, undefined, undefined]);
+      });
+
+      it('draws no load change where the engine judged the loads not comparable', () => {
+        const [time, distance, load] = drawn({
+          load: null,
+          currentStats: stats(0, 3),
+          previousStats: stats(240),
+        });
+        expect(time).toBeDefined();
+        expect(distance).toBeDefined();
+        expect(load).toBeUndefined();
+      });
+
+      it('still draws a rise after a week with no load and nothing unscored', () => {
+        const [, , load] = drawn({ load: null, previousStats: stats(0) });
+        expect(load?.change).toBe(100);
+      });
+
+      it('withholds a rise from a zero week whose activities have no load', () => {
+        const [, , load] = drawn({ load: null, previousStats: stats(0, 2) });
+        expect(load).toBeUndefined();
+      });
+    });
+
     describe('climb, temperature and body weight', () => {
       afterEach(() => setUnitSystem('metric'));
 

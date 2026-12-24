@@ -20,6 +20,37 @@ import { useDialogs, type DialogButton, type DialogSpec } from './dialogQueue';
 
 export { useDialogs, type DialogButton, type DialogSpec } from './dialogQueue';
 
+/**
+ * How long a dialog may sit unshown before the queue moves on. A platform can refuse to present
+ * a window, and a dialog nothing reports as drawn would otherwise hold back every later one.
+ */
+export const DIALOG_SHOWN_DEADLINE_MS = 2000;
+
+let shownSpec: DialogSpec | null = null;
+let deadline: ReturnType<typeof setTimeout> | null = null;
+
+function clearDeadline(): void {
+  if (deadline !== null) clearTimeout(deadline);
+  deadline = null;
+}
+
+/** The host calls this once the dialog is on screen, which stops the deadline. */
+export function reportDialogShown(spec: DialogSpec): void {
+  if (useDialogs.getState().current !== spec) return;
+  shownSpec = spec;
+  clearDeadline();
+}
+
+function armDeadline(spec: DialogSpec): void {
+  clearDeadline();
+  deadline = setTimeout(() => {
+    deadline = null;
+    if (useDialogs.getState().current !== spec || shownSpec === spec) return;
+    useDialogs.setState({ current: null });
+    pump();
+  }, DIALOG_SHOWN_DEADLINE_MS);
+}
+
 function pump(): void {
   const { current, pending } = useDialogs.getState();
   if (current !== null || pending.length === 0) return;
@@ -28,7 +59,9 @@ function pump(): void {
     void whenUncovered().then(pump);
     return;
   }
-  useDialogs.setState({ current: pending[0] as DialogSpec, pending: pending.slice(1) });
+  const next = pending[0] as DialogSpec;
+  useDialogs.setState({ current: next, pending: pending.slice(1) });
+  armDeadline(next);
 }
 
 function raise(spec: DialogSpec): void {
@@ -39,6 +72,7 @@ function raise(spec: DialogSpec): void {
 /** Closes the dialog shown, then runs what the athlete chose. Returns the handler's result. */
 export function settleDialog(spec: DialogSpec, run?: () => unknown): unknown {
   if (useDialogs.getState().current !== spec) return undefined;
+  clearDeadline();
   useDialogs.setState({ current: null });
   const result = run?.();
   pump();

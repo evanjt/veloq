@@ -11,7 +11,7 @@ import { createInstance } from 'i18next';
 import { TodayRows } from '@/features/routes/components/TodayRows';
 import enGB from '@/i18n/locales/en-GB.json';
 import { sectionRowKey } from '@/features/insights/lib/cardSport';
-import { generateSectionTrendInsights } from '@/features/insights/generators/sectionTrend';
+import { sectionTrendCard } from '@/__tests__/__shared__/sectionTrendCandidate';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('veloqrs', () =>
@@ -520,120 +520,10 @@ describe('sectionSportLabels', () => {
 
   describe('a section trend card', () => {
     it('carries each sport on its drill-down row', () => {
-      const [run] = generateSectionTrendInsights(
-        [trend('Run')],
-        new Set(),
-        NOW,
-        tSectionSportLabels
-      );
-      const [gravel] = generateSectionTrendInsights(
-        [trend('GravelRide')],
-        new Set(),
-        NOW,
-        tSectionSportLabels
-      );
+      const run = sectionTrendCard([trend('Run')], NOW, tSectionSportLabels);
+      const gravel = sectionTrendCard([trend('GravelRide')], NOW, tSectionSportLabels);
       expect(run.supportingData?.sections?.[0]?.sportType).toBe('Run');
       expect(gravel.supportingData?.sections?.[0]?.sportType).toBe('GravelRide');
-    });
-
-    it('lists faster rows first by relative gain, then unchanged, then slower', () => {
-      const row = ({
-        sectionId,
-        sectionName,
-        direction,
-        change,
-        relevance,
-        bestTimeSecs,
-      }: {
-        sectionId: string;
-        sectionName: string;
-        direction: number;
-        change: number;
-        relevance: number;
-        bestTimeSecs: number;
-      }): SectionTrendData => ({
-        sectionId,
-        sectionName,
-        trend: direction,
-        medianRecentSecs: bestTimeSecs,
-        bestTimeSecs,
-        traversalCount: 8,
-        sportType: 'Run',
-        daysSinceLast: 3,
-        ranking: {
-          relevance,
-          recency: 0.5,
-          improvement: 0.5,
-          anomaly: 0.5,
-          engagement: 0.5,
-          improvementChange: change,
-          improvementBasis: 0,
-        },
-      });
-      const [insight] = generateSectionTrendInsights(
-        [
-          row({
-            sectionId: 'slip-big',
-            sectionName: 'Slip Big',
-            direction: -1,
-            change: -0.12,
-            relevance: 0.7,
-            bestTimeSecs: 900,
-          }),
-          row({
-            sectionId: 'flat-rail',
-            sectionName: 'Flat Rail',
-            direction: 0,
-            change: 0.01,
-            relevance: 1,
-            bestTimeSecs: 300,
-          }),
-          row({
-            sectionId: 'long-climb',
-            sectionName: 'Long Climb',
-            direction: 1,
-            change: 0.04,
-            relevance: 0.9,
-            bestTimeSecs: 1200,
-          }),
-          row({
-            sectionId: 'slip-small',
-            sectionName: 'Slip Small',
-            direction: -1,
-            change: -0.02,
-            relevance: 0.8,
-            bestTimeSecs: 900,
-          }),
-          row({
-            sectionId: 'quick-loop',
-            sectionName: 'Quick Loop',
-            direction: 1,
-            change: 0.1,
-            relevance: 0.5,
-            bestTimeSecs: 60,
-          }),
-          row({
-            sectionId: 'mid-ridge',
-            sectionName: 'Mid Ridge',
-            direction: 1,
-            change: 0.1,
-            relevance: 0.1,
-            bestTimeSecs: 420,
-          }),
-        ],
-        new Set(),
-        NOW,
-        tSectionSportLabels,
-        { faster: 3, slower: 2 }
-      );
-      expect(insight.supportingData?.sections?.map((section) => section.sectionId)).toEqual([
-        'mid-ridge',
-        'quick-loop',
-        'long-climb',
-        'flat-rail',
-        'slip-small',
-        'slip-big',
-      ]);
     });
   });
 

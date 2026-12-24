@@ -1,6 +1,10 @@
 use super::*;
-use crate::persistence::init::{FfiInitOutcome, record_init_outcome, record_storage_shortfall};
-use crate::persistence::library::rebuild::{FfiRebuildCause, RebuildFacts};
+use crate::persistence::init::{
+    FfiInitOutcome, FfiStorageShortfall, record_init_outcome, record_storage_shortfall,
+};
+use crate::persistence::library::rebuild::{
+    self as library_rebuild, FfiRebuildCause, RebuildFacts,
+};
 use crate::poison::Recover;
 use log::info;
 
@@ -174,6 +178,10 @@ fn persistent_engine_init_locked(db_path: String, mode: EngineOpenMode) -> bool 
         return record_init_outcome(FfiInitOutcome::StorageUnavailable);
     }
 
+    // A library moved aside whose fresh file was never made is put back, so
+    // the open below reads it, finds it damaged and rebuilds it again.
+    restore_newest_generation(&db_path);
+
     // Read the file before opening it. Under WAL a ruined main file beside
     // an intact log opens cleanly and loads cleanly, and the library reads
     // as zero activities, so the open cannot be the only thing that decides
@@ -187,8 +195,9 @@ fn persistent_engine_init_locked(db_path: String, mode: EngineOpenMode) -> bool 
             return record_init_outcome(FfiInitOutcome::StorageUnavailable);
         }
         match reopen_after_quarantine(&db_path, &RebuildFacts::bare(FfiRebuildCause::NoHeader)) {
-            Some(engine) => engine,
-            None => return record_init_outcome(FfiInitOutcome::StorageUnavailable),
+            Rebuilt::Opened(engine) => engine,
+            Rebuilt::NoRoom(short) => return record_storage_shortfall(short),
+            Rebuilt::Failed => return record_init_outcome(FfiInitOutcome::StorageUnavailable),
         }
     } else {
         schema::take_failed_migration();
@@ -240,8 +249,11 @@ fn persistent_engine_init_locked(db_path: String, mode: EngineOpenMode) -> bool 
                 let facts = RebuildFacts::from_error(FfiRebuildCause::OpenFailed, &e)
                     .in_migration(schema::take_failed_migration());
                 match reopen_after_quarantine(&db_path, &facts) {
-                    Some(engine) => engine,
-                    None => return record_init_outcome(FfiInitOutcome::StorageUnavailable),
+                    Rebuilt::Opened(engine) => engine,
+                    Rebuilt::NoRoom(short) => return record_storage_shortfall(short),
+                    Rebuilt::Failed => {
+                        return record_init_outcome(FfiInitOutcome::StorageUnavailable);
+                    }
                 }
             }
         }
@@ -268,7 +280,7 @@ fn persistent_engine_init_locked(db_path: String, mode: EngineOpenMode) -> bool 
             &db_path,
             &RebuildFacts::with_message(FfiRebuildCause::DamageFound, &check.report),
         ) {
-            Some(fresh) => {
+            Rebuilt::Opened(fresh) => {
                 if let Err(e) = library_check::clear_damaged(&fresh.db) {
                     log::warn!(
                         "veloqrs: [PersistentEngine] Could not clear the damaged state: {e}"
@@ -278,11 +290,17 @@ fn persistent_engine_init_locked(db_path: String, mode: EngineOpenMode) -> bool 
             }
             // The files are back under their names and the state stays
             // set, so the next launch tries the repair again.
-            None => match PersistentEngine::new(&db_path) {
+            Rebuilt::Failed | Rebuilt::NoRoom(_) => match PersistentEngine::new(&db_path) {
                 Ok(engine) => engine,
                 Err(_) => return record_init_outcome(FfiInitOutcome::StorageUnavailable),
             },
         };
+    }
+
+    // A rebuild an earlier process began and did not end, finished before the
+    // engine is published. Only a foreground open carries it out.
+    if mode == EngineOpenMode::Foreground {
+        finish_owed_salvage(&engine, &db_path);
     }
 
     // The install below adds one under the lifecycle lock this open holds, so
@@ -309,8 +327,9 @@ fn persistent_engine_init_locked(db_path: String, mode: EngineOpenMode) -> bool 
                 &db_path,
                 &RebuildFacts::from_error(FfiRebuildCause::LoadFailed, &e),
             ) {
-                Some(engine) => engine,
-                None => return record_init_outcome(FfiInitOutcome::StorageUnavailable),
+                Rebuilt::Opened(engine) => engine,
+                Rebuilt::NoRoom(short) => return record_storage_shortfall(short),
+                Rebuilt::Failed => return record_init_outcome(FfiInitOutcome::StorageUnavailable),
             };
             engine.install_on_open = Some(engine_install() + 1);
             if let Err(reload_error) = engine.load() {
@@ -384,29 +403,58 @@ fn persistent_engine_init_locked(db_path: String, mode: EngineOpenMode) -> bool 
 /// before the next sync refills the replaceable data. Keep one quarantined
 /// generation, the oldest, for recovery from anything the damaged file
 /// could not read, and delete nothing until the fresh file has opened.
-fn reopen_after_quarantine(db_path: &str, facts: &RebuildFacts) -> Option<PersistentEngine> {
+fn reopen_after_quarantine(db_path: &str, facts: &RebuildFacts) -> Rebuilt {
     reopen_after_quarantine_with(
         db_path,
         facts,
         |src, dst| std::fs::rename(src, dst),
         PersistentEngine::new,
+        pre_upgrade_copy::free_bytes,
     )
 }
 
+/// How a rebuild ended.
+pub(crate) enum Rebuilt {
+    /// The fresh library is open, carrying what the damaged one yielded.
+    Opened(PersistentEngine),
+    /// Nothing was changed, or all of it was put back, for a reason other
+    /// than space.
+    Failed,
+    /// The volume cannot hold the second library. The damaged one is back
+    /// under its own name and stays until there is room.
+    NoRoom(FfiStorageShortfall),
+}
+
 /// The quarantine and fresh open of `reopen_after_quarantine`, taking the
-/// rename and the opener so a failure of either is reachable. A failure
-/// of either leaves the files under their own names.
-fn reopen_after_quarantine_with(
+/// rename, the opener and the free-space read so a failure of any is
+/// reachable. A failure of any leaves the files under their own names.
+///
+/// A rebuild keeps the damaged file and writes a second library beside it, so
+/// it needs the room for one. Too little free space before the move, or a
+/// write refused for want of it during the carry, puts the damaged library
+/// back: a rebuild that dropped the rows it could not write, and said nothing,
+/// would open a library with the athlete's recordings and originals gone.
+pub(crate) fn reopen_after_quarantine_with(
     db_path: &str,
     facts: &RebuildFacts,
     rename: impl Fn(&str, &str) -> std::io::Result<()>,
     open: impl FnOnce(&str) -> rusqlite::Result<PersistentEngine>,
-) -> Option<PersistentEngine> {
+    free: impl Fn(&str) -> Option<u64>,
+) -> Rebuilt {
     let path = std::path::Path::new(db_path);
     if !path.exists() {
         // Environmental failure (permissions, missing dir). Nothing to
         // quarantine, and a fresh open would fail the same way.
-        return None;
+        return Rebuilt::Failed;
+    }
+    if let Some(short) = pre_upgrade_copy::rebuild_shortfall(db_path, &free) {
+        log::error!(
+            "veloqrs: [PersistentEngine] Not rebuilding '{}': it needs {} bytes free, {:?} are",
+            db_path,
+            short.needed_bytes,
+            short.free_bytes
+        );
+        return Rebuilt::NoRoom(short);
     }
 
     let now = std::time::SystemTime::now()
@@ -424,7 +472,7 @@ fn reopen_after_quarantine_with(
             "veloqrs: [PersistentEngine] No free quarantine name beside '{}'",
             db_path
         );
-        return None;
+        return Rebuilt::Failed;
     };
 
     let moved = match move_aside(db_path, ts, rename) {
@@ -435,7 +483,7 @@ fn reopen_after_quarantine_with(
                 db_path,
                 e
             );
-            return None;
+            return Rebuilt::Failed;
         }
     };
     log::warn!(
@@ -450,21 +498,26 @@ fn reopen_after_quarantine_with(
             // user's own rows are not. Whatever the quarantined file still
             // yields comes across.
             let quarantined_path = format!("{}.corrupt-{}", db_path, ts);
-            // Opening a zero-page database makes SQLite discard its WAL.
-            // Preserve that log as evidence; it is the only surviving
-            // content when the main file was truncated to zero bytes.
-            let salvaged = if std::fs::metadata(&quarantined_path)
-                .map(|meta| meta.len() == 0)
-                .unwrap_or(false)
-            {
-                sections::SalvageCounts::default()
-            } else {
-                engine.salvage_ledger_from(&quarantined_path)
-            };
+            // Written before the salvage and removed with the rebuild's row,
+            // so a process that dies between the two finishes the salvage at
+            // its next open.
+            library_rebuild::owe_salvage(&engine.db, facts, &quarantined_path);
+            let salvaged = salvage_quarantined(&engine, &quarantined_path);
             // The warning below is kept where nobody reads it on a release
             // build. This is the same fact, and its cause, where the app can
             // ask for it.
-            library_rebuild::record(&engine.db, facts, &quarantined_path, &salvaged);
+            let recorded = library_rebuild::record(&engine.db, facts, &quarantined_path, &salvaged);
+            if salvaged.storage_full || recorded.as_ref().is_err_and(is_disk_full) {
+                log::error!(
+                    "veloqrs: [PersistentEngine] The volume filled while rebuilding '{}', putting the library back",
+                    db_path
+                );
+                // Closed before the files move, so nothing holds the fresh
+                // file's names while the damaged one goes back.
+                drop(engine);
+                restore_moved(db_path, &moved);
+                return Rebuilt::NoRoom(pre_upgrade_copy::rebuild_ran_short(db_path, &free));
+            }
             log::warn!(
                 "veloqrs: [PersistentEngine] Salvaged {} history rows, {} geometry versions, {} pins, {} user sections, {} intents, {} recordings, {} route names, {} rides from the quarantined database, {} rides read from files lost",
                 salvaged.history,
@@ -482,7 +535,7 @@ fn reopen_after_quarantine_with(
             if !crate::persistence::library::carry::is_owed(&engine.db) {
                 prune_quarantine_generations(db_path);
             }
-            Some(engine)
+            Rebuilt::Opened(engine)
         }
         Err(e) => {
             log::error!(
@@ -490,9 +543,92 @@ fn reopen_after_quarantine_with(
                 e
             );
             restore_moved(db_path, &moved);
-            None
+            Rebuilt::Failed
         }
     }
+}
+
+/// What the quarantined file at `quarantined_path` still yields. Opening a
+/// zero-page database makes SQLite discard its WAL, which is kept as evidence
+/// and is the only surviving content when the main file was truncated to zero
+/// bytes, so an empty file is not read.
+fn salvage_quarantined(
+    engine: &PersistentEngine,
+    quarantined_path: &str,
+) -> sections::SalvageCounts {
+    let empty = std::fs::metadata(quarantined_path)
+        .map(|meta| meta.len() == 0)
+        .unwrap_or(false);
+    if empty {
+        sections::SalvageCounts::unreadable()
+    } else {
+        engine.salvage_ledger_from(quarantined_path)
+    }
+}
+
+/// Finish a salvage an earlier process began and did not end. Every copy is
+/// an insert that leaves a row already there, so reading again what the first
+/// pass carried changes nothing. A quarantined file that is gone leaves
+/// nothing to read and the debt is dropped.
+fn finish_owed_salvage(engine: &PersistentEngine, db_path: &str) {
+    let Some((facts, quarantined)) = library_rebuild::salvage_owed(&engine.db) else {
+        return;
+    };
+    if !std::path::Path::new(&quarantined).exists() {
+        log::warn!(
+            "veloqrs: [PersistentEngine] The salvage owed from '{}' has no file to read",
+            quarantined
+        );
+        library_rebuild::forget_salvage(&engine.db);
+        return;
+    }
+    log::warn!(
+        "veloqrs: [PersistentEngine] Finishing the salvage of '{}' an earlier launch began",
+        quarantined
+    );
+    let salvaged = salvage_quarantined(engine, &quarantined);
+    let _ = library_rebuild::record(&engine.db, &facts, &quarantined, &salvaged);
+    if !crate::persistence::library::carry::is_owed(&engine.db) {
+        prune_quarantine_generations(db_path);
+    }
+}
+
+/// Put the newest quarantined generation back under the library's name when
+/// no library file exists. A process that died between the move aside and the
+/// fresh file's creation leaves exactly that, and an empty library would open
+/// in its place. The generation just made is the newest; the oldest is the one
+/// the prune keeps. Answers whether a generation was put back.
+fn restore_newest_generation(db_path: &str) -> bool {
+    if std::fs::symlink_metadata(db_path).is_ok() {
+        return false;
+    }
+    let Some((ts, _)) = quarantine_generations(db_path)
+        .into_iter()
+        .filter(|(ts, _)| std::fs::symlink_metadata(format!("{}.corrupt-{}", db_path, ts)).is_ok())
+        .max_by_key(|(ts, _)| *ts)
+    else {
+        return false;
+    };
+    let moved: Vec<(String, String)> = QUARANTINE_SUFFIXES
+        .iter()
+        .map(|suffix| {
+            (
+                format!("{}{}", db_path, suffix),
+                format!("{}.corrupt-{}{}", db_path, ts, suffix),
+            )
+        })
+        .filter(|(_, generation)| std::path::Path::new(generation).exists())
+        .collect();
+    // Sidecars with no main file belong to no library.
+    for suffix in QUARANTINE_SUFFIXES {
+        let _ = std::fs::remove_file(format!("{}{}", db_path, suffix));
+    }
+    put_back(&moved);
+    log::warn!(
+        "veloqrs: [PersistentEngine] No library file, put back quarantined generation {}",
+        ts
+    );
+    true
 }
 
 /// Move the main file and each sidecar to the quarantine generation `ts`,
@@ -567,15 +703,29 @@ const QUARANTINE_NAME_ATTEMPTS: u64 = 64;
 /// only once a quarantine has fully succeeded, so a failed one deletes
 /// nothing.
 pub(crate) fn prune_quarantine_generations(db_path: &str) {
+    let generations = quarantine_generations(db_path);
+    let Some(oldest) = generations.iter().map(|(ts, _)| *ts).min() else {
+        return;
+    };
+    for (ts, file) in generations {
+        if ts != oldest {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+}
+
+/// Each file of every quarantined generation beside `db_path`, with the
+/// generation's number.
+fn quarantine_generations(db_path: &str) -> Vec<(u64, std::path::PathBuf)> {
     let path = std::path::Path::new(db_path);
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
-        return;
+        return Vec::new();
     };
     let prefix = format!("{}.corrupt-", name.to_string_lossy());
     let Ok(entries) = std::fs::read_dir(parent) else {
-        return;
+        return Vec::new();
     };
-    let generations: Vec<(u64, std::path::PathBuf)> = entries
+    entries
         .flatten()
         .filter_map(|entry| {
             let file_name = entry.file_name().to_string_lossy().into_owned();
@@ -588,15 +738,7 @@ pub(crate) fn prune_quarantine_generations(db_path: &str) {
             }
             Some((rest[..digits].parse().ok()?, entry.path()))
         })
-        .collect();
-    let Some(oldest) = generations.iter().map(|(ts, _)| *ts).min() else {
-        return;
-    };
-    for (ts, file) in generations {
-        if ts != oldest {
-            let _ = std::fs::remove_file(file);
-        }
-    }
+        .collect()
 }
 
 /// Handle for tracking background section detection progress.
@@ -627,3 +769,140 @@ pub static CLEAR_HANDLE: LazyLock<Mutex<Option<ClearHandle>>> = LazyLock::new(||
 /// Handle for the running clear-cache wipe, if any.
 pub static CLEAR_DERIVED_HANDLE: LazyLock<Mutex<Option<DerivedClearHandle>>> =
     LazyLock::new(|| Mutex::new(None));
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_globals::serial_global_state;
+    use tempfile::TempDir;
+
+    const EDITS: i64 = 200;
+
+    /// A library on disk holding `EDITS` activity edits, each with a long
+    /// description so the whole of them cannot fit in a file the size of an
+    /// empty one.
+    fn library_with_edits(dir: &TempDir) -> String {
+        let path = dir.path().join("routes.db").to_string_lossy().into_owned();
+        let engine = PersistentEngine::new(&path).unwrap();
+        let filler = "x".repeat(4000);
+        for n in 0..EDITS {
+            engine
+                .db
+                .execute(
+                    "INSERT INTO activity_edits (activity_id, name, edited_at, source_description)
+                     VALUES (?1, 'Edited', 1, ?2)",
+                    rusqlite::params![format!("i{n}"), filler],
+                )
+                .unwrap();
+        }
+        drop(engine);
+        path
+    }
+
+    fn edits_in(path: &str) -> i64 {
+        rusqlite::Connection::open(path)
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM activity_edits", [], |row| row.get(0))
+            .unwrap()
+    }
+
+    fn quarantined_files(dir: &TempDir) -> Vec<String> {
+        std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains(".corrupt-"))
+            .collect()
+    }
+
+    fn rebuild(
+        path: &str,
+        open: impl FnOnce(&str) -> rusqlite::Result<PersistentEngine>,
+        free: impl Fn(&str) -> Option<u64>,
+    ) -> Rebuilt {
+        reopen_after_quarantine_with(
+            path,
+            &RebuildFacts::bare(FfiRebuildCause::DamageFound),
+            |src, dst| std::fs::rename(src, dst),
+            open,
+            free,
+        )
+    }
+
+    /// Scenario: a rebuild of a library whose phone has room for the fresh
+    /// file's schema and a few pages more. Each write past that is refused.
+    ///
+    /// Expected behaviour: the library is back under its own name with every
+    /// row, no quarantined generation is left beside it, and the answer is a
+    /// shortfall rather than an engine that opened with some of the rows.
+    #[test]
+    fn a_rebuild_that_runs_out_of_room_puts_the_library_back() {
+        let _serial = serial_global_state();
+        let dir = TempDir::new().unwrap();
+        let path = library_with_edits(&dir);
+
+        let capped = |p: &str| {
+            let engine = PersistentEngine::new(p)?;
+            let pages: i64 = engine
+                .db
+                .query_row("PRAGMA page_count", [], |row| row.get(0))?;
+            engine
+                .db
+                .execute_batch(&format!("PRAGMA max_page_count = {}", pages + 4))?;
+            Ok(engine)
+        };
+        let rebuilt = rebuild(&path, capped, |_| Some(u64::MAX));
+
+        let Rebuilt::NoRoom(short) = rebuilt else {
+            panic!("a rebuild that dropped rows it could not write opened");
+        };
+        assert!(short.needed_bytes > 0.0);
+        assert_eq!(edits_in(&path), EDITS);
+        assert!(quarantined_files(&dir).is_empty());
+    }
+
+    /// Scenario: the volume holds less free space than a second copy of the
+    /// library needs.
+    ///
+    /// Expected behaviour: nothing is moved, the opener is never called and
+    /// the shortfall names what was needed and what was free.
+    #[test]
+    fn a_rebuild_with_too_little_free_space_moves_nothing() {
+        let _serial = serial_global_state();
+        let dir = TempDir::new().unwrap();
+        let path = library_with_edits(&dir);
+
+        let rebuilt = rebuild(
+            &path,
+            |_| panic!("the fresh file must not be opened without room for it"),
+            |_| Some(1000),
+        );
+
+        let Rebuilt::NoRoom(short) = rebuilt else {
+            panic!("a rebuild without room went ahead");
+        };
+        assert_eq!(short.free_bytes, Some(1000.0));
+        assert!(short.needed_bytes > 1000.0);
+        assert_eq!(edits_in(&path), EDITS);
+        assert!(quarantined_files(&dir).is_empty());
+    }
+
+    /// Scenario: the same library with room to spare.
+    ///
+    /// Expected behaviour: the rebuild opens a fresh file carrying every row.
+    #[test]
+    fn a_rebuild_with_room_carries_every_row() {
+        let _serial = serial_global_state();
+        let dir = TempDir::new().unwrap();
+        let path = library_with_edits(&dir);
+
+        let Rebuilt::Opened(engine) = rebuild(&path, PersistentEngine::new, |_| Some(u64::MAX))
+        else {
+            panic!("a rebuild with room did not open");
+        };
+        drop(engine);
+
+        assert_eq!(edits_in(&path), EDITS);
+        assert_eq!(quarantined_files(&dir).len(), 1);
+    }
+}

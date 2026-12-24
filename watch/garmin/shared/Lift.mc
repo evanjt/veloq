@@ -33,6 +33,28 @@ class Lift {
         EV_WEIGHT
     }
 
+    // What the screen is for, by the activity it runs in.
+    enum {
+        ROLE_LIFT,
+        ROLE_SECTIONS,
+        ROLE_NONE
+    }
+
+    // The role a sport and sub sport give. Training, fitness equipment, generic, HIIT and a
+    // profile not yet known are the lift's; running is the sections'; any other sport has
+    // neither. The numbers are the FIT sport numbers for generic (0), fitness equipment (4),
+    // running (1), training (10) and HIIT (62).
+    static function role(sport as Number or Null, subSport as Number or Null) as Number {
+        if (sport == null || sport == 0 || sport == 4 || sport == 10 || sport == 62) { return ROLE_LIFT; }
+        return sport == 1 ? ROLE_SECTIONS : ROLE_NONE;
+    }
+
+    // The word the hello carries for a role.
+    static function roleName(role as Number) as String {
+        if (role == ROLE_SECTIONS) { return "sections"; }
+        return role == ROLE_NONE ? "none" : "lift";
+    }
+
     var id as String or Null = null;
     var rev as Number = 0;
     var sets as Array = [];
@@ -229,9 +251,15 @@ class Lift {
         return sets[index < sets.size() ? index : sets.size() - 1] as Array;
     }
 
-    // The hello the phone hears: the version, and the session and plan revision when a plan is held.
+    // True for a message of a later version than this field reads. The phone is told to update the
+    // field, and the field says the phone is newer.
+    static function later(data as Dictionary) as Boolean {
+        return whole(data["v"]) > 1;
+    }
+
+    // The hello the phone hears: the version, what the field can do, and the session and plan revision when a plan is held.
     function hello(app as String) as Dictionary {
-        var message = { "k" => "hello", "v" => 1, "app" => app };
+        var message = { "k" => "hello", "v" => 1, "app" => app, "can" => ["lift"] };
         if (live()) {
             message["id"] = id;
             message["rev"] = rev;

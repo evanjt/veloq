@@ -105,7 +105,11 @@ The first source in the list that holds any value of the group gives the whole g
 
 ## Changing the order
 
-With two or more connected sources the account page shows **{{label sources.wellnessOrder.title}}**. {{label sources.wellnessOrder.rule}}
+With two or more connected sources the account page lists them and shows **{{label sources.wellnessOrder.title}}**. {{label sources.wellnessOrder.rule}}
+
+{{gallery sources-list two-sources}}
+
+{{gallery wellness-connector-order two-connectors}}
 
 The order you set applies to every group that connector serves. A connector you leave out of the list follows the listed ones in the default order. Veloq's own figures stay last whatever you set. Setting **{{label sources.wellnessOrder.useFrom}}** to one connector goes further for the measured figures: HRV, resting heart rate, sleep, steps, VO2 max, weight and body fat then come from that connector's rows alone, and show no value on a day it does not hold. Fitness, fatigue, ramp rate, eFTP and the how-you-felt scores do not change. Figures the other sources hold are hidden, not deleted.
 

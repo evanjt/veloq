@@ -437,6 +437,54 @@ describe('strengthProgressionReads', () => {
 
         expect(result.current.data?.summary.muscleVolumes.map((v) => v.slug)).toEqual(MUSCLES);
       });
+
+      it('carries each exercise name id through to the list', async () => {
+        // An exercise the watch named has an id; a set recorded with no name has none.
+        // The two share a category, which is what the list keys and routes on.
+        const read = mockEngine.getStrengthScreenData as (
+          ...args: unknown[]
+        ) => Record<string, unknown>;
+        mockEngine.getStrengthScreenData = (...args: unknown[]) => ({
+          ...read(...args),
+          exercises: [
+            {
+              muscleSlug: 'quadriceps',
+              exercises: [
+                {
+                  exerciseName: 'Barbell Back Squat',
+                  exerciseCategory: 28,
+                  exerciseNameId: 6,
+                  totalSets: 6,
+                  totalReps: 48,
+                  volumeKg: 1200,
+                  activityCount: 2,
+                  isPrimary: true,
+                },
+                {
+                  exerciseName: 'Leg Press',
+                  exerciseCategory: 28,
+                  totalSets: 4,
+                  totalReps: 40,
+                  volumeKg: 0,
+                  activityCount: 1,
+                  isPrimary: false,
+                },
+              ],
+            },
+          ],
+        });
+        const wrapper = wrapperWith(client);
+        const { result } = await renderHook(() => useStrengthScreenData('1m'), { wrapper });
+        await waitForData(() => result.current.data);
+
+        const quadriceps = result.current.data?.exercises.find(
+          (muscle) => muscle.muscleSlug === 'quadriceps'
+        );
+        expect(quadriceps?.exercises.map((exercise) => exercise.exerciseNameId)).toEqual([
+          6,
+          undefined,
+        ]);
+      });
     });
 
     describe('useStrengthScreenData failure', () => {

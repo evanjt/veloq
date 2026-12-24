@@ -255,3 +255,124 @@ fn reach_components_hold_one_route_whatever_its_member_count_and_no_ride_reaches
     assert_eq!(components.len(), 3);
     assert!(components.iter().all(|c| c.new.len() + c.groups.len() == 1));
 }
+
+/// Scenario: a route's reference ride is deleted, then a ride is stored far
+/// from every route.
+///
+/// Expected behaviour: the route the delete touched is grouped again from its
+/// own members, so it has a reference that is one of them, and only its
+/// members' signatures are read.
+#[test]
+fn a_touched_route_with_nothing_new_reaching_it_picks_a_reference_from_its_members() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = crate::persistence::PersistentEngine::in_memory().unwrap();
+    for (id, latitude, east) in [
+        ("a0", 46.0, 0.0),
+        ("a1", 46.0, 0.00002),
+        ("a2", 46.0, 0.00004),
+        ("b0", 46.5, 0.0),
+        ("b1", 46.5, 0.00002),
+        ("c0", 47.0, 0.0),
+        ("c1", 47.0, 0.00002),
+        ("d0", 47.5, 0.0),
+        ("d1", 47.5, 0.00002),
+        ("e0", 48.0, 0.0),
+        ("e1", 48.0, 0.00002),
+    ] {
+        engine
+            .add_activity(id.into(), ride(latitude, east), "Ride".into())
+            .unwrap();
+    }
+    engine.get_groups();
+    let reference = engine
+        .groups
+        .iter()
+        .find(|group| group.activity_ids.iter().any(|id| id == "a0"))
+        .unwrap()
+        .representative_id
+        .clone();
+    engine.remove_activity(&reference).unwrap();
+    engine
+        .add_activity("n0".into(), ride(49.0, 0.0), "Ride".into())
+        .unwrap();
+
+    let live: HashSet<&str> = engine
+        .activity_metadata
+        .keys()
+        .map(String::as_str)
+        .collect();
+    let pool = near_pool(
+        &engine.db,
+        &engine.groups,
+        &live,
+        |signature| {
+            engine.activities_near_polyline(&signature.points, reach_metres(&engine.match_config))
+        },
+        &HashSet::new(),
+    )
+    .expect("one new ride among ten is grouped near");
+    let near = group_near(&engine.db, pool, &HashSet::new(), &engine.match_config).unwrap();
+    let touched = near
+        .groups
+        .iter()
+        .find(|group| group.activity_ids.iter().any(|id| id == "a1"))
+        .unwrap();
+    assert!(!touched.representative_id.is_empty());
+    assert!(touched.activity_ids.contains(&touched.representative_id));
+    assert_ne!(touched.representative_id, reference);
+
+    engine.get_groups();
+    let saved = engine
+        .groups
+        .iter()
+        .find(|group| group.activity_ids.iter().any(|id| id == "a1"))
+        .unwrap();
+    assert!(saved.activity_ids.contains(&saved.representative_id));
+    assert_ne!(saved.representative_id, reference);
+}
+
+/// Scenario: one ride is deleted and nothing is stored.
+///
+/// Expected behaviour: the regroup is bounded, held to the touched route's
+/// members, instead of reading the whole pool.
+#[test]
+fn a_delete_alone_regroups_only_the_touched_route() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = crate::persistence::PersistentEngine::in_memory().unwrap();
+    for (id, latitude, east) in [
+        ("a0", 46.0, 0.0),
+        ("a1", 46.0, 0.00002),
+        ("a2", 46.0, 0.00004),
+        ("b0", 46.5, 0.0),
+        ("b1", 46.5, 0.00002),
+    ] {
+        engine
+            .add_activity(id.into(), ride(latitude, east), "Ride".into())
+            .unwrap();
+    }
+    engine.get_groups();
+    engine.remove_activity("a2").unwrap();
+    let live: HashSet<&str> = engine
+        .activity_metadata
+        .keys()
+        .map(String::as_str)
+        .collect();
+    let pool = near_pool(
+        &engine.db,
+        &engine.groups,
+        &live,
+        |_| Vec::new(),
+        &HashSet::new(),
+    );
+    assert!(pool.is_some(), "a delete alone is grouped near");
+    let near = group_near(&engine.db, pool.unwrap(), &HashSet::new(), &engine.match_config)
+        .unwrap();
+    let a = near
+        .groups
+        .iter()
+        .find(|group| group.activity_ids.iter().any(|id| id == "a0"))
+        .unwrap();
+    let mut members = a.activity_ids.clone();
+    members.sort();
+    assert_eq!(members, vec!["a0", "a1"]);
+}

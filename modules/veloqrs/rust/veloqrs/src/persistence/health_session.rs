@@ -192,6 +192,19 @@ pub struct HealthLap {
     pub end_ms: Option<i64>,
 }
 
+/// Parse one session as the app handed it over. The reason is what the engine
+/// answers a session it cannot take.
+pub fn parse_session(json: &str) -> Result<HealthSession, String> {
+    serde_json::from_str(json).map_err(|e| format!("the session did not parse: {e}"))
+}
+
+/// Parse a page of sessions, each on its own, so one that does not parse is
+/// refused by itself. There is one answer per position of the page, in order,
+/// which is how a refused session keeps its place in the answers.
+pub fn parse_page(sessions_json: &[String]) -> Vec<Result<HealthSession, String>> {
+    sessions_json.iter().map(|json| parse_session(json)).collect()
+}
+
 /// What storing a session did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stored {

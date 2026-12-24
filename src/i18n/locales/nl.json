@@ -1150,7 +1150,7 @@
     "fitSourceRebuilt": "Door Veloq gemaakt uit de opgeslagen gegevens.",
     "gpxTrimmedAway": "Niets om te exporteren. Bijsnijden rond thuis liet te weinig van het spoor over.",
     "privacyAskTitle": "Start en finish weglaten?",
-    "privacyAskMessage": "Gedeelde bestanden tonen waar je start en eindigt, vaak je voordeur. Laat de eerste en laatste 250 m van elke activiteit weg of deel het hele traject. Je wordt maar één keer gevraagd; Instellingen, Back-up, Thuis weglaten past het aan.",
+    "privacyAskMessage": "Gedeelde bestanden tonen waar je start en eindigt, vaak je voordeur. Laat de eerste en laatste 250 m van elke activiteit of route weg of deel het hele traject. Je wordt maar één keer gevraagd; Instellingen, Back-up, Thuis weglaten past het aan.",
     "privacyAskLeaveOut": "Start en finish weglaten",
     "privacyAskWhole": "Heel traject delen",
     "failedTitle": "Exporteren mislukt",
@@ -3728,12 +3728,9 @@
     "unpairFailed": "Deze training kon niet worden ontkoppeld",
     "watch": {
       "undo": "Laatste druk op het horloge ongedaan maken",
-      "lockedTitle": "Horloge verbonden houden",
-      "lockedMessage": "Sta apparaten in de buurt toe zodat je horloge Veloq bereikt met de telefoon vergrendeld. Zonder deze toestemming volgt het horloge zolang Veloq op het scherm staat.",
-      "lockedAllow": "Toestaan",
-      "lockedNotNow": "Niet nu",
       "sheet": {
         "title": "Horlogeverbinding",
+        "nearbyNote": "Met de telefoon vergrendeld wacht het horloge tot je Veloq opent.",
         "open": "Toont hoe de verbinding met het horloge ervoor staat",
         "noWatch": "Geen horloge",
         "heard": "Laatst gehoord",
@@ -3756,7 +3753,8 @@
           "openNoLift": "Het trainingsscherm is open. Start een training om het plan te sturen.",
           "planOnItsWay": "Het plan is onderweg naar het horloge.",
           "planOnWatch": "Het horloge heeft het plan.",
-          "watchGone": "Het horloge is buiten bereik geraakt."
+          "watchGone": "Het horloge is buiten bereik geraakt.",
+          "fieldNeedsUpdate": "Het Veloq-scherm op het horloge moet worden bijgewerkt. Werk het bij via de Connect IQ-store."
         },
         "action": {
           "sendPlanAgain": "Plan opnieuw sturen",
@@ -8770,6 +8768,7 @@
     "installedVersion": "Geïnstalleerd, versie {{version}}",
     "linkTitle": "Horloge",
     "noWatch": "Geen horloge binnen bereik",
+    "nearbyNote": "Met de telefoon vergrendeld wacht het horloge tot je Veloq opent.",
     "fieldsTitle": "Krachtschermen",
     "field": {
       "lift": "Training"
@@ -8811,7 +8810,8 @@
       "openNoLift": "Open, geen training gestart",
       "planOnItsWay": "Plan is onderweg",
       "planOnWatch": "Plan staat op het horloge",
-      "watchGone": "Het horloge is buiten bereik geraakt"
+      "watchGone": "Het horloge is buiten bereik geraakt",
+      "fieldNeedsUpdate": "Het Veloq-scherm moet worden bijgewerkt"
     },
     "action": {
       "sendPlanAgain": "Stuur het plan opnieuw",

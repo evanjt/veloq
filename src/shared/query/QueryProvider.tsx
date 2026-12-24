@@ -40,9 +40,20 @@ export const appQueryOptions: NonNullable<DefaultOptions['queries']> = {
   refetchOnWindowFocus: false,
 };
 
+/**
+ * The mutation defaults the app runs with. Every mutation writes the on-device
+ * engine, the same as the queries, so none waits on the online manager: one
+ * left paused while offline would hold its edit in memory until connectivity
+ * returned, and a close before then lost it.
+ */
+export const appMutationOptions: NonNullable<DefaultOptions['mutations']> = {
+  networkMode: 'always',
+};
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: appQueryOptions,
+    mutations: appMutationOptions,
   },
 });
 

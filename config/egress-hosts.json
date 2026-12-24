@@ -95,6 +95,5 @@
     "src/features/maps/styles/satelliteSources.ts",
     "src/features/maps/lib/mapSourceCredits.ts",
     "src/features/settings/lib/licences.ts"
-  ],
-  "androidComponents": []
+  ]
 }

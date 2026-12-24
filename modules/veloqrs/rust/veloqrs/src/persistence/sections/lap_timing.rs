@@ -155,6 +155,17 @@ impl SectionTiming {
         self.length_m
     }
 
+    /// The headings of the start gate then the end gate, each east then north, for a pass in
+    /// the line's own direction.
+    pub(crate) fn headings(&self) -> [f64; 4] {
+        [
+            self.start.heading.0,
+            self.start.heading.1,
+            self.end.heading.0,
+            self.end.heading.1,
+        ]
+    }
+
     /// The gate a pass enters through and the one it leaves by.
     fn gates_for(&self, reverse: bool) -> (Gate, Gate) {
         if reverse {
@@ -502,6 +513,24 @@ pub(crate) fn pace_over(direction: &str, time_s: f64, section_m: f64, pass_m: f6
         section_m
     };
     metres / time_s
+}
+
+/// The pace a stored pass carries: its stored `lap_pace` when it has one, else
+/// `pace_over` of its time, and zero when there is no time to divide by. A row
+/// written before the pace was stored, or one the backfill has not reached, is
+/// read the same way as a new one.
+pub(crate) fn stored_or_over(
+    stored: Option<f64>,
+    direction: &str,
+    time_s: f64,
+    section_m: f64,
+    pass_m: f64,
+) -> f64 {
+    match stored {
+        Some(pace) if pace > 0.0 => pace,
+        _ if time_s > 0.0 => pace_over(direction, time_s, section_m, pass_m),
+        _ => 0.0,
+    }
 }
 
 /// Times passes against the stored sections and tracks.

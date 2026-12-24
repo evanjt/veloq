@@ -97,6 +97,7 @@ export function useStrengthScreenData(period: StrengthPeriod) {
           exercises: muscle.exercises.map((exercise) => ({
             exerciseName: exercise.exerciseName,
             exerciseCategory: exercise.exerciseCategory,
+            exerciseNameId: exercise.exerciseNameId,
             totalSets: exercise.totalSets,
             totalReps: exercise.totalReps,
             volumeKg: exercise.volumeKg,

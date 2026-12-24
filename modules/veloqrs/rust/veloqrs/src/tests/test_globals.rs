@@ -149,8 +149,20 @@ pub(crate) fn record_pause(wait: Duration) -> bool {
     true
 }
 
+/// Puts the process-wide route and section words and the foreground flag back
+/// to their defaults, which a test that sets its own would otherwise leave for
+/// the next one.
+fn reset_process_words_and_flags() {
+    crate::remote::service::reset_in_front_for_test();
+    *crate::persistence::NAME_TRANSLATIONS
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+        crate::persistence::NameTranslations::default();
+}
+
 impl Drop for SerialGuard {
     fn drop(&mut self) {
+        reset_process_words_and_flags();
         PAUSES_RECORDED.store(false, Ordering::SeqCst);
         wait_for_detection_workers();
         wait_for_regroup_workers();
@@ -174,6 +186,7 @@ pub(crate) fn serial_global_state() -> SerialGuard {
     static SERIAL: Mutex<()> = Mutex::new(());
     let guard = SERIAL.lock_recover();
     let mode = clock_mode().write_recover();
+    reset_process_words_and_flags();
     PAUSED_NANOS.store(0, Ordering::SeqCst);
     PAUSES_RECORDED.store(true, Ordering::SeqCst);
     drain_backfill();

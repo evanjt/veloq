@@ -157,6 +157,7 @@ table activity_new_ground
 table activity_stream_backfill
   column activity_id type=TEXT notnull=0 default=<none> pk=1
   column attempts type=INTEGER notnull=1 default=0 pk=0
+  column failure type=TEXT notnull=0 default=<none> pk=0
   column settled_version type=TEXT notnull=0 default=<none> pk=0
   column updated_at type=INTEGER notnull=1 default=strftime('%s', 'now') pk=0
   column withheld type=INTEGER notnull=1 default=0 pk=0
@@ -311,6 +312,10 @@ table garmin_link_unresolved
   column activity_id type=TEXT notnull=0 default=<none> pk=1
   column candidates type=INTEGER notnull=1 default=<none> pk=0
   index auto(activity_id) unique=1 origin=pk partial=0 cols=[activity_id]
+table garmin_original_absent
+  column activity_id type=TEXT notnull=0 default=<none> pk=1
+  column checked_at type=INTEGER notnull=1 default=<none> pk=0
+  index auto(activity_id) unique=1 origin=pk partial=0 cols=[activity_id]
 table gps_tracks
   column activity_id type=TEXT notnull=0 default=<none> pk=1
   column elevation_attempts type=INTEGER notnull=1 default=0 pk=0
@@ -429,8 +434,10 @@ table job_run_log
   column job type=TEXT notnull=1 default=<none> pk=0
   column outcome type=TEXT notnull=1 default=<none> pk=0
   column retired type=INTEGER notnull=1 default=0 pk=0
+  column run_key type=TEXT notnull=0 default=<none> pk=0
   column started_at type=INTEGER notnull=0 default=<none> pk=0
   index idx_job_run_log_finished_at unique=0 origin=c partial=0 cols=[finished_at]
+  index idx_job_run_log_run_key unique=1 origin=c partial=0 cols=[run_key]
 table job_runs
   column added type=INTEGER notnull=1 default=0 pk=0
   column changed type=INTEGER notnull=1 default=0 pk=0
@@ -938,10 +945,12 @@ table section_geometry
   column rep_end_index type=INTEGER notnull=0 default=<none> pk=0
   column rep_reversed type=INTEGER notnull=1 default=0 pk=0
   column rep_start_index type=INTEGER notnull=0 default=<none> pk=0
+  column run_key type=TEXT notnull=0 default=<none> pk=0
   column section_id type=TEXT notnull=1 default=<none> pk=1
   column source type=TEXT notnull=0 default=<none> pk=0
   column version type=INTEGER notnull=1 default=<none> pk=2
   index idx_section_geometry_orphaned unique=0 origin=c partial=1 cols=[rep_activity_id]
+  index idx_section_geometry_run_key unique=0 origin=c partial=0 cols=[run_key]
   index auto(section_id,version) unique=1 origin=pk partial=0 cols=[section_id,version]
   check source IS NULL OR source IN('exact','consensus','orphaned')
 table section_history
@@ -950,8 +959,10 @@ table section_history
   column geometry_version type=INTEGER notnull=0 default=<none> pk=0
   column id type=INTEGER notnull=0 default=<none> pk=1
   column kind type=TEXT notnull=1 default=<none> pk=0
+  column run_key type=TEXT notnull=0 default=<none> pk=0
   column section_id type=TEXT notnull=1 default=<none> pk=0
   index idx_section_history_at unique=0 origin=c partial=0 cols=[at]
+  index idx_section_history_run_key unique=0 origin=c partial=0 cols=[run_key]
   index idx_section_history_section unique=0 origin=c partial=0 cols=[section_id,at]
 table section_history_activity
   column activity_id type=TEXT notnull=1 default=<none> pk=1
@@ -1360,6 +1371,7 @@ index idx_garmin_checks_started :: CREATE INDEX idx_garmin_checks_started ON gar
 index idx_heatmap_date :: CREATE INDEX idx_heatmap_date ON activity_heatmap(date)
 index idx_job_attempts_lease_gen :: CREATE INDEX idx_job_attempts_lease_gen ON job_attempts(lease_gen)
 index idx_job_run_log_finished_at :: CREATE INDEX idx_job_run_log_finished_at ON job_run_log (finished_at)
+index idx_job_run_log_run_key :: CREATE UNIQUE INDEX idx_job_run_log_run_key ON job_run_log (run_key)
 index idx_linked_connections_device :: CREATE INDEX idx_linked_connections_device ON linked_connections(device_id, id)
 index idx_manual_entries_recording :: CREATE INDEX idx_manual_entries_recording ON manual_entries(recording_id)
 index idx_overlap_cache_a :: CREATE INDEX idx_overlap_cache_a ON overlap_cache(activity_a)
@@ -1391,8 +1403,10 @@ index idx_section_activities_perf :: CREATE INDEX idx_section_activities_perf ON
 index idx_section_activities_unmeasured :: CREATE INDEX idx_section_activities_unmeasured ON section_activities (section_id) WHERE coverage IS NULL AND coverage_empty = 0 AND excluded = 0
 index idx_section_forced_matches_activity :: CREATE INDEX idx_section_forced_matches_activity ON section_forced_matches(activity_id)
 index idx_section_geometry_orphaned :: CREATE INDEX idx_section_geometry_orphaned ON section_geometry(rep_activity_id) WHERE source = 'orphaned'
+index idx_section_geometry_run_key :: CREATE INDEX idx_section_geometry_run_key ON section_geometry (run_key)
 index idx_section_history_activity_row :: CREATE INDEX idx_section_history_activity_row ON section_history_activity(history_id)
 index idx_section_history_at :: CREATE INDEX idx_section_history_at ON section_history(at)
+index idx_section_history_run_key :: CREATE INDEX idx_section_history_run_key ON section_history (run_key)
 index idx_section_history_section :: CREATE INDEX idx_section_history_section ON section_history(section_id, at)
 index idx_sections_derived :: CREATE INDEX idx_sections_derived ON sections (section_type, is_user_defined, disabled) WHERE section_type = 'auto' AND (original_polyline_blob IS NULL AND original_polyline_json IS NULL) AND is_user_defined = 0 AND disabled = 0
 index idx_sections_disabled :: CREATE INDEX idx_sections_disabled ON sections(disabled)
@@ -1667,9 +1681,11 @@ trigger section_activities_visit_count_ai :: CREATE TRIGGER section_activities_v
 trigger section_activities_visit_count_amove :: CREATE TRIGGER section_activities_visit_count_amove AFTER UPDATE OF section_id ON section_activities BEGIN UPDATE sections SET visit_count = (SELECT COUNT(*) FROM section_activities sa JOIN sections s ON s.id = sa.section_id WHERE sa.section_id = NEW.section_id AND sa.excluded = 0 AND sa.direction != 'partial' AND (CASE WHEN sa.coverage IS NOT NULL THEN sa.coverage >= 0.9 WHEN s.distance_meters IS NULL OR s.distance_meters <= 0 THEN 1 ELSE sa.distance_meters >= s.distance_meters * 0.7 END)) WHERE id = NEW.section_id; UPDATE sections SET visit_count = (SELECT COUNT(*) FROM section_activities sa JOIN sections s ON s.id = sa.section_id WHERE sa.section_id = OLD.section_id AND sa.excluded = 0 AND sa.direction != 'partial' AND (CASE WHEN sa.coverage IS NOT NULL THEN sa.coverage >= 0.9 WHEN s.distance_meters IS NULL OR s.distance_meters <= 0 THEN 1 ELSE sa.distance_meters >= s.distance_meters * 0.7 END)) WHERE id = OLD.section_id; END
 trigger section_activities_visit_count_au :: CREATE TRIGGER section_activities_visit_count_au AFTER UPDATE OF excluded, direction, coverage, distance_meters ON section_activities WHEN NOT EXISTS (SELECT 1 FROM schema_info WHERE key = 'section_summary_bulk') BEGIN UPDATE sections SET visit_count = (SELECT COUNT(*) FROM section_activities sa JOIN sections s ON s.id = sa.section_id WHERE sa.section_id = NEW.section_id AND sa.excluded = 0 AND sa.direction != 'partial' AND (CASE WHEN sa.coverage IS NOT NULL THEN sa.coverage >= 0.9 WHEN s.distance_meters IS NULL OR s.distance_meters <= 0 THEN 1 ELSE sa.distance_meters >= s.distance_meters * 0.7 END)) WHERE id = NEW.section_id; END
 trigger section_activities_visit_count_section_au :: CREATE TRIGGER section_activities_visit_count_section_au AFTER UPDATE OF distance_meters ON sections BEGIN UPDATE sections SET visit_count = (SELECT COUNT(*) FROM section_activities sa JOIN sections s ON s.id = sa.section_id WHERE sa.section_id = NEW.id AND sa.excluded = 0 AND sa.direction != 'partial' AND (CASE WHEN sa.coverage IS NOT NULL THEN sa.coverage >= 0.9 WHEN s.distance_meters IS NULL OR s.distance_meters <= 0 THEN 1 ELSE sa.distance_meters >= s.distance_meters * 0.7 END)) WHERE id = NEW.id; END
+trigger section_geometry_run_key :: CREATE TRIGGER section_geometry_run_key AFTER INSERT ON section_geometry WHEN NEW.run_key IS NULL AND EXISTS (SELECT 1 FROM schema_info WHERE key = 'run_key_held') BEGIN UPDATE section_geometry SET run_key = (SELECT value FROM schema_info WHERE key = 'run_key_held') WHERE rowid = NEW.rowid; END
 trigger section_history_activity_ad :: CREATE TRIGGER section_history_activity_ad AFTER DELETE ON section_history BEGIN DELETE FROM section_history_activity WHERE history_id = OLD.id; END
 trigger section_history_activity_ai :: CREATE TRIGGER section_history_activity_ai AFTER INSERT ON section_history WHEN NEW.details IS NOT NULL AND json_valid(NEW.details) AND json_type(NEW.details) = 'object' BEGIN INSERT OR IGNORE INTO section_history_activity (activity_id, history_id) SELECT k.value, NEW.id FROM json_each(NEW.details) k WHERE k.type = 'text'; INSERT OR IGNORE INTO section_history_activity (activity_id, history_id) SELECT v.value, NEW.id FROM json_each(NEW.details) k, json_each(k.value) v WHERE k.type = 'array' AND v.type = 'text'; END
 trigger section_history_activity_au :: CREATE TRIGGER section_history_activity_au AFTER UPDATE OF details ON section_history BEGIN DELETE FROM section_history_activity WHERE history_id = OLD.id; INSERT OR IGNORE INTO section_history_activity (activity_id, history_id) SELECT k.value, NEW.id FROM json_each(NEW.details) k WHERE NEW.details IS NOT NULL AND json_valid(NEW.details) AND json_type(NEW.details) = 'object' AND k.type = 'text'; INSERT OR IGNORE INTO section_history_activity (activity_id, history_id) SELECT v.value, NEW.id FROM json_each(NEW.details) k, json_each(k.value) v WHERE NEW.details IS NOT NULL AND json_valid(NEW.details) AND json_type(NEW.details) = 'object' AND k.type = 'array' AND v.type = 'text'; END
+trigger section_history_run_key :: CREATE TRIGGER section_history_run_key AFTER INSERT ON section_history WHEN NEW.run_key IS NULL AND EXISTS (SELECT 1 FROM schema_info WHERE key = 'run_key_held') BEGIN UPDATE section_history SET run_key = (SELECT value FROM schema_info WHERE key = 'run_key_held') WHERE id = NEW.id; END
 trigger section_list_counts_ad :: CREATE TRIGGER section_list_counts_ad AFTER DELETE ON sections BEGIN INSERT INTO section_list_counts (section_type, user_defined, removed, n) VALUES (OLD.section_type, COALESCE(OLD.is_user_defined, 0) != 0, OLD.disabled != 0 OR OLD.superseded_by IS NOT NULL, -1) ON CONFLICT(section_type, user_defined, removed) DO UPDATE SET n = n - 1; END
 trigger section_list_counts_ai :: CREATE TRIGGER section_list_counts_ai AFTER INSERT ON sections BEGIN INSERT INTO section_list_counts (section_type, user_defined, removed, n) VALUES (NEW.section_type, COALESCE(NEW.is_user_defined, 0) != 0, NEW.disabled != 0 OR NEW.superseded_by IS NOT NULL, 1) ON CONFLICT(section_type, user_defined, removed) DO UPDATE SET n = n + 1; END
 trigger section_list_counts_au :: CREATE TRIGGER section_list_counts_au AFTER UPDATE OF section_type, is_user_defined, disabled, superseded_by ON sections BEGIN INSERT INTO section_list_counts (section_type, user_defined, removed, n) VALUES (OLD.section_type, COALESCE(OLD.is_user_defined, 0) != 0, OLD.disabled != 0 OR OLD.superseded_by IS NOT NULL, -1) ON CONFLICT(section_type, user_defined, removed) DO UPDATE SET n = n - 1; INSERT INTO section_list_counts (section_type, user_defined, removed, n) VALUES (NEW.section_type, COALESCE(NEW.is_user_defined, 0) != 0, NEW.disabled != 0 OR NEW.superseded_by IS NOT NULL, 1) ON CONFLICT(section_type, user_defined, removed) DO UPDATE SET n = n + 1; END
@@ -1700,4 +1716,4 @@ trigger stored_again_bodies :: CREATE TRIGGER stored_again_bodies AFTER INSERT O
 view ride_holders :: CREATE VIEW ride_holders AS SELECT h.activity_id, h.kind, h.kind AS source_kind, h.account_ref, h.upstream_ref, h.first_seen, h.gone_at, CASE WHEN h.gone_at IS NULL AND ls.enabled AND (h.account_ref = '' OR ls.account_ref = h.account_ref) THEN 1 ELSE 0 END AS connected FROM ride_sources h LEFT JOIN library_sources ls ON ls.kind = h.kind
 view route_figures_of :: CREATE VIEW route_figures_of AS SELECT g.id AS route_id, (SELECT AVG(t) FROM(SELECT m.moving_time AS t, ROW_NUMBER() OVER (ORDER BY m.moving_time) AS p, COUNT(*) OVER () AS n FROM route_members rm JOIN activity_metrics m ON m.activity_id = rm.activity_id AND m.moving_time > 0 WHERE rm.route_id = g.id AND NOT EXISTS (SELECT 1 FROM activity_matches x WHERE x.route_id = g.id AND x.activity_id = rm.activity_id AND x.excluded = 1)) WHERE p IN ((n + 1) / 2, (n + 2) / 2)) AS usual_time_s, (SELECT m.distance FROM activity_metrics m WHERE m.activity_id = g.representative_id AND m.distance > 0) AS length_m FROM route_groups g
 view route_sports_of :: CREATE VIEW route_sports_of AS SELECT DISTINCT rm.route_id AS route_id, m.sport_type AS sport_type FROM route_members rm JOIN activity_metrics m ON m.activity_id = rm.activity_id AND m.moving_time > 0 WHERE NOT EXISTS (SELECT 1 FROM activity_matches x WHERE x.route_id = rm.route_id AND x.activity_id = rm.activity_id AND x.excluded = 1)
-user_version 238
+user_version 241

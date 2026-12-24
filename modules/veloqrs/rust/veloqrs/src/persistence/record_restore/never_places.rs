@@ -45,6 +45,14 @@ impl PersistentEngine {
         let Some(ground) = row.ground.as_ref() else {
             return Ok(true);
         };
+        // A row of a version the record no longer holds is placed on the
+        // section that holds its id, with or without a line to match.
+        if ground.version_missing
+            && let Some(id) = string(&row.values, "section_id")
+            && self.holds_section(id)?
+        {
+            return Ok(false);
+        }
         let ride = ground
             .rep_activity_id
             .as_deref()

@@ -90,7 +90,7 @@ impl fmt::Display for LiveError {
 
 impl std::error::Error for LiveError {}
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum StartFrom {
     /// No exercises.
     Blank,
@@ -105,15 +105,36 @@ pub enum StartFrom {
     /// The lines of a planned workout. Each line that reads as an exercise
     /// becomes one with its planned sets, a rest line becomes the rest after
     /// the exercise before it, and every other line is kept as a session note.
+    /// Each line's step length rides beside its text: see [`PlanStep`].
     /// `paired_event_id` is the planned workout's event, which the recording
     /// of the session is paired to when it is finished.
     Plan {
-        lines: Vec<String>,
+        lines: Vec<PlanStep>,
         paired_event_id: Option<i64>,
         /// The week plan line the plan is, which the finish joins the
         /// written activity to.
         line_id: Option<String>,
     },
+}
+
+/// One line of a planned workout: its text, and the length of its step in
+/// seconds, which the plan holds apart from the text. The text is read alone.
+/// The length is the rest of a line with no text, and the hold of a timed
+/// exercise named with no sets; for any other line it is ignored.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlanStep {
+    pub text: String,
+    pub seconds: Option<f64>,
+}
+
+impl PlanStep {
+    /// A line of text with no step length.
+    pub fn with_text(text: &str) -> Self {
+        Self {
+            text: text.to_string(),
+            seconds: None,
+        }
+    }
 }
 
 /// One change to the live session. The phone and the browser both make these.

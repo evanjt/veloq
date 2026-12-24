@@ -2,6 +2,7 @@ import {
   useRecordingStore,
   streamTotals,
   movingMsAt,
+  SENSOR_STALE_MS,
 } from '@/features/recording/stores/RecordingStore';
 import type { RecordingGpsPoint } from '@/types';
 import { AppState } from 'react-native';
@@ -311,6 +312,7 @@ function startIndoor() {
     status: 'recording',
     mode: 'indoor',
     startTime: START,
+    pauseIntervals: [],
     latestSensor: { heartrate: null, power: null, cadence: null, speed: null },
     streams: {
       time: [],
@@ -2198,6 +2200,37 @@ describe('RecordingStore', () => {
         const { speed, distance } = useRecordingStore.getState().streams;
         expect(Number.isNaN(speed[1] as number) || speed[1] === null).toBe(true);
         expect(distance[1]).toBe(distance[0]);
+      });
+
+      it('adds no distance for the time paused, only the moving second after a resume', () => {
+        jest.spyOn(Date, 'now').mockReturnValue(START);
+        useRecordingStore.getState().setSensorSample('speed', 3);
+        sampleAt(1000);
+        sampleAt(2000);
+        // Pause at 2 s, sit for 600 s, resume, and run at 3 m/s again.
+        jest.spyOn(Date, 'now').mockReturnValue(START + 2000);
+        useRecordingStore.getState().pauseRecording();
+        jest.spyOn(Date, 'now').mockReturnValue(START + 602_000);
+        useRecordingStore.getState().resumeRecording();
+        useRecordingStore.getState().setSensorSample('speed', 3);
+        sampleAt(603_000);
+        const { distance } = useRecordingStore.getState().streams;
+        expect(distance).toHaveLength(3);
+        expect(distance[2]).toBeCloseTo(6, 5);
+      });
+
+      it('caps a stretch with no sample and no pause at the stale limit', () => {
+        jest.spyOn(Date, 'now').mockReturnValue(START);
+        useRecordingStore.getState().setSensorSample('speed', 3);
+        sampleAt(1000);
+        sampleAt(2000);
+        // Nothing sampled for 60 s with no pause, then a fresh speed at the next tick.
+        jest.spyOn(Date, 'now').mockReturnValue(START + 61_000);
+        useRecordingStore.getState().setSensorSample('speed', 3);
+        sampleAt(62_000);
+        const { distance } = useRecordingStore.getState().streams;
+        expect(distance).toHaveLength(3);
+        expect(distance[2] - distance[1]).toBeCloseTo((3 * SENSOR_STALE_MS) / 1000, 5);
       });
     });
 

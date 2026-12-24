@@ -374,3 +374,169 @@ fn an_ingest_closes_only_once_every_stored_ride_is_detected() {
     detect(&mut engine, &stored);
     assert!(!engine.section_identity_ingest_base_held());
 }
+
+/// The recut rows of one section and the geometry versions it holds.
+fn recuts_and_versions(engine: &PersistentEngine, id: &str) -> (Vec<Option<String>>, i64) {
+    let recuts = engine
+        .section_history(id)
+        .into_iter()
+        .filter(|event| event.kind == "recut")
+        .map(|event| event.details)
+        .collect();
+    let versions = engine
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM section_geometry WHERE section_id = ?",
+            [id],
+            |row| row.get(0),
+        )
+        .expect("count versions");
+    (recuts, versions)
+}
+
+/// The shape a catalogue held for `section` before a detect replaced it.
+fn outgoing_of(
+    section: &FrequentSection,
+    line: Vec<GpsPoint>,
+) -> crate::persistence::sections::OutgoingShape {
+    crate::persistence::sections::OutgoingShape {
+        distance_meters: tracematch::matching::calculate_route_distance(&line),
+        line,
+        reference: crate::persistence::sections::section_reference(section)
+            .map(|(id, start, end, reversed)| (id.to_string(), start, end, reversed)),
+    }
+}
+
+/// Scenario: a detect adopts a line outright, over the same ground cut half
+/// as long again, and the same cut is adopted a second time.
+/// Expected behaviour: the first adoption versions the new line and writes one
+/// recut row saying it was adopted, with both lengths; the second finds the
+/// held line already that long and writes nothing.
+#[test]
+fn an_extended_line_is_adopted_into_the_ledger_once() {
+    let dir = TempDir::new().expect("tempdir");
+    let (mut engine, _, _) = seeded(&dir);
+    let id = engine.get_sections()[0].id.clone();
+    let (recuts_before, versions_before) = recuts_and_versions(&engine, &id);
+
+    let mut longer = cut(line_at(46.0, 60), &SEED);
+    longer.id = id.clone();
+    let held = outgoing_of(&cut(long_line(), &SEED), long_line());
+    crate::persistence::sections::record_adoption(&engine.db, &longer, &held)
+        .expect("record_adoption");
+
+    let (recuts, versions) = recuts_and_versions(&engine, &id);
+    assert_eq!(
+        recuts.len(),
+        recuts_before.len() + 1,
+        "one recut row for one adoption"
+    );
+    assert_eq!(
+        versions,
+        versions_before + 1,
+        "the adopted line is versioned"
+    );
+    let details: serde_json::Value =
+        serde_json::from_str(recuts.last().unwrap().as_deref().expect("details"))
+            .expect("details parse");
+    assert_eq!(details["reason"], "adopted");
+    assert_eq!(details["from_distance_m"], held.distance_meters);
+    assert_eq!(details["to_distance_m"], longer.distance_meters);
+
+    let held = outgoing_of(&longer, longer.polyline.clone());
+    crate::persistence::sections::record_adoption(&engine.db, &longer, &held)
+        .expect("record_adoption again");
+    assert_eq!(
+        recuts_and_versions(&engine, &id),
+        (recuts, versions),
+        "the same adopted line is not recorded again"
+    );
+}
+
+/// Scenario: a detect adopts a line that moved neither the reference ride nor
+/// the length by a twentieth.
+/// Expected behaviour: nothing is written, no recut row and no version.
+#[test]
+fn an_unchanged_line_is_never_recorded_as_adopted() {
+    let dir = TempDir::new().expect("tempdir");
+    let (engine, _, _) = seeded(&dir);
+    let id = engine.get_sections()[0].id.clone();
+    let before = recuts_and_versions(&engine, &id);
+
+    let mut same = cut(long_line(), &SEED);
+    same.id = id.clone();
+    let held = outgoing_of(&same, long_line());
+    crate::persistence::sections::record_adoption(&engine.db, &same, &held)
+        .expect("record_adoption");
+
+    assert_eq!(recuts_and_versions(&engine, &id), before);
+}
+
+/// The run key each ledger row and line version names, every row's.
+fn ledger_run_keys(engine: &PersistentEngine) -> Vec<Option<String>> {
+    let mut stmt = engine
+        .db
+        .prepare(
+            "SELECT run_key FROM section_history
+             UNION ALL SELECT run_key FROM section_geometry",
+        )
+        .expect("prepare");
+    stmt.query_map([], |row| row.get(0))
+        .expect("query")
+        .map(|r| r.expect("row"))
+        .collect()
+}
+
+/// Scenario: a download whose rides arrive over three conditioning runs, after
+/// a detect that formed the corridor.
+/// Expected behaviour: the history lists the download as one detection run,
+/// and every ledger row and line version the download left names it. The
+/// rows the detect before it wrote name that detect, and none names no run.
+#[test]
+fn the_runs_of_one_download_are_one_run_that_every_row_they_left_names() {
+    use crate::persistence::job_runs::{BackgroundJob, run_keys_of};
+    let dir = TempDir::new().expect("tempdir");
+    let (mut engine, _, mut stored) = seeded(&dir);
+    let seed = run_keys_of(&engine.db, BackgroundJob::Detection).expect("history");
+    assert_eq!(seed.len(), 1, "the seed's detect is one run: {seed:?}");
+    let seed = seed[0].clone().expect("the seed's run has a key");
+    let before = ledger_run_keys(&engine);
+    assert!(!before.is_empty(), "the seed's detect formed the corridor");
+
+    engine.ingest_download_started();
+    for chunk in CHUNKS {
+        for id in chunk {
+            store(&mut engine, id);
+            stored.insert(id);
+        }
+        detect(&mut engine, &stored);
+    }
+    engine.ingest_download_ended();
+    assert!(!engine.section_identity_ingest_base_held());
+
+    let runs = run_keys_of(&engine.db, BackgroundJob::Detection).expect("history");
+    assert_eq!(
+        runs.len(),
+        2,
+        "the seed's run and the download's, one row for its three runs: {runs:?}"
+    );
+    assert_eq!(runs[0].as_deref(), Some(seed.as_str()));
+    let download = runs[1].clone().expect("the download's run has a key");
+    assert_ne!(download, seed);
+
+    let after = ledger_run_keys(&engine);
+    let unnamed = after.iter().filter(|key| key.is_none()).count();
+    assert_eq!(unnamed, 0, "every ledger row names its run: {after:?}");
+    let of = |key: &str| after.iter().filter(|k| k.as_deref() == Some(key)).count();
+    assert_eq!(
+        of(&seed),
+        before.len(),
+        "the download took back none of the seed's rows"
+    );
+    assert!(of(&download) > 0, "the download wrote its rows: {after:?}");
+    assert_eq!(
+        of(&seed) + of(&download),
+        after.len(),
+        "every row names the seed's run or the download's: {after:?}"
+    );
+}

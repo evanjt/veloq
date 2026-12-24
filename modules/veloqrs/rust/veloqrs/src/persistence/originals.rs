@@ -965,8 +965,11 @@ pub struct OwedGarminOriginal {
 
 /// The `FROM` and `WHERE` of the Garmin queue, shared by
 /// [`garmin_originals_owed`] and [`garmin_originals_owed_count`]. A ride
-/// intervals.icu also holds is that pass's to ask for, so the two queues
-/// partition the library and neither asks twice for one ride.
+/// intervals.icu also holds is that pass's to ask for first, and is Garmin's
+/// once intervals.icu has answered it holds no file, so neither source is asked
+/// twice for one ride and the watch's file is kept when the other has none.
+/// Garmin's own refusal is its own mark, so it never hides the ride from the
+/// intervals.icu queue.
 macro_rules! garmin_owed_from_sql {
     () => {
         concat!(
@@ -974,11 +977,12 @@ macro_rules! garmin_owed_from_sql {
               JOIN activities a ON a.id = g.activity_id
               WHERE g.kind = 'garmin' AND g.gone_at IS NULL
                 AND g.upstream_ref GLOB '[1-9]*' AND g.upstream_ref NOT GLOB '*[^0-9]*'
-                AND NOT ",
+                AND (NOT ",
             crate::persistence::ride_sources::intervals_linked_sql!("a.id"),
             "
+                     OR EXISTS (SELECT 1 FROM original_absent n WHERE n.activity_id = a.id))
                 AND NOT EXISTS (SELECT 1 FROM ride_originals o WHERE o.activity_id = a.id)
-                AND NOT EXISTS (SELECT 1 FROM original_absent n WHERE n.activity_id = a.id)"
+                AND NOT EXISTS (SELECT 1 FROM garmin_original_absent n WHERE n.activity_id = a.id)"
         )
     };
 }
@@ -1011,6 +1015,30 @@ pub fn garmin_originals_owed_count(conn: &Connection) -> SqlResult<u64> {
         .prepare_cached(concat!("SELECT COUNT(*)", garmin_owed_from_sql!()))?
         .query_row([], |r| r.get(0))?;
     Ok(count.max(0) as u64)
+}
+
+/// Record that Garmin holds no file for `key`, so it is not asked again. A ride
+/// intervals.icu does not hold also gets the shared mark, which says no source
+/// has a file for it; a ride intervals.icu holds keeps only Garmin's own mark,
+/// so the intervals.icu pass is still owed its answer.
+pub fn mark_garmin_original_absent(
+    conn: &Connection,
+    key: &str,
+    checked_at: i64,
+) -> SqlResult<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO garmin_original_absent (activity_id, checked_at) VALUES (?1, ?2)",
+        params![key, checked_at],
+    )?;
+    conn.execute(
+        concat!(
+            "INSERT OR IGNORE INTO original_absent (activity_id, checked_at)
+             SELECT ?1, ?2 WHERE NOT ",
+            crate::persistence::ride_sources::intervals_linked_sql!("?1")
+        ),
+        params![key, checked_at],
+    )?;
+    Ok(())
 }
 
 /// Record that intervals.icu holds no file for `key`, so it is not asked again.

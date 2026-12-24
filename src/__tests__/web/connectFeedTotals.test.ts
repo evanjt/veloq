@@ -66,6 +66,37 @@ describe('the feed totals ask', () => {
     });
   });
 
+  it('carries every list of the filter in force when no row is selected', () => {
+    const narrowed: FeedFilter = {
+      ...filter,
+      filters: {
+        figures: [{ figure: 'climb', min: 10, max: null }],
+        sports: ['Run'],
+        devices: ['Garmin'],
+        flags: [{ flag: 'indoor', wanted: true }],
+        labels: ['Race'],
+        importRun: null,
+      },
+    };
+    expect(feedTotalsAsk(narrowed, null).filters).toEqual(narrowed.filters);
+  });
+
+  it('carries the label the filter names when no row is selected, the case the foot reads', () => {
+    const race: FeedFilter = {
+      families: [],
+      needle: '',
+      filters: {
+        figures: [],
+        sports: [],
+        devices: [],
+        flags: [],
+        labels: ['Race'],
+        importRun: null,
+      },
+    };
+    expect(feedTotalsAsk(race, null).filters.labels).toEqual(['Race']);
+  });
+
   it('names the selected ids and carries no filter, so a changed filter asks the same', () => {
     const selected = feedTotalsAsk(filter, ['a1', 'a2']);
     expect(selected.ids).toEqual(['a1', 'a2']);

@@ -336,11 +336,11 @@ fn relinking_a_ride_no_session_recorded_changes_nothing() {
 }
 
 fn live_with_one_done_set(engine: &PersistentEngine) {
-    use veloqrs::persistence::strength_live::{LiveEdit, StartFrom};
+    use veloqrs::persistence::strength_live::{LiveEdit, PlanStep, StartFrom};
     engine
         .start_live_strength_session(
             &StartFrom::Plan {
-                lines: vec!["Goblet squat 16kg 3x10".to_string()],
+                lines: vec![PlanStep::with_text("Goblet squat 16kg 3x10")],
                 paired_event_id: None,
                 line_id: None,
             },
@@ -516,14 +516,14 @@ fn finishing_a_live_session_kept_on_the_device_is_not_queued_for_upload() {
 
 #[test]
 fn finishing_a_live_session_with_no_done_set_changes_nothing() {
-    use veloqrs::persistence::strength_live::StartFrom;
+    use veloqrs::persistence::strength_live::{PlanStep, StartFrom};
     use veloqrs::strength::recording::StrengthFinish;
     let dir = TempDir::new().unwrap();
     let engine = open(&dir);
     engine
         .start_live_strength_session(
             &StartFrom::Plan {
-                lines: vec!["Goblet squat 16kg 3x10".to_string()],
+                lines: vec![PlanStep::with_text("Goblet squat 16kg 3x10")],
                 paired_event_id: None,
                 line_id: None,
             },
@@ -544,14 +544,14 @@ fn finishing_a_live_session_with_no_done_set_changes_nothing() {
 
 #[test]
 fn a_live_session_whose_only_done_set_is_a_warm_up_finishes_as_no_sets() {
-    use veloqrs::persistence::strength_live::{LiveEdit, StartFrom};
+    use veloqrs::persistence::strength_live::{LiveEdit, PlanStep, StartFrom};
     use veloqrs::strength::recording::StrengthFinish;
     let dir = TempDir::new().unwrap();
     let engine = open(&dir);
     engine
         .start_live_strength_session(
             &StartFrom::Plan {
-                lines: vec!["Goblet squat 16kg 3x10".to_string()],
+                lines: vec![PlanStep::with_text("Goblet squat 16kg 3x10")],
                 paired_event_id: None,
                 line_id: None,
             },

@@ -689,7 +689,8 @@ mod tests {
     /// this one, as happens the first time the athlete touches a switch.
     ///
     /// Expected behaviour: the written row reads back as the same choices, in
-    /// the field names JavaScript and the backup mirror read.
+    /// the field names JavaScript and the backup mirror read, with the switch
+    /// the release did not have written on at its default.
     #[test]
     fn a_row_written_back_reads_the_same() {
         let stored = r#"{"enabled":true,"privacyAccepted":true,"pendingUnregister":true,"pendingUnregisterAthleteId":"i4242","categories":{"sectionPr":false,"fitnessMilestone":true,"slowerThanUsual":false,"fasterThanUsual":false,"strengthSession":true},"options":{"prSource":"routes","milestoneFamilies":{"ftp":true,"runPace":false,"swimPace":true},"significance":{"fasterPercent":5,"ftpStepWatts":10,"strengthRecordWeeks":12},"prSports":["foot"],"fasterSports":["ride","water"]},"preset":"custom"}"#;
@@ -728,8 +729,9 @@ mod tests {
             }
         );
         let written: Value = serde_json::from_str(&preferences.to_row()).unwrap();
-        let original: Value = serde_json::from_str(stored).unwrap();
-        assert_eq!(written, original);
+        let mut expected: Value = serde_json::from_str(stored).unwrap();
+        expected["categories"]["newSection"] = Value::Bool(true);
+        assert_eq!(written, expected);
     }
 
     /// Scenario: a row a released build wrote, from before the slower switch

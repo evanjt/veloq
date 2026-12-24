@@ -633,6 +633,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     await clearPendingSignIn();
     await forgetFilesSession();
+    // The login screen reads the count from this mirror after a relaunch, and
+    // the engine is closed by then. The launch wrote it before the first sync
+    // stored anything, so it is refreshed here while the engine is still open.
+    await mirrorLibraryCount();
 
     set({
       apiKey: null,

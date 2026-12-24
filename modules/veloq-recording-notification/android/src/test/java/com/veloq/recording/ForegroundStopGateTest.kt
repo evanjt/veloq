@@ -76,4 +76,14 @@ class ForegroundStopGateTest {
     assertFalse(gate.foregroundReached())
     assertTrue(gate.stopAsked())
   }
+
+  @Test
+  fun a_start_after_a_held_stop_cancels_the_stop() {
+    val gate = ForegroundStopGate()
+    gate.startAsked()
+    assertFalse(gate.stopAsked())
+    gate.startAsked()
+    assertFalse(gate.foregroundReached())
+    assertFalse(gate.foregroundReached())
+  }
 }

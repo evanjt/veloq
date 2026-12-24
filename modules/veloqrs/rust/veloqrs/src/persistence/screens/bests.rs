@@ -150,6 +150,39 @@ pub(crate) fn pace_bests(
         .collect()
 }
 
+/// Name each effort's activities by the library key that holds the ride. A
+/// stored curve body names its rides by intervals.icu id, and a ride the library
+/// first stored under another key, a file or a Garmin original, is held by that
+/// id, so an effort takes the key the ride is stored under. An id no holder
+/// names is left as it is. Each distinct id is looked up once.
+pub(crate) fn key_efforts_by_library(
+    conn: &rusqlite::Connection,
+    efforts: &mut [crate::FfiBestEffort],
+) -> rusqlite::Result<()> {
+    let keys = {
+        let mut refs: Vec<&str> = efforts
+            .iter()
+            .flat_map(|e| [e.activity_id.as_deref(), e.wkg_activity_id.as_deref()])
+            .flatten()
+            .collect();
+        refs.sort_unstable();
+        refs.dedup();
+        crate::persistence::ride_sources::intervals_holders(conn, &refs)?
+    };
+    if keys.is_empty() {
+        return Ok(());
+    }
+    for effort in efforts {
+        for id in [&mut effort.activity_id, &mut effort.wkg_activity_id] {
+            let key = id.as_deref().and_then(|held| keys.get(held));
+            if let Some(key) = key {
+                *id = Some(key.clone());
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Rows a window's walk in vam order takes before the periods it has not yet
 /// filled are read by date instead. An all-time best is the walk's first row,
 /// and a period of recent days whose best ranks far down the library's is

@@ -1150,7 +1150,7 @@
     "fitSourceRebuilt": "Von Veloq aus den gespeicherten Daten erstellt.",
     "gpxTrimmedAway": "Nichts zu exportieren. Das Kürzen um das Zuhause ließ zu wenig vom Track übrig.",
     "privacyAskTitle": "Start und Ende weglassen?",
-    "privacyAskMessage": "Geteilte Dateien zeigen, wo du startest und ankommst, oft vor deiner Haustür. Lass die ersten und letzten 250 m jeder Aktivität weg oder teile die ganze Strecke. Du wirst nur einmal gefragt; unter Einstellungen, Sicherung, Zuhause auslassen änderst du es.",
+    "privacyAskMessage": "Geteilte Dateien zeigen, wo du startest und ankommst, oft vor deiner Haustür. Lass die ersten und letzten 250 m jeder Aktivität oder Route weg oder teile die ganze Strecke. Du wirst nur einmal gefragt; unter Einstellungen, Sicherung, Zuhause auslassen änderst du es.",
     "privacyAskLeaveOut": "Start und Ende weglassen",
     "privacyAskWhole": "Ganze Strecke teilen",
     "failedTitle": "Export fehlgeschlagen",
@@ -3728,12 +3728,9 @@
     "unpairFailed": "Das Training konnte nicht entkoppelt werden",
     "watch": {
       "undo": "Letzten Druck auf der Uhr rückgängig machen",
-      "lockedTitle": "Uhr verbunden halten",
-      "lockedMessage": "Erlaube Geräte in der Nähe, damit deine Uhr Veloq auch bei gesperrtem Handy erreicht. Ohne diese Berechtigung folgt die Uhr, solange Veloq auf dem Bildschirm ist.",
-      "lockedAllow": "Erlauben",
-      "lockedNotNow": "Nicht jetzt",
       "sheet": {
         "title": "Uhrverbindung",
+        "nearbyNote": "Bei gesperrtem Handy wartet die Uhr, bis du Veloq öffnest.",
         "open": "Zeigt den Stand der Uhrverbindung",
         "noWatch": "Keine Uhr",
         "heard": "Zuletzt gehört",
@@ -3756,7 +3753,8 @@
           "openNoLift": "Der Training-Bildschirm ist offen. Starte ein Training, um den Plan zu senden.",
           "planOnItsWay": "Der Plan ist auf dem Weg zur Uhr.",
           "planOnWatch": "Die Uhr hat den Plan.",
-          "watchGone": "Die Uhr ist außer Reichweite."
+          "watchGone": "Die Uhr ist außer Reichweite.",
+          "fieldNeedsUpdate": "Der Veloq-Bildschirm auf der Uhr muss aktualisiert werden. Aktualisiere ihn im Connect-IQ-Store."
         },
         "action": {
           "sendPlanAgain": "Plan erneut senden",
@@ -8770,6 +8768,7 @@
     "installedVersion": "Installiert, Version {{version}}",
     "linkTitle": "Uhr",
     "noWatch": "Keine Uhr in Reichweite",
+    "nearbyNote": "Bei gesperrtem Handy wartet die Uhr, bis du Veloq öffnest.",
     "fieldsTitle": "Krafttraining-Ansichten",
     "field": {
       "lift": "Training"
@@ -8811,7 +8810,8 @@
       "openNoLift": "Geöffnet, kein Training gestartet",
       "planOnItsWay": "Plan ist unterwegs",
       "planOnWatch": "Plan ist auf der Uhr",
-      "watchGone": "Die Uhr ist außer Reichweite"
+      "watchGone": "Die Uhr ist außer Reichweite",
+      "fieldNeedsUpdate": "Der Veloq-Bildschirm muss aktualisiert werden"
     },
     "action": {
       "sendPlanAgain": "Plan erneut senden",

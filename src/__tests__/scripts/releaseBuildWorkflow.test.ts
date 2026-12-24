@@ -80,6 +80,18 @@ describe('Android release configuration', () => {
   });
 });
 
+describe('Android merged manifest', () => {
+  const steps = workflow('build-android').jobs.build.steps;
+
+  it('judges the merged manifest only against the reviewed release surface', () => {
+    // The reviewed release surface is the one owner of what the merged manifest may hold. A
+    // second list of accepted names drifts from it and stops the release build.
+    const runs = steps.map((entry) => entry.run ?? '');
+    expect(runs.filter((run) => run.includes('check-release-manifest'))).toEqual([]);
+    expect(runs.some((run) => run.includes('build-record.js surface'))).toBe(true);
+  });
+});
+
 describe('Android release signing', () => {
   const steps = workflow('build-android').jobs.build.steps;
   const signingStep = step(steps, 'Setup signing');

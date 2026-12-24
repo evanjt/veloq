@@ -1804,6 +1804,78 @@ fn a_rebuild_over_a_damaged_sections_page_reports_sections_lost() {
     assert!(report.anything_lost);
 }
 
+/// A library with one custom section, checkpointed so its rows sit in the main
+/// file, and the log and shared memory gone.
+fn library_with_a_custom_section(db_path: &Path, db_str: &str) {
+    {
+        let engine = PersistentEngine::new(db_str).unwrap();
+        let line: Vec<GpsPoint> = (0..30)
+            .map(|i| GpsPoint::new(46.0 + i as f64 * 0.0005, 7.0))
+            .collect();
+        engine
+            .create_section(CreateSectionParams {
+                sport_type: "Ride".to_string(),
+                polyline: line,
+                distance_meters: 1200.0,
+                name: Some("Climb".to_string()),
+                source_activity_id: None,
+                start_index: None,
+                end_index: None,
+            })
+            .unwrap();
+    }
+    {
+        let conn = rusqlite::Connection::open(db_path).unwrap();
+        let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+    }
+    let _ = fs::remove_file(format!("{db_str}-wal"));
+    let _ = fs::remove_file(format!("{db_str}-shm"));
+}
+
+/// Scenario: the first page of the library file is overwritten, so nothing in it
+/// can be read at all, not even the schema.
+/// Expected behaviour: the rebuild is reported as a loss, since a file that
+/// cannot be read as a whole gives no counts to say what it held.
+#[test]
+fn a_rebuild_over_a_file_with_a_ruined_first_page_reports_a_loss() {
+    let _serial_state = crate::serial_state();
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("ruined.db");
+    let db_str = db_path.to_string_lossy().into_owned();
+    library_with_a_custom_section(&db_path, &db_str);
+    let mut bytes = fs::read(&db_path).unwrap();
+    for b in &mut bytes[..16] {
+        *b = 0xFF;
+    }
+    fs::write(&db_path, bytes).unwrap();
+
+    take_quarantine_report();
+    init_after_damage(&db_str);
+
+    let report = take_quarantine_report().expect("the rebuild is reported");
+    assert!(report.anything_lost);
+}
+
+/// Scenario: the main file is cut to zero bytes.
+/// Expected behaviour: the rebuild is reported as a loss.
+#[test]
+fn a_rebuild_over_a_zero_byte_file_reports_a_loss() {
+    let _serial_state = crate::serial_state();
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("empty.db");
+    let db_str = db_path.to_string_lossy().into_owned();
+    library_with_a_custom_section(&db_path, &db_str);
+    fs::write(&db_path, b"").unwrap();
+
+    take_quarantine_report();
+    init_after_damage(&db_str);
+
+    let report = take_quarantine_report().expect("the rebuild is reported");
+    assert!(report.anything_lost);
+}
+
 /// The rowids of the cells on one table leaf page, read from the file.
 fn leaf_rowids(db_path: &Path, page_number: usize) -> Vec<i64> {
     fn varint(bytes: &[u8], at: &mut usize) -> u64 {
@@ -2125,4 +2197,162 @@ fn a_rebuild_at_this_version_loses_only_the_rows_on_the_lost_page() {
             );
         }
     }
+}
+
+/// A readable library holding a recording and a route name, at `path`.
+fn seed_owned_rows(path: &Path, recording: &str, route_name: &str) {
+    drop(PersistentEngine::new(&path.to_string_lossy()).unwrap());
+    let conn = rusqlite::Connection::open(path).unwrap();
+    conn.execute(
+        "INSERT INTO recordings (id, fit_path, activity_type, name, start_time,
+         duration_seconds, distance_meters, created_at)
+         VALUES (?1, 'kept.fit', 'Ride', 'Morning', 1, 60, 1000, 1)",
+        [recording],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO route_names (route_id, custom_name) VALUES ('route-1', ?1)",
+        [route_name],
+    )
+    .unwrap();
+    let _ = conn.pragma_update(None, "wal_checkpoint", "TRUNCATE");
+}
+
+/// Scenario: a rebuild is stopped part way. The damaged file has been moved
+/// aside and a fresh one made, and the process died before the salvage ended,
+/// so the fresh file holds none of the athlete's rows and carries the debt the
+/// rebuild wrote with it.
+///
+/// Expected behaviour: the next open reads the quarantined file again, the
+/// rows are there and the rebuild is reported.
+#[test]
+fn a_rebuild_stopped_part_way_finishes_at_the_next_open() {
+    let _serial_state = crate::serial_state();
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("routes.db");
+    let db_str = db_path.to_string_lossy().into_owned();
+    let quarantined = format!("{db_str}.corrupt-1700000000");
+    seed_owned_rows(Path::new(&quarantined), "kept", "Home climb");
+    drop(PersistentEngine::new(&db_str).unwrap());
+    let fresh = rusqlite::Connection::open(&db_path).unwrap();
+    let owed = serde_json::json!({
+        "file": quarantined,
+        "cause": "open_failed",
+        "sqlite_code": null,
+        "message": "",
+        "migration": null,
+    });
+    fresh
+        .execute(
+            "INSERT INTO schema_info (key, value) VALUES ('salvage_owed', ?1)",
+            [owed.to_string()],
+        )
+        .unwrap();
+    drop(fresh);
+    take_quarantine_report();
+
+    assert!(persistent_engine_init(db_str.clone()));
+
+    let fresh = rusqlite::Connection::open(&db_path).unwrap();
+    let count = |table: &str| -> i64 {
+        fresh
+            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                row.get(0)
+            })
+            .unwrap()
+    };
+    assert_eq!(count("recordings"), 1, "the recording must come across");
+    assert_eq!(count("route_names"), 1, "the route name must come across");
+    assert_eq!(count("library_rebuilds"), 1);
+    let owed: Option<String> = fresh
+        .query_row(
+            "SELECT value FROM schema_info WHERE key = 'salvage_owed'",
+            [],
+            |row| row.get(0),
+        )
+        .ok();
+    assert!(owed.is_none(), "the debt ends with the rebuild's row");
+    let report = take_quarantine_report().expect("a report is owed");
+    assert_eq!(report.recordings, 1);
+    assert_eq!(report.route_names, 1);
+}
+
+/// A debt whose quarantined file is gone is dropped and the library opens.
+#[test]
+fn a_salvage_owed_from_a_missing_file_is_dropped() {
+    let _serial_state = crate::serial_state();
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("routes.db");
+    let db_str = db_path.to_string_lossy().into_owned();
+    drop(PersistentEngine::new(&db_str).unwrap());
+    let fresh = rusqlite::Connection::open(&db_path).unwrap();
+    let owed = serde_json::json!({
+        "file": format!("{db_str}.corrupt-1"),
+        "cause": "open_failed",
+        "sqlite_code": null,
+        "message": "",
+        "migration": null,
+    });
+    fresh
+        .execute(
+            "INSERT INTO schema_info (key, value) VALUES ('salvage_owed', ?1)",
+            [owed.to_string()],
+        )
+        .unwrap();
+    drop(fresh);
+
+    assert!(persistent_engine_init(db_str));
+
+    let fresh = rusqlite::Connection::open(&db_path).unwrap();
+    let left: i64 = fresh
+        .query_row(
+            "SELECT COUNT(*) FROM schema_info WHERE key = 'salvage_owed'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+/// Scenario: the library was moved aside and the process died before the
+/// fresh file was made, so no `routes.db` exists beside the generations.
+///
+/// Expected behaviour: the open puts back the generation just made, the
+/// newest, and not the oldest one the prune keeps, and reads its rows.
+#[test]
+fn a_library_moved_aside_with_no_fresh_file_is_put_back() {
+    let _serial_state = crate::serial_state();
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("routes.db");
+    let db_str = db_path.to_string_lossy().into_owned();
+    seed_owned_rows(
+        Path::new(&format!("{db_str}.corrupt-1700000000")),
+        "older",
+        "Older name",
+    );
+    seed_owned_rows(
+        Path::new(&format!("{db_str}.corrupt-1700000500")),
+        "newer",
+        "Newer name",
+    );
+    assert!(!db_path.exists());
+
+    assert!(persistent_engine_init(db_str.clone()));
+
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    let names: Vec<String> = conn
+        .prepare("SELECT custom_name FROM route_names")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .flatten()
+        .collect();
+    assert_eq!(names, vec!["Newer name".to_string()]);
+    assert!(
+        Path::new(&format!("{db_str}.corrupt-1700000000")).exists(),
+        "the older generation stays"
+    );
 }

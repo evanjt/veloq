@@ -10,9 +10,9 @@ import { generatePeriodComparisonInsights } from '../generators/periodComparison
 import { generateFitnessMilestoneInsights } from '../generators/fitnessMilestone';
 import { generateRouteInsights } from '../generators/routeInsights';
 import type { RouteInsightCounts } from '../generators/routeInsights';
-import { generateSectionTrendInsights } from '../generators/sectionTrend';
-import type { SectionTrendCounts } from '../generators/sectionTrend';
-import { insightPairKeys, sectionPairKey } from './sectionIdentity';
+import { sectionPairKey } from './sectionIdentity';
+import { wordCandidates } from './candidateWords';
+import type { InsightCandidate } from './insightCandidate';
 import {
   generateSectionChangedInsights,
   type SectionChangeInput,
@@ -57,8 +57,10 @@ export interface InsightInputData {
   /** The athlete's unit preference; pace cards read per mile and per 100 yd when false. */
   isMetric?: boolean;
   recentPRs: SectionPR[];
+  /** Every eligible section trend per sport, which a section card's sheet lists. */
   sectionTrends: SectionTrendData[];
-  sectionTrendCounts?: SectionTrendCounts | undefined;
+  /** The insights the engine decided, each with a message key and no words yet. */
+  engineCandidates?: readonly InsightCandidate[] | undefined;
   sectionChanges?: SectionChangeInput[];
   /** Every route bucket with a recent record or a trend, as the engine read them. */
   routeInsights?: readonly FfiRouteInsight[] | undefined;
@@ -249,20 +251,16 @@ export function generateInsights(
     )
   );
 
-  const coveredPairs = new Set(
-    candidates
-      .filter((i) => i.category === 'section_pr' || i.category === 'stale_pr')
-      .flatMap(insightPairKeys)
-  );
+  // The categories the engine decides arrive as candidates and are only worded
+  // here. Their place in this list is the one their generators held, since the
+  // ranking breaks ties in candidate order.
   candidates.push(
-    ...safeRun('sectionTrend', () =>
-      generateSectionTrendInsights(
-        data.sectionTrends,
-        coveredPairs,
-        now,
+    ...safeRun('engineCandidates', () =>
+      wordCandidates(data.engineCandidates ?? [], {
         t,
-        data.sectionTrendCounts
-      )
+        now,
+        sectionTrends: data.sectionTrends,
+      })
     )
   );
 

@@ -9,7 +9,10 @@
 //! trimmed to the newest [`HISTORY_ROWS`] runs no older than [`HISTORY_DAYS`].
 //!
 //! The summary annotates the work, it is not the work. A write that fails is
-//! logged and the job carries on as if it had landed.
+//! logged and the job carries on as if it had landed. The exception is a run
+//! that changes sections: its row is written in the transaction that writes
+//! its changes, under its [`RunKey`], so the changes and the run land or fail
+//! together.
 
 use rusqlite::{Connection, Result as SqlResult, params};
 
@@ -410,6 +413,94 @@ pub struct JobRunEntry {
     pub left: Option<u32>,
 }
 
+/// A run's durable name: 16 hex characters minted when the run starts.
+///
+/// The history row of the run carries it, and so does every ledger row and
+/// line version the run wrote. A row id cannot stand in for it: the history
+/// gives a trimmed id again, a salvage carries the ledger and not the history,
+/// and a VACUUM renumbers a line version's row id. A row written before keys
+/// were kept carries none and reads as an unknown run.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct RunKey(String);
+
+impl RunKey {
+    /// A key no other run holds. The random draw falls back to the clock and a
+    /// process counter, which two runs of one install never share either.
+    pub(crate) fn mint() -> Self {
+        let mut bytes = [0u8; 8];
+        if getrandom::fill(&mut bytes).is_err() {
+            static MINTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let count = MINTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let clock = u64::try_from(super::attempts::now_ms()).unwrap_or_default();
+            bytes = ((clock << 16) ^ count).to_be_bytes();
+        }
+        Self(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+    }
+
+    /// The key a stored row holds.
+    pub(crate) fn from_stored(key: String) -> Self {
+        Self(key)
+    }
+
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// The `schema_info` key under which a transaction that writes a run's
+/// changes holds the run's key, from its first ledger write until just before
+/// it commits. The insert triggers of `section_history` and
+/// `section_geometry` give each row inserted meanwhile that key, whichever
+/// writer inserted it, so a row written in that transaction names the run and
+/// a row written in any other names none. The triggers name the key as this
+/// text.
+const HELD_RUN_KEY: &str = "run_key_held";
+
+/// Hold `key` for the ledger rows the transaction on `conn` writes from here.
+pub(crate) fn hold_run_key(conn: &Connection, key: &RunKey) -> SqlResult<()> {
+    super::schema_info::set(conn, HELD_RUN_KEY, key.as_str())
+}
+
+/// Stop holding a key, before the transaction that held it commits.
+pub(crate) fn release_run_key(conn: &Connection) -> SqlResult<()> {
+    super::schema_info::delete(conn, HELD_RUN_KEY)
+}
+
+/// Write `run` under `key` on `conn`, inside the caller's transaction, and
+/// return the error rather than log it: the caller's changes and the run that
+/// made them land or fail together. A second write under the same key is the
+/// same run going on, so it replaces the counts and the end and keeps the
+/// earliest start.
+pub(crate) fn write_keyed_run(
+    conn: &Connection,
+    run: &JobRun,
+    started_at: Option<i64>,
+    key: &RunKey,
+) -> SqlResult<()> {
+    write_run(conn, run, started_at, None, Some(key))
+}
+
+/// [`record_job_run`] for a run with a key: a second record under the same key
+/// updates the one history row rather than adding another.
+pub(crate) fn record_keyed_job_run(
+    conn: &Connection,
+    run: &JobRun,
+    started_at: Option<i64>,
+    key: &RunKey,
+) {
+    record_run(conn, run, started_at, None, Some(key));
+}
+
+/// The key of each history row of `job`, oldest first, `None` for a row
+/// written before keys were kept.
+#[cfg(test)]
+pub(crate) fn run_keys_of(conn: &Connection, job: BackgroundJob) -> SqlResult<Vec<Option<String>>> {
+    let mut stmt =
+        conn.prepare_cached("SELECT run_key FROM job_run_log WHERE job = ?1 ORDER BY id")?;
+    let keys = stmt.query_map([job.token()], |row| row.get(0))?;
+    keys.collect()
+}
+
 /// Store `run` as its job's last run, replacing the one before, and add it to
 /// the history with the epoch milliseconds it started at, `None` when the
 /// start is not known.
@@ -417,12 +508,12 @@ pub struct JobRunEntry {
 /// Never fails its caller: a summary that cannot be written is logged, and the
 /// job it describes has already done its work.
 pub fn record_job_run(conn: &Connection, run: &JobRun, started_at: Option<i64>) {
-    record_run(conn, run, started_at, None);
+    record_run(conn, run, started_at, None, None);
 }
 
 /// Store a sync's run, with when it started and what started it.
 pub fn record_sync_run(conn: &Connection, run: &JobRun, started_at: Option<i64>, cause: SyncCause) {
-    record_run(conn, run, started_at, Some(cause));
+    record_run(conn, run, started_at, Some(cause), None);
 }
 
 /// Whether `run` is worth a row in the history. A sync that added nothing,
@@ -438,10 +529,16 @@ fn worth_a_row(run: &JobRun) -> bool {
 
 /// The one write of a run: the last-run row and, when it is worth one, the
 /// history row, under one savepoint so the two never disagree.
-fn record_run(conn: &Connection, run: &JobRun, started_at: Option<i64>, cause: Option<SyncCause>) {
+fn record_run(
+    conn: &Connection,
+    run: &JobRun,
+    started_at: Option<i64>,
+    cause: Option<SyncCause>,
+    key: Option<&RunKey>,
+) {
     let written = conn
         .execute_batch("SAVEPOINT job_run")
-        .and_then(|()| write_run(conn, run, started_at, cause))
+        .and_then(|()| write_run(conn, run, started_at, cause, key))
         .and_then(|()| conn.execute_batch("RELEASE job_run"));
     if let Err(e) = written {
         let _ = conn.execute_batch("ROLLBACK TO job_run; RELEASE job_run");
@@ -458,6 +555,7 @@ fn write_run(
     run: &JobRun,
     started_at: Option<i64>,
     cause: Option<SyncCause>,
+    key: Option<&RunKey>,
 ) -> SqlResult<()> {
     conn.prepare_cached(
         "INSERT OR REPLACE INTO job_runs
@@ -477,14 +575,29 @@ fn write_run(
         run.ended_because.map(FfiRunEnd::token),
         run.left,
     ])?;
-    if !worth_a_row(run) {
+    if !worth_a_row(run) && key.is_none() {
         return Ok(());
     }
+    // One row per key: a run that writes again is the same run going on, so
+    // the newest counts and end stand and the earliest start is kept.
     conn.prepare_cached(
         "INSERT INTO job_run_log
              (job, started_at, finished_at, outcome, handled, added, changed, retired, failed,
-              cause, ended_because, items_left)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+              cause, ended_because, items_left, run_key)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(run_key) DO UPDATE SET
+             started_at = COALESCE(MIN(job_run_log.started_at, excluded.started_at),
+                                   job_run_log.started_at, excluded.started_at),
+             finished_at = excluded.finished_at,
+             outcome = excluded.outcome,
+             handled = excluded.handled,
+             added = excluded.added,
+             changed = excluded.changed,
+             retired = excluded.retired,
+             failed = excluded.failed,
+             cause = excluded.cause,
+             ended_because = excluded.ended_because,
+             items_left = excluded.items_left",
     )?
     .execute(params![
         run.job.token(),
@@ -499,6 +612,7 @@ fn write_run(
         cause.map(SyncCause::token),
         run.ended_because.map(FfiRunEnd::token),
         run.left,
+        key.map(RunKey::as_str),
     ])?;
     let oldest_kept = run.finished_at.0 - HISTORY_DAYS * 86_400_000;
     conn.prepare_cached(

@@ -75,6 +75,9 @@ pub struct RideIdentity {
     pub multisport: bool,
     /// How far the ride went, in metres, when the source says.
     pub distance_m: Option<f64>,
+    /// Whether `start_local` is a guess at the zone rather than what the
+    /// ride's source said, so the zone is still open.
+    pub zone_inferred: bool,
 }
 
 impl RideIdentity {
@@ -351,6 +354,7 @@ pub fn covered_races(conn: &Connection) -> SqlResult<Vec<(String, String)>> {
                     elapsed_secs: row.get(4)?,
                     multisport: true,
                     distance_m: row.get(5)?,
+                    zone_inferred: false,
                 },
             ))
         })?
@@ -386,10 +390,10 @@ pub fn zoned_rivals(conn: &Connection, identity: &RideIdentity) -> SqlResult<Vec
     let (Some(utc), Some(elapsed)) = (identity.start_utc, identity.elapsed_secs) else {
         return Ok(Vec::new());
     };
-    // An arrival whose wall clock already differs from its UTC start knows its zone, and a row
-    // with the same wall clock was matched by start. Only an arrival stamped in UTC leaves the
-    // zone open.
-    if identity.start_local != utc {
+    // An arrival whose source gave a wall clock that differs from its UTC start knows its zone,
+    // and a row with the same wall clock was matched by start. An arrival stamped in UTC, or one
+    // whose wall clock was guessed, leaves the zone open.
+    if identity.start_local != utc && !identity.zone_inferred {
         return Ok(Vec::new());
     }
     let slack = ELAPSED_SLACK_SECS.max(elapsed.abs() * ELAPSED_SLACK_PERCENT / 100);

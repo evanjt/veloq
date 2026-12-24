@@ -132,6 +132,86 @@ pub struct FfiRouteInsight {
     pub recent_efforts: Vec<FfiSeriesPoint>,
 }
 
+/// One argument of an insight's message, by the name its words use. A number
+/// is formatted where the words are, in the athlete's units; a text is put in
+/// as it stands.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiInsightArg {
+    pub name: String,
+    /// Unit: varies.
+    pub number: Option<f64>,
+    pub text: Option<String>,
+}
+
+/// One signed change an insight pictures as a bar: what `key` names and the
+/// change the engine measured for it, above zero the better way.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiInsightChange {
+    pub key: String,
+    /// Unit: ratio.
+    pub value: f64,
+}
+
+/// One thing an insight lists, a section or a route in one sport, in the
+/// order its sheet lists them.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiInsightRow {
+    pub id: String,
+    pub sport_type: String,
+}
+
+/// One insight the engine found worth saying, with no sentence in it.
+///
+/// The engine decides what qualifies and the app puts it into words: `key`
+/// names the message, `args` fill it, and everything else is what the card,
+/// its sheet and the ranking read. A category not yet decided here sends no
+/// candidate, and its card is still made from the rest of the bundle.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiInsightCandidate {
+    /// The insight category, as the layout names its block.
+    pub category: String,
+    /// The message the app words the card with.
+    pub key: String,
+    /// The message's arguments, by name.
+    pub args: Vec<FfiInsightArg>,
+    /// When the event the insight reports happened.
+    /// Unit: epoch_second.
+    pub source_date: f64,
+    /// The one section the insight is about, when it is about one.
+    pub section_id: Option<String>,
+    /// The one route the insight is about, when it is about one.
+    pub route_id: Option<String>,
+    /// The sport of that section or route.
+    pub sport_type: Option<String>,
+    /// 1 is the highest and 5 the lowest.
+    /// Unit: code.
+    pub priority: u8,
+    /// How much population the claim stands on, 0 to 1, or `None` where the
+    /// category has none to count.
+    /// Unit: ratio.
+    pub confidence: Option<f64>,
+    /// Lifetime count of the repeated behaviour the claim rests on.
+    /// Unit: count.
+    pub repetition_count: Option<u32>,
+    /// How far the reported value sits from its baseline.
+    /// Unit: standard_deviation.
+    pub signal_delta: Option<f64>,
+    /// Which way the reported figure moved: `up`, `down` or `flat`.
+    pub direction: Option<String>,
+    /// Whether that move was good: `improved`, `declined`, `moved` or `flat`.
+    pub verdict: Option<String>,
+    /// What the card lists, in the order its sheet lists it.
+    pub rows: Vec<FfiInsightRow>,
+    /// The series the card draws, oldest first.
+    pub history: Vec<FfiSeriesPoint>,
+    /// The signed changes the card draws as bars, in the order it draws them.
+    pub changes: Vec<FfiInsightChange>,
+}
+
 /// Batch insights data: combines period stats, trends, patterns, and recent PRs.
 /// Reduces Insights hook FFI calls from 13-16 to 1.
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
@@ -213,6 +293,9 @@ pub struct FfiInsightsData {
     /// How many rides of the active window intervals.icu served the figures of.
     /// Unit: count.
     pub served_rides: u32,
+    /// The insights the engine found worth saying, for the categories it
+    /// decides, in no particular order: the app words and ranks them.
+    pub candidates: Vec<FfiInsightCandidate>,
 }
 
 /// Scalar inputs for the insights bundle.
@@ -295,4 +378,3 @@ pub struct FfiInsightsParams {
     /// Unit: count.
     pub recent_pr_min_outings: u32,
 }
-

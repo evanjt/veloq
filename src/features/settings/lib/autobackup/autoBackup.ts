@@ -39,6 +39,7 @@ import { debug } from '@/shared/debug/debug';
 import type { BackupCarrier, BackupEntry } from './backends/types';
 import { getStoredCredentials } from '@/shared/app/AuthStore';
 import { backupCarriers } from './backends/carriers';
+import { carrierIsSetUp } from './backends/carrierSetUp';
 import { removePlainBackups } from './backends/plainBackups';
 import { ensureWebdavConfigRead } from './webdavConfig';
 import { resumeConsentedOwedPacks } from './owedPackTrigger';
@@ -603,7 +604,7 @@ async function carryRidePacks(
   const superseded: string[] = [];
   beginRidePackRun();
   if (!ridePackStagingUri() || libraryMoved()) return superseded;
-  if (packRestoreOwed()) return superseded;
+  if (await packRestoreOwed()) return superseded;
   // Objects owed for a scope the athlete has since turned off are not sent.
   await forgetOwedObjectsOutside(scopes, backupCarriers);
   const recipients = backupCarriers.filter((c) => outcomes[c.id]?.status === 'written');
@@ -734,10 +735,12 @@ async function holdPacks(
  * packs and manifest a destination holds are the only copy, and a pack or manifest written from
  * this library would replace them with a thinner set.
  */
-function packRestoreOwed(): boolean {
+async function packRestoreOwed(): Promise<boolean> {
   const waiting = deviceOwedLedger.read();
+  if (waiting === null) return false;
   // A debt to a destination that is no longer set up can never be paid, so it holds nothing.
-  return waiting !== null && backupCarriers.some((c) => c.id === waiting.carrierId);
+  const carrier = backupCarriers.find((c) => c.id === waiting.carrierId);
+  return carrier !== undefined && (await carrierIsSetUp(carrier));
 }
 
 /**
@@ -847,7 +850,7 @@ async function removeHeldRetiredSets(): Promise<void> {
 
 /** A trigger with no record owed sends the objects carriers are still owed. */
 async function sendOwedObjects(libraryMoved: () => boolean, scopes: BackupScopes): Promise<void> {
-  if (packRestoreOwed()) return;
+  if (await packRestoreOwed()) return;
   await forgetOwedObjectsOutside(scopes, backupCarriers);
   const owedIds = new Set(carriersOwedObjects());
   const ready: BackupCarrier[] = [];

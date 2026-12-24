@@ -1150,7 +1150,7 @@
     "fitSourceRebuilt": "由 Veloq 根据已保存的数据生成。",
     "gpxTrimmedAway": "没有可导出的内容。裁剪住所附近后，轨迹所剩无几。",
     "privacyAskTitle": "省略起点和终点?",
-    "privacyAskMessage": "分享的文件会显示你的起点和终点,通常就是家门口。可以省略每次活动最前和最后的250米,也可以分享完整轨迹。只会询问一次,可在设置、备份、隐藏住所中更改。",
+    "privacyAskMessage": "分享的文件会显示你的起点和终点,通常就是家门口。可以省略每次活动或路线最前和最后的250米,也可以分享完整轨迹。只会询问一次,可在设置、备份、隐藏住所中更改。",
     "privacyAskLeaveOut": "省略起点和终点",
     "privacyAskWhole": "分享完整轨迹",
     "failedTitle": "导出失败",
@@ -3728,12 +3728,9 @@
     "unpairFailed": "无法取消配对此训练",
     "watch": {
       "undo": "撤销手表上的上一次按键",
-      "lockedTitle": "保持手表连接",
-      "lockedMessage": "允许附近的设备，手机锁屏时手表也能连到 Veloq。不允许的话，Veloq 在屏幕上时手表仍会同步。",
-      "lockedAllow": "允许",
-      "lockedNotNow": "以后再说",
       "sheet": {
         "title": "手表连接",
+        "nearbyNote": "手机锁屏时，手表会等你打开 Veloq 后才继续。",
         "open": "显示手表连接的状态",
         "noWatch": "没有手表",
         "heard": "上次收到",
@@ -3756,7 +3753,8 @@
           "openNoLift": "训练屏幕已打开。开始一次训练即可发送计划。",
           "planOnItsWay": "计划正在发送到手表。",
           "planOnWatch": "手表已有计划。",
-          "watchGone": "手表已超出范围。"
+          "watchGone": "手表已超出范围。",
+          "fieldNeedsUpdate": "手表上的 Veloq 屏幕需要更新。请在 Connect IQ 商店中更新。"
         },
         "action": {
           "sendPlanAgain": "重新发送计划",
@@ -8770,6 +8768,7 @@
     "installedVersion": "已安装，版本 {{version}}",
     "linkTitle": "手表",
     "noWatch": "附近没有手表",
+    "nearbyNote": "手机锁屏时，手表会等你打开 Veloq 后才继续。",
     "fieldsTitle": "力量训练屏幕",
     "field": {
       "lift": "训练"
@@ -8811,7 +8810,8 @@
       "openNoLift": "已打开，尚未开始训练",
       "planOnItsWay": "计划正在发送",
       "planOnWatch": "计划已在手表上",
-      "watchGone": "手表已超出范围"
+      "watchGone": "手表已超出范围",
+      "fieldNeedsUpdate": "Veloq 屏幕需要更新"
     },
     "action": {
       "sendPlanAgain": "重新发送计划",

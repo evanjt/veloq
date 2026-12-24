@@ -247,6 +247,16 @@ export type FeedFilters = Methods['feed.page']['params']['filters'];
 export type FeedFigure = FeedFilters['figures'][number]['figure'];
 export type FeedFlag = FeedFilters['flags'][number]['flag'];
 
+/** The filters that narrow nothing: one value, so every ask with no filter carries the same one. */
+const NO_FILTERS: FeedFilters = {
+  figures: [],
+  sports: [],
+  devices: [],
+  flags: [],
+  labels: [],
+  importRun: null,
+};
+
 /** A feed column, and the direction the engine orders it. */
 export type FeedSortChoice = {
   column: FeedSortColumn;
@@ -318,14 +328,7 @@ export function feedPageAsk(
     minMovingTime: filter.minMovingTime ?? null,
     maxMovingTime: filter.maxMovingTime ?? null,
     sort: sort ? { key: FEED_SORT_KEYS[sort.column], descending: sort.dir === 'desc' } : null,
-    filters: filter.filters ?? {
-      figures: [],
-      sports: [],
-      devices: [],
-      flags: [],
-      labels: [],
-      importRun: null,
-    },
+    filters: filter.filters ?? NO_FILTERS,
     lean: false,
   };
 }
@@ -339,7 +342,6 @@ export function feedTotalsAsk(
   filter: FeedFilter,
   ids: readonly string[] | null
 ): Methods['feed.totals']['params'] {
-  const filters = { figures: [], sports: [], devices: [], flags: [], labels: [], importRun: null };
   if (ids !== null) {
     return {
       ids: [...ids],
@@ -351,7 +353,7 @@ export function feedTotalsAsk(
       maxDistance: null,
       minMovingTime: null,
       maxMovingTime: null,
-      filters,
+      filters: NO_FILTERS,
     };
   }
   return {
@@ -364,7 +366,7 @@ export function feedTotalsAsk(
     maxDistance: filter.maxDistance ?? null,
     minMovingTime: filter.minMovingTime ?? null,
     maxMovingTime: filter.maxMovingTime ?? null,
-    filters,
+    filters: filter.filters ?? NO_FILTERS,
   };
 }
 
@@ -379,14 +381,7 @@ export function feedLabelTotalsAsk(filter: FeedFilter): Methods['feed.labelTotal
     maxDistance: filter.maxDistance ?? null,
     minMovingTime: filter.minMovingTime ?? null,
     maxMovingTime: filter.maxMovingTime ?? null,
-    filters: filter.filters ?? {
-      figures: [],
-      sports: [],
-      devices: [],
-      flags: [],
-      labels: [],
-      importRun: null,
-    },
+    filters: filter.filters ?? NO_FILTERS,
   };
 }
 
@@ -396,14 +391,7 @@ export function feedLabelTotalsAsk(filter: FeedFilter): Methods['feed.labelTotal
  * the filter already names is replaced by this one, not added beside it.
  */
 export function groupFilter(filter: FeedFilter, label: string | null): FeedFilter {
-  const held = filter.filters ?? {
-    figures: [],
-    sports: [],
-    devices: [],
-    flags: [],
-    labels: [],
-    importRun: null,
-  };
+  const held = filter.filters ?? NO_FILTERS;
   return {
     ...filter,
     filters:

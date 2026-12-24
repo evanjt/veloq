@@ -77,7 +77,11 @@ pub(crate) fn feed_card(
         heatmap_hidden: false,
         labels: Vec::new(),
         imagery_sharp: None,
-        average_speed: body.average_speed,
+        average_speed: crate::persistence::feed_match::shown_average_speed(
+            body.distance,
+            body.moving_time.map(|t| t as f64),
+            body.average_speed,
+        ),
         max_speed: body.max_speed,
         max_hr: body.max_heartrate,
         max_power,

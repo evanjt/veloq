@@ -31,7 +31,7 @@ import {
 } from 'veloqrs';
 import { GARMIN_KEY_STORAGE_KEY } from '@/shared/app/credentialKeychain';
 import { forgetFilesSession, readFilesSession } from '@/shared/storage/filesSession';
-import { readStoredActivityCountMirror } from '@/shared/storage';
+import { readStoredActivityCountMirror, rememberStoredActivityCount } from '@/shared/storage';
 import { holdRecordingsOfOtherAthletes } from '@/features/recording/lib/storage/recordingLibrary';
 import { useCanRecord } from '@/features/recording/hooks/useCanRecord';
 import { useInitRecordingEffect } from '@/features/recording/hooks/useInitRecordingEffect';
@@ -729,6 +729,32 @@ describe('authStore', () => {
           expect(state.isAuthenticated).toBe(false);
           expect(state.isDemoMode).toBe(false);
           expect(state.authMethod).toBeNull();
+        });
+
+        /**
+         * Scenario: a first sync fills the library in the session that then signs
+         * out. The launch wrote the count mirror as 0 before that sync, and the
+         * sign-out never refreshed it, so the login screen read the library as
+         * empty after a relaunch and Try Demo wiped it without asking.
+         *
+         * Expected behaviour: the sign-out writes the count the engine still holds.
+         */
+        it('refreshes the library count mirror from the open engine on sign-out', async () => {
+          await rememberStoredActivityCount(0);
+          mockGetEngine.mockReturnValue({
+            getStats: () => ({ activityCount: 780, libraryCount: 800 }),
+          } as unknown as ReturnType<typeof getEngine>);
+          useAuthStore.setState({
+            apiKey: 'some-key',
+            athleteId: 'i12345',
+            authMethod: 'apiKey',
+            isAuthenticated: true,
+          });
+
+          await useAuthStore.getState().clearCredentials();
+
+          expect(await readStoredActivityCountMirror()).toBe(800);
+          mockGetEngine.mockReset();
         });
       });
 

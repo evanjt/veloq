@@ -557,6 +557,15 @@ pub struct FfiLiveEdit {
     pub flag: Option<bool>,
 }
 
+/// One line of a planned workout as the plan holds it: its text, and the length
+/// of its step, which stays apart from the text.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiPlanStep {
+    pub text: String,
+    /// Unit: second.
+    pub seconds: Option<f64>,
+}
+
 /// Where a new live strength session takes its exercises from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]

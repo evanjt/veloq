@@ -22,6 +22,7 @@ import {
   HISTORY_GRANT,
   historyHeld,
   SessionGoneError,
+  unixOf,
   type CadenceReading,
   type DistanceInterval,
   type HealthPlatform,
@@ -170,11 +171,6 @@ function holdsSessionRead(granted: Granted[]): boolean {
   return holdsRead(granted, 'ExerciseSession');
 }
 
-// The library reports instants as ISO 8601 strings.
-function unixOf(iso: string): number {
-  return Date.parse(iso) / 1000;
-}
-
 function isoOf(unix: number): string {
   return new Date(unix * 1000).toISOString(); // true-instant: a Health Connect query bound is a real instant
 }
@@ -262,7 +258,8 @@ function lapsOf(record: LibrarySession): PlatformLap[] {
   return (record.laps ?? []).map((lap) => {
     const out: PlatformLap = {
       startUnix: unixOf(lap.startTime),
-      elapsedSecs: unixOf(lap.endTime) - unixOf(lap.startTime),
+      // From the milliseconds, so the lap keeps the fraction its whole seconds drop.
+      elapsedSecs: (millisOf(lap.endTime) - millisOf(lap.startTime)) / 1000,
       startMs: millisOf(lap.startTime),
       endMs: millisOf(lap.endTime),
     };

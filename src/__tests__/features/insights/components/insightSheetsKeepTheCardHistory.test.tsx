@@ -20,7 +20,7 @@ import { navigateTo } from '@/shared/app/navigation';
 import { InsightDetailSheet } from '@/features/insights/components/InsightDetailSheet';
 import { InsightDetailContent } from '@/features/insights/components/content/InsightDetailContent';
 import { SupportingDataSection } from '@/features/insights/components/SupportingDataSection';
-import { generateSectionTrendInsights } from '@/features/insights/generators/sectionTrend';
+import { sectionTrendCard } from '@/__tests__/__shared__/sectionTrendCandidate';
 import { generateStalePRInsights } from '@/features/insights/generators/stalePr';
 import type { StalePrOpportunity } from 'veloqrs';
 import type { Insight, InsightHistory, SectionTrendData } from '@/features/insights/types';
@@ -123,14 +123,14 @@ describe('the section trend sheet', () => {
     } as SectionTrendData;
   }
 
+  // In the engine's order: faster, then unchanged, then slower.
   const card = () =>
-    generateSectionTrendInsights(
-      [trend('kiln', -0.05, 0.8), trend('weir', 0.12, 0.9), trend('moor', undefined, 0.1)],
-      new Set(),
+    sectionTrendCard(
+      [trend('weir', 0.12, 0.9), trend('moor', undefined, 0.1), trend('kiln', -0.05, 0.8)],
       Date.UTC(2026, 6, 1),
       ((key: string) => key) as never,
       { faster: 1, slower: 1 }
-    )[0];
+    );
 
   it("prints each row's signed change, in the order the card draws its bars", async () => {
     const summary = card();

@@ -1411,7 +1411,7 @@ fn a_garmin_original_of_a_synced_ride_is_still_stored() {
 mod watch_lift {
     use super::*;
     use crate::fit::strength::{SetKind, StrengthSession as WatchFile, WrittenSet};
-    use crate::persistence::strength_live::{LiveEdit, StartFrom};
+    use crate::persistence::strength_live::{LiveEdit, PlanStep, StartFrom};
     use crate::persistence::strength_sessions::StrengthSession;
     use crate::strength::recording::{FinishRecording, StrengthFinish};
     use crate::strength::weight::WeightUnit;
@@ -1428,7 +1428,7 @@ mod watch_lift {
         engine
             .start_live_strength_session(
                 &StartFrom::Plan {
-                    lines: vec!["Goblet squat 16kg 3x10".to_string()],
+                    lines: vec![PlanStep::with_text("Goblet squat 16kg 3x10")],
                     paired_event_id: None,
                     line_id: None,
                 },

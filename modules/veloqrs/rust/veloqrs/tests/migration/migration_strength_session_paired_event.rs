@@ -9,7 +9,7 @@ use super::migration_support::*;
 use rusqlite::Connection;
 use tempfile::TempDir;
 use veloqrs::PersistentEngine;
-use veloqrs::persistence::strength_live::StartFrom;
+use veloqrs::persistence::strength_live::{PlanStep, StartFrom};
 
 const SCRIPT: &str =
     include_str!("../../src/migrations/m20261222_213251_strength_session_paired_event.sql");
@@ -51,7 +51,7 @@ fn an_upgrade_keeps_every_strength_row_and_a_plan_started_session_keeps_its_even
     engine
         .start_live_strength_session(
             &StartFrom::Plan {
-                lines: vec!["Goblet squat 16kg 3x10".to_string()],
+                lines: vec![PlanStep::with_text("Goblet squat 16kg 3x10")],
                 paired_event_id: Some(42),
                 line_id: None,
             },

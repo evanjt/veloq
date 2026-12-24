@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
 import { Platform } from 'react-native';
 import { useFocusEffect, useIsFocused } from 'expo-router';
 import {
@@ -20,6 +29,12 @@ import { useSyncRetryAtMs, useSyncState } from '@/shared/native/useSyncStatus';
 
 import { useGarminAccountShown } from '../lib/experimental';
 import { onGarminConnectorChange } from '../lib/garmin/garminConnector';
+
+/**
+ * A held state the dev gallery draws the sources screens from, in place of the engine's read:
+ * demo holds no sources, and the gallery has no account to hold them.
+ */
+export const AccountScreenFixture = createContext<FfiAccountScreenData | undefined>(undefined);
 
 /** How often a Garmin pull that is running or held back is read again, in milliseconds. */
 const FOLLOW_MS = 5000;
@@ -76,6 +91,7 @@ export function useAccountScreen(): {
   data: FfiAccountScreenData | undefined;
   reload: () => void;
 } {
+  const fixture = useContext(AccountScreenFixture);
   const offers = useOfferedKinds();
   const authMethod = useAuthStore((s) => s.authMethod);
   const syncState = useSyncState();
@@ -121,5 +137,5 @@ export function useAccountScreen(): {
     return () => clearInterval(timer);
   }, [following]);
 
-  return { data, reload };
+  return { data: fixture ?? data, reload };
 }

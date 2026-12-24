@@ -339,6 +339,22 @@ describe('sensorManager', () => {
       expect(store.getState().availability).toBe('ready');
     });
 
+    it("waits for the athlete's scan to end before it searches for a sensor", async () => {
+      await scanWithRadioOn();
+      const sensorWatchdog = require('@/features/sensors/lib/sensorWatchdog');
+      store.getState().setConnection(SENSOR.id, {
+        status: 'connected',
+        name: SENSOR.name,
+        kinds: SENSOR.kinds,
+      });
+
+      sensorWatchdog.seekSensor(SENSOR);
+      expect(mockStartDeviceScan).toHaveBeenCalledTimes(1);
+
+      manager.stopScan();
+      expect(mockStartDeviceScan).toHaveBeenCalledTimes(2);
+    });
+
     it('ends an empty scan after its window and says it found nothing', async () => {
       jest.useFakeTimers();
       const scan = manager.startScan();

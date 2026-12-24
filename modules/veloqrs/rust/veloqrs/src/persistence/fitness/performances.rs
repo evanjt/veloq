@@ -603,7 +603,9 @@ pub(crate) mod laps {
                 } else {
                     (&mut fwd_laps, &mut fwd_last_date, &mut best_fwd)
                 };
-                laps.push((lap.time, lap.distance));
+                // A lap's pace times its time is the distance its pace was taken over:
+                // the section's length for a pass, its own ground for a route attempt.
+                laps.push((lap.time, lap.pace * lap.time));
                 *last_date = Some(last_date.map_or(record.activity_date.0, |d: i64| {
                     d.max(record.activity_date.0)
                 }));

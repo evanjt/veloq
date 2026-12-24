@@ -18,6 +18,8 @@
         <string id="Version">Version</string>
         <string id="Waiting">Waiting for the plan</string>
         <string id="WaitingHint">Start a lift in Veloq</string>
+        <string id="UpdateField">Update the Veloq screen</string>
+        <string id="UpdateFieldHint">Update it from the Connect IQ store</string>
         <string id="Starting">Starting the lift</string>
         <string id="NoAnswer">Veloq did not answer</string>
         <string id="NoAnswerHint">Open the strength screen on the phone</string>
@@ -26,6 +28,8 @@
         <string id="AvgHr">Avg HR</string>
         <string id="Now">Now</string>
         <string id="Done">Done</string>
+        <string id="SectionsWaiting">Waiting for sections</string>
+        <string id="SectionsOnly">Sections are for runs</string>
         <string id="NoLift">No lift running</string>
     </strings>
 </resources>

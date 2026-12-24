@@ -484,7 +484,7 @@ pub(crate) fn record_eligible_passes(
 
 /// [`record_eligible_passes`] with the direction each pass ran, `true` for
 /// reverse.
-fn directed_record_passes(
+pub(crate) fn directed_record_passes(
     conn: &rusqlite::Connection,
     section_id: &str,
     sport: Option<&str>,

@@ -11,6 +11,7 @@ use crate::fit::write::{
     wrap,
 };
 use crate::strength::weight::WeightUnit;
+use veloq_import::fit_raw::{Definition, Message, RawFit};
 
 const MESG_SET: u16 = 225;
 const MESG_FIELD_DESCRIPTION: u16 = 206;
@@ -45,16 +46,20 @@ fn declare_session_field(out: &mut Vec<u8>) {
 /// The developer data index the `side` field sits under, apart from the session field's.
 const SIDE_DATA_INDEX: u8 = 1;
 
-/// Declares the developer field `side` on set messages, on local message types 10 and 11:
-/// one byte, 0 none, 1 left, 2 right.
-fn declare_side_field(out: &mut Vec<u8>) {
-    definition(out, 10, MESG_DEVELOPER_DATA_ID, &[(3, 1, BASE_UINT8)]);
-    out.push(10);
-    out.push(SIDE_DATA_INDEX);
+/// The local message types the developer field `side` is declared on.
+const SIDE_LOCALS: [u8; 2] = [10, 11];
+
+/// Declares the developer field `side` on set messages under the developer data index
+/// `index`, on local message types 10 and 11: one byte, 0 none, 1 left, 2 right.
+fn declare_side_field(out: &mut Vec<u8>, index: u8) {
+    let [id_local, description_local] = SIDE_LOCALS;
+    definition(out, id_local, MESG_DEVELOPER_DATA_ID, &[(3, 1, BASE_UINT8)]);
+    out.push(id_local);
+    out.push(index);
     let name = crate::fit::parse::SET_SIDE_FIELD;
     definition(
         out,
-        11,
+        description_local,
         MESG_FIELD_DESCRIPTION,
         &[
             (0, 1, BASE_UINT8),
@@ -63,8 +68,8 @@ fn declare_side_field(out: &mut Vec<u8>) {
             (3, (name.len() + 1) as u8, BASE_STRING),
         ],
     );
-    out.push(11);
-    out.extend_from_slice(&[SIDE_DATA_INDEX, 0, BASE_UINT8]);
+    out.push(description_local);
+    out.extend_from_slice(&[index, 0, BASE_UINT8]);
     out.extend_from_slice(name.as_bytes());
     out.push(0);
 }
@@ -238,12 +243,18 @@ impl StrengthSession {
     /// The `set` messages alone, on local message type `local`, for this
     /// writer and for a recording that holds sets beside its samples.
     pub(crate) fn write_sets(&self, out: &mut Vec<u8>, local: u8) {
+        self.write_sets_under(out, local, SIDE_DATA_INDEX);
+    }
+
+    /// [`Self::write_sets`] with the side field declared under the developer data index
+    /// `side_index`, for a file whose other developer fields already hold the usual one.
+    fn write_sets_under(&self, out: &mut Vec<u8>, local: u8, side_index: u8) {
         if self.sets.is_empty() {
             return;
         }
         let sided = self.sets.iter().any(|set| set.side.is_some());
         if sided {
-            declare_side_field(out);
+            declare_side_field(out, side_index);
         }
         let header = out.len();
         definition(
@@ -267,7 +278,7 @@ impl StrengthSession {
             // Bit 5 of the header marks developer fields, listed after the
             // definition's own: number, size and developer data index.
             out[header] |= 0x20;
-            out.extend_from_slice(&[1, 0, 1, SIDE_DATA_INDEX]);
+            out.extend_from_slice(&[1, 0, 1, side_index]);
         }
         for (index, set) in self.sets.iter().enumerate() {
             let duration = set.duration_secs.max(0.0);
@@ -404,6 +415,164 @@ impl StrengthSession {
         out.extend_from_slice(&1u16.to_le_bytes());
         out.push(0); // type: manual
     }
+}
+
+/// The local message type the phone's sets are declared on in a merged file.
+const MERGED_SET_LOCAL: u8 = 4;
+/// The developer data index fields, by message: `developer_data_id`'s and
+/// `field_description`'s.
+const DEVELOPER_INDEX_FIELDS: [(u16, u8); 2] =
+    [(MESG_DEVELOPER_DATA_ID, 3), (MESG_FIELD_DESCRIPTION, 0)];
+/// A FIT header's length without and with its own CRC.
+const SHORT_HEADER: usize = 12;
+const LONG_HEADER: usize = 14;
+/// The local message types a FIT file has.
+const SLOTS: usize = 16;
+
+/// The watch's file `watch` with the sets of the phone's `phone` in place of its own. Every
+/// other message it holds is copied byte for byte, definitions included: its records, laps,
+/// device messages and developer fields. The phone's sets go where the watch's first set was,
+/// or before its first lap, session or activity message when it kept none, each at the phone's
+/// own clock time, and the side field is declared under a developer data index the watch does
+/// not use. Only the sizes and checksums are written again.
+///
+/// `None` when the file does not tokenise whole, a set it holds carries a compressed
+/// timestamp, or it takes every developer data index; the caller then writes the file from
+/// its rows. The result is a file handed out, never one kept as an original.
+pub(crate) fn with_phone_sets(watch: &[u8], phone: &StrengthSession) -> Option<Vec<u8>> {
+    let raw = RawFit::tokenise(watch);
+    if raw.segments.is_empty()
+        || !raw.tail.is_empty()
+        || raw.segments.iter().any(|segment| segment.crc.is_none())
+    {
+        return None;
+    }
+    let mut sets = Vec::new();
+    phone.write_sets_under(&mut sets, MERGED_SET_LOCAL, free_developer_index(&raw)?);
+    let (at_segment, at_message) = where_sets_go(&raw);
+    let mut out = Vec::with_capacity(watch.len() + sets.len());
+    for (index, segment) in raw.segments.iter().enumerate() {
+        let mut body = Vec::with_capacity(watch.len());
+        let mut slots: [Option<&Definition<'_>>; SLOTS] = [None; SLOTS];
+        for (position, message) in segment.messages.iter().enumerate() {
+            if (index, position) == (at_segment, at_message) {
+                put_sets(&mut body, &sets, &slots);
+            }
+            match message {
+                Message::Definition(def) => {
+                    slots[usize::from(def.local)] = Some(def.as_ref());
+                    body.extend_from_slice(def.raw);
+                }
+                Message::Data(data) => {
+                    let def = slots[usize::from(data.local)]?;
+                    if def.global == MESG_SET {
+                        // A compressed timestamp counts from the message before it, so
+                        // dropping one may move the time of the next.
+                        if data.time_offset.is_some() {
+                            return None;
+                        }
+                        continue;
+                    }
+                    body.push(data.header);
+                    body.extend_from_slice(data.body);
+                }
+            }
+        }
+        if (index, segment.messages.len()) == (at_segment, at_message) {
+            put_sets(&mut body, &sets, &slots);
+        }
+        out.extend(rewrap(segment.header, &body)?);
+    }
+    Some(out)
+}
+
+/// `sets` written into `body`, then the watch's own definition of every local message type
+/// they declared, so each message of the watch's after them reads as it did.
+fn put_sets(body: &mut Vec<u8>, sets: &[u8], slots: &[Option<&Definition<'_>>; SLOTS]) {
+    if sets.is_empty() {
+        return;
+    }
+    body.extend_from_slice(sets);
+    for local in [MERGED_SET_LOCAL, SIDE_LOCALS[0], SIDE_LOCALS[1]] {
+        if let Some(def) = slots[usize::from(local)] {
+            body.extend_from_slice(def.raw);
+        }
+    }
+}
+
+/// Where the phone's sets go in the watch's file, as a segment and the message they go
+/// before: the watch's first set, else its first lap, session or activity message, else the
+/// end of its last segment.
+fn where_sets_go(raw: &RawFit<'_>) -> (usize, usize) {
+    let mut summary = None;
+    for (index, segment) in raw.segments.iter().enumerate() {
+        let mut slots: [Option<u16>; SLOTS] = [None; SLOTS];
+        for (position, message) in segment.messages.iter().enumerate() {
+            match message {
+                Message::Definition(def) => slots[usize::from(def.local)] = Some(def.global),
+                Message::Data(data) => match slots[usize::from(data.local)] {
+                    Some(MESG_SET) => return (index, position),
+                    Some(MESG_LAP | MESG_SESSION | MESG_ACTIVITY) if summary.is_none() => {
+                        summary = Some((index, position));
+                    }
+                    _ => {}
+                },
+            }
+        }
+    }
+    summary.unwrap_or_else(|| {
+        let last = raw.segments.len().saturating_sub(1);
+        (last, raw.segments.get(last).map_or(0, |s| s.messages.len()))
+    })
+}
+
+/// The lowest developer data index `raw` neither declares, describes a field under, nor
+/// gives a developer field under. `None` when it takes them all.
+fn free_developer_index(raw: &RawFit<'_>) -> Option<u8> {
+    let mut taken = [false; 256];
+    for segment in &raw.segments {
+        let mut slots: [Option<&Definition<'_>>; SLOTS] = [None; SLOTS];
+        for message in &segment.messages {
+            match message {
+                Message::Definition(def) => {
+                    for field in &def.developer_fields {
+                        taken[usize::from(field.developer_index)] = true;
+                    }
+                    slots[usize::from(def.local)] = Some(def.as_ref());
+                }
+                Message::Data(data) => {
+                    let Some(def) = slots[usize::from(data.local)] else {
+                        continue;
+                    };
+                    let mut at = 0;
+                    for field in &def.fields {
+                        if DEVELOPER_INDEX_FIELDS.contains(&(def.global, field.number))
+                            && let Some(&index) = data.body.get(at)
+                        {
+                            taken[usize::from(index)] = true;
+                        }
+                        at += usize::from(field.size);
+                    }
+                }
+            }
+        }
+    }
+    (0..u8::MAX).find(|index| !taken[usize::from(*index)])
+}
+
+/// One segment of a FIT file around `body`, its header's size and both checksums written for
+/// it. `None` for a body over the size a header can give.
+fn rewrap(header: &[u8], body: &[u8]) -> Option<Vec<u8>> {
+    let mut file = header.to_vec();
+    file[4..8].copy_from_slice(&u32::try_from(body.len()).ok()?.to_le_bytes());
+    if file.len() == LONG_HEADER {
+        let sum = crate::fit::write::crc(&file[..SHORT_HEADER]);
+        file[SHORT_HEADER..].copy_from_slice(&sum.to_le_bytes());
+    }
+    file.extend_from_slice(body);
+    let sum = crate::fit::write::crc(&file);
+    file.extend_from_slice(&sum.to_le_bytes());
+    Some(file)
 }
 
 #[cfg(test)]
@@ -630,6 +799,167 @@ mod tests {
         let file = session().to_fit();
         assert_eq!(file.len(), 726);
         assert_eq!(file[file.len() - 2..], [0x0a, 0x07]);
+    }
+
+    /// A watch's lift of the same morning: its own guessed sets, a heart rate reading every
+    /// five seconds, a lap, its device messages, and a developer field on the session.
+    fn watch_lift() -> Vec<u8> {
+        let mut watch = session();
+        watch.start_unix -= 120;
+        for set in &mut watch.sets {
+            set.repetitions = set.repetitions.map(|reps| reps + 2);
+            set.weight_kg = Some(5.0);
+        }
+        watch.sets[0].side = Some(SetSide::Right);
+        watch.heart_rate = (0..400u32)
+            .step_by(5)
+            .map(|offset_secs| HeartRateSample {
+                offset_secs,
+                bpm: 90 + (offset_secs / 10) as u8,
+            })
+            .collect();
+        watch.to_fit_naming("morning-lift")
+    }
+
+    /// The data messages of `file` other than its sets, each as its global number and raw bytes.
+    fn messages_but_sets(file: &[u8]) -> Vec<(u16, u8, Vec<u8>)> {
+        use veloq_import::fit_raw::{Message, RawFit};
+        let raw = RawFit::tokenise(file);
+        assert!(raw.tail.is_empty());
+        let mut out = Vec::new();
+        for segment in &raw.segments {
+            let mut slots = [None; 16];
+            for message in &segment.messages {
+                match message {
+                    Message::Definition(def) => slots[usize::from(def.local)] = Some(def.global),
+                    Message::Data(data) => {
+                        let global = slots[usize::from(data.local)].expect("defined");
+                        if global != MESG_SET {
+                            out.push((global, data.header, data.body.to_vec()));
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn set_rows(file: &[u8]) -> Vec<(u32, u16, Option<u16>, u8, Option<u16>, Option<f64>)> {
+        parse_fit_strength_sets(file)
+            .unwrap()
+            .iter()
+            .map(|s| {
+                (
+                    s.set_order,
+                    s.exercise_category,
+                    s.exercise_name,
+                    s.set_type,
+                    s.repetitions,
+                    s.weight_kg,
+                )
+            })
+            .collect()
+    }
+
+    /// Scenario: the watch recorded heart rate, a lap, its device and a developer field on its
+    /// session, and guessed the sets; the phone logged the real sets, one of them one-sided.
+    ///
+    /// Expected behaviour: the merged file holds every message of the watch's but its sets
+    /// byte for byte, the phone's sets at the phone's own times and sides, and decodes whole.
+    #[test]
+    fn a_merged_file_keeps_the_watchs_messages_and_takes_the_phones_sets() {
+        let watch = watch_lift();
+        let mut phone = session();
+        phone.sets[2].side = Some(SetSide::Left);
+        let merged = with_phone_sets(&watch, &phone).expect("the watch's file tokenises whole");
+
+        assert_eq!(messages_but_sets(&merged), messages_but_sets(&watch));
+        assert_eq!(set_rows(&merged), set_rows(&phone.to_fit()));
+        let starts = |file: &[u8]| {
+            parse_fit_strength_sets(file)
+                .unwrap()
+                .iter()
+                .map(|s| (s.start_time, s.duration_secs))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(starts(&merged), starts(&phone.to_fit()));
+        assert_eq!(
+            crate::fit::parse::parse_fit_set_sides(&merged).unwrap(),
+            vec![None, None, Some(SetSide::Left), None, None]
+        );
+
+        let activity = crate::fit::parse_fit_activity(&merged).expect("the file decodes");
+        let readings = |a: &crate::fit::FitActivity| {
+            a.samples.iter().map(|s| s.heart_rate).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            readings(&activity),
+            readings(&crate::fit::parse_fit_activity(&watch).unwrap())
+        );
+        assert!(readings(&activity).iter().any(Option::is_some));
+        let lift = crate::fit::parse::parse_fit_watch_lift(&merged)
+            .unwrap()
+            .expect("the session's developer field still reads");
+        assert_eq!(lift.session_id, "morning-lift");
+        assert_eq!(lift.active_sets.len(), 3);
+        let info = inspect(&merged).unwrap();
+        assert_eq!(info.device.as_deref(), Some("manufacturer 255 Veloq"));
+        assert!(
+            info.fields
+                .contains(&("lap".into(), "avg_heart_rate".into()))
+        );
+
+        let body = merged.len() - 2;
+        let size = u32::from_le_bytes(merged[4..8].try_into().unwrap()) as usize;
+        assert_eq!(merged.len(), 14 + size + 2);
+        assert_eq!(
+            u16::from_le_bytes(merged[12..14].try_into().unwrap()),
+            crc(&merged[..12])
+        );
+        assert_eq!(
+            u16::from_le_bytes(merged[body..].try_into().unwrap()),
+            crc(&merged[..body])
+        );
+    }
+
+    /// Scenario: the watch kept no sets at all, only heart rate and its lap.
+    ///
+    /// Expected behaviour: the phone's sets are written before the lap, and the rest is the
+    /// watch's.
+    #[test]
+    fn a_watch_file_with_no_sets_takes_the_phones_before_its_lap() {
+        let mut bare = session();
+        bare.sets.clear();
+        let watch = bare.to_fit();
+        let merged = with_phone_sets(&watch, &session()).unwrap();
+        assert_eq!(messages_but_sets(&merged), messages_but_sets(&watch));
+        assert_eq!(set_rows(&merged), set_rows(&session().to_fit()));
+        let order: Vec<u16> = {
+            use veloq_import::fit_raw::{Message, RawFit};
+            let raw = RawFit::tokenise(&merged);
+            let mut slots = [0u16; 16];
+            let mut order = Vec::new();
+            for message in &raw.segments[0].messages {
+                match message {
+                    Message::Definition(def) => slots[usize::from(def.local)] = def.global,
+                    Message::Data(data) => order.push(slots[usize::from(data.local)]),
+                }
+            }
+            order
+        };
+        let first_set = order.iter().position(|g| *g == MESG_SET).unwrap();
+        let lap = order.iter().position(|g| *g == MESG_LAP).unwrap();
+        assert!(first_set < lap, "{order:?}");
+    }
+
+    /// Scenario: bytes that are not a whole FIT file are offered as the watch's.
+    ///
+    /// Expected behaviour: no merged file, so the caller writes its own.
+    #[test]
+    fn a_watch_file_that_does_not_read_whole_gives_no_merged_file() {
+        assert!(with_phone_sets(b"not a fit file", &session()).is_none());
+        let watch = watch_lift();
+        assert!(with_phone_sets(&watch[..watch.len() - 1], &session()).is_none());
     }
 
     #[test]

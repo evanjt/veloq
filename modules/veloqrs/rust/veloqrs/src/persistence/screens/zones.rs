@@ -476,13 +476,12 @@ pub(super) fn activity_summary(
     let body: Option<serde_json::Value> = body.and_then(|b| serde_json::from_str(b).ok());
     let field = |name: &str| positive(body.as_ref()?.get(name)?.as_f64());
     let stored_moving = field("moving_time");
-    let timed_speed = positive(
-        stored_moving
-            .or_else(|| positive(Some(f64::from(moving_time))))
-            .map(|seconds| distance / seconds),
-    );
     let average_speed = field("average_speed");
-    let shown_average_speed = timed_speed.or(average_speed);
+    let shown_average_speed = crate::persistence::feed_match::shown_average_speed(
+        Some(distance),
+        stored_moving.or_else(|| positive(Some(f64::from(moving_time)))),
+        average_speed,
+    );
     let max_speed = field("max_speed");
     let pace = |speed: Option<f64>| {
         speed

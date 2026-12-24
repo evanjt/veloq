@@ -1,0 +1,63 @@
+---
+title: Kurven und Bestleistungen
+description: Die Leistungs- und Tempokurven auf der Seite „Leistung“ und der Bestleistungen-Bildschirm, der deine Rekorde auflistet.
+sidebar:
+  order: 6
+translatedFrom: 4110aad25a2117ff97ecbb3e82dfff04f3ad9a97
+claims:
+  - says: The power curve is best power for each duration, and the pace curve is best time for each distance.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs#POWER_DURATIONS
+  - says: The FTP line on the power curve is the cycling FTP the Thresholds page shows, from intervals.icu's sport settings or a file, never an estimate.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/sport_settings.rs#cycling_ftp
+  - says: The chart tells you when its curve was worked out on the phone.
+    proof: src/features/stats/components/PowerCurveChart.tsx
+  - says: The pace chart shows D' and R² beside the model intervals.icu serves.
+    proof: src/features/stats/components/PaceCurveChart.tsx
+  - says: The best efforts screen lists cycling, running and swimming records at set checkpoints.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/screens/bests.rs#POWER_CHECKPOINTS_S
+  - says: A best that is new since you last looked is marked.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/bests_seen.rs
+---
+
+Die Seite {{label fitnessScreen.places.performance}} beantwortet „Was ist das Beste, das ich leisten kann?“, für jede Belastungsdauer auf einmal.
+
+{{walk tab-fitness}}
+
+## Die Kurve
+
+Wähle eine Sportart und einen Zeitraum. Die **{{label stats.powerCurve}}** (Radfahren) zeichnet deine beste Leistung für jede Dauer, von wenigen Sekunden bis zu ein paar Stunden, unten entlang. Kurze Belastungen liegen links, lange rechts, daher haben ein guter Sprinter und ein guter Zeitfahrer unterschiedlich geformte Linien. Wechsle zu Watt pro Kilogramm, wenn Veloq dein Gewicht kennt.
+
+Fürs Laufen gibt es auf dieselbe Weise eine **{{label stats.paceCurve}}**, mit der Distanz statt der Dauer, und fürs Schwimmen gibt es eine eigene. Tippe auf einen Punkt, um die Aktivität zu öffnen, die ihn gesetzt hat.
+
+Zwei Dinge liegen auf der Kurve:
+
+- Eine gestrichelte **FTP-Linie** mit der Beschriftung „FTP-Einstellung“. Sie liest die FTP aus deinen intervals.icu-Sporteinstellungen.
+- Ein **Modell** mit kritischer Leistung (CP) und W' (D' fürs Laufen). Das sind die Modelle von intervals.icu, und sie erscheinen nur, wo intervals.icu die Kurve liefert. Veloq rechnet keine eigenen, eine auf deinem Telefon berechnete Kurve zeigt also deine Bestleistungen und kein Modell.
+
+Das Diagramm sagt klar, wenn die Kurve auf deinem Telefon aus deinen eigenen Aktivitäten berechnet wurde.
+
+Die **geschätzte FTP** (eFTP) ist der Wert, den intervals.icu geliefert hat, und bleibt ohne ihn leer.
+
+Fürs Laufen tauscht ein Schalter **steigungsbereinigtes Tempo** die Kurve von intervals.icu ein. Veloq rechnet keine eigene, ohne intervals.icu gibt es also nichts anzuzeigen.
+
+## Beste Leistungen
+
+Tippe oben im Fitness-Tab auf die Trophäe, um **{{label bestEffortsScreen.title}}** zu öffnen.
+
+{{walk fitness-best-efforts}}
+
+Wähle einen Zeitraum (von einer Woche bis zur gesamten Zeit), und du bekommst für jede Sportart eine Karte:
+
+- **Radfahren:** von 5 Sekunden bis 2 Stunden. <!-- figure: the checkpoints of the best efforts screen, a list not a constant -->
+- **Laufen:** von 400 m bis zum Marathon, einschließlich der Meile und des Halbmarathons. <!-- figure: the checkpoints of the best efforts screen, a list not a constant -->
+- **Schwimmen:** von 100 m bis 1500 m. <!-- figure: the checkpoints of the best efforts screen, a list not a constant -->
+
+Beim Radfahren steht Watt vorn, beim Laufen und Schwimmen die Zeit. Eine Zeile öffnet die Aktivität, die sie gesetzt hat.
+
+Eine Bestleistung, die neu ist, seit du zuletzt nachgesehen hast, ist markiert: Die Trophäe glänzt, der Zeitraum-Chip ist hervorgehoben, und das Datum nimmt die Rekordfarbe an. Eine Bestleistung ist nur dann neu, wenn jetzt eine andere Aktivität sie hält, diese Aktivität nach deinem letzten Besuch aufs Telefon kam und ihr Wert den schlägt, den du gesehen hast. Eine Bestleistung, die aus ihrem Zeitfenster herausfällt, ein höher berechneter Wert oder ein Zeitfenster, das sich leert, wird nicht markiert.
+
+Eine experimentelle Karte **{{label bestEffortsScreen.climbingBests}}** lässt sich unter den experimentellen Funktionen einschalten. Siehe [experimentelle Funktionen](../../data/advanced/experimental-features/).
+
+## Die Details
+
+[Leistungs- und Tempokurven](../advanced/power-and-pace-curves/) erklärt die Anpassung, die Zeitfenster und die tägliche eFTP.

@@ -2,8 +2,10 @@
 //! traversal row stored when the record was matched.
 //!
 //! Expected behaviour: the read takes the traversal of the record's activity
-//! at the record's time, carries no power for a ride without a power stream,
-//! and finds nothing for a time no complete traversal holds.
+//! at the record's time, carries its pace over the section's length (the
+//! figure the section screen prints, not the pass's GPS distance), carries no
+//! power for a ride without a power stream, and finds nothing for a time no
+//! complete traversal holds.
 
 use rusqlite::params;
 
@@ -58,11 +60,13 @@ fn library() -> PersistentEngine {
 }
 
 #[test]
-fn the_record_traversal_carries_its_power_and_distance() {
+fn the_record_traversal_carries_its_power_and_its_pace_over_the_section() {
     let engine = library();
     let effort = record_effort(&engine.db, "col", "a1", 300.0).expect("the record lap");
     assert_eq!(effort.avg_power, Some(251.5));
-    assert_eq!(effort.distance_meters, 2010.0);
+    // No pace is stored on this row, so it is the section's 2,000 m over the
+    // 300 s, not the 2,010 m the pass recorded.
+    assert!((effort.lap_pace - 2000.0 / 300.0).abs() < 1e-9);
 }
 
 #[test]

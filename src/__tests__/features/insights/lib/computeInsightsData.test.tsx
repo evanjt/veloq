@@ -22,6 +22,7 @@ import { render } from '@testing-library/react-native';
 import { CalendarBody } from '@/features/routes/screens/DetailCalendarCard';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+import { sectionTrendCandidate } from '@/__tests__/__shared__/sectionTrendCandidate';
 
 jest.mock('@/shared/native/engine', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/native/engine', [
@@ -239,6 +240,23 @@ function buildFfiData(): InsightsData {
     ],
     trendFasterCount: 1,
     trendSlowerCount: 2,
+    // The engine's summary over the same rows, faster first.
+    candidates: [
+      {
+        ...sectionTrendCandidate([], { faster: 1, slower: 2 }),
+        rows: [
+          ...makeRankedSections('Run')
+            .filter((section) => section.trend > 0)
+            .map((section) => ({ id: section.sectionId, sportType: 'Run' })),
+          ...makeRankedSections('Ride')
+            .filter((section) => section.trend < 0)
+            .map((section) => ({ id: section.sectionId, sportType: 'Ride' })),
+          ...makeRankedSections('Run')
+            .filter((section) => section.trend < 0)
+            .map((section) => ({ id: section.sectionId, sportType: 'Run' })),
+        ],
+      },
+    ],
     routeInsights: [],
     routeRecordCount: 0,
     routeFasterCount: 0,
@@ -770,6 +788,7 @@ describe('computeInsightsData', () => {
           trendSections: [],
           trendFasterCount: 0,
           trendSlowerCount: 0,
+          candidates: [],
           routeInsights: [],
           routeRecordCount: 0,
           routeFasterCount: 0,

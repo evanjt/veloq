@@ -98,16 +98,11 @@ export function watchState(): WatchState {
 }
 
 /**
- * Start the link to the watch running the data field `appId`, Garmin's id for it. Every message also
- * goes to `companionAppId` when one is given, which the link never listens to. Starts from the
+ * Start the link to the watch running the data field `appId`, Garmin's id for it. Starts from the
  * foreground only, the one state Android lets a foreground service start from. `lift` names the
  * lift the link serves, for the notification the service holds.
  */
-export function startWatchLink(
-  appId: string,
-  companionAppId?: string,
-  lift?: { session: number }
-): WatchLinkStart {
+export function startWatchLink(appId: string, lift?: { session: number }): WatchLinkStart {
   const module = veloqWatch();
   if (!module) return UNAVAILABLE;
   try {
@@ -118,13 +113,10 @@ export function startWatchLink(
       ? module.start(
           appId,
           title,
-          companionAppId ?? null,
           lift.session,
           i18n.t('recording.controls.finish', 'Finish')
         )
-      : companionAppId
-        ? module.start(appId, title, companionAppId)
-        : module.start(appId, title);
+      : module.start(appId, title);
     return { state: asState(started?.state), heldLocked: started?.heldLocked === true };
   } catch (e) {
     log.warn('watch link start failed:', e);
@@ -132,6 +124,22 @@ export function startWatchLink(
   }
 }
 
+/**
+ * Hold the link to the data field `appId` for the Garmin watch page, with no foreground service
+ * and no notification, since nothing is being recorded. `stopWatchLink` releases it.
+ */
+export function holdWatchPage(appId: string): WatchLinkStart {
+  const module = veloqWatch();
+  if (!module) return UNAVAILABLE;
+  try {
+    return { state: asState(module.probe(appId)), heldLocked: false };
+  } catch (e) {
+    log.warn('watch page hold failed:', e);
+    return UNAVAILABLE;
+  }
+}
+
+/** Release the lift's and the page's holds. A section sync's hold keeps the link open. */
 export function stopWatchLink(): void {
   const module = veloqWatch();
   if (!module) return;
@@ -224,62 +232,6 @@ export function watchStateDetail(): WatchStateDetail {
   }
 }
 
-/** What Settings shows of the watch: the link, the watch by name and which fields it holds. */
-interface WatchSetup {
-  /** False where the module is not built, which is every platform but Android. */
-  built: boolean;
-  /** False when Garmin Connect is missing. True while it is there but not answering. */
-  garminConnect: boolean;
-  /** Why the link is unavailable, null while it is not. */
-  unavailableReason: WatchUnavailableReason | null;
-  /** The watches Garmin Connect knows, in reach or not. */
-  knownWatches: string[];
-  /** `connected` when a watch answers, `noWatch` when Garmin Connect knows none that is in reach. */
-  state: WatchState;
-  watchName: string | null;
-  /** By field id. False for every field while no watch is connected, as nothing can be read. */
-  installed: Record<string, boolean>;
-  /** By field id: the version the watch holds. Null when not installed or not reported. */
-  versions: Record<string, number | null>;
-}
-
-const SETTLE_MS = 6_000;
-
-function settled(state: WatchState): boolean {
-  return state === 'connected' || state === 'noWatch' || state === 'unavailable';
-}
-
-/**
- * Open the link with no foreground service and wait for it to answer, so the watch can be read from
- * Settings. It must not be asked while a lift follows the watch: it opens the same link, which a
- * lift already holds.
- */
-async function settle(appId: string, companionAppId: string): Promise<WatchState> {
-  const module = veloqWatch();
-  if (!module) return 'unavailable';
-  let first: WatchState;
-  try {
-    first = asState(module.probe(appId, companionAppId));
-  } catch (e) {
-    log.warn('watch probe failed:', e);
-    return 'unavailable';
-  }
-  if (settled(first)) return first;
-  return new Promise((resolve) => {
-    let stop = () => {};
-    const timer = setTimeout(() => {
-      stop();
-      resolve(watchState());
-    }, SETTLE_MS);
-    stop = addWatchStateListener((next) => {
-      if (!settled(next)) return;
-      clearTimeout(timer);
-      stop();
-      resolve(next);
-    });
-  });
-}
-
 /**
  * The connected watch's name and, for each of `appIds`, whether it has that app. Reads the link
  * that is already open, so a lift may ask it. Null with no module or when it could not be read.
@@ -302,55 +254,6 @@ export async function readWatchInfo(appIds: readonly string[]): Promise<{
     log.warn('watch info failed:', e);
     return null;
   }
-}
-
-/** Read the watch for Settings: whether Garmin Connect is there, the watch's name and its fields. */
-export async function readWatchSetup(
-  appId: string,
-  companionAppId: string,
-  fieldIds: readonly string[]
-): Promise<WatchSetup> {
-  const module = veloqWatch();
-  const none = Object.fromEntries(fieldIds.map((id) => [id, false]));
-  const noVersions = Object.fromEntries(fieldIds.map((id) => [id, null]));
-  if (!module) {
-    return {
-      built: false,
-      garminConnect: false,
-      unavailableReason: null,
-      knownWatches: [],
-      state: 'unavailable',
-      watchName: null,
-      installed: none,
-      versions: noVersions,
-    };
-  }
-  const state = await settle(appId, companionAppId);
-  const detail = watchStateDetail();
-  const reason = state === 'unavailable' ? (detail.reason ?? 'notInstalled') : null;
-  if (state !== 'connected') {
-    return {
-      built: true,
-      garminConnect: reason !== 'notInstalled',
-      unavailableReason: reason,
-      knownWatches: detail.knownWatches,
-      state,
-      watchName: null,
-      installed: none,
-      versions: noVersions,
-    };
-  }
-  const info = await readWatchInfo(fieldIds);
-  return {
-    built: true,
-    garminConnect: true,
-    unavailableReason: null,
-    knownWatches: detail.knownWatches,
-    state,
-    watchName: info?.watchName ?? null,
-    installed: { ...none, ...info?.installed },
-    versions: { ...noVersions, ...info?.versions },
-  };
 }
 
 /** Open a field's page in the Connect IQ store. False when the store would not open. */

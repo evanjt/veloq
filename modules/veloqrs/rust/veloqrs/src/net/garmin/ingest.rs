@@ -20,6 +20,7 @@ use crate::persistence::ride_door::{self, Arrival, Placed};
 use crate::persistence::ride_identity::{self, RideIdentity};
 use crate::persistence::ride_sources;
 use crate::persistence::ride_supply::{self, Supply};
+use crate::persistence::ride_zone::{self, RideZone};
 use crate::persistence::{Origin, PersistentEngine, SourceKind};
 use crate::{FfiActivityBody, GpsPoint};
 
@@ -244,18 +245,17 @@ pub(crate) fn carry_file_figures_from(stored: &str, incoming: &str, file_stamped
 /// The intervals.icu activity body the row is stored with. A figure neither
 /// the file nor the list entry gives is left out, never written as zero. A
 /// file with no list entry behind it is named by its sport. The recording
-/// device is named by the file's `file_id`, when the file carries one.
+/// device is named by the file's `file_id`, when the file carries one. The
+/// wall clock is `zone`'s, marked when it was inferred.
 fn body_of(
     key: &str,
     sport: &str,
     activity: &FitActivity,
     listed: Option<&ListedActivity>,
+    zone: RideZone,
     stream_types: &[String],
 ) -> FfiActivityBody {
-    let offset = activity
-        .utc_offset_secs
-        .or_else(|| listed.and_then(listed_offset))
-        .unwrap_or(0);
+    let offset = zone.offset_secs;
     let local = chrono::DateTime::from_timestamp(activity.start_unix + offset, 0)
         .unwrap_or_default()
         .naive_utc();
@@ -308,6 +308,7 @@ fn body_of(
         "start_date_local".into(),
         local.format("%Y-%m-%dT%H:%M:%S").to_string().into(),
     );
+    ride_zone::mark(&mut raw, zone);
     // Whole seconds, as the body from intervals.icu carries them.
     for (name, seconds) in [("moving_time", moving), ("elapsed_time", elapsed)] {
         if let Some(seconds) = seconds.filter(|s| s.is_finite()) {
@@ -462,11 +463,16 @@ pub fn prepare_activity(
         let without_fix: Vec<StreamDto> = raw.into_iter().filter(|s| s.kind != "latlng").collect();
         streams = crate::net::types::trackless_series(&without_fix);
     }
-    let body = body_of(&key, sport, activity, listed, &stream_types);
+    let zone = ride_zone::ride_zone(
+        activity.start_unix,
+        activity.utc_offset_secs,
+        listed.and_then(listed_offset),
+    );
+    let body = body_of(&key, sport, activity, listed, zone, &stream_types);
     let start_wall = body.date as i64;
     let identity = FileRide {
         start_unix: activity.start_unix,
-        offset_secs: start_wall - activity.start_unix,
+        zone,
         sport: sport_number,
         sub_sport,
         multisport: activity.multisport,
@@ -500,8 +506,9 @@ pub fn prepare_activity(
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FileRide {
     pub start_unix: i64,
-    /// The file's wall clock against UTC, zero when it carries none.
-    pub offset_secs: i64,
+    /// The ride's wall clock against UTC, from the file, its listing, or
+    /// inferred when neither gives one.
+    pub zone: RideZone,
     pub sport: Option<u8>,
     pub sub_sport: Option<u8>,
     /// Whether the file's sessions name more than one sport.
@@ -521,12 +528,13 @@ impl FileRide {
         RideIdentity {
             device_serial: self.device_serial,
             created_unix: self.created_unix,
-            start_local: self.start_unix + self.offset_secs,
+            start_local: self.start_unix + self.zone.offset_secs,
             start_utc: Some(self.start_unix),
             sport: crate::sport::from_fit(self.sport, self.sub_sport).to_string(),
             elapsed_secs: self.elapsed_secs,
             multisport: self.multisport,
             distance_m: self.distance_m,
+            zone_inferred: self.zone.inferred(),
         }
     }
 }
@@ -1355,7 +1363,8 @@ pub fn prepare_typed(listed: &ListedActivity) -> Result<Prepared, IngestError> {
     };
     let start_unix = parse(listed.start_time_gmt.as_deref())
         .ok_or_else(|| IngestError::Undecodable("the list entry has no start time".into()))?;
-    let offset = listed_offset(listed).unwrap_or(0);
+    let zone = ride_zone::ride_zone(start_unix, None, listed_offset(listed));
+    let offset = zone.offset_secs;
     let key = garmin_source_key(listed.activity_id);
     let sport = listed
         .activity_type
@@ -1406,6 +1415,7 @@ pub fn prepare_typed(listed: &ListedActivity) -> Result<Prepared, IngestError> {
             .to_string()
             .into(),
     );
+    ride_zone::mark(&mut raw, zone);
     for (name, seconds) in [
         ("moving_time", listed.duration),
         ("elapsed_time", listed.elapsed_duration),
@@ -1435,6 +1445,7 @@ pub fn prepare_typed(listed: &ListedActivity) -> Result<Prepared, IngestError> {
             .map(|s| s.round() as i64),
         multisport: false,
         distance_m: None,
+        zone_inferred: zone.inferred(),
     };
     Ok(Prepared {
         key,

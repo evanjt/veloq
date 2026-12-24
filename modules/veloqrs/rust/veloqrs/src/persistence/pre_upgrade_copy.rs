@@ -286,8 +286,42 @@ fn copy_space_needed(db_path: &str) -> u64 {
     2 * size("") + size("-wal") + size("-shm")
 }
 
+/// Bytes a rebuild needs on the volume: a second library the size of this
+/// one with the sidecars, written beside it while the damaged file stays.
+fn rebuild_space_needed(db_path: &str) -> u64 {
+    let size =
+        |suffix: &str| std::fs::metadata(format!("{db_path}{suffix}")).map_or(0, |meta| meta.len());
+    size("") + size("-wal") + size("-shm")
+}
+
+/// The bytes a rebuild needs, with what the volume has, when it has less. A
+/// volume that cannot be read is no shortfall: the write that runs out says
+/// so itself.
+pub(super) fn rebuild_shortfall(
+    db_path: &str,
+    free: impl Fn(&str) -> Option<u64>,
+) -> Option<FfiStorageShortfall> {
+    let needed = rebuild_space_needed(db_path);
+    let available = free(db_path)?;
+    (available < needed).then_some(FfiStorageShortfall {
+        needed_bytes: needed as f64,
+        free_bytes: Some(available as f64),
+    })
+}
+
+/// The shortfall of a rebuild whose write ran out of space part way.
+pub(super) fn rebuild_ran_short(
+    db_path: &str,
+    free: impl Fn(&str) -> Option<u64>,
+) -> FfiStorageShortfall {
+    FfiStorageShortfall {
+        needed_bytes: rebuild_space_needed(db_path) as f64,
+        free_bytes: free(db_path).map(|bytes| bytes as f64),
+    }
+}
+
 /// Free bytes on the volume holding `db_path`, `None` when it cannot be read.
-fn free_bytes(db_path: &str) -> Option<u64> {
+pub(super) fn free_bytes(db_path: &str) -> Option<u64> {
     #[cfg(unix)]
     {
         let path = std::ffi::CString::new(db_path).ok()?;

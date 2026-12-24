@@ -145,6 +145,7 @@ pub(crate) mod records;
 pub(crate) mod ride_door;
 pub mod ride_identity;
 pub mod ride_parts;
+pub mod ride_zone;
 pub(crate) mod ride_rows;
 pub mod ride_sources;
 pub mod ride_supply;
@@ -181,6 +182,7 @@ use routes_screen::{
     pooled_route_section_page, walked_section_page,
 };
 pub mod route_grouping_preview;
+mod route_hold;
 mod route_identity;
 pub(crate) mod route_lines;
 pub(crate) mod routes;
@@ -191,6 +193,7 @@ pub use record_backup::RecordScope;
 #[doc(hidden)]
 pub use record_backup::{FfiBackupValidation, validate_backup_database};
 pub use schema::SUPPORTED_SCHEMA_VERSION;
+pub(crate) mod insights;
 pub(crate) mod insights_sport_filter;
 pub(crate) mod screen_layout;
 pub(crate) mod screens;
@@ -2356,7 +2359,7 @@ mod routes_screen_best_time;
 
 #[cfg(test)]
 #[path = "tests/nearby_routes.rs"]
-mod nearby_routes_tests;
+pub(crate) mod nearby_routes_tests;
 
 #[cfg(test)]
 #[cfg(test)]

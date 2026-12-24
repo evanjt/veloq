@@ -50,9 +50,15 @@ export async function resolveStoredActivityCount(): Promise<number> {
  * off the JavaScript thread, which also runs its upgrade, and the mirrors are
  * written from it. Returns true when a database file is on disk and could not
  * be opened, so what it holds is unknown.
+ *
+ * A library id with a count above 0 is trusted as it stands. A count of 0
+ * beside an id is not: the launch that writes the id writes the count before
+ * the first sync has stored anything, so a library filled in that session still
+ * reads 0 here. The file is opened to read the count instead.
  */
 async function learnClosedLibrary(): Promise<boolean> {
-  if (isEngineReady() || (await readLibraryIdMirror())) return false;
+  if (isEngineReady()) return false;
+  if ((await readLibraryIdMirror()) && (await readStoredActivityCountMirror()) > 0) return false;
   const engine = getEngine();
   if (!engine) return false;
   const dbPath = getRouteDbPath();

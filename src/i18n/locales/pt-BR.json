@@ -1098,7 +1098,7 @@
     "fitSourceRebuilt": "Criado pelo Veloq a partir dos dados salvos.",
     "gpxTrimmedAway": "Nada para exportar. O corte perto de casa deixou muito pouco do trajeto.",
     "privacyAskTitle": "Omitir o início e o fim?",
-    "privacyAskMessage": "Os arquivos compartilhados mostram onde você começa e termina, muitas vezes na porta de casa. Omita os primeiros e últimos 250 m de cada atividade ou compartilhe o trajeto completo. A pergunta aparece uma vez; Ajustes, Backup, Omitir casa altera isso.",
+    "privacyAskMessage": "Os arquivos compartilhados mostram onde você começa e termina, muitas vezes na porta de casa. Omita os primeiros e últimos 250 m de cada atividade ou rota, ou compartilhe o trajeto completo. A pergunta aparece uma vez; Ajustes, Backup, Omitir casa altera isso.",
     "privacyAskLeaveOut": "Omitir início e fim",
     "privacyAskWhole": "Compartilhar o trajeto completo",
     "failedTitle": "Falha na exportação",
@@ -3593,10 +3593,9 @@
     },
     "watch": {
       "undo": "Desfazer o último toque no relógio",
-      "lockedTitle": "Manter o relógio conectado",
-      "lockedMessage": "Permita dispositivos próximos para que o relógio alcance o Veloq com o celular bloqueado. Sem isso, o relógio continua acompanhando enquanto o Veloq estiver na tela.",
       "sheet": {
         "title": "Conexão do relógio",
+        "nearbyNote": "Com o celular bloqueado, o relógio espera até você abrir o Veloq.",
         "open": "Mostra como está a conexão com o relógio",
         "noWatch": "Sem relógio",
         "heard": "Último sinal",
@@ -3619,7 +3618,8 @@
           "openNoLift": "A tela de treino está aberta. Comece um treino para enviar o plano.",
           "planOnItsWay": "O plano está a caminho do relógio.",
           "planOnWatch": "O relógio tem o plano.",
-          "watchGone": "O relógio saiu do alcance."
+          "watchGone": "O relógio saiu do alcance.",
+          "fieldNeedsUpdate": "A tela do Veloq no relógio precisa de atualização. Atualize-a pela loja Connect IQ."
         },
         "action": {
           "sendPlanAgain": "Enviar o plano de novo",
@@ -6047,6 +6047,7 @@
     "installedVersion": "Instalado, versão {{version}}",
     "linkTitle": "Relógio",
     "noWatch": "Nenhum relógio ao alcance",
+    "nearbyNote": "Com o celular bloqueado, o relógio espera até você abrir o Veloq.",
     "fieldsTitle": "Telas de força",
     "field": {
       "lift": "Treino"
@@ -6088,7 +6089,8 @@
       "openNoLift": "Aberta, nenhum treino iniciado",
       "planOnItsWay": "Plano a caminho",
       "planOnWatch": "O plano está no relógio",
-      "watchGone": "O relógio saiu do alcance"
+      "watchGone": "O relógio saiu do alcance",
+      "fieldNeedsUpdate": "A tela do Veloq precisa de atualização"
     },
     "action": {
       "sendPlanAgain": "Enviar o plano novamente",

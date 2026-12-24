@@ -310,3 +310,47 @@ fn the_summary_names_the_source_of_the_latest_hrv() {
         Some(FfiSourceKind::Intervals)
     );
 }
+
+/// Scenario: thirty RMSSD days from one source, then days from a source that
+/// names no method, which the athlete moved to.
+///
+/// Expected behaviour: the summary shows the newest HRV, not an older one the
+/// longer history outvotes it for, and draws no arrow while no earlier day of
+/// its method stands inside the baseline window. Once earlier days of the new
+/// method stand there, the baseline is one of them.
+#[test]
+fn the_summary_shows_the_newest_hrv_after_a_change_of_method() {
+    use crate::persistence::library_sources::FfiSourceKind;
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    let old: Vec<_> = (1..=30)
+        .map(|d| platform_day(&format!("2026-03-{d:02}"), 60.0, "rmssd"))
+        .collect();
+    engine
+        .upsert_health_platform_wellness(FfiSourceKind::AppleHealth, &old)
+        .unwrap();
+    engine
+        .upsert_health_platform_wellness(
+            FfiSourceKind::AppleHealth,
+            &[platform_day("2026-03-31", 80.0, "unknown")],
+        )
+        .unwrap();
+    assert_eq!(method_of(&engine, "2026-03-31"), None);
+
+    let summary = engine.wellness_summary();
+    assert_eq!(summary.hrv, Some(80.0));
+    assert_eq!(summary.hrv_trend, None);
+    assert_eq!(summary.hrv_previous, None);
+    assert_eq!(summary.hrv_basis.map(|b| b.population), Some(0));
+
+    let more: Vec<_> = ["2026-04-01", "2026-04-02", "2026-04-03"]
+        .iter()
+        .map(|d| platform_day(d, 90.0, "unknown"))
+        .collect();
+    engine
+        .upsert_health_platform_wellness(FfiSourceKind::AppleHealth, &more)
+        .unwrap();
+    let summary = engine.wellness_summary();
+    assert_eq!(summary.hrv, Some(90.0));
+    assert_eq!(summary.hrv_previous, Some(90.0));
+    assert_eq!(summary.hrv_basis.map(|b| b.population), Some(3));
+}

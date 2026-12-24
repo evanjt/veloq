@@ -211,8 +211,10 @@ describe('the folder carrier fetching a file from a shared folder', () => {
 
 describe('the folder carrier naming the phone that wrote each backup', () => {
   const RECORD = 'veloq-backup-2026-03-14-073005.sealed';
+  // The record is named by local time, so the instant is built in local time too:
+  // a UTC literal names the record by another hour in any zone but UTC.
   const entry = (deviceName?: string) => ({
-    timestamp: '2026-03-14T07:30:05.000Z',
+    timestamp: new Date(2026, 2, 14, 7, 30, 5).toISOString(),
     sizeBytes: 4,
     appVersion: '0.5.0',
     sealed: true,

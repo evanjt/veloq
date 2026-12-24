@@ -1473,7 +1473,38 @@ pub(crate) mod pooled {
             scope
         );
         let mut stmt = conn.prepare(&sql)?;
-        let rows = stmt.query_map([], |row| {
+        let mut by_sport = HashMap::new();
+        collect_traversals(&mut stmt, [], &mut by_sport)?;
+        Ok(by_sport)
+    }
+
+    /// The traversals of the named sections only, one keyed read each, so the
+    /// cost follows the sections named and not the sections the library holds.
+    /// Sections come out one after another, which is the order
+    /// `inputs_by_sport` groups by.
+    fn try_traversals_of_sections(
+        conn: &Connection,
+        section_ids: &[String],
+    ) -> rusqlite::Result<HashMap<String, Vec<TraversalRow>>> {
+        let sql = format!(
+            "{}{} AND s.id = ? ORDER BY am.date ASC, sa.activity_id, sa.start_index",
+            TRAVERSALS_BY_SPORT,
+            complete_traversal_clause("sa", "s"),
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let mut by_sport = HashMap::new();
+        for id in section_ids {
+            collect_traversals(&mut stmt, [id], &mut by_sport)?;
+        }
+        Ok(by_sport)
+    }
+
+    fn collect_traversals<P: rusqlite::Params>(
+        stmt: &mut rusqlite::Statement<'_>,
+        params: P,
+        by_sport: &mut HashMap<String, Vec<TraversalRow>>,
+    ) -> rusqlite::Result<()> {
+        let rows = stmt.query_map(params, |row| {
             Ok((
                 row.get::<_, String>(4)?,
                 TraversalRow {
@@ -1487,12 +1518,18 @@ pub(crate) mod pooled {
                 },
             ))
         })?;
-        let mut by_sport: HashMap<String, Vec<TraversalRow>> = HashMap::new();
         for row in rows {
             let (sport, row) = row?;
             by_sport.entry(sport).or_default().push(row);
         }
-        Ok(by_sport)
+        Ok(())
+    }
+
+    /// The ids of the sections the marks name, read once so every statement
+    /// after it is keyed by id and none scans a table to find them.
+    fn dirty_section_ids(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+        let mut stmt = conn.prepare(DIRTY_SECTIONS)?;
+        stmt.query_map([], |r| r.get(0))?.collect()
     }
 
     /// Every traversal of every visible section, grouped by sport. The scan
@@ -1528,11 +1565,6 @@ pub(crate) mod pooled {
          UNION SELECT section_id FROM section_activities
                WHERE activity_id IN (SELECT activity_id FROM section_rank_dirty_activity)";
 
-    const DIRTY_SCOPE: &str = " AND s.id IN (
-         SELECT section_id FROM section_rank_dirty
-         UNION SELECT section_id FROM section_activities
-               WHERE activity_id IN (SELECT activity_id FROM section_rank_dirty_activity))";
-
     /// Whether any mark stands.
     fn anything_marked(conn: &Connection) -> rusqlite::Result<bool> {
         conn.query_row(
@@ -1553,11 +1585,13 @@ pub(crate) mod pooled {
         }
         conn.execute_batch("SAVEPOINT rank_inputs")?;
         let written = (|| -> rusqlite::Result<usize> {
-            let fresh = inputs_by_sport(try_traversals_by_sport(conn, DIRTY_SCOPE)?);
-            conn.execute(
-                &format!("DELETE FROM section_rank_inputs WHERE section_id IN ({DIRTY_SECTIONS})"),
-                [],
-            )?;
+            let dirty = dirty_section_ids(conn)?;
+            let fresh = inputs_by_sport(try_traversals_of_sections(conn, &dirty)?);
+            let mut delete =
+                conn.prepare("DELETE FROM section_rank_inputs WHERE section_id = ?")?;
+            for id in &dirty {
+                delete.execute([id])?;
+            }
             let mut insert = conn.prepare(
                 "INSERT OR REPLACE INTO section_rank_inputs
                     (section_id, sport_type, traversal_count, last_date, improvement_score,
@@ -1585,10 +1619,11 @@ pub(crate) mod pooled {
             // The badges are owed the same sections the marks name, and the
             // marks are about to go.
             crate::persistence::indicators::ensure_owed_table(conn)?;
-            conn.execute(
-                &format!("INSERT OR IGNORE INTO temp.indicator_owed (section_id) {DIRTY_SECTIONS}"),
-                [],
-            )?;
+            let mut owe =
+                conn.prepare("INSERT OR IGNORE INTO temp.indicator_owed (section_id) VALUES (?)")?;
+            for id in &dirty {
+                owe.execute([id])?;
+            }
             conn.execute("DELETE FROM section_rank_dirty", [])?;
             conn.execute("DELETE FROM section_rank_dirty_activity", [])?;
             Ok(fresh.len())
@@ -1676,7 +1711,7 @@ pub(crate) mod pooled {
         if !anything_marked(conn).unwrap_or(true) {
             return by_sport;
         }
-        match try_traversals_by_sport(conn, DIRTY_SCOPE) {
+        match dirty_section_ids(conn).and_then(|ids| try_traversals_of_sections(conn, &ids)) {
             Ok(rows) => {
                 for (sport, inputs) in inputs_by_sport(rows) {
                     by_sport.entry(sport).or_default().push(inputs);
@@ -1832,9 +1867,11 @@ pub(crate) mod pooled {
         }
     }
 
-    /// The record traversal's stored mean power and distance: the traversal in
-    /// `activity_id` at the record's time, as [`best_activity`] matched it.
-    /// `None` when no stored traversal matches.
+    /// The record traversal's stored mean power and pace: the traversal in
+    /// `activity_id` at the record's time, as [`best_activity`] matched it. The
+    /// pace is the section's length over the time, the one the section screen
+    /// prints, not the pass's own GPS distance. `None` when no stored traversal
+    /// matches.
     pub(crate) fn record_effort(
         conn: &Connection,
         section_id: &str,
@@ -1843,7 +1880,8 @@ pub(crate) mod pooled {
     ) -> Option<crate::persistence::fitness::stale_pr::RecordEffort> {
         conn.query_row(
             &format!(
-                "SELECT sa.avg_power, sa.distance_meters
+                "SELECT sa.avg_power, sa.lap_pace, sa.direction, sa.distance_meters,
+                        s.distance_meters
                  FROM sections s
                  JOIN section_activities sa ON s.id = sa.section_id
                  WHERE s.id = ?1 AND sa.activity_id = ?2 AND sa.excluded = 0
@@ -1854,9 +1892,15 @@ pub(crate) mod pooled {
             ),
             rusqlite::params![section_id, activity_id, lap_time],
             |row| {
+                let stored: Option<f64> = row.get(1)?;
+                let direction: String = row.get(2)?;
+                let pass_m: f64 = row.get(3)?;
+                let section_m: f64 = row.get(4)?;
                 Ok(crate::persistence::fitness::stale_pr::RecordEffort {
                     avg_power: row.get(0)?,
-                    distance_meters: row.get(1)?,
+                    lap_pace: crate::persistence::sections::lap_timing::stored_or_over(
+                        stored, &direction, lap_time, section_m, pass_m,
+                    ),
                 })
             },
         )
@@ -2074,7 +2118,8 @@ pub(crate) mod pooled {
             }
         }
         if anything_marked(conn).unwrap_or(true)
-            && let Ok(rows) = try_traversals_by_sport(conn, DIRTY_SCOPE)
+            && let Ok(rows) =
+                dirty_section_ids(conn).and_then(|ids| try_traversals_of_sections(conn, &ids))
         {
             for (sport, input) in inputs_by_sport(rows) {
                 if ids.contains(input.section_id.as_str()) {

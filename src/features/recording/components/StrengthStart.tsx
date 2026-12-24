@@ -7,6 +7,7 @@ import type { ParseKeys, TFunction } from 'i18next';
 import {
   strength,
   type StrengthStart as StrengthStartKind,
+  type FfiPlanStep,
   type FfiStrengthStartGroup,
   type FfiStrengthStartData,
 } from 'veloqrs';
@@ -43,7 +44,7 @@ interface StrengthStartProps {
   /** Opens the form that logs a past session without recording it. */
   onLogPast?: () => void;
   /** Today's planned workout for this recording, when it has lines to start from. */
-  plan?: { name: string; lines: string[]; start: (lines: string[]) => unknown } | null;
+  plan?: { name: string; lines: FfiPlanStep[]; start: (lines: FfiPlanStep[]) => unknown } | null;
   /** The engine's read of the library to draw first, in place of reading it on mount. */
   data?: FfiStrengthStartData;
 }

@@ -288,7 +288,7 @@ export function computeInsightsWithEnv(
 
     if (sectionsReady) {
       // The engine's trend batch has already applied the evidence and age gates.
-      // Older fixtures use the ranked batch and the generator's fallback gate.
+      // Older fixtures use the ranked batch.
       for (const { sportType, sections } of ffiData.trendSections ?? ffiData.rankedSections ?? []) {
         for (const rs of sections) {
           if (!rs.sectionId) continue;
@@ -398,9 +398,7 @@ export function computeInsightsWithEnv(
         isMetric,
         recentPRs,
         sectionTrends,
-        sectionTrendCounts: ffiData.trendSections
-          ? { faster: ffiData.trendFasterCount, slower: ffiData.trendSlowerCount }
-          : undefined,
+        engineCandidates: ffiData.candidates ?? [],
         chronicPeriod,
         chronicWeeks: (ffiData.weeklyTotals ?? []).map((week) => ({
           start: week.start,

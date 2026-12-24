@@ -737,6 +737,8 @@ export function routeGroups(): Result<'routes.screen'>['groups'] {
     bestTime: 600 + index * 120,
     nearbyDistanceMeters: null,
     usualTimeS: 700 + index * 120,
+    climbMeters: 40 + index * 25,
+    lastDate: 1_740_000_000 + index * 86_400,
   }));
 }
 
@@ -1301,6 +1303,34 @@ function insights(): Result<'insights.data'> {
     recentSectionChanges: [],
     stalePrOpportunities: [],
     servedRides: 0,
+    // The engine's section trend summary over `ranked`: faster rows first by
+    // gain, then slower by smallest loss, and the bars in relevance order.
+    candidates: [
+      {
+        category: 'section_trend',
+        key: 'section_trend.summary',
+        args: [
+          { name: 'faster', number: 2, text: null },
+          { name: 'slower', number: 2, text: null },
+        ],
+        sourceDate: seconds(LIBRARY_END - 3 * DAY),
+        sectionId: null,
+        routeId: null,
+        sportType: null,
+        priority: 3,
+        confidence: 1,
+        repetitionCount: 12,
+        signalDelta: null,
+        direction: 'flat',
+        verdict: 'flat',
+        rows: [0, 2, 1, 3].map((index) => ({ id: `section-${index}`, sportType: 'Ride' })),
+        history: [],
+        changes: ranked.map((section) => ({
+          key: section.sectionId,
+          value: section.improvementChange,
+        })),
+      },
+    ],
   };
 }
 

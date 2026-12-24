@@ -36,6 +36,10 @@ You do not need an intervals.icu account to use Veloq. The library is on the pho
 
 The table is read from the code when this site is built.
 
+Each source you hold is a row on the account page. A Garmin key alone looks like this, with the other ways in left to add:
+
+{{gallery sources-list added-source}}
+
 ## Garmin and intervals.icu together
 
 Both can be connected at once, from the first screen with **{{label login.startBoth}}** or later from the Garmin connector. The Garmin key is added beside the intervals.icu sign-in and never replaces it. Which source each kind of figure is tried from, in order, is in [which figure wins](../which-figure-wins/).

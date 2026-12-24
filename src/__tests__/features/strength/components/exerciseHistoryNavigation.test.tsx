@@ -34,6 +34,7 @@ it('pushes the exercise history route when an exercise row is pressed', async ()
           {
             exerciseName: 'Leg Curl',
             exerciseCategory: 15,
+            exerciseNameId: undefined,
             totalSets: 12,
             totalReps: 96,
             volumeKg: 0,
@@ -67,6 +68,7 @@ it('names the sets, workouts and reps of an exercise row for a screen reader', a
           {
             exerciseName: 'Leg Curl',
             exerciseCategory: 15,
+            exerciseNameId: undefined,
             totalSets: 12,
             totalReps: 96,
             volumeKg: 0,

@@ -430,34 +430,88 @@ pub struct Hello {
     /// The hello is an old sets-ahead field's, which the lift field replaced.
     /// It is read so it can be ignored: it never says the lift field is open.
     pub sets_field: bool,
+    /// The screen's role as the watch read it from the activity profile:
+    /// `lift` or none for the lift screen, `sections` for a run, `none` for any
+    /// other sport. A hello from another role is read and never says the lift
+    /// screen is open.
+    pub role: Option<String>,
+    /// What the field says it can do, such as `lift` and `sections`. A field
+    /// that lists nothing is one published before the list existed.
+    pub can: Vec<String>,
+    /// The hello is of a later `v` than this phone reads. Only the version and
+    /// what it lists are taken from it, since the rest may mean another thing.
+    pub newer: bool,
 }
+
+impl Hello {
+    /// Whether the hello is the lift screen's own, and so may count it open.
+    pub fn is_lift_screen(&self) -> bool {
+        !self.sets_field && self.role.as_deref().is_none_or(|role| role == "lift")
+    }
+}
+
+impl Hello {
+    /// Whether the field lists `ability`.
+    pub fn can(&self, ability: &str) -> bool {
+        self.can.iter().any(|listed| listed == ability)
+    }
+
+    /// Whether the field is owed section messages: it reads them only when its
+    /// hello lists them.
+    pub fn owed_sections(&self) -> bool {
+        !self.newer && self.can(CAN_SECTIONS)
+    }
+}
+
+/// What a hello lists for a field that reads section messages.
+pub const CAN_SECTIONS: &str = "sections";
 
 #[derive(Deserialize)]
 struct IncomingHello {
+    can: Option<Vec<String>>,
     k: Option<String>,
     field: Option<String>,
+    role: Option<String>,
     v: Option<f64>,
     app: Option<String>,
     id: Option<String>,
     rev: Option<f64>,
 }
 
-/// The hello a message carries. `None` for a message that is not a hello of
-/// this version.
+/// The hello a message carries. `None` for a message that is not a hello. A
+/// hello is read before its version is judged, so a field of a later version is
+/// heard and told apart by [`Hello::newer`], and the athlete can be told to
+/// update it.
 pub fn read_hello(text: &str) -> Result<Option<Hello>, ReadError> {
     let incoming: IncomingHello =
         serde_json::from_str(text).map_err(|error| ReadError(error.to_string()))?;
-    if incoming.k.as_deref() != Some("hello") || incoming.v.and_then(whole) != Some(VERSION) {
+    if incoming.k.as_deref() != Some("hello") {
         return Ok(None);
+    }
+    let Some(version) = incoming.v.and_then(whole).filter(|v| *v >= VERSION) else {
+        return Ok(None);
+    };
+    if version > VERSION {
+        return Ok(Some(Hello {
+            version: incoming.app,
+            holds: None,
+            sets_field: false,
+            role: None,
+            can: incoming.can.unwrap_or_default(),
+            newer: true,
+        }));
     }
     let rev = incoming.rev.and_then(whole);
     Ok(Some(Hello {
+        can: incoming.can.unwrap_or_default(),
+        newer: false,
         version: incoming.app,
         holds: incoming
             .id
             .zip(rev)
             .map(|(session_id, rev)| HeldPlan { session_id, rev }),
         sets_field: incoming.field.as_deref() == Some("sets"),
+        role: incoming.role,
     }))
 }
 
@@ -479,7 +533,7 @@ impl WatchHeard {
 
     /// The field's hello arrived at `now`.
     pub fn hello(&mut self, hello: Hello, now: i64) {
-        if hello.sets_field {
+        if !hello.is_lift_screen() {
             return;
         }
         self.message(now);
@@ -515,7 +569,8 @@ pub struct LinkFacts {
     /// Whether Garmin Connect is on the phone.
     pub garmin_connect_installed: Option<bool>,
     pub watch_name: Option<String>,
-    /// Whether the connected watch has the lift field.
+    /// Whether the connected watch has the lift field, read at the connect. A field
+    /// heard since the connect is installed whatever this says.
     pub lift_field_installed: Option<bool>,
     /// When every message the watch was owed last went through, `None` while
     /// one the watch did not take is owed again.
@@ -526,6 +581,10 @@ pub struct LinkFacts {
     pub connected_at: Option<WholeNumber>,
     /// Whether the grant that finds nearby devices is held.
     pub nearby_granted: Option<bool>,
+    /// Whether Android kept the link held through the phone locking when it
+    /// started. `None` where that grant does not apply, or before the link has
+    /// started.
+    pub held_locked: Option<bool>,
 }
 
 /// Where the link stands, in the order an athlete meets the stages.
@@ -551,6 +610,9 @@ pub enum WatchStage {
     PlanOnWatch,
     /// The watch was heard and is out of reach now.
     WatchGone,
+    /// The lift screen is open and speaks another version than this phone
+    /// reads, so it needs an update.
+    FieldNeedsUpdate,
 }
 
 /// The one thing the athlete can do about a stage.
@@ -586,8 +648,8 @@ pub struct WatchStatus {
 }
 
 /// Whether the open field holds the live plan. A hello naming the live plan
-/// says so. A hello naming another plan says not, unless the plan went after
-/// it. With neither, the plan is held once every part was delivered and the
+/// says so. A hello naming another plan, or none, says not, unless the plan
+/// went after it. With neither, the plan is held once every part was delivered and the
 /// field has spoken since.
 fn plan_held(facts: &LinkFacts, heard: &WatchHeard, live: &HeldPlan) -> bool {
     let delivered = facts.delivered_at.map(i64::from);
@@ -598,9 +660,19 @@ fn plan_held(facts: &LinkFacts, heard: &WatchHeard, live: &HeldPlan) -> bool {
                 holds: Some(held), ..
             },
         )) if held == live => true,
-        Some((at, Hello { holds: Some(_), .. })) if delivered.is_none_or(|d| *at >= d) => false,
+        Some((at, Hello { holds: Some(_), .. } | Hello { holds: None, .. }))
+            if delivered.is_none_or(|d| *at >= d) =>
+        {
+            false
+        }
         _ => delivered.zip(heard.at).is_some_and(|(d, h)| h >= d),
     }
+}
+
+/// Whether the field's latest hello is of a later version than this phone
+/// reads.
+fn heard_newer(heard: &WatchHeard) -> bool {
+    heard.hello.as_ref().is_some_and(|(_, hello)| hello.newer)
 }
 
 /// The link's status from what the phone's link knows, what the engine heard
@@ -617,6 +689,17 @@ pub fn watch_status(facts: &LinkFacts, heard: &WatchHeard, live: Option<&HeldPla
     } else {
         WatchAction::TryAgain
     };
+    // Linked without the grant that keeps the link with the phone locked, the
+    // stage holds and the one action asks for nearby devices. The grant's own
+    // reading decides when it is known, and the link's start when it is not.
+    let ungranted = facts
+        .nearby_granted
+        .map_or(facts.held_locked == Some(false), |granted| !granted);
+    let linked = if ungranted {
+        WatchAction::AllowNearby
+    } else {
+        WatchAction::Nothing
+    };
     let (stage, action) = match facts.phase {
         LinkPhase::Unavailable if facts.garmin_connect_installed == Some(true) => {
             (WatchStage::GarminConnectNotAnswering, WatchAction::TryAgain)
@@ -625,13 +708,16 @@ pub fn watch_status(facts: &LinkFacts, heard: &WatchHeard, live: Option<&HeldPla
         LinkPhase::Stopped | LinkPhase::Starting => (WatchStage::Starting, WatchAction::Nothing),
         LinkPhase::NoWatch if heard.at.is_some() => (WatchStage::WatchGone, reach),
         LinkPhase::NoWatch => (WatchStage::NoWatch, reach),
-        LinkPhase::Connected if facts.lift_field_installed == Some(false) => {
+        LinkPhase::Connected if facts.lift_field_installed == Some(false) && !field_open => {
             (WatchStage::FieldNotInstalled, WatchAction::HowToAddScreens)
         }
+        LinkPhase::Connected if field_open && heard_newer(heard) => {
+            (WatchStage::FieldNeedsUpdate, WatchAction::Nothing)
+        }
         LinkPhase::Connected => match live {
-            None if field_open => (WatchStage::OpenNoLift, WatchAction::Nothing),
+            None if field_open => (WatchStage::OpenNoLift, linked),
             None => (WatchStage::FieldNotOpen, WatchAction::Nothing),
-            Some(_) if plan_on_watch => (WatchStage::PlanOnWatch, WatchAction::Nothing),
+            Some(_) if plan_on_watch => (WatchStage::PlanOnWatch, linked),
             Some(_) if field_open => (WatchStage::PlanOnItsWay, WatchAction::SendPlanAgain),
             Some(_) => (WatchStage::FieldNotOpen, WatchAction::SendPlanAgain),
         },
@@ -832,28 +918,69 @@ pub(crate) fn walk_order(session: &StrengthSession) -> Vec<(u32, u32)> {
     order
 }
 
+/// How far the end of a set the phone holds as done may sit from the end of
+/// the file's set that is the same press, in seconds: the two clocks differ
+/// and a press can arrive late.
+const FILE_MATCH_SECS: i64 = 20;
+
+/// The end of a file set, `None` for one with no start or a usable length.
+fn file_end(set: &FitExerciseSet) -> Option<i64> {
+    let (start, length) = (set.start_time?, set.duration_secs?);
+    (length.is_finite() && length >= 0.0).then(|| start + length.round() as i64)
+}
+
 /// Fill the sets the phone never heard from the file the watch saved for the
-/// same lift. The file's active sets, in order, are the session's sets in the
-/// order the watch walks them, and each pair is taken until either list ends,
-/// so when the counts differ the sets past the shorter stay as they are. A set
-/// the session holds as done is never changed. One left undone is done at the
-/// end of the file's set, takes the file's length as its own, keeps the reps
-/// and weight it was planned with, since the watch's are guesses, and is
-/// marked as filled from the file. A file set with no start or length fills
-/// nothing. Answers how many sets were filled.
+/// same lift. A file set whose end matches a set the phone holds as done,
+/// within [`FILE_MATCH_SECS`], is that set and fills nothing. Each file set
+/// left is placed in the sets the session holds as undone, in the order the
+/// watch walks them, between the neighbours it sits between in time: an
+/// undone set past the file's last set, or between two matched sets that have
+/// no file set between them, was skipped and stays as it is. A set the
+/// session holds as done is never changed. One filled is done at the end of
+/// the file's set, takes the file's length as its own, keeps the reps and
+/// weight it was planned with, since the watch's are guesses, and is marked
+/// as filled from the file. A file set with no start or length fills
+/// nothing but keeps its place. Answers how many sets were filled.
 pub fn fill_from_watch_file(session: &mut StrengthSession, active: &[FitExerciseSet]) -> usize {
-    let mut filled = 0;
-    for ((exercise, set), from_file) in walk_order(session).into_iter().zip(active) {
-        let row = &mut session.exercises[exercise as usize].sets[set as usize];
-        let (Some(start), Some(length)) = (from_file.start_time, from_file.duration_secs) else {
+    let order = walk_order(session);
+    let mut taken = vec![false; active.len()];
+    // For each walk position, the file set a done set is, when it has one.
+    let mut anchor: Vec<Option<usize>> = vec![None; order.len()];
+    for (at, &(exercise, set)) in order.iter().enumerate() {
+        let row = &session.exercises[exercise as usize].sets[set as usize];
+        let Some(done_at) = row.done.then_some(row.done_at).flatten() else {
             continue;
         };
-        if row.done || !length.is_finite() || length < 0.0 {
+        let nearest = active
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !taken[*i])
+            .filter_map(|(i, f)| Some((i, (file_end(f)? - done_at).abs())))
+            .filter(|&(_, gap)| gap <= FILE_MATCH_SECS)
+            .min_by_key(|&(_, gap)| gap);
+        if let Some((i, _)) = nearest {
+            taken[i] = true;
+            anchor[at] = Some(i);
+        }
+    }
+    let mut filled = 0;
+    for (at, &(exercise, set)) in order.iter().enumerate() {
+        if session.exercises[exercise as usize].sets[set as usize].done {
             continue;
         }
+        let low = anchor[..at].iter().rev().flatten().next().map_or(0, |i| i + 1);
+        let high = anchor[at..].iter().flatten().next().copied().unwrap_or(active.len());
+        let Some(index) = (low..high.max(low)).find(|&i| !taken[i]) else {
+            continue;
+        };
+        taken[index] = true;
+        let Some(end) = file_end(&active[index]) else {
+            continue;
+        };
+        let row = &mut session.exercises[exercise as usize].sets[set as usize];
         row.done = true;
-        row.done_at = Some(start + length.round() as i64);
-        row.duration_secs = Some(length);
+        row.done_at = Some(end);
+        row.duration_secs = active[index].duration_secs;
         row.from_watch_file = true;
         filled += 1;
     }
@@ -947,21 +1074,19 @@ pub fn place_of(session: &StrengthSession) -> Place {
 pub enum Owed {
     #[default]
     Nothing,
-    /// A place for the sets screen alone, after a press that moved the lift screen.
-    SetsPlace,
     Place,
     /// A plan, which a place follows.
     Plan,
 }
 
 impl Owed {
-    /// Stored as is, so the codes never change: a code is never reused.
+    /// Stored as is, so the codes never change: a code is never reused. Code 3 was a place for a
+    /// second screen that is gone: it reads as nothing owed and is never written.
     pub fn code(self) -> u8 {
         match self {
             Owed::Nothing => 0,
             Owed::Place => 1,
             Owed::Plan => 2,
-            Owed::SetsPlace => 3,
         }
     }
 
@@ -969,7 +1094,6 @@ impl Owed {
         match code {
             1 => Owed::Place,
             2 => Owed::Plan,
-            3 => Owed::SetsPlace,
             _ => Owed::Nothing,
         }
     }
@@ -978,9 +1102,8 @@ impl Owed {
     fn rank(self) -> u8 {
         match self {
             Owed::Nothing => 0,
-            Owed::SetsPlace => 1,
-            Owed::Place => 2,
-            Owed::Plan => 3,
+            Owed::Place => 1,
+            Owed::Plan => 2,
         }
     }
 }
@@ -1115,7 +1238,7 @@ impl LinkState {
     /// not the live one makes the plan owed, above the revision the field holds
     /// of this lift. Answers whether it did.
     pub fn hello_holds(&mut self, session_id: &str, hello: &Hello) -> bool {
-        let Some(held) = hello.holds.as_ref() else {
+        let Some(held) = hello.holds.as_ref().filter(|_| !hello.newer) else {
             return false;
         };
         let same_lift = held.session_id == session_id;
@@ -1126,6 +1249,18 @@ impl LinkState {
         // the one it holds.
         if same_lift && held.rev > self.plan_rev {
             self.plan_rev = held.rev.saturating_add(1);
+        }
+        self.owed = Owed::Plan;
+        true
+    }
+
+    /// Take a field's hello that names no plan, for the live `session`: the
+    /// field holds none. A lift running, or one the watch holds paused, owes
+    /// it the plan. A lift ended and not paused is in review, which owes a new
+    /// watch activity nothing. Answers whether the plan became owed.
+    pub fn hello_holds_none(&mut self, session: &StrengthSession, now: i64) -> bool {
+        if session.ended_at.is_some() && self.pause(session, now).is_none() {
+            return false;
         }
         self.owed = Owed::Plan;
         true
@@ -1147,17 +1282,10 @@ impl LinkState {
         }
         if owed >= Owed::Place {
             messages.push(place_message(session, self, now));
-        } else if owed == Owed::SetsPlace {
-            let mut message = place_message(session, self, now);
-            message["to"] = json!(SETS_SCREEN);
-            messages.push(message);
         }
         messages
     }
 }
-
-/// The address of a message meant for the sets screen alone. A message with none goes to both.
-pub const SETS_SCREEN: &str = "list";
 
 /// The set a watch is told the lift is at. The plan holds only sets still to
 /// do, so while the phone looks at a done set the watch is told the next set
@@ -1283,14 +1411,6 @@ pub fn apply_event(
     }
     if changed {
         link.place = place_of(session);
-        // The sets screen moves on the timer's lap alone, so a menu or edge press that moved the
-        // lift leaves it behind. A skip and a lap look the same here, so each owes the place.
-        if matches!(
-            event.meaning,
-            Meaning::SetEnd | Meaning::SetStart | Meaning::UndoSetEnd | Meaning::UndoSetStart
-        ) {
-            link.owed = link.owed.max(Owed::SetsPlace);
-        }
     }
     if stale {
         link.owed = Owed::Plan;

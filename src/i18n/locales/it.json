@@ -1162,7 +1162,7 @@
     "fitSourceRebuilt": "Creato da Veloq dai dati salvati.",
     "gpxTrimmedAway": "Niente da esportare. Il taglio vicino a casa ha lasciato troppo poco del percorso.",
     "privacyAskTitle": "Omettere partenza e arrivo?",
-    "privacyAskMessage": "I file condivisi mostrano dove parti e arrivi, spesso la porta di casa. Ometti i primi e gli ultimi 250 m di ogni attività oppure condividi il tracciato intero. Lo chiediamo una volta sola; Impostazioni, Backup, Escludi casa lo modifica.",
+    "privacyAskMessage": "I file condivisi mostrano dove parti e arrivi, spesso la porta di casa. Ometti i primi e gli ultimi 250 m di ogni attività o percorso oppure condividi il tracciato intero. Lo chiediamo una volta sola; Impostazioni, Backup, Escludi casa lo modifica.",
     "privacyAskLeaveOut": "Ometti partenza e arrivo",
     "privacyAskWhole": "Condividi tutto il tracciato",
     "failedTitle": "Esportazione non riuscita",
@@ -3806,12 +3806,9 @@
     "unpairFailed": "Impossibile separare questo allenamento",
     "watch": {
       "undo": "Annulla l’ultima pressione sull’orologio",
-      "lockedTitle": "Tieni collegato l’orologio",
-      "lockedMessage": "Consenti i dispositivi nelle vicinanze perché l’orologio raggiunga Veloq con il telefono bloccato. Senza, l’orologio segue comunque finché Veloq è sullo schermo.",
-      "lockedAllow": "Consenti",
-      "lockedNotNow": "Non ora",
       "sheet": {
         "title": "Collegamento orologio",
+        "nearbyNote": "Con il telefono bloccato, l'orologio aspetta che apri Veloq.",
         "open": "Mostra lo stato del collegamento con l'orologio",
         "noWatch": "Nessun orologio",
         "heard": "Ultimo segnale",
@@ -3834,7 +3831,8 @@
           "openNoLift": "La schermata di allenamento è aperta. Avvia un allenamento per inviare il piano.",
           "planOnItsWay": "Il piano sta arrivando all'orologio.",
           "planOnWatch": "L'orologio ha il piano.",
-          "watchGone": "L'orologio è fuori portata."
+          "watchGone": "L'orologio è fuori portata.",
+          "fieldNeedsUpdate": "La schermata Veloq dell'orologio va aggiornata. Aggiornala dal Connect IQ Store."
         },
         "action": {
           "sendPlanAgain": "Invia di nuovo il piano",
@@ -8885,6 +8883,7 @@
     "installedVersion": "Installato, versione {{version}}",
     "linkTitle": "Orologio",
     "noWatch": "Nessun orologio a portata",
+    "nearbyNote": "Con il telefono bloccato, l'orologio aspetta che apri Veloq.",
     "fieldsTitle": "Schermate di forza",
     "field": {
       "lift": "Allenamento"
@@ -8926,7 +8925,8 @@
       "openNoLift": "Aperta, nessun allenamento avviato",
       "planOnItsWay": "Piano in arrivo",
       "planOnWatch": "Il piano è sull’orologio",
-      "watchGone": "L’orologio è uscito dalla portata"
+      "watchGone": "L’orologio è uscito dalla portata",
+      "fieldNeedsUpdate": "La schermata Veloq va aggiornata"
     },
     "action": {
       "sendPlanAgain": "Invia di nuovo il piano",

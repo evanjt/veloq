@@ -14,6 +14,7 @@ use rusqlite::Connection;
 use tempfile::TempDir;
 use tracematch::SectionConfig;
 use tracematch::scenarios::{LifecycleActivity, LifecycleConfig, LifecycleCorpus};
+use veloqrs::sections::CreateSectionParams;
 use veloqrs::{ClusterProjectionRead, PersistentEngine};
 
 fn corpus() -> Vec<LifecycleActivity> {
@@ -342,4 +343,94 @@ fn clearing_the_evidence_cache_clears_its_clusters() {
         .expect("config accepted");
     assert_eq!(stored_clusters(&dir), 0, "the clusters outlived their row");
     assert!(cache_row(&dir).is_none());
+}
+
+/// Each row a section holds for a ride, keyed by ride and start, with the
+/// rowid it was written under. A row deleted and written again takes a new
+/// rowid, so an unchanged rowid is a row nothing rewrote.
+fn rows_of_section(dir: &TempDir, section_id: &str) -> BTreeSet<(String, i64, i64)> {
+    let conn = Connection::open(dir.path().join("evidence.db")).expect("open");
+    let mut stmt = conn
+        .prepare(
+            "SELECT activity_id, start_index, rowid FROM section_activities
+             WHERE section_id = ?1",
+        )
+        .expect("prepare");
+    stmt.query_map([section_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .expect("query")
+        .map(|row| row.expect("row"))
+        .collect()
+}
+
+/// Scenario: four rides take one road and the athlete draws a section over
+/// it. A detect folds them, which leaves the evidence row holding the cache,
+/// and a fifth ride on the road is then stored and detected.
+///
+/// Expected behaviour: the second detect takes in the fifth ride alone, so it
+/// joins the drawn section and the four rows already there stay as written.
+/// The rides a run takes in are the ones no earlier run applied, whatever the
+/// evidence cache reads while the run holds it.
+#[test]
+fn a_warm_detect_joins_only_the_ride_it_takes_in_to_a_drawn_section() {
+    let dir = TempDir::new().unwrap();
+    let mut engine = open(&dir);
+    let rides = road("ride", 46.52, 6.60, 5);
+    let add = |engine: &mut PersistentEngine, at: usize| {
+        let (id, points) = &rides[at];
+        engine
+            .add_activity(id.clone(), points.clone(), "Ride".to_string())
+            .expect("add_activity");
+        engine
+            .update_activity_metadata(
+                id,
+                Some(1_700_000_000 + 86_400 * at as i64),
+                None,
+                None,
+                None,
+            )
+            .expect("update_activity_metadata");
+    };
+    for at in 0..4 {
+        add(&mut engine, at);
+    }
+    let (source, line) = &rides[0];
+    let polyline = line[20..180].to_vec();
+    let distance_meters = tracematch::matching::calculate_route_distance(&polyline);
+    let section_id = engine
+        .create_section(CreateSectionParams {
+            sport_type: "Ride".into(),
+            polyline,
+            distance_meters,
+            name: None,
+            source_activity_id: Some(source.clone()),
+            start_index: Some(20),
+            end_index: Some(179),
+        })
+        .expect("create_section");
+    detect(&mut engine);
+    assert!(
+        cache_row(&dir).is_some(),
+        "the first detect left no evidence row, so the second runs cold"
+    );
+    let before = rows_of_section(&dir, &section_id);
+    let held: BTreeSet<&str> = before.iter().map(|(id, _, _)| id.as_str()).collect();
+    assert_eq!(
+        held,
+        BTreeSet::from(["ride-0", "ride-1", "ride-2", "ride-3"]),
+        "the drawn section does not hold the four rides it was drawn over"
+    );
+
+    add(&mut engine, 4);
+    detect(&mut engine);
+
+    let after = rows_of_section(&dir, &section_id);
+    let rewritten: Vec<_> = before.difference(&after).collect();
+    assert!(
+        rewritten.is_empty(),
+        "the detect that took in one ride rewrote the drawn section's rows of {rewritten:?}"
+    );
+    assert!(
+        after.iter().any(|(id, _, _)| id == "ride-4"),
+        "the ride the detect took in did not join the drawn section: {after:?}"
+    );
 }

@@ -238,6 +238,7 @@ fn a_write_answers_the_days_it_changed() {
 #[test]
 fn the_order_and_choice_survive_a_restore_onto_a_seeded_library() {
     use crate::persistence::wellness_resolve::Source;
+    let _serial = crate::test_globals::serial_global_state();
     let from = PersistentEngine::in_memory().unwrap();
     connect(&from, FfiSourceKind::Intervals);
     connect(&from, FfiSourceKind::Garmin);

@@ -14,7 +14,6 @@ import {
   cancelWatchRetry,
   addWatchStateListener,
   openWatchStore,
-  readWatchSetup,
   sendToWatch,
   startWatchLink,
   stopWatchLink,
@@ -29,7 +28,6 @@ const mockModule = {
   status: jest.fn(),
   start: jest.fn(),
   stop: jest.fn(),
-  probe: jest.fn(),
   info: jest.fn(),
   openStore: jest.fn(),
   send: jest.fn(),
@@ -59,7 +57,6 @@ beforeEach(() => {
     mockModule.status,
     mockModule.start,
     mockModule.stop,
-    mockModule.probe,
     mockModule.info,
     mockModule.openStore,
     mockModule.send,
@@ -143,23 +140,12 @@ describe('with the module and a watch', () => {
     expect(mockModule.start).toHaveBeenCalledWith(APP_ID, 'recording.backgroundNotificationTitle');
   });
 
-  it('names a companion field to the module only when one is given', () => {
-    mockModule.start.mockReturnValue({ state: 'starting', heldLocked: true });
-    startWatchLink(APP_ID, 'companion');
-    expect(mockModule.start).toHaveBeenCalledWith(
-      APP_ID,
-      'recording.backgroundNotificationTitle',
-      'companion'
-    );
-  });
-
   it('names the lift and the label of its Finish button, so the service notification can end it', () => {
     mockModule.start.mockReturnValue({ state: 'starting', heldLocked: true });
-    startWatchLink(APP_ID, undefined, { session: 1_800_000_000 });
+    startWatchLink(APP_ID, { session: 1_800_000_000 });
     expect(mockModule.start).toHaveBeenCalledWith(
       APP_ID,
       'recording.backgroundNotificationTitle',
-      null,
       1_800_000_000,
       'recording.controls.finish'
     );
@@ -206,81 +192,9 @@ describe('with the module and a watch', () => {
   });
 });
 
-describe('reading the watch for Settings', () => {
-  it('reads the watch name and which fields it holds', async () => {
-    mockModule.probe.mockReturnValue('connected');
-    mockModule.status.mockReturnValue({
-      state: 'connected',
-      reason: null,
-      knownWatches: ['Fenix 7'],
-    });
-    mockModule.info.mockResolvedValue({
-      watchName: 'Fenix 7',
-      installed: { lift: true },
-      versions: { lift: 3 },
-    });
-    await expect(readWatchSetup(APP_ID, 'companion', ['lift', 'sets'])).resolves.toEqual({
-      built: true,
-      garminConnect: true,
-      unavailableReason: null,
-      knownWatches: ['Fenix 7'],
-      state: 'connected',
-      watchName: 'Fenix 7',
-      installed: { lift: true, sets: false },
-      versions: { lift: 3, sets: null },
-    });
-    expect(mockModule.probe).toHaveBeenCalledWith(APP_ID, 'companion');
-  });
-
-  it('reports no field installed and no name while no watch is linked', async () => {
-    mockModule.probe.mockReturnValue('noWatch');
-    const setup = await readWatchSetup(APP_ID, 'companion', ['lift']);
-    expect(setup).toMatchObject({ garminConnect: true, state: 'noWatch', watchName: null });
-    expect(setup.installed).toEqual({ lift: false });
-    expect(mockModule.info).not.toHaveBeenCalled();
-  });
-
-  it('names the watch Garmin Connect knows while none is in reach', async () => {
-    mockModule.probe.mockReturnValue('noWatch');
-    mockModule.status.mockReturnValue({
-      state: 'noWatch',
-      reason: null,
-      knownWatches: ['Fenix 7'],
-    });
-    const setup = await readWatchSetup(APP_ID, 'companion', ['lift']);
-    expect(setup).toMatchObject({ state: 'noWatch', watchName: null, knownWatches: ['Fenix 7'] });
-  });
-
-  it('reports Garmin Connect there but needing an update, not missing', async () => {
-    mockModule.probe.mockReturnValue('unavailable');
-    mockModule.status.mockReturnValue({
-      state: 'unavailable',
-      reason: 'needsUpdate',
-      knownWatches: [],
-    });
-    await expect(readWatchSetup(APP_ID, 'companion', ['lift'])).resolves.toMatchObject({
-      garminConnect: true,
-      unavailableReason: 'needsUpdate',
-    });
-  });
-
-  it('reports Garmin Connect missing, and a build without the module', async () => {
-    mockModule.probe.mockReturnValue('unavailable');
-    mockModule.status.mockReturnValue({
-      state: 'unavailable',
-      reason: 'notInstalled',
-      knownWatches: [],
-    });
-    await expect(readWatchSetup(APP_ID, 'companion', ['lift'])).resolves.toMatchObject({
-      built: true,
-      garminConnect: false,
-      unavailableReason: 'notInstalled',
-    });
+describe('opening the store', () => {
+  it('answers false in a build without the module', () => {
     mockPresent = false;
-    await expect(readWatchSetup(APP_ID, 'companion', ['lift'])).resolves.toMatchObject({
-      built: false,
-      garminConnect: false,
-    });
     expect(openWatchStore('lift')).toBe(false);
   });
 

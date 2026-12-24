@@ -536,10 +536,11 @@ impl PersistentEngine {
             .filter(|key| !still_named.contains(key.as_str()) && seen.insert(key.as_str()))
             .cloned()
             .collect();
+        self.revive_named_holders(&named);
         self.forget_returned_departures(&vanished);
         self.depart_unnamed_holders_of_named_rides(&candidates, &named, &still_named);
         let mut vanished = vanished;
-        vanished.extend(self.departed_rides_kept_whole());
+        vanished.extend(self.departed_rides_kept_whole(&named));
         if vanished.is_empty() {
             return Vec::new();
         }
@@ -603,7 +604,8 @@ impl PersistentEngine {
     /// original is the one intervals.icu gave: the census deleted their holder
     /// while an earlier rule kept the ride. A ride a section still anchors to
     /// is left, since removing it would move the section.
-    fn departed_rides_kept_whole(&self) -> Vec<String> {
+    /// The census decides: a ride it names is never one it dropped.
+    fn departed_rides_kept_whole(&self, named: &std::collections::HashSet<&str>) -> Vec<String> {
         let keys: Vec<String> = match self
             .db
             .prepare(super::super::ride_sources::DEPARTED_INTERVALS_ONLY_SQL)
@@ -618,8 +620,54 @@ impl PersistentEngine {
             }
         };
         keys.into_iter()
+            .filter(|key| {
+                !self
+                    .holder_ids_of(key)
+                    .iter()
+                    .any(|id| named.contains(id.as_str()))
+            })
             .filter(|key| self.sections_anchored_to(key).is_empty())
             .collect()
+    }
+
+    fn holder_ids_of(&self, key: &str) -> Vec<String> {
+        self.db
+            .prepare(
+                "SELECT upstream_ref FROM ride_sources WHERE activity_id = ?1 AND kind = 'intervals'",
+            )
+            .and_then(|mut stmt| {
+                stmt.query_map([key], |row| row.get::<_, String>(0))?
+                    .collect::<SqlResult<_>>()
+            })
+            .unwrap_or_default()
+    }
+
+    /// A holder stamped gone while its account was replaced is live again once
+    /// that account is connected and its census names the ride.
+    fn revive_named_holders(&self, named: &std::collections::HashSet<&str>) {
+        let departed: SqlResult<Vec<(String, String)>> = self
+            .db
+            .prepare(
+                "SELECT rs.activity_id, rs.upstream_ref FROM ride_sources rs
+                 WHERE rs.kind = 'intervals' AND rs.gone_at IS NOT NULL
+                   AND (rs.account_ref = '' OR EXISTS (
+                        SELECT 1 FROM library_sources ls
+                        WHERE ls.kind = 'intervals' AND ls.account_ref = rs.account_ref))",
+            )
+            .and_then(|mut stmt| {
+                stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                    .collect()
+            });
+        let Ok(departed) = departed else { return };
+        for (id, upstream) in departed.iter().filter(|(_, u)| named.contains(u.as_str())) {
+            if let Err(e) = self.db.execute(
+                "UPDATE ride_sources SET gone_at = NULL
+                 WHERE activity_id = ?1 AND kind = 'intervals' AND upstream_ref = ?2",
+                params![id, upstream],
+            ) {
+                log::warn!("veloqrs: [census] revival of {} failed: {}", id, e);
+            }
+        }
     }
 
     /// Drop intervals.icu's claim on `key` when another source holds the ride.

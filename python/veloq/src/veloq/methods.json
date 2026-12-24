@@ -1,4 +1,88 @@
 {
+  "askRecords": {
+    "FfiActivityColumnPair": {
+      "x": "distance",
+      "y": "movingTime"
+    },
+    "FfiActivityEdit": {},
+    "FfiFeedFigureRange": {
+      "figure": "climb"
+    },
+    "FfiFeedFilters": {
+      "devices": [],
+      "figures": [],
+      "flags": [],
+      "sports": []
+    },
+    "FfiFeedFlagFilter": {
+      "flag": "indoor",
+      "wanted": true
+    },
+    "FfiFeedSort": {
+      "descending": true,
+      "key": "date"
+    },
+    "FfiFitnessScreenWindows": {
+      "heatmapFirstDay": "2025-01-01",
+      "heatmapLastDay": "2025-12-31",
+      "months": {
+        "endTs": 86400,
+        "startTs": 0
+      },
+      "nowWallSeconds": 86400
+    },
+    "FfiImportFilter": {
+      "kind": "new"
+    },
+    "FfiLinkBar": {
+      "count": 1,
+      "kind": "barbell",
+      "weight": 20
+    },
+    "FfiLinkClient": {
+      "kind": "web"
+    },
+    "FfiLinkCurveWindowAsk": {
+      "days": 42
+    },
+    "FfiLinkDraftExercise": {
+      "category": 7
+    },
+    "FfiLinkDraftGroup": {
+      "groupNo": 1
+    },
+    "FfiLinkDraftSet": {},
+    "FfiLinkFixedPiece": {
+      "count": 2,
+      "kind": "dumbbell",
+      "weight": 10
+    },
+    "FfiLinkPeriodWindow": {
+      "endTs": 86400,
+      "startTs": 0
+    },
+    "FfiLinkPlate": {
+      "count": 2,
+      "weight": 5
+    },
+    "FfiLinkSeriesLap": {
+      "activityId": "r1",
+      "startIndex": 0
+    },
+    "FfiLiveEdit": {
+      "kind": "begin"
+    },
+    "FfiRouteFilters": {},
+    "FfiSectionFilters": {},
+    "FfiTimestampRange": {
+      "endTs": 86400,
+      "startTs": 0
+    },
+    "FfiWeekPlanDraft": {
+      "sport": "Run",
+      "week": "2026-06-01"
+    }
+  },
   "itemOmits": {
     "anyDepth": [
       "rankScore",
@@ -13,6 +97,10 @@
     {
       "clock": [],
       "doc": "Negotiates the protocol version: the page names the newest and oldest it speaks and the phone answers with the highest both hold, its app version, its device name and the methods it answers. A page sends it first.",
+      "example": {
+        "page": "test page",
+        "protocol": 3
+      },
       "hold": "live",
       "item": null,
       "name": "link.hello",
@@ -25,6 +113,7 @@
     {
       "clock": [],
       "doc": "Removes the asking browser from the phone's linked devices, with its pairing, its imports and its exports. The connection stays up long enough to carry the answer, and any later request on it is refused as not linked. A browser the phone has not linked is refused.",
+      "example": {},
       "hold": null,
       "item": null,
       "name": "link.unlink",
@@ -37,6 +126,7 @@
     {
       "clock": [],
       "doc": "What moved in the library since a revision: the domains, and the items of each that changed or are gone. A client with no copy asks with an empty epoch and is told to reset with the current epoch and revision, as is one whose epoch is not this library's.",
+      "example": {},
       "hold": "live",
       "item": null,
       "name": "sync.changes",
@@ -49,6 +139,7 @@
     {
       "clock": [],
       "doc": "One page of the activity feed, narrowed by a search, sport families, a span of start times, size bounds and the stored-figure, sport, device and flag filters.",
+      "example": {},
       "hold": "held",
       "item": null,
       "name": "feed.page",
@@ -65,6 +156,7 @@
     {
       "clock": [],
       "doc": "The count of a set of activities and the sum of their distance, moving time, elapsed time, climb, load and calories, each with how many rows carried it. The set is what a feed filter matches or a list of row keys.",
+      "example": {},
       "hold": "held",
       "item": null,
       "name": "feed.totals",
@@ -80,6 +172,7 @@
     {
       "clock": [],
       "doc": "The totals of what a feed filter matches, one group per label the matches carry and one for those with none. An activity with two labels is in both groups and counted once in the whole.",
+      "example": {},
       "hold": "held",
       "item": null,
       "name": "feed.labelTotals",
@@ -95,6 +188,7 @@
     {
       "clock": [],
       "doc": "Every label of the library with how many activities carry it, the most used first.",
+      "example": {},
       "hold": "held",
       "item": null,
       "name": "labels.list",
@@ -111,6 +205,9 @@
         "nowWallSeconds"
       ],
       "doc": "The feed's summary card for a span of dates.",
+      "example": {
+        "nowWallSeconds": 1737050000
+      },
       "hold": "held",
       "item": null,
       "name": "feed.summary",
@@ -127,6 +224,9 @@
     {
       "clock": [],
       "doc": "The wellness sparklines the feed shows above its list.",
+      "example": {
+        "days": 30
+      },
       "hold": "held",
       "item": null,
       "name": "feed.sparklines",
@@ -143,6 +243,11 @@
     {
       "clock": [],
       "doc": "The highlights bundle the feed shows for a span of dates.",
+      "example": {
+        "ids": [
+          "i1"
+        ]
+      },
       "hold": "held",
       "item": null,
       "name": "feed.highlights",
@@ -160,6 +265,7 @@
     {
       "clock": [],
       "doc": "The span of dates, distances, durations and every other stored figure the library holds, and the sports and devices with their counts, which the feed filter bars and pickers draw.",
+      "example": {},
       "hold": "held",
       "item": null,
       "name": "feed.filterBounds",
@@ -175,6 +281,9 @@
     {
       "clock": [],
       "doc": "One activity's summary fields.",
+      "example": {
+        "id": "i1"
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -193,6 +302,9 @@
     {
       "clock": [],
       "doc": "A hover card's worth of one activity in one read: its figures, a thinned track, an elevation profile of at most 200 points, its sections with lap times and record flags, and its route with its rank.",
+      "example": {
+        "id": "r1"
+      },
       "hold": "live",
       "item": null,
       "name": "activity.preview",
@@ -205,6 +317,9 @@
     {
       "clock": [],
       "doc": "The activity detail screen's data for one activity.",
+      "example": {
+        "id": "i1"
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -225,6 +340,9 @@
     {
       "clock": [],
       "doc": "One activity's stored body typed as the detail screen reads it, or none when nothing is stored.",
+      "example": {
+        "id": "i1"
+      },
       "hold": "stored",
       "item": {
         "argument": "id",
@@ -242,6 +360,13 @@
     {
       "clock": [],
       "doc": "The chart series of one activity as little-endian 64-bit float runs, a gap being NaN, with the track in the engine's own encoding. Asked packed (protocol 4), each series but the track is instead in the store's quantised encoding, which carries its sample count and scale.",
+      "example": {
+        "id": "i1",
+        "types": [
+          "time",
+          "watts"
+        ]
+      },
       "hold": "stored",
       "item": {
         "argument": "id",
@@ -259,6 +384,11 @@
     {
       "clock": [],
       "doc": "The figures of an inclusive range of sample indices of one activity, worked out from its stored streams: elapsed and moving time, distance, climb, descent, average grade, heart rate, power, normalised power, speed with the sport's pace text and cadence, each absent where the stream is. A range past the end is clamped; one with no samples answers none.",
+      "example": {
+        "from": 0,
+        "id": "i1",
+        "to": 10
+      },
       "hold": "stored",
       "item": {
         "argument": "id",
@@ -276,6 +406,9 @@
     {
       "clock": [],
       "doc": "The activities either side of one in the feed's order, newest first with a tie on the date broken by the key: the next newer and the next older, each none at an end of the feed.",
+      "example": {
+        "id": "i1"
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -294,6 +427,9 @@
     {
       "clock": [],
       "doc": "The laps of one activity, or none when its body was never fetched or will not parse.",
+      "example": {
+        "id": "i1"
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -312,6 +448,9 @@
     {
       "clock": [],
       "doc": "The visible custom sections that name one activity.",
+      "example": {
+        "id": "i1"
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -331,6 +470,9 @@
     {
       "clock": [],
       "doc": "The exercise sets of one strength activity, grouped by exercise.",
+      "example": {
+        "id": "i1"
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -361,6 +503,37 @@
         "wellnessNewest"
       ],
       "doc": "The insights screen's data for the period and sports asked.",
+      "example": {
+        "activeWindowDays": 90,
+        "chronicStart": 0,
+        "currentEnd": 1737050000,
+        "currentStart": 0,
+        "efficiencyLimit": 2,
+        "efficiencyMinEfforts": 1,
+        "efficiencyMinHrChangeBpm": 1,
+        "efficiencyPerSport": 5,
+        "historyLimit": 20,
+        "hrvWindowDays": 7,
+        "includeSections": true,
+        "prevEnd": 0,
+        "prevStart": 0,
+        "rankedLimit": 50,
+        "recentPrMinOutings": 3,
+        "recentPrWindowDays": 7,
+        "sectionChangeWindowDays": 14,
+        "staleMaxOpportunities": 3,
+        "staleMinGainPercent": 3.0,
+        "staleMinTraversals": 1,
+        "staleThresholdDays": 30,
+        "strengthMonth": {
+          "endTs": 1737050000,
+          "startTs": 1734630000
+        },
+        "strengthWeeks": [],
+        "todayStart": 1737000000,
+        "wellnessNewest": "2025-01-31",
+        "wellnessOldest": "2025-01-01"
+      },
       "hold": "held",
       "item": null,
       "name": "insights.data",
@@ -382,6 +555,10 @@
     {
       "clock": [],
       "doc": "The calendar events in an inclusive window of wall-clock seconds, oldest first.",
+      "example": {
+        "newestTs": 86400,
+        "oldestTs": 0
+      },
       "hold": "held",
       "item": null,
       "name": "insights.plannedEvents",
@@ -399,6 +576,12 @@
         "nowWallSeconds"
       ],
       "doc": "A window of at most 400 local days with each day's activities, load and planned events, and each week the window touches with its totals done and planned against the week before. The weeks grain leaves each day's activities and events out. The planned window is the span of days that have a stored event; a day outside it has never had a plan fetched.",
+      "example": {
+        "grain": "days",
+        "newest": "2026-06-30",
+        "nowWallSeconds": 1780000000,
+        "oldest": "2026-06-01"
+      },
       "hold": "held",
       "item": null,
       "name": "calendar.screen",
@@ -417,6 +600,10 @@
     {
       "clock": [],
       "doc": "The ranked sections for a sport, at most the count asked.",
+      "example": {
+        "limit": 5,
+        "sportType": "Ride"
+      },
       "hold": "held",
       "item": null,
       "name": "insights.workoutSections",
@@ -432,6 +619,7 @@
     {
       "clock": [],
       "doc": "The routes screen's data: the route groups and sections the phone has found, narrowed by the query.",
+      "example": {},
       "hold": "held",
       "item": null,
       "name": "routes.screen",
@@ -449,6 +637,9 @@
     {
       "clock": [],
       "doc": "One route group's detail screen data.",
+      "example": {
+        "id": "g1"
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -469,6 +660,10 @@
     {
       "clock": [],
       "doc": "The lap reads of one route over a range of days for one sport, as the section detail reads them.",
+      "example": {
+        "id": "g1",
+        "timeRangeDays": 365
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -489,6 +684,19 @@
     {
       "clock": [],
       "doc": "The speed, heart rate, power, cadence and time gap behind the leading one of up to ten chosen attempts at one route on the distance grid of its representative's track, with that track's elevation profile.",
+      "example": {
+        "id": "g1",
+        "laps": [
+          {
+            "activityId": "r1",
+            "startIndex": 0
+          }
+        ],
+        "series": [
+          "speed",
+          "heartRate"
+        ]
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -509,6 +717,9 @@
     {
       "clock": [],
       "doc": "The attempts at one route, narrowed by the activity being viewed and a sport, with the route's performance.",
+      "example": {
+        "id": "g1"
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -529,6 +740,10 @@
     {
       "clock": [],
       "doc": "Where one route stands: its best time, its outings, its trend and its newest attempt over a range of days, in a few kilobytes.",
+      "example": {
+        "id": "g1",
+        "timeRangeDays": 365
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -549,6 +764,9 @@
     {
       "clock": [],
       "doc": "One section's detail screen data.",
+      "example": {
+        "id": "s1"
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -568,6 +786,10 @@
     {
       "clock": [],
       "doc": "The lap reads of one section over a range of days for one sport.",
+      "example": {
+        "id": "s1",
+        "timeRangeDays": 365
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -587,6 +809,14 @@
     {
       "clock": [],
       "doc": "The speed, heart rate, power, cadence and time gap behind the leading one of up to ten chosen laps of one section on the lap curves' distance grid, with the line's elevation profile.",
+      "example": {
+        "id": "s1",
+        "laps": [],
+        "series": [
+          "power",
+          "cadence"
+        ]
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -607,6 +837,10 @@
     {
       "clock": [],
       "doc": "Where one section stands: its trend and a page of recent attempts over a range of days, in a few kilobytes.",
+      "example": {
+        "id": "s1",
+        "timeRangeDays": 365
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -626,6 +860,9 @@
     {
       "clock": [],
       "doc": "One section's change ledger oldest first, its stored geometry versions with the pinned one flagged, and the names of the activities the ledger names.",
+      "example": {
+        "id": "s1"
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -645,6 +882,9 @@
     {
       "clock": [],
       "doc": "The activity a section is cut from, its whole stored track and the inclusive indices where the section's line runs on it.",
+      "example": {
+        "id": "i1"
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -665,6 +905,9 @@
     {
       "clock": [],
       "doc": "The activities whose every traversal of one section is excluded.",
+      "example": {
+        "id": "s1"
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -684,6 +927,7 @@
     {
       "clock": [],
       "doc": "The sections the athlete retired, which the phone lists and can restore.",
+      "example": {},
       "hold": "held",
       "item": null,
       "name": "sections.retired",
@@ -699,6 +943,7 @@
     {
       "clock": [],
       "doc": "Every name the athlete gave to ground, with the section showing each now, or none while the name is dormant.",
+      "example": {},
       "hold": "held",
       "item": null,
       "name": "sections.names",
@@ -720,6 +965,17 @@
         "windows.nowWallSeconds"
       ],
       "doc": "The fitness screen's data: fitness, fatigue and form over the span asked.",
+      "example": {
+        "windows": {
+          "heatmapFirstDay": "2025-01-01",
+          "heatmapLastDay": "2025-12-31",
+          "months": {
+            "endTs": 86400,
+            "startTs": 0
+          },
+          "nowWallSeconds": 86400
+        }
+      },
       "hold": "held",
       "item": null,
       "name": "fitness.screen",
@@ -736,6 +992,10 @@
     {
       "clock": [],
       "doc": "The daily wellness rows over a span of dates.",
+      "example": {
+        "newest": "2026-01-31",
+        "oldest": "2026-01-01"
+      },
       "hold": "held",
       "item": null,
       "name": "fitness.wellness",
@@ -751,6 +1011,10 @@
     {
       "clock": [],
       "doc": "The training load of each day over a span of dates.",
+      "example": {
+        "endTs": 86400,
+        "startTs": 0
+      },
       "hold": "held",
       "item": null,
       "name": "fitness.loads",
@@ -767,6 +1031,16 @@
     {
       "clock": [],
       "doc": "Any two windows compared, the totals and each sport family, each move judged by the trend table.",
+      "example": {
+        "current": {
+          "endTs": 172800,
+          "startTs": 86400
+        },
+        "previous": {
+          "endTs": 86399,
+          "startTs": 0
+        }
+      },
       "hold": "held",
       "item": null,
       "name": "fitness.periods",
@@ -782,6 +1056,11 @@
     {
       "clock": [],
       "doc": "Count, time, distance, climb and load per week, month or year and sport family over a span of dates.",
+      "example": {
+        "bucket": "week",
+        "endTs": 86400,
+        "sportFamilies": []
+      },
       "hold": "held",
       "item": null,
       "name": "fitness.totals",
@@ -797,6 +1076,10 @@
     {
       "clock": [],
       "doc": "Every activity of a span of dates as columns of figures, with the line through a chosen pair.",
+      "example": {
+        "endTs": 86400,
+        "startTs": 0
+      },
       "hold": "held",
       "item": null,
       "name": "fitness.activities",
@@ -812,6 +1095,12 @@
     {
       "clock": [],
       "doc": "The time spent in each zone over a span of dates.",
+      "example": {
+        "endTs": 86400,
+        "sportType": "Ride",
+        "startTs": 0,
+        "zoneType": "power"
+      },
       "hold": "held",
       "item": null,
       "name": "fitness.zones",
@@ -827,6 +1116,13 @@
     {
       "clock": [],
       "doc": "The time spent in each zone for each week or month over a span of dates.",
+      "example": {
+        "bucket": "week",
+        "endTs": 86400,
+        "sportType": "Ride",
+        "startTs": 0,
+        "zoneType": "power"
+      },
       "hold": "held",
       "item": null,
       "name": "fitness.zoneSeries",
@@ -842,6 +1138,10 @@
     {
       "clock": [],
       "doc": "The best power at each duration over a span of dates.",
+      "example": {
+        "days": 42,
+        "sport": "Ride"
+      },
       "hold": "held",
       "item": null,
       "name": "fitness.powerCurve",
@@ -859,6 +1159,10 @@
     {
       "clock": [],
       "doc": "The best pace at each distance over a span of dates.",
+      "example": {
+        "days": 42,
+        "sport": "Run"
+      },
       "hold": "held",
       "item": null,
       "name": "fitness.paceCurve",
@@ -876,6 +1180,10 @@
     {
       "clock": [],
       "doc": "The highest heart rate held for each duration over a span of dates, with the activity behind each figure and how many activities of the span are still owed theirs.",
+      "example": {
+        "days": 42,
+        "sport": "Ride"
+      },
       "hold": "held",
       "item": null,
       "name": "fitness.hrCurve",
@@ -893,6 +1201,15 @@
     {
       "clock": [],
       "doc": "Up to six windows of a power or pace curve, with each checkpoint's best per window and its change against the first.",
+      "example": {
+        "kind": "power",
+        "sport": "Ride",
+        "windows": [
+          {
+            "days": 42
+          }
+        ]
+      },
       "hold": "held",
       "item": null,
       "name": "fitness.curveSet",
@@ -910,6 +1227,16 @@
     {
       "clock": [],
       "doc": "Two to ten activities' speed, heart rate, power, cadence or altitude on one grid of distance or time, resampled here: a line is NaN outside its own range and across a gap.",
+      "example": {
+        "axis": "time",
+        "ids": [
+          "i1",
+          "i2"
+        ],
+        "types": [
+          "watts"
+        ]
+      },
       "hold": "held",
       "item": null,
       "name": "compare.series",
@@ -926,6 +1253,13 @@
     {
       "clock": [],
       "doc": "Two to ten activities' stored power or pace curves, each at the standard durations or distances; an activity with none is absent.",
+      "example": {
+        "ids": [
+          "i1",
+          "i2"
+        ],
+        "kind": "power"
+      },
       "hold": "held",
       "item": null,
       "name": "compare.curves",
@@ -943,6 +1277,9 @@
     {
       "clock": [],
       "doc": "The best efforts screen's data over a window of days, where 0 is all time.",
+      "example": {
+        "days": 42
+      },
       "hold": "held",
       "item": null,
       "name": "fitness.bestEfforts",
@@ -962,6 +1299,10 @@
         "nowWallSeconds"
       ],
       "doc": "The strength screen's data over the weeks asked.",
+      "example": {
+        "nowWallSeconds": 1737050000,
+        "periodDays": 30
+      },
       "hold": "held",
       "item": null,
       "name": "strength.screen",
@@ -978,6 +1319,9 @@
     {
       "clock": [],
       "doc": "The detail of one exercise: its history and records.",
+      "example": {
+        "exerciseCategory": 7
+      },
       "hold": "held",
       "item": null,
       "name": "strength.exercise",
@@ -993,6 +1337,7 @@
     {
       "clock": [],
       "doc": "Every exercise the athlete has done, all time, latest first, with its sessions, dates, records and recent one-rep estimates.",
+      "example": {},
       "hold": "held",
       "item": null,
       "name": "strength.exercises",
@@ -1008,6 +1353,10 @@
     {
       "clock": [],
       "doc": "The sets of one muscle group in one activity, grouped by exercise, primary and secondary work classed apart.",
+      "example": {
+        "activityId": "s1",
+        "muscleSlug": "chest"
+      },
       "hold": "held",
       "item": {
         "argument": "activityId",
@@ -1029,6 +1378,9 @@
         "nowWallSeconds"
       ],
       "doc": "The exercise picker's narrowed list and the vocabulary its filters use, for the filters and query asked.",
+      "example": {
+        "nowWallSeconds": 1737050000
+      },
       "hold": "held",
       "item": null,
       "name": "strength.picker",
@@ -1046,6 +1398,10 @@
         "nowWallSeconds"
       ],
       "doc": "What the athlete did last time for one exercise, or none for an exercise never done.",
+      "example": {
+        "category": 7,
+        "nowWallSeconds": 1737050000
+      },
       "hold": "held",
       "item": null,
       "name": "strength.lastTime",
@@ -1063,6 +1419,9 @@
         "nowWallSeconds"
       ],
       "doc": "The recent strength groups, newest first.",
+      "example": {
+        "nowWallSeconds": 1737050000
+      },
       "hold": "held",
       "item": null,
       "name": "strength.groups",
@@ -1079,6 +1438,7 @@
     {
       "clock": [],
       "doc": "The saved strength workouts.",
+      "example": {},
       "hold": "held",
       "item": null,
       "name": "strength.workouts",
@@ -1094,6 +1454,9 @@
     {
       "clock": [],
       "doc": "One saved strength workout.",
+      "example": {
+        "id": "saved-1"
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -1112,6 +1475,7 @@
     {
       "clock": [],
       "doc": "The bars, plates and fixed-weight pieces the athlete owns, in their weight unit, or none when no setup is stored.",
+      "example": {},
       "hold": "held",
       "item": null,
       "name": "strength.equipment",
@@ -1127,6 +1491,10 @@
     {
       "clock": [],
       "doc": "What a strength session document, JSON or CSV, or a FIT workout file holds, and whether a finished session made from it would be uploaded or kept on the phone. Nothing is stored. A document over 128 KiB is refused.",
+      "example": {
+        "fileName": "a.csv",
+        "text": ""
+      },
       "hold": "live",
       "item": null,
       "name": "strength.readSession",
@@ -1139,6 +1507,7 @@
     {
       "clock": [],
       "doc": "The strength session being recorded and what the focus view shows of it, both none when no session is live.",
+      "example": {},
       "hold": "live",
       "item": null,
       "name": "strength.live",
@@ -1151,6 +1520,7 @@
     {
       "clock": [],
       "doc": "Every recording in the library, newest first.",
+      "example": {},
       "hold": "live",
       "item": null,
       "name": "recordings.list",
@@ -1163,6 +1533,9 @@
     {
       "clock": [],
       "doc": "One recording by id, or none when the library holds no such recording.",
+      "example": {
+        "id": "b1"
+      },
       "hold": "live",
       "item": null,
       "name": "recordings.get",
@@ -1175,6 +1548,11 @@
     {
       "clock": [],
       "doc": "The map screen's data without its line layers, for the date window in epoch seconds, sports and filters asked, with the revisions of the layers the page fetches by URL.",
+      "example": {
+        "distanceBand": "all",
+        "endDate": 2000000000,
+        "startDate": 0
+      },
       "hold": "held",
       "item": null,
       "name": "map.screen",
@@ -1191,6 +1569,7 @@
     {
       "clock": [],
       "doc": "The route lines of every route group, as GeoJSON text.",
+      "example": {},
       "hold": "held",
       "item": null,
       "name": "geo.routeLines",
@@ -1206,6 +1585,12 @@
     {
       "clock": [],
       "doc": "The lines of the activities the map filters keep, newest first, as GeoJSON text, with the number kept and the number drawn; a filter that keeps more than the engine draws answers no lines.",
+      "example": {
+        "distanceBand": "all",
+        "endDate": 2000000000,
+        "limit": 50,
+        "startDate": 0
+      },
       "hold": "held",
       "item": null,
       "name": "geo.tracks",
@@ -1222,6 +1607,9 @@
     {
       "clock": [],
       "doc": "One activity's track, as GeoJSON text.",
+      "example": {
+        "id": "i1"
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -1240,6 +1628,9 @@
     {
       "clock": [],
       "doc": "One activity's GPX file with its elevation, shortened by the export privacy trim; the outcome tells no track from a track the trim removed.",
+      "example": {
+        "id": "i1"
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -1258,6 +1649,9 @@
     {
       "clock": [],
       "doc": "One activity's FIT file written from its stored samples, shortened by the export privacy trim; the outcome tells an activity with no samples from a track the trim removed.",
+      "example": {
+        "id": "i1"
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -1276,6 +1670,9 @@
     {
       "clock": [],
       "doc": "One activity's kept original FIT file, byte for byte: it holds the athlete's age, sex, zones and the device's serial number, and the export privacy trim is not applied; the outcome tells an activity that keeps no FIT original.",
+      "example": {
+        "id": "i1"
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -1294,6 +1691,9 @@
     {
       "clock": [],
       "doc": "One activity's strength session as a JSON file, in the openweight workout log's shape; the outcome tells an activity with no sets.",
+      "example": {
+        "id": "i1"
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -1312,6 +1712,9 @@
     {
       "clock": [],
       "doc": "One activity's strength session as a CSV file, one row a set; the outcome tells an activity with no sets.",
+      "example": {
+        "id": "i1"
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -1330,6 +1733,10 @@
     {
       "clock": [],
       "doc": "One saved strength workout as a file and its name, as a JSON workout template or a FIT workout file, as `form` asks.",
+      "example": {
+        "form": "json",
+        "id": "saved-1"
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -1348,6 +1755,9 @@
     {
       "clock": [],
       "doc": "One route's representative track as the GPX file the phone shares, with its elevation, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a track.",
+      "example": {
+        "id": "g1"
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -1367,6 +1777,9 @@
     {
       "clock": [],
       "doc": "One route's representative line as the FIT course file the phone shares, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a course.",
+      "example": {
+        "id": "g1"
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -1386,6 +1799,9 @@
     {
       "clock": [],
       "doc": "One section's stored line as the GPX file the phone shares, with its elevation, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a track.",
+      "example": {
+        "id": "s1"
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -1403,6 +1819,9 @@
     {
       "clock": [],
       "doc": "One section's stored line as the FIT course file the phone shares, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a course.",
+      "example": {
+        "id": "s1"
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -1420,6 +1839,9 @@
     {
       "clock": [],
       "doc": "The overlay drawn over one activity, as GeoJSON text.",
+      "example": {
+        "id": "i1"
+      },
       "hold": "held",
       "item": {
         "argument": "id",
@@ -1440,6 +1862,7 @@
     {
       "clock": [],
       "doc": "Every section's line, as GeoJSON text.",
+      "example": {},
       "hold": "held",
       "item": null,
       "name": "geo.sections",
@@ -1454,6 +1877,9 @@
     {
       "clock": [],
       "doc": "One route group's reference line, as GeoJSON text.",
+      "example": {
+        "groupId": "g1"
+      },
       "hold": "held",
       "item": {
         "argument": "groupId",
@@ -1473,6 +1899,9 @@
     {
       "clock": [],
       "doc": "The latest attempt at one route group, as GeoJSON text.",
+      "example": {
+        "groupId": "g1"
+      },
       "hold": "held",
       "item": {
         "argument": "groupId",
@@ -1492,6 +1921,9 @@
     {
       "clock": [],
       "doc": "Every attempt at one route group, as GeoJSON text.",
+      "example": {
+        "groupId": "g1"
+      },
       "hold": "held",
       "item": {
         "argument": "groupId",
@@ -1511,6 +1943,9 @@
     {
       "clock": [],
       "doc": "One section's line, as GeoJSON text, or packed and capped when asked.",
+      "example": {
+        "sectionId": "s1"
+      },
       "hold": "held",
       "item": {
         "argument": "sectionId",
@@ -1529,6 +1964,10 @@
     {
       "clock": [],
       "doc": "One earlier version of a section's line, as GeoJSON text.",
+      "example": {
+        "sectionId": "s1",
+        "version": 1
+      },
       "hold": "held",
       "item": {
         "argument": "sectionId",
@@ -1547,6 +1986,9 @@
     {
       "clock": [],
       "doc": "The passes made of one section, as GeoJSON text.",
+      "example": {
+        "sectionId": "s1"
+      },
       "hold": "held",
       "item": {
         "argument": "sectionId",
@@ -1564,7 +2006,12 @@
     },
     {
       "clock": [],
-      "doc": "Routes and sections near a point, nearest first, each line packed and capped when asked.",
+      "doc": "Routes done at least twice and sections near a point, of the kinds asked, nearest first: at most ten starting within two kilometres, each line packed and capped when asked.",
+      "example": {
+        "latitude": 46.0,
+        "longitude": 7.0,
+        "sport": "Ride"
+      },
       "hold": "live",
       "item": null,
       "name": "nearby.places",
@@ -1577,6 +2024,12 @@
     {
       "clock": [],
       "doc": "One heatmap tile as a PNG for the base map asked, or none for a tile with no heat or one not yet drawn.",
+      "example": {
+        "base": "dark",
+        "x": 1,
+        "y": 2,
+        "z": 3
+      },
       "hold": "live",
       "item": null,
       "name": "heatmap.tile",
@@ -1589,6 +2042,7 @@
     {
       "clock": [],
       "doc": "How far the heatmap has been built.",
+      "example": {},
       "hold": "live",
       "item": null,
       "name": "heatmap.progress",
@@ -1601,6 +2055,11 @@
     {
       "clock": [],
       "doc": "The activities whose tracks pass under a point on the heatmap at a whole zoom, grouped by route and by section, newest first, with the figures the phone's sheet shows. A heatmap that is off answers none.",
+      "example": {
+        "latitude": 46.2,
+        "longitude": 7.35,
+        "zoom": 14
+      },
       "hold": "live",
       "item": null,
       "name": "heatmap.underPoint",
@@ -1613,6 +2072,11 @@
     {
       "clock": [],
       "doc": "The values of the listed settings. A key outside the allowed list is refused by name.",
+      "example": {
+        "keys": [
+          "veloq-unit-preference"
+        ]
+      },
       "hold": "held",
       "item": null,
       "name": "settings.get",
@@ -1627,6 +2091,7 @@
     {
       "clock": [],
       "doc": "The signed-in athlete's profile.",
+      "example": {},
       "hold": "held",
       "item": null,
       "name": "settings.profile",
@@ -1641,6 +2106,7 @@
     {
       "clock": [],
       "doc": "The map, summary card and notification choices the phone holds, each as named fields. Consent flags and the pending unregister stay on the phone.",
+      "example": {},
       "hold": "held",
       "item": null,
       "name": "settings.preferences",
@@ -1655,6 +2121,7 @@
     {
       "clock": [],
       "doc": "The thresholds settings screen's data.",
+      "example": {},
       "hold": "held",
       "item": null,
       "name": "settings.thresholds",
@@ -1669,6 +2136,7 @@
     {
       "clock": [],
       "doc": "Each sport's thresholds over a window: the figures its stored activities carried, the cycling eFTP and the stored threshold paces.",
+      "example": {},
       "hold": "held",
       "item": null,
       "name": "settings.thresholdHistory",
@@ -1683,6 +2151,7 @@
     {
       "clock": [],
       "doc": "Every background job the phone runs as one row: its state, counts, what it owes, what it waits on, its last run and the controls it offers, with the day's request share and the newest past runs.",
+      "example": {},
       "hold": "live",
       "item": null,
       "name": "status.jobsList",
@@ -1695,6 +2164,7 @@
     {
       "clock": [],
       "doc": "The cache screen's data.",
+      "example": {},
       "hold": "live",
       "item": null,
       "name": "status.cache",
@@ -1707,6 +2177,7 @@
     {
       "clock": [],
       "doc": "The library by year and source: activities, tracks, streams and kept originals.",
+      "example": {},
       "hold": "live",
       "item": null,
       "name": "status.library",
@@ -1719,6 +2190,7 @@
     {
       "clock": [],
       "doc": "The backup screen's data.",
+      "example": {},
       "hold": "live",
       "item": null,
       "name": "status.backup",
@@ -1731,6 +2203,7 @@
     {
       "clock": [],
       "doc": "Every linked device and the id of the one that asked.",
+      "example": {},
       "hold": "live",
       "item": null,
       "name": "status.linkedDevices",
@@ -1743,6 +2216,7 @@
     {
       "clock": [],
       "doc": "The asking browser's own connections, newest first: when each came up and ended, why it ended, and the address it came from. Another browser's connections are never answered.",
+      "example": {},
       "hold": "live",
       "item": null,
       "name": "status.connections",
@@ -1755,6 +2229,7 @@
     {
       "clock": [],
       "doc": "The counts of activities and tracks the library holds against those the sync has seen.",
+      "example": {},
       "hold": "live",
       "item": null,
       "name": "status.coverage",
@@ -1767,6 +2242,7 @@
     {
       "clock": [],
       "doc": "The state of the phone's sync with intervals.icu.",
+      "example": {},
       "hold": "live",
       "item": null,
       "name": "status.sync",
@@ -1779,6 +2255,10 @@
     {
       "clock": [],
       "doc": "Renames a section.",
+      "example": {
+        "id": "s_a",
+        "name": "Col"
+      },
       "hold": null,
       "item": null,
       "name": "section.rename",
@@ -1791,6 +2271,9 @@
     {
       "clock": [],
       "doc": "Takes a name given to ground back, by its intent id. No other write restores it.",
+      "example": {
+        "intentId": "n1"
+      },
       "hold": null,
       "item": null,
       "name": "section.removeName",
@@ -1803,6 +2286,10 @@
     {
       "clock": [],
       "doc": "Sets whether a section is a lift.",
+      "example": {
+        "id": "s1",
+        "isLift": true
+      },
       "hold": null,
       "item": null,
       "name": "section.setLift",
@@ -1815,6 +2302,9 @@
     {
       "clock": [],
       "doc": "Accepts a suggested section.",
+      "example": {
+        "id": "s1"
+      },
       "hold": null,
       "item": null,
       "name": "section.accept",
@@ -1827,6 +2317,11 @@
     {
       "clock": [],
       "doc": "Accepts several suggested sections.",
+      "example": {
+        "ids": [
+          "s2"
+        ]
+      },
       "hold": null,
       "item": null,
       "name": "section.acceptMany",
@@ -1839,6 +2334,7 @@
     {
       "clock": [],
       "doc": "Accepts every suggested section.",
+      "example": {},
       "hold": null,
       "item": null,
       "name": "section.acceptAll",
@@ -1851,6 +2347,11 @@
     {
       "clock": [],
       "doc": "Returns accepted sections to suggested.",
+      "example": {
+        "ids": [
+          "s1"
+        ]
+      },
       "hold": null,
       "item": null,
       "name": "section.unaccept",
@@ -1863,6 +2364,9 @@
     {
       "clock": [],
       "doc": "Turns a section on.",
+      "example": {
+        "id": "s1"
+      },
       "hold": null,
       "item": null,
       "name": "section.enable",
@@ -1875,6 +2379,9 @@
     {
       "clock": [],
       "doc": "Turns a section off.",
+      "example": {
+        "id": "s1"
+      },
       "hold": null,
       "item": null,
       "name": "section.disable",
@@ -1887,6 +2394,12 @@
     {
       "clock": [],
       "doc": "Turns several sections on or off.",
+      "example": {
+        "enabled": false,
+        "ids": [
+          "s2"
+        ]
+      },
       "hold": null,
       "item": null,
       "name": "section.setEnabledMany",
@@ -1899,6 +2412,9 @@
     {
       "clock": [],
       "doc": "Retires a section. The phone lists it and can restore it.",
+      "example": {
+        "id": "s1"
+      },
       "hold": null,
       "item": null,
       "name": "section.delete",
@@ -1911,6 +2427,10 @@
     {
       "clock": [],
       "doc": "Leaves one activity out of a section.",
+      "example": {
+        "activityId": "r1",
+        "id": "s1"
+      },
       "hold": null,
       "item": null,
       "name": "section.excludeActivity",
@@ -1923,6 +2443,10 @@
     {
       "clock": [],
       "doc": "Counts one activity in a section again.",
+      "example": {
+        "activityId": "r1",
+        "id": "s1"
+      },
       "hold": null,
       "item": null,
       "name": "section.includeActivity",
@@ -1935,6 +2459,11 @@
     {
       "clock": [],
       "doc": "Leaves one traversal of a section out, addressed by the activity and its start index.",
+      "example": {
+        "activityId": "r1",
+        "id": "s1",
+        "startIndex": 0
+      },
       "hold": null,
       "item": null,
       "name": "section.excludeLap",
@@ -1947,6 +2476,11 @@
     {
       "clock": [],
       "doc": "Counts one traversal of a section again, addressed by the activity and its start index.",
+      "example": {
+        "activityId": "r1",
+        "id": "s1",
+        "startIndex": 0
+      },
       "hold": null,
       "item": null,
       "name": "section.includeLap",
@@ -1959,6 +2493,10 @@
     {
       "clock": [],
       "doc": "Edits a section's bounds: trim, expand, set the reference activity or revert to a version. It answers the rides the edit left out, which stay in the library.",
+      "example": {
+        "edit": "expand",
+        "id": "s1"
+      },
       "hold": null,
       "item": null,
       "name": "section.editBounds",
@@ -1971,6 +2509,10 @@
     {
       "clock": [],
       "doc": "What a section would hold if its bounds were moved, without writing it.",
+      "example": {
+        "edit": "expand",
+        "id": "s1"
+      },
       "hold": "live",
       "item": null,
       "name": "section.boundsPreview",
@@ -1983,6 +2525,12 @@
     {
       "clock": [],
       "doc": "Creates a section from an inclusive index range of one stored activity's track, for a sport, with an optional name.",
+      "example": {
+        "activityId": "r1",
+        "endIndex": 20,
+        "sport": "Ride",
+        "startIndex": 5
+      },
       "hold": null,
       "item": null,
       "name": "section.create",
@@ -1995,6 +2543,10 @@
     {
       "clock": [],
       "doc": "What merging sections would produce, without writing it.",
+      "example": {
+        "primaryId": "s1",
+        "secondaryId": "s2"
+      },
       "hold": "live",
       "item": null,
       "name": "section.mergePreview",
@@ -2007,6 +2559,10 @@
     {
       "clock": [],
       "doc": "Merges sections into one.",
+      "example": {
+        "primaryId": "s1",
+        "secondaryId": "s2"
+      },
       "hold": null,
       "item": null,
       "name": "section.merge",
@@ -2019,6 +2575,9 @@
     {
       "clock": [],
       "doc": "Restores a retired section.",
+      "example": {
+        "id": "s1"
+      },
       "hold": null,
       "item": null,
       "name": "section.restore",
@@ -2031,6 +2590,10 @@
     {
       "clock": [],
       "doc": "Renames a route group.",
+      "example": {
+        "id": "g1",
+        "name": "Valley loop"
+      },
       "hold": null,
       "item": null,
       "name": "route.rename",
@@ -2043,6 +2606,10 @@
     {
       "clock": [],
       "doc": "Leaves one activity out of a route group.",
+      "example": {
+        "activityId": "r1",
+        "id": "g1"
+      },
       "hold": null,
       "item": null,
       "name": "route.excludeActivity",
@@ -2055,6 +2622,10 @@
     {
       "clock": [],
       "doc": "Counts one activity in a route group again.",
+      "example": {
+        "activityId": "r1",
+        "id": "g1"
+      },
       "hold": null,
       "item": null,
       "name": "route.includeActivity",
@@ -2067,6 +2638,10 @@
     {
       "clock": [],
       "doc": "Makes one activity the route group's reference.",
+      "example": {
+        "activityId": "r2",
+        "id": "g1"
+      },
       "hold": null,
       "item": null,
       "name": "route.setReference",
@@ -2079,6 +2654,9 @@
     {
       "clock": [],
       "doc": "Returns a route group's reference to the one the phone chose.",
+      "example": {
+        "id": "g1"
+      },
       "hold": null,
       "item": null,
       "name": "route.resetReference",
@@ -2091,6 +2669,10 @@
     {
       "clock": [],
       "doc": "Hides or shows one activity on the heatmap.",
+      "example": {
+        "activityId": "r1",
+        "hidden": true
+      },
       "hold": null,
       "item": null,
       "name": "heatmap.setHidden",
@@ -2103,6 +2685,13 @@
     {
       "clock": [],
       "doc": "Hides or shows several activities on the heatmap.",
+      "example": {
+        "activityIds": [
+          "r1",
+          "r2"
+        ],
+        "hidden": true
+      },
       "hold": null,
       "item": null,
       "name": "heatmap.setHiddenMany",
@@ -2115,6 +2704,10 @@
     {
       "clock": [],
       "doc": "Sets the name, sport, description and effort the athlete gives one activity, as the phone's edit sheet does; a field left out is the source's value and every field out clears the edit. With `changed` naming fields, only those are written over what the activity holds now, so a field another device set meanwhile stays. Answers the edits the activity held before, so an undo restores them. The phone's own refusals come back as the refusal text.",
+      "example": {
+        "activityId": "r1",
+        "edit": {}
+      },
       "hold": null,
       "item": null,
       "name": "activity.setEdit",
@@ -2127,6 +2720,12 @@
     {
       "clock": [],
       "doc": "Adds labels to and takes labels off several activities as one change: every activity takes it or none does. Answers, for each label, the activities it changed, which an undo reverses. More activities than a totals read allows is refused.",
+      "example": {
+        "activityIds": [
+          "r1",
+          "r2"
+        ]
+      },
       "hold": null,
       "item": null,
       "name": "activity.setLabels",
@@ -2139,6 +2738,10 @@
     {
       "clock": [],
       "doc": "Renames a label on every activity that carries it, merging it into a label already held. Answers the activities that carried it.",
+      "example": {
+        "from": "gravel",
+        "to": "dirt"
+      },
       "hold": null,
       "item": null,
       "name": "labels.rename",
@@ -2151,6 +2754,9 @@
     {
       "clock": [],
       "doc": "Takes a label off every activity. Answers the activities that carried it.",
+      "example": {
+        "label": "gravel"
+      },
       "hold": null,
       "item": null,
       "name": "labels.remove",
@@ -2163,6 +2769,12 @@
     {
       "clock": [],
       "doc": "Starts one background job on the phone that fetches each named activity again, in turn. It answers at once; `status.jobsList` reports how many are done, failed and left. A second start while one runs is refused.",
+      "example": {
+        "activityIds": [
+          "r1",
+          "r2"
+        ]
+      },
       "hold": null,
       "item": null,
       "name": "activity.readyMany",
@@ -2175,6 +2787,7 @@
     {
       "clock": [],
       "doc": "Stops the running fetch of activities before its next activity.",
+      "example": {},
       "hold": null,
       "item": null,
       "name": "activity.stopReadyMany",
@@ -2187,6 +2800,7 @@
     {
       "clock": [],
       "doc": "The section and route detection settings.",
+      "example": {},
       "hold": "held",
       "item": null,
       "name": "detection.settings",
@@ -2201,6 +2815,9 @@
     {
       "clock": [],
       "doc": "Turns detection on or off.",
+      "example": {
+        "enabled": false
+      },
       "hold": null,
       "item": null,
       "name": "detection.setEnabled",
@@ -2213,6 +2830,10 @@
     {
       "clock": [],
       "doc": "Sets how much of a route has to match, in percent, and how far apart the two ends may be, in metres.",
+      "example": {
+        "endpointThreshold": 200.0,
+        "minMatchPct": 60.0
+      },
       "hold": null,
       "item": null,
       "name": "detection.setStrictness",
@@ -2225,6 +2846,13 @@
     {
       "clock": [],
       "doc": "Sets the section detection configuration.",
+      "example": {
+        "divergenceThreshold": 0.15,
+        "maxSectionLength": 200000.0,
+        "minActivities": 2,
+        "minSectionLength": 150.0,
+        "proximityThreshold": 200.0
+      },
       "hold": null,
       "item": null,
       "name": "detection.setSectionConfig",
@@ -2237,6 +2865,9 @@
     {
       "clock": [],
       "doc": "The riding areas a section setting can be previewed on, most visited first, at most `limit` of them. Reads only.",
+      "example": {
+        "limit": 3
+      },
       "hold": "live",
       "item": null,
       "name": "detection.previewAreas",
@@ -2249,6 +2880,10 @@
     {
       "clock": [],
       "doc": "The live section catalogue of the riding area holding a point, each line packed and capped, or none when no activity covers the point.",
+      "example": {
+        "lat": 46.2,
+        "lng": 7.35
+      },
       "hold": "live",
       "item": null,
       "name": "detection.previewCurrent",
@@ -2261,6 +2896,7 @@
     {
       "clock": [],
       "doc": "Where the section preview run stands: idle, running, complete, cancelled, failed or refused, with its phase and percent.",
+      "example": {},
       "hold": "live",
       "item": null,
       "name": "detection.previewProgress",
@@ -2273,6 +2909,7 @@
     {
       "clock": [],
       "doc": "The finished section preview, once: the counts against the live catalogue and each section with its line packed and capped. Answers none while the run goes on and after it was taken.",
+      "example": {},
       "hold": "live",
       "item": null,
       "name": "detection.previewTake",
@@ -2285,6 +2922,12 @@
     {
       "clock": [],
       "doc": "Groups the library at a strictness without keeping it, and answers the groups and how today's routes spread over them. The phone's own preview and this one share one slot: a run already going is superseded. Stores nothing.",
+      "example": {
+        "strictness": {
+          "endpointThreshold": 200.0,
+          "minMatchPct": 60.0
+        }
+      },
       "hold": "live",
       "item": null,
       "name": "detection.groupingPreview",
@@ -2297,6 +2940,17 @@
     {
       "clock": [],
       "doc": "Starts a section preview over the riding area holding a point, with the five section numbers given, and answers how the start went: started, busy, held, notReady, notConfigured, notOwed, failed or offline. Stores nothing; the phone's screen and a linked page share one slot, so each sees the other's run as busy.",
+      "example": {
+        "config": {
+          "divergenceThreshold": 0.15,
+          "maxSectionLength": 200000.0,
+          "minActivities": 2,
+          "minSectionLength": 150.0,
+          "proximityThreshold": 200.0
+        },
+        "lat": 46.2,
+        "lng": 7.35
+      },
       "hold": null,
       "item": null,
       "name": "detection.previewStart",
@@ -2309,6 +2963,7 @@
     {
       "clock": [],
       "doc": "Asks the section preview run to stop, and answers whether there was one.",
+      "example": {},
       "hold": null,
       "item": null,
       "name": "detection.previewCancel",
@@ -2321,6 +2976,10 @@
     {
       "clock": [],
       "doc": "Writes one setting. Only a setting the phone's own control offers is accepted, with a value that control offers.",
+      "example": {
+        "key": "veloq-theme-preference",
+        "value": "dark"
+      },
       "hold": null,
       "item": null,
       "name": "settings.set",
@@ -2333,6 +2992,10 @@
     {
       "clock": [],
       "doc": "Fetches the calendar events of a window of local days from the source and replaces what the phone held for those days, then answers the window stored. A window of more than 400 days is refused; an ask for a window already being fetched answers with that fetch. A failing source answers the failure and leaves the stored days as they were.",
+      "example": {
+        "newest": "2026-06-30",
+        "oldest": "2026-06-01"
+      },
       "hold": null,
       "item": null,
       "name": "calendar.fetchWindow",
@@ -2345,6 +3008,12 @@
     {
       "clock": [],
       "doc": "Adds a line to the athlete's own week plan, at the end of its week, and answers the lines before and after. A line with no day is on any day of its week; a week already holding 30 lines refuses it.",
+      "example": {
+        "draft": {
+          "sport": "Run",
+          "week": "2026-06-01"
+        }
+      },
       "hold": null,
       "item": null,
       "name": "calendar.weekAdd",
@@ -2357,6 +3026,13 @@
     {
       "clock": [],
       "doc": "Changes a line of the athlete's own week plan: its text, sport, saved workout, week or day. The activity recorded from it stays joined.",
+      "example": {
+        "draft": {
+          "sport": "Run",
+          "week": "2026-06-01"
+        },
+        "id": "line-1"
+      },
       "hold": null,
       "item": null,
       "name": "calendar.weekEdit",
@@ -2369,6 +3045,10 @@
     {
       "clock": [],
       "doc": "Moves a dated line of the athlete's own week plan by a number of days, into another week when it crosses one. With `withLater` the dated lines after it move too, all but those already recorded from.",
+      "example": {
+        "days": 1,
+        "id": "line-1"
+      },
       "hold": null,
       "item": null,
       "name": "calendar.weekMove",
@@ -2381,6 +3061,9 @@
     {
       "clock": [],
       "doc": "Takes a line off the athlete's own week plan and answers it as it stood.",
+      "example": {
+        "id": "line-1"
+      },
       "hold": null,
       "item": null,
       "name": "calendar.weekRemove",
@@ -2393,6 +3076,10 @@
     {
       "clock": [],
       "doc": "What filling a week from another would add: that week's lines, or its activities when it held none, each on the same weekday and none already on the list. Writes nothing.",
+      "example": {
+        "fromWeek": "2026-06-01",
+        "week": "2026-06-08"
+      },
       "hold": "live",
       "item": null,
       "name": "calendar.weekFillPreview",
@@ -2405,6 +3092,10 @@
     {
       "clock": [],
       "doc": "Adds the lines a fill preview offered to a week in one step, leaving out any already on its list, and answers the lines before and after.",
+      "example": {
+        "drafts": [],
+        "week": "2026-06-08"
+      },
       "hold": null,
       "item": null,
       "name": "calendar.weekFillAccept",
@@ -2417,6 +3108,9 @@
     {
       "clock": [],
       "doc": "Saves a strength workout.",
+      "example": {
+        "name": "Push"
+      },
       "hold": null,
       "item": null,
       "name": "strength.saveWorkout",
@@ -2429,6 +3123,10 @@
     {
       "clock": [],
       "doc": "Imports a strength session document, JSON or CSV, or a FIT workout file, as `as` says: `workout` saves a workout to start from, `finished` records training already done, uploaded or kept as the phone's own recordings are. A plan is refused as `finished`. Without a known `as` it is refused, as is a document over 128 KiB.",
+      "example": {
+        "fileName": "a.csv",
+        "text": ""
+      },
       "hold": null,
       "item": null,
       "name": "strength.importSession",
@@ -2441,6 +3139,10 @@
     {
       "clock": [],
       "doc": "Renames a saved strength workout.",
+      "example": {
+        "id": "saved-1",
+        "name": "Pull"
+      },
       "hold": null,
       "item": null,
       "name": "strength.renameWorkout",
@@ -2453,6 +3155,9 @@
     {
       "clock": [],
       "doc": "Marks a saved strength workout removed. The phone lists it and can restore it.",
+      "example": {
+        "id": "saved-1"
+      },
       "hold": null,
       "item": null,
       "name": "strength.deleteWorkout",
@@ -2465,6 +3170,11 @@
     {
       "clock": [],
       "doc": "Restores a removed strength workout.",
+      "example": {
+        "createdAt": 1737050000.0,
+        "id": "saved-1",
+        "name": "Push"
+      },
       "hold": null,
       "item": null,
       "name": "strength.restoreWorkout",
@@ -2477,6 +3187,7 @@
     {
       "clock": [],
       "doc": "Replaces the athlete's whole equipment setup, from lists in their weight unit or from a shared setup document; an empty one clears it. A weight or count that is not positive, or a size listed twice, is refused by name and changes nothing.",
+      "example": {},
       "hold": null,
       "item": null,
       "name": "strength.setEquipment",
@@ -2489,6 +3200,11 @@
     {
       "clock": [],
       "doc": "Edits the strength session in progress on the phone.",
+      "example": {
+        "edit": {
+          "kind": "begin"
+        }
+      },
       "hold": null,
       "item": null,
       "name": "strength.liveEdit",
@@ -2501,6 +3217,13 @@
     {
       "clock": [],
       "doc": "Takes the given sets of a watch-recorded session to one exercise, and answers the session as the activity's exercise sets read it.",
+      "example": {
+        "activityId": "watch-1",
+        "category": 28,
+        "setOrders": [
+          0
+        ]
+      },
       "hold": null,
       "item": null,
       "name": "strength.correctSets",
@@ -2513,6 +3236,12 @@
     {
       "clock": [],
       "doc": "Puts the given sets of a watch-recorded session back to the exercise the watch wrote, and answers the session as the activity's exercise sets read it.",
+      "example": {
+        "activityId": "watch-1",
+        "setOrders": [
+          0
+        ]
+      },
       "hold": null,
       "item": null,
       "name": "strength.revertSets",
@@ -2525,6 +3254,7 @@
     {
       "clock": [],
       "doc": "Every saved view, a name and a page address each, in the order the athlete arranged them.",
+      "example": {},
       "hold": "held",
       "item": null,
       "name": "views.list",
@@ -2539,6 +3269,10 @@
     {
       "clock": [],
       "doc": "Keeps a page address under a name. The name is trimmed, one to 80 characters, and one view whatever its case: saving under a name already kept replaces that view's address and answers `replaced`. The address starts `#/` and is at most 2,000 bytes. A library keeps at most 100 views.",
+      "example": {
+        "address": "#/fitness",
+        "name": "Season"
+      },
       "hold": null,
       "item": null,
       "name": "views.save",
@@ -2551,6 +3285,10 @@
     {
       "clock": [],
       "doc": "Gives a saved view another name. A name another view holds is refused.",
+      "example": {
+        "id": "view-1",
+        "name": "Year"
+      },
       "hold": null,
       "item": null,
       "name": "views.rename",
@@ -2563,6 +3301,11 @@
     {
       "clock": [],
       "doc": "Puts the saved views in the order the ids name. The ids have to be every view once, so an order made against a list another browser changed is refused.",
+      "example": {
+        "ids": [
+          "view-1"
+        ]
+      },
       "hold": null,
       "item": null,
       "name": "views.reorder",
@@ -2575,6 +3318,9 @@
     {
       "clock": [],
       "doc": "Takes a saved view out of the list.",
+      "example": {
+        "id": "view-1"
+      },
       "hold": null,
       "item": null,
       "name": "views.remove",
@@ -2587,6 +3333,11 @@
     {
       "clock": [],
       "doc": "Starts an import of an archive the page will send, named by name, size and the SHA-256 of its bytes. It answers the id the binary frames carry and how many bytes the phone already holds, so a dropped link sends only the rest.",
+      "example": {
+        "name": "rides.zip",
+        "sha256": "abababababababababababababababababababababababababababababababab",
+        "size": 1
+      },
       "hold": null,
       "item": null,
       "name": "import.begin",
@@ -2599,6 +3350,9 @@
     {
       "clock": [],
       "doc": "Which of the files the page holds the phone already holds, asked by the SHA-256 of each before any byte is sent. A file is held when a ride was read from it or the library has read it and found it holds no activity; the answer names the ride. The page sends only the files that are not held.",
+      "example": {
+        "sha256s": []
+      },
       "hold": "live",
       "item": null,
       "name": "import.check",
@@ -2611,6 +3365,9 @@
     {
       "clock": [],
       "doc": "Checks a sent archive against its digest and scans it, storing nothing. Its status reads scanning, then scanned once import.summary can read what it found.",
+      "example": {
+        "importId": 1
+      },
       "hold": null,
       "item": null,
       "name": "import.commit",
@@ -2623,6 +3380,14 @@
     {
       "clock": [],
       "doc": "One page of the entries a scanned archive holds under a filter, newest start first and undated last: a class, the new entries that could also be rides the phone holds, or one refusal reason. Each entry carries its file name, local start, sport, length, what it adds, the reason it was refused, the ride it matches and its rivals, those still held. The answer carries the filter's count and, on the first page, its months newest first. Null until the import has been scanned.",
+      "example": {
+        "filter": {
+          "kind": "new"
+        },
+        "importId": 1,
+        "limit": 10,
+        "offset": 0
+      },
       "hold": "live",
       "item": null,
       "name": "import.entries",
@@ -2635,6 +3400,9 @@
     {
       "clock": [],
       "doc": "What importing a scanned archive would do, in one read: its entries counted by class, how many new rides could have been more than one ride the phone holds, the new rides' first and last start, distance, elapsed time and sports, a row per calendar year and month of the ride's local start newest first, the entries with no start, and the refused files grouped by reason with the first three names of each. Null until the import has been scanned.",
+      "example": {
+        "importId": 1
+      },
       "hold": "live",
       "item": null,
       "name": "import.summary",
@@ -2647,6 +3415,7 @@
     {
       "clock": [],
       "doc": "What an import did, in one read: its state and why it halted, the rides stored with their first and last start, distance, elapsed time and sports, the files that filled in a held ride, the files already held, the rides stored beside candidates, the failed files grouped by reason with the first three names of each, and the files skipped. Asked by import id, or by run id for a past run. Null when there is no such scanned import.",
+      "example": {},
       "hold": "live",
       "item": null,
       "name": "import.result",
@@ -2659,6 +3428,11 @@
     {
       "clock": [],
       "doc": "One page of the entries an import did, by outcome: the rides stored with their start, newest first, the possible duplicates with the held rides they could be, the files that filled in a held ride, the files already held, or the failed files, narrowed to one reason when it names one. At most 500 an answer. Asked by import id, or by run id for a past run; empty when there is no such scanned import.",
+      "example": {
+        "filter": "stored",
+        "limit": 10,
+        "offset": 0
+      },
       "hold": "live",
       "item": null,
       "name": "import.resultPage",
@@ -2671,6 +3445,9 @@
     {
       "clock": [],
       "doc": "Stores what the scan of an import classed new or enhances, once the athlete has confirmed its preview. Refused while another import or a Garmin pull runs.",
+      "example": {
+        "importId": 1
+      },
       "hold": null,
       "item": null,
       "name": "import.confirm",
@@ -2683,6 +3460,9 @@
     {
       "clock": [],
       "doc": "Discards an import that was not confirmed: the bytes sent so far, a scan under way, or a scanned archive. Nothing is stored.",
+      "example": {
+        "importId": 1
+      },
       "hold": null,
       "item": null,
       "name": "import.cancel",
@@ -2695,6 +3475,7 @@
     {
       "clock": [],
       "doc": "Stops the import job the phone is running at its next entry. What the job stored stays, and so does its checkpoint.",
+      "example": {},
       "hold": null,
       "item": null,
       "name": "import.stop",
@@ -2707,6 +3488,9 @@
     {
       "clock": [],
       "doc": "Starts writing the library export to a spool on the phone and answers its export id at once. One export builds per device at a time, and a second begin while one builds is refused as busy.",
+      "example": {
+        "form": "decrypted"
+      },
       "hold": null,
       "item": null,
       "name": "export.begin",
@@ -2719,6 +3503,9 @@
     {
       "clock": [],
       "doc": "The rides an export of the same options as export.begin would keep and an upper estimate of the bytes their entries take, answered before anything is written. It refuses a form, a sport family or a key list the phone does not take, by name.",
+      "example": {
+        "form": "decrypted"
+      },
       "hold": "live",
       "item": null,
       "name": "export.estimate",
@@ -2731,6 +3518,9 @@
     {
       "clock": [],
       "doc": "How far an export has got: building, ready or failed, its length and rides, and the SHA-256 of the archive once it is ready.",
+      "example": {
+        "exportId": "e1"
+      },
       "hold": null,
       "item": null,
       "name": "export.status",
@@ -2743,6 +3533,11 @@
     {
       "clock": [],
       "doc": "Reads up to 1 MiB of a ready export from a byte offset. The answer is binary frames carrying the bytes under the raw flag, not JSON; a failure is a text reply with an error. A read past the end, or on an export still building, is an error.",
+      "example": {
+        "exportId": "e1",
+        "length": 1,
+        "offset": 0
+      },
       "hold": null,
       "item": null,
       "name": "export.read",
@@ -2755,6 +3550,9 @@
     {
       "clock": [],
       "doc": "Deletes an export's spool.",
+      "example": {
+        "exportId": "e1"
+      },
       "hold": null,
       "item": null,
       "name": "export.done",
@@ -2767,6 +3565,9 @@
     {
       "clock": [],
       "doc": "Where one import stands, by the id import.begin answered: idle for an id the phone does not hold, receiving, scanning, scanned, then running, done or stopped once confirmed, with what its job has walked and the reason a stopped import gives.",
+      "example": {
+        "importId": 1
+      },
       "hold": "live",
       "item": null,
       "name": "import.status",
@@ -2779,6 +3580,9 @@
     {
       "clock": [],
       "doc": "Keeps a Garmin Personal key the athlete pasted, after the athlete allows it on the phone. The answer names the status and the account, never the key.",
+      "example": {
+        "key": "example-key"
+      },
       "hold": null,
       "item": null,
       "name": "garmin.connectKey",
@@ -2791,6 +3595,7 @@
     {
       "clock": [],
       "doc": "Forgets the Garmin key on the phone. Rides already fetched stay.",
+      "example": {},
       "hold": null,
       "item": null,
       "name": "garmin.disconnect",
@@ -2803,6 +3608,7 @@
     {
       "clock": [],
       "doc": "Where the Garmin connector stands: connected, key needed or off, with the account when there is one, and the Garmin pull's phase and counts while a key is held.",
+      "example": {},
       "hold": "live",
       "item": null,
       "name": "garmin.state",

@@ -430,6 +430,7 @@ impl PersistentEngine {
             )),
             multisport: false,
             distance_m: None,
+            zone_inferred: false,
         };
         match place_by_identity(&self.db, Some(&identity))? {
             Placed::Held(row) | Placed::Declared(row) => return Ok(Some(row)),
@@ -625,7 +626,7 @@ mod tests {
     use super::*;
 
     use crate::persistence::export::strength::strength_session_csv;
-    use crate::strength::live_edit::{LiveEdit, StartFrom};
+    use crate::strength::live_edit::{LiveEdit, PlanStep, StartFrom};
 
     use serde_json::{Value, json};
     use tempfile::TempDir;
@@ -857,7 +858,7 @@ mod tests {
             engine
                 .start_live_strength_session(
                     &StartFrom::Plan {
-                        lines: vec!["Goblet squat 16kg 3x10".to_string()],
+                        lines: vec![PlanStep::with_text("Goblet squat 16kg 3x10")],
                         paired_event_id: paired,
                         line_id: None,
                     },

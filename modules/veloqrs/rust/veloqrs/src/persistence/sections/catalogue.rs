@@ -336,6 +336,15 @@ pub(super) fn reapply_auto_exclusions(
     Ok(())
 }
 
+/// The run a catalogue save belongs to: its key, and its history row as the
+/// caller counted it. The save writes the row in its own transaction, so the
+/// run and the changes it made land or fail together.
+pub(super) struct CatalogueRun<'a> {
+    pub(super) key: &'a crate::persistence::job_runs::RunKey,
+    pub(super) run: crate::persistence::job_runs::JobRun,
+    pub(super) started_at: Option<i64>,
+}
+
 impl PersistentEngine {
     /// `from_detect` separates a detection apply from the ordinary saves a
     /// mutation makes. Only a detect re-cuts geometry, so only a detect can
@@ -346,11 +355,17 @@ impl PersistentEngine {
     /// and passes as they stand. Every other derived row is taken and the
     /// sections memory holds are written in its place, so what the write
     /// reads and writes follows the sections that changed, not the catalogue.
+    ///
+    /// `run` is the run the save belongs to. Every ledger row and line version
+    /// the save writes carries its key, and its history row is written before
+    /// the commit. A save of an open ingest writes under the ingest's key, the
+    /// one its first save took, so one download is one run.
     pub(super) fn write_catalogue(
         &mut self,
         events: &[identity::SectionLifecycleEvent],
         from_detect: bool,
         unchanged: &HashSet<String>,
+        run: Option<&CatalogueRun<'_>>,
     ) -> SqlResult<HashSet<String>> {
         self.identity_restore_if_owed();
         let mut skipped = HashSet::new();
@@ -359,6 +374,26 @@ impl PersistentEngine {
         // another connection cannot take the write lock afterwards and fails
         // without waiting.
         let tx = crate::persistence::WriteTxn::begin(&self.db)?;
+
+        // A run of an open ingest replays the rides the run before it
+        // replayed, from the same registry, so the ledger rows that run wrote
+        // are taken back and this run writes the ingest's own. They go before
+        // the key is held, which every ledger row written from here carries.
+        let ingest_open = from_detect && self.identity.ingest_base().is_some();
+        let ledger_from = if ingest_open {
+            self.identity.take_back_superseded(&tx)?;
+            Some(identity::ledger_marks(&tx)?)
+        } else {
+            None
+        };
+        let run_key = if ingest_open {
+            self.identity.ingest_run_key(run.map(|run| run.key))
+        } else {
+            run.map(|run| run.key.clone())
+        };
+        if let Some(key) = &run_key {
+            crate::persistence::job_runs::hold_run_key(&tx, key)?;
+        }
 
         // The detector that cut what is on disk no longer matches the live
         // one, so every shape it drew is about to be replaced by a different
@@ -429,16 +464,6 @@ impl PersistentEngine {
                 .filter(|s| !s.is_user_defined && !kept.contains(&s.id))
                 .map(|s| s.id.as_str()),
         )?;
-
-        // A run of an open ingest replays the rides the run before it
-        // replayed, from the same registry, so the ledger rows that run wrote
-        // are taken back and this run writes the ingest's own.
-        let ledger_from = if from_detect && self.identity.ingest_base().is_some() {
-            self.identity.take_back_superseded(&tx)?;
-            Some(identity::ledger_marks(&tx)?)
-        } else {
-            None
-        };
 
         // What an adoption is about to replace: the line, reference and length
         // each derived section holds now. The identity apply fires no event
@@ -988,6 +1013,16 @@ impl PersistentEngine {
             ] {
                 schema_info::set(&tx, key, &value)?;
             }
+        }
+
+        // The run's history row, in the transaction that wrote its changes,
+        // and the key let go before the commit, so no write after this one
+        // takes it.
+        if let Some(key) = &run_key {
+            if let Some(run) = run {
+                crate::persistence::job_runs::write_keyed_run(&tx, &run.run, run.started_at, key)?;
+            }
+            crate::persistence::job_runs::release_run_key(&tx)?;
         }
 
         tx.execute(&format!("DELETE FROM {REWRITE_TABLE}"), [])?;

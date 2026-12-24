@@ -488,6 +488,7 @@ fn imported_files(engine: &mut PersistentEngine) {
                 elapsed_secs: None,
                 multisport: false,
                 distance_m: None,
+                zone_inferred: false,
             },
         )
         .unwrap();
@@ -1163,9 +1164,13 @@ fn dump(db: &Connection, table: &str) -> Rows {
     let mut rows = statement.query([]).unwrap();
     let mut out = Rows::new();
     while let Some(row) = rows.next().unwrap() {
+        // A run key names a run of the library that wrote the row, and the
+        // runs are this install's own and in no backup: the restored library
+        // writes its own runs and keys, or none.
         let values: BTreeMap<String, String> = columns
             .iter()
             .enumerate()
+            .filter(|(_, (name, _))| name != "run_key")
             .map(|(i, (name, _))| {
                 let value = row.get_ref(i).unwrap();
                 // Every read takes an unmarked ride as not multisport, and a row is
@@ -1753,6 +1758,10 @@ const DERIVED_EXEMPT: &[(&str, &str)] = &[
     (
         "original_absent",
         "records an upstream answer that held no file, which a library built from stored rides never meets",
+    ),
+    (
+        "garmin_original_absent",
+        "records a Garmin answer that held no file, which a library built from stored rides never meets",
     ),
     (
         "activity_stream_backfill",
@@ -2395,6 +2404,7 @@ fn ingest_garmin_original(engine: &mut PersistentEngine) -> String {
             elapsed_secs: None,
             multisport: false,
             distance_m: None,
+            zone_inferred: false,
         },
     )
     .unwrap();
@@ -2560,6 +2570,7 @@ fn import_recording_as_file(engine: &mut PersistentEngine) {
             elapsed_secs: None,
             multisport: false,
             distance_m: None,
+            zone_inferred: false,
         },
     )
     .unwrap();
@@ -2905,6 +2916,7 @@ fn watch_files_near(engine: &mut PersistentEngine, source: &PersistentEngine, ga
                 elapsed_secs: None,
                 multisport: false,
                 distance_m: None,
+                zone_inferred: false,
             },
         )
         .unwrap();
@@ -2978,6 +2990,7 @@ fn a_ride_two_rows_could_be_moves_nothing_and_a_quiet_retry_asks_nothing() {
                 elapsed_secs: None,
                 multisport: false,
                 distance_m: None,
+                zone_inferred: false,
             },
         )
         .unwrap();
@@ -3145,7 +3158,12 @@ fn a_kept_lift_pair_restored_on_a_fresh_engine_parts_into_both_lifts() {
             .unwrap()
     };
     let before = files_of(&source);
-    assert_eq!(before.len(), 1, "the phone's file replaced the watch's");
+    assert_eq!(
+        before.len(),
+        2,
+        "the watch's file and the phone's both kept"
+    );
+    assert_ne!(before[0].0, before[1].0, "one file per source: {before:?}");
     assert_eq!(files_of(&restored), before, "each file keeps its source");
 
     assert_eq!(

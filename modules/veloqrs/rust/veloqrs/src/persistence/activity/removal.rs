@@ -52,6 +52,10 @@ pub(crate) fn wipe_derived_catalogue(db: &rusqlite::Connection) -> SqlResult<usi
     // Nothing shows it: every read either joins through `sections` and
     // `section_activities`, which this wipe empties, or is keyed by a route id
     // that now has no group.
+    // The routes go with their groups, so their ids, members and chosen
+    // references are held for the regroup that follows to carry the names and
+    // numbers by.
+    super::super::route_hold::hold_routes_through_wipe(db)?;
     db.execute_batch(
         "DELETE FROM route_groups;
          DELETE FROM activity_matches WHERE excluded = 0;
@@ -186,6 +190,9 @@ pub(super) fn spawn_tile_sweep(tiles_path: String, ground: Vec<SweepGround>, rea
     });
 }
 
+/// The kinds of attempt-store key whose first discriminant is an activity id.
+const ATTEMPT_KINDS: [&str; 4] = ["gps_track", "streams", "detail", "intervals"];
+
 /// The tables keyed on an activity id that carry no foreign key to it, so a
 /// removal has to clear them by hand. `overlap_cache` holds a pair, so it is
 /// cleared by its own statement.
@@ -193,6 +200,7 @@ pub(super) const ACTIVITY_KEYED_TABLES: &[&str] = &[
     "ride_originals",
     "ride_original_extras",
     "original_absent",
+    "garmin_original_absent",
     "recorded_climbs",
     "file_track_checks",
     "stored_part_repairs",
@@ -232,6 +240,9 @@ pub(super) const ACTIVITY_KEYED_TABLES: &[&str] = &[
     // read, so the ride never comes back from it. With the row gone the file
     // is read again.
     "import_seen",
+    // Last, so the metrics delete trigger still reads the members when it
+    // refigures the routes the activity was in.
+    "route_members",
 ];
 
 /// Record that an activity of this one's sport left intervals.icu now, under
@@ -364,6 +375,16 @@ pub(super) fn delete_activity_keyed_rows(
             (KeepAthleteRows::Yes, _) => format!("DELETE FROM {table} WHERE activity_id = ?1"),
         };
         db.prepare_cached(&sql)?.execute(params![id])?;
+    }
+    // The attempt store keys on the activity inside a text key, so no foreign
+    // key or column clears it: a removed activity would keep its failures.
+    for kind in ATTEMPT_KINDS {
+        let key = crate::persistence::attempts::JobKey::new(kind, &[id]);
+        let prefix = format!("{}:", key.as_str());
+        db.prepare_cached(
+            "DELETE FROM job_attempts WHERE key = ?1 OR substr(key, 1, length(?2)) = ?2",
+        )?
+        .execute(params![key.as_str(), prefix])?;
     }
     super::super::exercise_usage::attach(db, id, &exercises)?;
     // The athlete's week plan keeps its lines when an activity goes, and only
@@ -915,6 +936,7 @@ impl PersistentEngine {
              DELETE FROM ride_originals;
              DELETE FROM ride_original_extras;
              DELETE FROM original_absent;
+             DELETE FROM garmin_original_absent;
              DELETE FROM recorded_climbs;
              DELETE FROM file_track_checks;
              DELETE FROM temperature_checked;

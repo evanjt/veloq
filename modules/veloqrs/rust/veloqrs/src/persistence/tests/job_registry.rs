@@ -1322,6 +1322,7 @@ const THREAD_NAMES: &[(&str, Option<BackgroundJob>)] = &[
     ("veloq-lines", None), // derived lines behind a screen
     ("veloq-originals", Some(BackgroundJob::OriginalFiles)),
     ("veloq-reencode", Some(BackgroundJob::OriginalFiles)),
+    ("veloq-gmn-orig", Some(BackgroundJob::OriginalFiles)),
     ("veloq-streams", Some(BackgroundJob::StreamBackfill)),
     ("veloq-resume", None),    // timer thread
     ("veloq-wake-res", None),  // timer thread
@@ -1370,6 +1371,29 @@ fn every_thread_the_engine_spawns_is_a_registered_job_or_named_as_not_one() {
         if let Some(job) = job {
             assert!(BackgroundJob::ALL.contains(job), "{name}");
         }
+    }
+}
+
+#[test]
+fn the_original_files_job_reads_running_while_any_one_of_its_parts_does() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    for (intervals, garmin, reencode) in [
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let parts = [
+            AtomicBool::new(intervals),
+            AtomicBool::new(garmin),
+            AtomicBool::new(reencode),
+        ];
+        let refs: Vec<&AtomicBool> = parts.iter().collect();
+        assert!(
+            crate::net::original_backfill::any_running(&refs),
+            "{intervals} {garmin} {reencode}"
+        );
+        parts.iter().for_each(|p| p.store(false, Ordering::SeqCst));
+        assert!(!crate::net::original_backfill::any_running(&refs));
     }
 }
 
@@ -1640,7 +1664,10 @@ fn end_path(job: BackgroundJob) -> fn(&rusqlite::Connection) {
         BackgroundJob::RouteGrouping => |conn| {
             crate::persistence::regroup::record_regroup_run(
                 conn,
-                1_000,
+                &crate::persistence::regroup::GroupRun {
+                    key: crate::persistence::job_runs::RunKey::mint(),
+                    started_at: 1_000,
+                },
                 crate::persistence::regroup::GroupSave::Committed,
                 5,
             );

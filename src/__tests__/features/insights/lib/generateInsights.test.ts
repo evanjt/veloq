@@ -24,6 +24,7 @@ import { sectionPairKey } from '@/features/insights/lib/sectionIdentity';
 import { computeInsightFingerprint, diffInsights } from '@/features/insights/store';
 import { EfficiencyDirection } from 'veloqrs';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+import { sectionTrendCandidate } from '@/__tests__/__shared__/sectionTrendCandidate';
 
 jest.mock('@/shared/native/engine', () => ({
   isEngineReady: () => true,
@@ -579,6 +580,10 @@ describe('generateInsights', () => {
     // Three section PRs, an HRV verdict, a stale-PR group, two efficiency trends,
     // two section trends and a week-over-week comparison: more eligible cards than
     // the surface cap holds, across categories.
+    const crowdedTrends = (): SectionTrendData[] => [
+      trend('Ride', { sectionId: 'i', sectionName: 'i' }),
+      trend('Ride', { sectionId: 'j', sectionName: 'j' }),
+    ];
     const crowded = (): InsightInputData =>
       withComparisons({
         ...EMPTY_INPUT,
@@ -589,10 +594,8 @@ describe('generateInsights', () => {
           { sectionId: 'k', sectionName: 'k', kind: 'recut', at: Date.now() - 2 * 86_400_000 },
           { sectionId: 'l', sectionName: 'l', kind: 'split', at: Date.now() - 3 * 86_400_000 },
         ],
-        sectionTrends: [
-          trend('Ride', { sectionId: 'i', sectionName: 'i' }),
-          trend('Ride', { sectionId: 'j', sectionName: 'j' }),
-        ],
+        sectionTrends: crowdedTrends(),
+        engineCandidates: [sectionTrendCandidate(crowdedTrends())],
         recentPRs: ['a', 'b', 'c'].map((sectionId) => ({
           sectionId,
           sectionName: sectionId,
@@ -971,41 +974,6 @@ describe('insightSectionSportIdentity', () => {
       expect(prIds).toHaveLength(2);
       expect(new Set(prIds).size).toBe(2);
     });
-
-    it('suppresses only the trend of the sport that has a PR', () => {
-      const result = generateInsights(
-        { ...EMPTY, recentPRs: [pr('Ride')], sectionTrends: [trend('Ride'), trend('Run')] },
-        t
-      );
-      const trends = result.filter((i) => i.category === 'section_trend');
-      expect(trends[0].supportingData?.sections?.map((section) => section.sportType)).toEqual([
-        'Run',
-      ]);
-    });
-
-    it('suppresses the trend of any sport a grouped stale card names', () => {
-      const result = generateInsights(
-        {
-          ...EMPTY,
-          stalePrOpportunities: [stale('Ride'), stale('Run', 'other-hill')],
-          sectionTrends: [trend('Ride'), trend('Run')],
-        },
-        t
-      );
-      const trends = result.filter((i) => i.category === 'section_trend');
-      expect(trends[0].supportingData?.sections?.map((section) => section.sportType)).toEqual([
-        'Run',
-      ]);
-    });
-
-    it('does not let a missing sport suppress a known one', () => {
-      const { sportType: _sport, ...noSport } = pr('Ride');
-      const result = generateInsights(
-        { ...EMPTY, recentPRs: [noSport], sectionTrends: [trend('Run')] },
-        t
-      );
-      expect(ids(result, 'section_trend')).toHaveLength(1);
-    });
   });
 
   describe('consolidation by pair', () => {
@@ -1090,6 +1058,12 @@ describe('insightSectionSportIdentity', () => {
         recentPrs: [],
         sectionCount: 5,
         rankedSections: order.map(ranked),
+        candidates: [
+          {
+            ...sectionTrendCandidate([]),
+            rows: order.map((sportType) => ({ id: SECTION, sportType })),
+          },
+        ],
         efficiencyTrends: [],
         recentSectionChanges: [],
         stalePrOpportunities: [],

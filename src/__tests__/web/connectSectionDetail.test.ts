@@ -8,7 +8,7 @@
  * floats with a gap where the lap does not cover.
  */
 
-import { preset } from '../../../web/connect/period';
+import { preset, type Period } from '../../../web/connect/period';
 import { askOf, binsOf, deltasOf, pointsOf } from '../../../web/connect/sectionDetail';
 import { singles } from '../__shared__/connectDemoBase';
 
@@ -67,6 +67,27 @@ describe('the performance ask', () => {
     });
     expect(askOf('s1', preset('allTime'), null, today).timeRangeDays).toBeGreaterThan(20 * 365);
     expect(askOf('s1', preset('last12Months'), null, today).sportFilter).toBeNull();
+  });
+
+  it('ends a past range at its last second, so its figures stop there', () => {
+    const year2024: Period = { kind: 'custom', from: '2024-01-01', to: '2024-12-31' };
+    const yesterday: Period = { kind: 'custom', from: '2026-11-01', to: '2026-11-11' };
+    expect(askOf('s1', year2024, null, today).timeRangeEnd).toBe(
+      Date.UTC(2024, 11, 31, 23, 59, 59) / 1000
+    );
+    expect(askOf('s1', preset('lastYear'), null, today).timeRangeEnd).toBe(
+      Date.UTC(2025, 11, 31, 23, 59, 59) / 1000
+    );
+    expect(askOf('s1', yesterday, null, today).timeRangeEnd).toBe(
+      Date.UTC(2026, 10, 11, 23, 59, 59) / 1000
+    );
+  });
+
+  it('has no end for a period that reaches today, or for all time', () => {
+    const endsToday: Period = { kind: 'custom', from: '2026-11-01', to: '2026-11-12' };
+    expect(askOf('s1', preset('last90Days'), null, today).timeRangeEnd).toBeNull();
+    expect(askOf('s1', endsToday, null, today).timeRangeEnd).toBeNull();
+    expect(askOf('s1', preset('allTime'), null, today).timeRangeEnd).toBeNull();
   });
 });
 

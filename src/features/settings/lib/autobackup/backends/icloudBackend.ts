@@ -240,6 +240,12 @@ export const icloudBackend: BackupCarrier = {
     return isIcloudReachable();
   },
 
+  /** The switch is on and the account is reachable, whatever the chosen scopes. */
+  async isSetUp(): Promise<boolean> {
+    if (settings.getSetting(SETTING_ICLOUD_ENABLED) === '0') return false;
+    return isIcloudReachable();
+  },
+
   /**
    * The zips in `/Veloq`, newest first, whether or not each is on the phone
    * yet, so a restore after a reinstall finds them. Off iOS there is nothing

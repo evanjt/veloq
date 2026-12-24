@@ -1,29 +1,49 @@
 /**
  * Draws the dialog `dialog.ts` has raised, in the app's own style, over every screen. Mounted
- * once in the root layout. A dialog is a window of its own, so it sits over a sheet and the tab
- * bar. Back and a scrim tap take it as the cancel unless the decision is required.
+ * once in the root layout. On Android a dialog is a window of its own. On iOS a modal is presented
+ * from the root controller, which refuses while a native sheet is up, so the dialog is drawn in a
+ * window overlay that sits over the sheet, mounted only while one is raised. Back and a scrim tap take it as the cancel unless the decision is required.
  *
  * The primary action leads and the cancel closes the column, so the action the athlete came for is
  * the first thing under the message and a destructive one is drawn as such.
  */
 
-import React from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import React, { useEffect } from 'react';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { FullWindowOverlay } from 'react-native-screens';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
+import { WindowInsets } from '@/shared/app/TopSafeAreaContext';
 import { useTheme } from '@/shared/app/useTheme';
 import { layout, opacity, spacing, themePalette, typography } from '@/theme';
 
 import { Button, type ButtonVariant } from './Button';
 import { FullWindowModal } from './FullWindowModal';
-import { dismissDialog, settleDialog, useDialogs, type DialogButton } from './dialog';
+import {
+  dismissDialog,
+  reportDialogShown,
+  settleDialog,
+  useDialogs,
+  type DialogButton,
+  type DialogSpec,
+} from './dialog';
 
 const VARIANT: Record<DialogButton['role'], ButtonVariant> = {
   default: 'primary',
   destructive: 'destructive',
   cancel: 'ghost',
 };
+
+/** The overlay is on screen as soon as it mounts, so it reports itself. */
+function OverlayWindow({ spec, children }: { spec: DialogSpec; children: React.ReactNode }) {
+  useEffect(() => reportDialogShown(spec), [spec]);
+  return (
+    <FullWindowOverlay style={StyleSheet.absoluteFill}>
+      <WindowInsets>{children}</WindowInsets>
+    </FullWindowOverlay>
+  );
+}
 
 export function DialogHost() {
   const { t } = useTranslation();
@@ -42,6 +62,43 @@ export function DialogHost() {
     ...buttons.filter((b) => b.role === 'cancel'),
   ];
 
+  const content = (
+    <View style={styles.root}>
+      {/* press-feedback: none, the scrim is the way out and not a control */}
+      <Pressable
+        testID="dialog-scrim"
+        accessibilityRole="button"
+        accessibilityLabel={t('common.close')}
+        style={[StyleSheet.absoluteFill, { backgroundColor: opacity.overlay.scrim }]}
+        onPress={() => dismissDialog(spec)}
+      />
+      <View
+        accessibilityViewIsModal
+        style={[styles.card, { backgroundColor: palette.surfaceRaised }]}
+      >
+        <Text accessibilityRole="header" style={[styles.title, { color: palette.textPrimary }]}>
+          {spec.title}
+        </Text>
+        {spec.message ? (
+          <Text style={[styles.message, { color: palette.textSecondary }]}>{spec.message}</Text>
+        ) : null}
+        <View style={styles.actions}>
+          {ordered.map((button, index) => (
+            <Button
+              key={`${index}-${button.text}`}
+              label={button.text}
+              variant={VARIANT[button.role]}
+              opensConfirm={button.role === 'destructive'}
+              onPress={() => void settleDialog(spec, button.onPress)}
+            />
+          ))}
+        </View>
+      </View>
+    </View>
+  );
+
+  if (Platform.OS === 'ios') return <OverlayWindow spec={spec}>{content}</OverlayWindow>;
+
   return (
     <FullWindowModal
       transparent
@@ -49,40 +106,10 @@ export function DialogHost() {
       animationType="fade"
       statusBarTranslucent
       navigationBarTranslucent
+      onShow={() => reportDialogShown(spec)}
       onRequestClose={() => dismissDialog(spec)}
     >
-      <View style={styles.root}>
-        {/* press-feedback: none, the scrim is the way out and not a control */}
-        <Pressable
-          testID="dialog-scrim"
-          accessibilityRole="button"
-          accessibilityLabel={t('common.close')}
-          style={[StyleSheet.absoluteFill, { backgroundColor: opacity.overlay.scrim }]}
-          onPress={() => dismissDialog(spec)}
-        />
-        <View
-          accessibilityViewIsModal
-          style={[styles.card, { backgroundColor: palette.surfaceRaised }]}
-        >
-          <Text accessibilityRole="header" style={[styles.title, { color: palette.textPrimary }]}>
-            {spec.title}
-          </Text>
-          {spec.message ? (
-            <Text style={[styles.message, { color: palette.textSecondary }]}>{spec.message}</Text>
-          ) : null}
-          <View style={styles.actions}>
-            {ordered.map((button, index) => (
-              <Button
-                key={`${index}-${button.text}`}
-                label={button.text}
-                variant={VARIANT[button.role]}
-                opensConfirm={button.role === 'destructive'}
-                onPress={() => void settleDialog(spec, button.onPress)}
-              />
-            ))}
-          </View>
-        </View>
-      </View>
+      {content}
     </FullWindowModal>
   );
 }

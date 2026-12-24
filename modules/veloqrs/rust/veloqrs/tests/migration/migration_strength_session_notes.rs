@@ -12,7 +12,7 @@ use rusqlite::Connection;
 use std::path::Path;
 use tempfile::TempDir;
 use veloqrs::PersistentEngine;
-use veloqrs::persistence::strength_live::StartFrom;
+use veloqrs::persistence::strength_live::{PlanStep, StartFrom};
 
 fn reopen(path: &Path) -> PersistentEngine {
     let mut engine = PersistentEngine::new(path.to_str().unwrap()).expect("open");
@@ -56,8 +56,8 @@ fn an_upgrade_keeps_a_session_and_a_plan_started_one_keeps_its_notes() {
         .start_live_strength_session(
             &StartFrom::Plan {
                 lines: vec![
-                    "Goblet squat 16kg 3x10".to_string(),
-                    "Mobility 10 min".to_string(),
+                    PlanStep::with_text("Goblet squat 16kg 3x10"),
+                    PlanStep::with_text("Mobility 10 min"),
                 ],
                 paired_event_id: None,
                 line_id: None,

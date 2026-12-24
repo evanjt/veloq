@@ -774,6 +774,73 @@ fn either(curves: FfiSectionLapCurves) -> Option<FfiSectionLapCurves> {
     (curves.forward.is_some() || curves.reverse.is_some()).then_some(curves)
 }
 
+/// One pass's clock at chosen vertices of the section's line, in seconds from the start gate.
+///
+/// `track` and `times` are the pass's own samples, one time each. The pass is projected onto the
+/// line the way a lap's curve is, and its clock is read along the line in its direction of
+/// travel, so a reverse pass answers the far end's vertices late. The clock is then fitted to the
+/// pass's stored section time: 0 at the start gate, `total_secs` at the end gate, never
+/// decreasing, rather than starting at the pass's first sample as a lap's clock does. A vertex
+/// the pass does not reach takes the nearer end. `None` when the pass does not advance along the
+/// line by a grid step or its clock is flat.
+pub(crate) fn pass_clock_at(
+    line: &[GpsPoint],
+    reverse: bool,
+    track: &[GpsPoint],
+    times: &[u32],
+    total_secs: f64,
+    vertices: &[usize],
+) -> Option<Vec<f64>> {
+    if track.len() != times.len() || !total_secs.is_finite() || total_secs <= 0.0 {
+        return None;
+    }
+    let axis = Axis::new(line)?;
+    let projection = project(&axis, track, reverse)?;
+    let clock = lap_clock(&axis, &projection, times);
+    let reached: Vec<(f64, f64)> = (clock.from..=clock.to)
+        .filter(|&k| clock.times[k].is_finite())
+        .map(|k| (axis.grid[k], clock.times[k]))
+        .collect();
+    let (first, last) = (reached.first()?, reached.last()?);
+    let span = last.1 - first.1;
+    if reached.len() < 2 || span.is_nan() || span <= 0.0 {
+        return None;
+    }
+    let mut held = 0.0_f64;
+    let fitted: Vec<(f64, f64)> = reached
+        .iter()
+        .map(|&(at, t)| {
+            held = held.max(((t - first.1) / span * total_secs).clamp(0.0, total_secs));
+            (at, held)
+        })
+        .collect();
+    let at_distance = |d: f64| -> f64 {
+        let end = fitted.len() - 1;
+        if d <= fitted[0].0 {
+            return fitted[0].1;
+        }
+        if d >= fitted[end].0 {
+            return fitted[end].1;
+        }
+        let after = fitted.partition_point(|&(at, _)| at <= d).clamp(1, end);
+        let ((d0, t0), (d1, t1)) = (fitted[after - 1], fitted[after]);
+        if d1 > d0 {
+            t0 + (d - d0) / (d1 - d0) * (t1 - t0)
+        } else {
+            t1
+        }
+    };
+    Some(
+        vertices
+            .iter()
+            .map(|&i| {
+                let along = axis.along.get(i).copied().unwrap_or(axis.length);
+                at_distance(if reverse { axis.length - along } else { along })
+            })
+            .collect(),
+    )
+}
+
 /// Every lap's deltas over the whole included history `perf` holds.
 ///
 /// `track_of` and `stream_of` are asked once per activity with a lap, and

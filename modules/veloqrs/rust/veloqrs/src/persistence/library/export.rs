@@ -10,7 +10,7 @@
 //! tables/<name>.jsonl       a library-wide mirror table, one JSON row a line
 //! tables/<name>.bin         the blob columns of that table, each row naming its offset and length
 //! rides/<key>/streams.bin   the ride's decoded rows, as `seal::ride_bytes` packs them
-//! rides/<key>/activity.fit  a FIT file built from the rows, for every ride whose rows hold samples
+//! rides/<key>/activity.fit  a FIT file built from the rows, for every ride whose rows hold samples; for a lift the phone and a watch both recorded, the watch's file with the phone's sets
 //! rides/<key>/tables/<name>.jsonl  a ride-keyed mirror table the rows do not carry (swim lengths, pool length, strength sets, cached stream pulls), the rows of that ride, with a `.bin` beside it for blob columns
 //! rides/<key>/original.<ext>  the ride's kept file, when one is held, named by its format (fit, gpx or tcx)
 //! rides/<key>/original-<n>.<ext>  each file held beside the original because each holds something the other lacks, numbered from 1
@@ -795,9 +795,14 @@ fn write_decrypted(
         stop_if_cancelled(progress)?;
         let (rows, fit, original, extras) = held_read(|| {
             let rows = exported_rows(conn, &ride.key).map_err(io)?;
-            let fit = activity_recording_of(conn, &ride.key)
-                .map_err(io)?
-                .map(|recording| recording.to_fit());
+            // A lift the phone and a watch both recorded is the watch's file with the phone's
+            // sets, as a single export hands it out but with nothing of the watch's left out.
+            let fit = match crate::persistence::export::merged_lift_fit(conn, &ride.key)? {
+                Some(merged) => Some(merged),
+                None => activity_recording_of(conn, &ride.key)
+                    .map_err(io)?
+                    .map(|recording| recording.to_fit()),
+            };
             let original = if ride.original.is_some() {
                 stored_original_of(conn, &ride.key).map_err(sql)?
             } else {

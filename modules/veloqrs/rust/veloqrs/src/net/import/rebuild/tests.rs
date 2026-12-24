@@ -195,6 +195,7 @@ fn a_rebuilt_ride_keeps_the_name_notes_and_effort_its_recording_holds() {
 
 #[test]
 fn a_recording_whose_file_is_on_disk_and_whose_ride_is_gone_is_rebuilt_from_the_file() {
+    let _serial = crate::test_globals::serial_global_state();
     let dir = tempfile::tempdir().unwrap();
     let fit = outdoor_ride().to_fit();
     let key = format!("rec-ride-{}", fit.len());
@@ -1655,6 +1656,7 @@ mod phone_series {
 
     #[test]
     fn a_recording_saved_with_no_series_gains_the_series_and_clock_its_fit_holds() {
+        let _serial = crate::test_globals::serial_global_state();
         let dir = tempfile::tempdir().unwrap();
         let fit = outdoor_ride().to_fit();
         let mut engine = saved_before_the_series(dir.path(), &fit, 0);
@@ -1682,7 +1684,33 @@ mod phone_series {
     }
 
     #[test]
+    fn an_indoor_recording_saved_with_no_series_gains_it_by_sample_index() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::tempdir().unwrap();
+        let fit = indoor_ride().to_fit();
+        let mut engine = saved_before_the_series(dir.path(), &fit, 0);
+        assert!(engine.get_gps_track(KEY).is_none());
+        assert!(engine.stored_stream_kinds(KEY).unwrap().is_empty());
+
+        let pass = phone_series_all(&mut engine, 5);
+        crate::net::upload_recording::set_files_root("");
+
+        assert_eq!(pass.added, vec![KEY.to_string()]);
+        assert_eq!(
+            series_of(&engine, "heartrate"),
+            Some(decoded_heart_rate(&fit))
+        );
+        assert_eq!(
+            origin_of(&engine.db, KEY, Part::Series).unwrap(),
+            Some(Origin::PHONE)
+        );
+        let again = phone_series_all(&mut engine, 5);
+        assert_eq!(again.last, None, "each ride is read once");
+    }
+
+    #[test]
     fn the_kept_original_stands_in_for_a_file_gone_from_disk() {
+        let _serial = crate::test_globals::serial_global_state();
         let dir = tempfile::tempdir().unwrap();
         let fit = outdoor_ride().to_fit();
         let mut engine = saved_before_the_series(dir.path(), &fit, 0);
@@ -1700,6 +1728,7 @@ mod phone_series {
 
     #[test]
     fn a_ride_holding_a_series_keeps_it() {
+        let _serial = crate::test_globals::serial_global_state();
         let dir = tempfile::tempdir().unwrap();
         let fit = outdoor_ride().to_fit();
         let mut engine = saved_before_the_series(dir.path(), &fit, 0);
@@ -1723,6 +1752,7 @@ mod phone_series {
 
     #[test]
     fn a_track_another_source_gave_takes_no_series_from_the_phone() {
+        let _serial = crate::test_globals::serial_global_state();
         let dir = tempfile::tempdir().unwrap();
         let fit = outdoor_ride().to_fit();
         let mut engine = saved_before_the_series(dir.path(), &fit, 0);
@@ -1744,6 +1774,7 @@ mod phone_series {
 
     #[test]
     fn a_file_whose_track_has_another_length_writes_nothing_and_is_read_once() {
+        let _serial = crate::test_globals::serial_global_state();
         let dir = tempfile::tempdir().unwrap();
         let fit = outdoor_ride().to_fit();
         let mut engine = saved_before_the_series(dir.path(), &fit, 1);
@@ -1761,6 +1792,7 @@ mod phone_series {
 
     #[test]
     fn a_ride_with_no_file_to_read_is_looked_at_once_and_changes_nothing() {
+        let _serial = crate::test_globals::serial_global_state();
         let dir = tempfile::tempdir().unwrap();
         let fit = outdoor_ride().to_fit();
         let mut engine = saved_before_the_series(dir.path(), &fit, 0);
@@ -1782,6 +1814,7 @@ mod phone_series {
 
     #[test]
     fn a_ride_whose_file_cannot_be_found_yet_is_owed_again() {
+        let _serial = crate::test_globals::serial_global_state();
         let dir = tempfile::tempdir().unwrap();
         let fit = outdoor_ride().to_fit();
         let mut engine = saved_before_the_series(dir.path(), &fit, 0);

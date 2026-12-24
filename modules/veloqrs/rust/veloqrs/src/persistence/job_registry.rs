@@ -368,7 +368,8 @@ impl LiveJobs {
             temperature: crate::net::import::rebuild::temperature::running(),
             rederive: crate::net::import::rebuild::rederive::running_total(),
             rederive_paused: crate::net::import::rebuild::rederive::paused(),
-            originals: crate::net::original_backfill::running(),
+            originals: crate::net::original_backfill::running()
+                || crate::net::garmin::redownload::running(),
             garmin: crate::net::garmin::pull::screen_read(conn),
             import: crate::net::import::published(),
             backup: crate::objects::backup_running(),
@@ -522,7 +523,8 @@ impl OwedWork {
             conn,
             crate::net::stream_backfill::STREAM_ATTEMPT_LIMIT,
         )? as u64;
-        let originals = crate::persistence::originals::originals_owed_count(conn)?;
+        let originals = crate::persistence::originals::originals_owed_count(conn)?
+            + crate::persistence::originals::garmin_originals_owed_count(conn)?;
         let import_seen = match live.import.as_ref() {
             Some(snapshot) if import_in_flight(snapshot) => match snapshot.progress.run_id {
                 Some(run_id) => {

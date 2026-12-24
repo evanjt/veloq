@@ -19,7 +19,7 @@ const HOME_CHOSEN_KEY = '__export_home_chosen';
 /** Metres left out at each end when the athlete asks for the start and end to be left out. */
 const LEAVE_OUT_RADIUS_M = '250';
 
-/** Whether the athlete has said what an activity file shows of its start and end. */
+/** Whether the athlete has said what an activity or route file shows of its start and end. */
 function privacyAnswered(): boolean {
   try {
     return settings.getSetting(RADIUS_KEY) != null;
@@ -55,9 +55,9 @@ export function useGpxExport() {
   const { t } = useTranslation();
 
   /**
-   * Build the engine's file, then send it. An activity file asks once, while the
-   * athlete has not answered, whether to leave the start and end out, and a
-   * dismissal shares nothing. Nothing is sent, and the athlete is
+   * Build the engine's file, then send it. An activity or route file asks once,
+   * while the athlete has not answered, whether to leave the start and end out,
+   * and a dismissal shares nothing. Nothing is sent, and the athlete is
    * told why, when the engine builds nothing. A failure is reported, not thrown.
    */
   const share = useCallback(
@@ -158,7 +158,8 @@ export function useGpxExport() {
         'gpx',
         () => buildRouteGpxFile(groupId, sport),
         (file) => shareFile({ content: file.content, name: file.filename, kind: 'gpx', anchor }),
-        'export.error'
+        'export.error',
+        true
       ),
     [share]
   );
@@ -180,7 +181,8 @@ export function useGpxExport() {
         'fit',
         () => buildRouteFitFile(groupId, sport),
         (file) => shareFileBytes({ bytes: file.content, name: file.filename, kind: 'fit', anchor }),
-        'export.fitError'
+        'export.fitError',
+        true
       ),
     [share]
   );

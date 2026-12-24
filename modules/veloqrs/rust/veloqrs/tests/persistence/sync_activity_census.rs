@@ -757,3 +757,75 @@ fn rides_under_a_replaced_account_survive_the_next_reconcile() {
         "removed {removed:?}"
     );
 }
+
+fn gone_at_of(dir: &TempDir, id: &str) -> Option<i64> {
+    conn(dir)
+        .query_row(
+            "SELECT gone_at FROM ride_sources WHERE activity_id = ?1 AND kind = 'intervals'",
+            params![id],
+            |row| row.get(0),
+        )
+        .expect("read the holder")
+}
+
+/// Scenario: an activity held under acct-a with a kept intervals.icu original.
+/// The athlete connects acct-b, then acct-a again, and the census for acct-a
+/// names the activity.
+///
+/// Expected behaviour: nothing is removed and the holder is live again.
+#[test]
+fn signing_back_in_to_the_first_account_keeps_its_activities() {
+    use veloqrs::persistence::library_sources::{self, FfiSourceKind};
+    let dir = TempDir::new().expect("tempdir");
+    let mut engine = engine_with(&dir, &["a1", "a2"]);
+    {
+        let c = conn(&dir);
+        c.execute("UPDATE ride_sources SET account_ref = 'acct-a'", [])
+            .expect("name the account");
+        c.execute(
+            "INSERT OR REPLACE INTO library_sources (kind, account_ref, enabled, added_at)
+             VALUES ('intervals', 'acct-a', 1, 0)",
+            [],
+        )
+        .expect("connect acct-a");
+        for acct in ["acct-b", "acct-a"] {
+            library_sources::add(&c, FfiSourceKind::Intervals, None, Some(acct), 5)
+                .expect("connect");
+        }
+    }
+    keep_original_from(&dir, "a1", "intervals");
+
+    let removed = engine.reconcile_against_census(&census(&["a1", "a2"]), "9999-12-31");
+
+    assert!(removed.is_empty(), "removed {removed:?}");
+    assert_eq!(stored(&engine), vec!["a1".to_string(), "a2".to_string()]);
+    assert_eq!(gone_at_of(&dir, "a1"), None);
+}
+
+/// Scenario: the holder is already stamped gone under the connected account
+/// and the census names the activity.
+///
+/// Expected behaviour: the activity stays and the holder is live again.
+#[test]
+fn a_census_naming_a_departed_holder_of_the_connected_account_revives_it() {
+    let dir = TempDir::new().expect("tempdir");
+    let mut engine = engine_with(&dir, &["a1", "a2"]);
+    {
+        let c = conn(&dir);
+        c.execute("UPDATE ride_sources SET account_ref = 'acct-a'", [])
+            .expect("name the account");
+        c.execute(
+            "INSERT OR REPLACE INTO library_sources (kind, account_ref, enabled, added_at)
+             VALUES ('intervals', 'acct-a', 1, 0)",
+            [],
+        )
+        .expect("connect acct-a");
+    }
+    depart_intervals_holder(&dir, "a1");
+    keep_original_from(&dir, "a1", "intervals");
+
+    let removed = engine.reconcile_against_census(&census(&["a1", "a2"]), "9999-12-31");
+
+    assert!(removed.is_empty(), "removed {removed:?}");
+    assert_eq!(gone_at_of(&dir, "a1"), None);
+}

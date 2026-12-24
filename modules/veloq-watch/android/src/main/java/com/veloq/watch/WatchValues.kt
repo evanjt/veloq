@@ -36,9 +36,6 @@ internal object WatchValues {
     else -> value
   }
 
-  /** A message the sets screen sent, marked so the engine keeps it apart from the lift screen's. */
-  fun fromSetsScreen(message: Map<String, Any?>): Map<String, Any?> = message + ("field" to "sets")
-
   private fun number(value: Double): Any = when {
     value.isNaN() || value.isInfinite() || value != Math.rint(value) -> value
     value >= Int.MIN_VALUE && value <= Int.MAX_VALUE -> value.toInt()

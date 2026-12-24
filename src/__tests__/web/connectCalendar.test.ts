@@ -50,10 +50,45 @@ import {
   type CalendarAddress,
   type CalendarScreen,
 } from '../../../web/connect/calendarPage';
+import { changesOf } from '../../../web/connect/comparison';
 import { parse, write } from '../../../web/connect/router';
 
 const MONDAY = 1;
 const SUNDAY = 7;
+
+describe('the changes a week may draw', () => {
+  const stats = (totalTss: number, loadlessCount = 0) =>
+    ({ totalDuration: 0, totalDistance: 0, totalTss, loadlessCount }) as never;
+  const week = (over: Record<string, unknown>) =>
+    ({
+      currentStats: stats(240),
+      previousStats: stats(240),
+      currentCoverage: 'loaded',
+      previousCoverage: 'loaded',
+      load: null,
+      ...over,
+    }) as never;
+
+  it('draws none while the earlier week is not fully held, and says so', () => {
+    const changes = changesOf(week({ previousCoverage: 'notFetched' }));
+    expect(changes).toEqual({ figures: false, load: false, note: { key: 'partial' } });
+  });
+
+  it('draws the counts but not the load where most of this week has no load', () => {
+    const changes = changesOf(week({ currentStats: stats(60, 3) }));
+    expect(changes).toEqual({ figures: true, load: false, note: { key: 'loadless', n: 3 } });
+  });
+
+  it('draws the load the engine gave a move for', () => {
+    const load = { glyph: '↑', percent: 10, change: 10 };
+    expect(changesOf(week({ load }))).toEqual({ figures: true, load: true, note: null });
+  });
+
+  it('draws a rise after a fully held week with no load', () => {
+    const changes = changesOf(week({ previousStats: stats(0) }));
+    expect(changes).toEqual({ figures: true, load: true, note: null });
+  });
+});
 
 describe('the month grid', () => {
   // October 2026 opens on a Thursday.

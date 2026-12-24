@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   strength,
   type FfiFocusState,
+  type FfiPlanStep,
   type LiveStrengthEdit,
   type FfiLiveStrengthOutcome,
   type FfiLiveStrengthSession,
@@ -36,7 +37,7 @@ export interface LiveStrengthSessionHandle {
    * week plan line when given. False when the engine refused.
    */
   startFromPlan: (
-    lines: string[],
+    lines: FfiPlanStep[],
     pairedEventId?: number,
     lineId?: string
   ) => FfiLiveStrengthSession | null | false;
@@ -97,7 +98,7 @@ export function useLiveStrengthSession(): LiveStrengthSessionHandle {
   );
 
   const startFromPlan = useCallback(
-    (lines: string[], pairedEventId?: number, lineId?: string) =>
+    (lines: FfiPlanStep[], pairedEventId?: number, lineId?: string) =>
       begin(() =>
         strength.startLiveStrengthSessionFromPlan(lines, pairedEventId, lineId, nowSeconds())
       ),
@@ -123,7 +124,7 @@ export function useLiveStrengthSession(): LiveStrengthSessionHandle {
         // A stopped workout neither counts nor alerts. Carrying on draws the surfaces again. The
         // link to the watch stays up through the review, which saves or discards the lift and
         // sends the watch its `over` before the link closes.
-        settleStrengthSurfaces(outcome.session, { keepLink: true });
+        settleStrengthSurfaces(outcome.session);
         strengthWatchChanged();
         return outcome.session;
       } catch {

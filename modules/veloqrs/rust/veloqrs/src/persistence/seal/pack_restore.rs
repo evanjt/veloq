@@ -417,6 +417,12 @@ fn keep_file_thresholds(
     holder: crate::persistence::SourceKind,
     original: &[u8],
 ) {
+    // A removed source's figures were forgotten on purpose, and its kept
+    // originals must not bring them back.
+    let figure_source = crate::persistence::fitness::sport_settings::file_figure_source(holder);
+    if crate::persistence::library_sources::is_removed(conn, figure_source).unwrap_or(false) {
+        return;
+    }
     let Some(found) = crate::fit::parse_fit_activity(original)
         .ok()
         .and_then(|activity| activity.thresholds)

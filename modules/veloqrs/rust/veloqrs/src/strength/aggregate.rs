@@ -189,7 +189,7 @@ pub fn aggregate_strength_sets(sets: &[(String, fit::FitExerciseSet)]) -> FfiStr
         total_active_sets += 1;
 
         let display_name = muscles::exercise_display_name(set.exercise_category, set.exercise_name);
-        let muscles = muscles::exercise_muscle_groups(set.exercise_category);
+        let muscles = muscles::exercise_muscle_groups_of(set.exercise_category, set.exercise_name);
 
         for muscle in &muscles {
             let agg = muscle_map.entry(muscle.slug.clone()).or_insert(MuscleAgg {
@@ -263,7 +263,7 @@ pub fn aggregate_strength_sets(sets: &[(String, fit::FitExerciseSet)]) -> FfiStr
 pub fn muscle_session_counts(sets: &[(String, fit::FitExerciseSet)]) -> HashMap<String, u32> {
     let mut sessions: HashMap<String, std::collections::HashSet<&str>> = HashMap::new();
     for (activity_id, set) in sets {
-        for muscle in muscles::exercise_muscle_groups(set.exercise_category) {
+        for muscle in muscles::exercise_muscle_groups_of(set.exercise_category, set.exercise_name) {
             sessions
                 .entry(muscle.slug)
                 .or_default()
@@ -297,7 +297,7 @@ pub fn exercises_by_muscle(
     > = std::collections::HashMap::new();
 
     for (activity_id, set) in sets {
-        for muscle in muscles::exercise_muscle_groups(set.exercise_category) {
+        for muscle in muscles::exercise_muscle_groups_of(set.exercise_category, set.exercise_name) {
             let agg = by_muscle
                 .entry(muscle.slug.to_string())
                 .or_default()
@@ -574,7 +574,7 @@ pub(crate) fn aggregate_muscle_detail(
         if set.set_type != crate::fit::STORED_ACTIVE {
             continue;
         }
-        let muscles = muscles::exercise_muscle_groups(set.exercise_category);
+        let muscles = muscles::exercise_muscle_groups_of(set.exercise_category, set.exercise_name);
         let hit = muscles.iter().find(|m| m.slug == muscle_slug);
         let Some(muscle) = hit else { continue };
 

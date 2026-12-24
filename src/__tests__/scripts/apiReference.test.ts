@@ -84,6 +84,16 @@ it('renders one section per method with its fields, flag and doc string', () => 
   expect(html.match(/class="method-write"/g)).toHaveLength(1);
 });
 
+it('heads the column of a params table Required and that of a reply table Always present', () => {
+  const html = renderApiReference(schema);
+  const boil = html.slice(html.indexOf('id="kettle.boil"'), html.indexOf('id="type-'));
+  const [params, reply] = boil.split('<h4>Reply');
+  expect(params).toContain('<th>Required</th>');
+  expect(params).not.toContain('Always present');
+  expect(reply).toContain('<th>Always present</th>');
+  expect(reply).not.toContain('<th>Required</th>');
+});
+
 it('stops when a method has no doc string', () => {
   const bare = {
     ...schema,

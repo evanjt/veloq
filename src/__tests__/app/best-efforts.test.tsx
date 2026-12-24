@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import BestEffortsScreen from '@/app/best-efforts';
 import { ValueRow } from '@/shared/ui/ValueRow';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
@@ -219,6 +220,16 @@ function selected(id: string): boolean | undefined {
   return screen.getByTestId(`best-efforts-range-${id}`).props.accessibilityState?.selected;
 }
 
+/** The page under a query provider, as the app root gives it: the visit clears the cache. */
+function renderPage() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <BestEffortsScreen />
+    </QueryClientProvider>
+  );
+}
+
 const mockRetryRide = jest.fn();
 
 const mockRideStatus: { current: EngineBodyStatus } = { current: 'timedOut' };
@@ -376,7 +387,7 @@ describe('best-efforts', () => {
         const begin = fitness.beginBestEffortsVisit as jest.Mock;
         begin.mockClear();
         mockParams = {};
-        await render(<BestEffortsScreen />);
+        await renderPage();
         await fireEvent.press(screen.getByTestId('best-efforts-range-1y'));
 
         expect(begin).toHaveBeenCalledTimes(1);
@@ -413,7 +424,7 @@ describe('best-efforts', () => {
       it('shine for the periods the read names, and keep it across a change of period', async () => {
         mockUseBestEfforts.mockImplementation(() => readWith([30, 0]));
         mockParams = {};
-        await render(<BestEffortsScreen />);
+        await renderPage();
 
         expect(shining()).toEqual(['1m', 'all']);
         expect(screen.getByTestId('best-efforts-range-1m').props.accessibilityLabel).toContain(
@@ -427,7 +438,7 @@ describe('best-efforts', () => {
       it('shine none when the read names none', async () => {
         mockUseBestEfforts.mockImplementation(() => readWith([]));
         mockParams = {};
-        await render(<BestEffortsScreen />);
+        await renderPage();
 
         expect(shining()).toEqual([]);
       });
@@ -436,7 +447,7 @@ describe('best-efforts', () => {
     describe('the period Best Efforts opens on', () => {
       it('is the one its link names', async () => {
         mockParams = { period: '1y' };
-        await render(<BestEffortsScreen />);
+        await renderPage();
 
         expect(selected('1y')).toBe(true);
         expect(selected('6m')).toBe(false);
@@ -448,7 +459,7 @@ describe('best-efforts', () => {
         ['an unknown period', { period: '2y' }],
       ])('is the default for a link with %s', async (_name, params) => {
         mockParams = params;
-        await render(<BestEffortsScreen />);
+        await renderPage();
 
         expect(selected('6m')).toBe(true);
         expect(mockUseBestEfforts).toHaveBeenLastCalledWith(180, expect.anything());

@@ -15,9 +15,10 @@ use crate::persistence::strength_sessions::{
     read_session,
 };
 use crate::strength::live_edit::Removal;
-pub use crate::strength::live_edit::{LiveEdit, LiveError, LiveOutcome, StartFrom};
+pub use crate::strength::live_edit::{LiveEdit, LiveError, LiveOutcome, PlanStep, StartFrom};
 pub(crate) use crate::strength::live_edit::{prefilled_sets, prepared_from, settle_groups};
-use crate::strength::plan_line::{PlanLineReading, read_line};
+use crate::strength::catalogue::is_hold;
+use crate::strength::plan_line::{PlanLineReading, PlannedSet, read_line};
 
 /// The last removal, the last watch press and what was heard from the watch,
 /// in memory only, so a restart drops them.
@@ -39,6 +40,11 @@ pub(crate) struct LiveUndo {
     pub(crate) joined_at: Option<i64>,
     /// The followed lift the phone finished or discarded, whose watch is owed an `over`.
     pub(crate) over: Option<String>,
+    /// The lift whose `over` was handed to the link and may not have reached the watch. It stays
+    /// owed until a hello shows the watch no longer holds that lift.
+    pub(crate) over_sent: Option<String>,
+    /// The lift a hello showed the watch still holds after it was over, whose `over` goes again.
+    pub(crate) over_due: Option<String>,
 }
 
 impl From<rusqlite::Error> for LiveError {
@@ -214,11 +220,14 @@ impl PersistentEngine {
         })?
     }
 
-    /// The prepared session a plan starts: its lines read one by one, an
-    /// exercise named without sets taking the sets of its last time.
+    /// The prepared session a plan starts: its lines read one by one. A line's
+    /// text is read alone, and its step length means what the step is: the rest
+    /// of a step with no text, the hold of a timed exercise named with no sets,
+    /// and nothing for any other line. An exercise named without sets takes the
+    /// sets of its last time.
     fn session_for_plan(
         &self,
-        lines: &[String],
+        lines: &[PlanStep],
         paired_event_id: Option<i64>,
         line_id: Option<String>,
         id: String,
@@ -226,13 +235,33 @@ impl PersistentEngine {
     ) -> SqlResult<StrengthSession> {
         let mut exercises: Vec<SessionExercise> = Vec::new();
         let mut notes: Vec<String> = Vec::new();
-        for line in lines
-            .iter()
-            .map(|line| line.trim())
-            .filter(|line| !line.is_empty())
-        {
-            match read_line(line) {
-                PlanLineReading::Exercise(planned) => {
+        for step in lines {
+            let text = step.text.trim();
+            // Whole seconds, at least one. Anything else is no length at all.
+            let seconds = step
+                .seconds
+                .map(f64::round)
+                .filter(|secs| secs.is_finite() && *secs >= 1.0);
+            if text.is_empty() {
+                let Some(secs) = seconds else { continue };
+                match exercises.last_mut() {
+                    Some(last) => last.rest_secs = Some(secs as u32),
+                    None => notes.push(format!("Rest {secs} sec")),
+                }
+                continue;
+            }
+            match read_line(text) {
+                PlanLineReading::Exercise(mut planned) => {
+                    if let Some(secs) = seconds
+                        && planned.sets.is_empty()
+                        && is_hold(planned.category, Some(planned.name))
+                    {
+                        planned.sets = vec![PlannedSet {
+                            reps: None,
+                            weight_kg: None,
+                            duration_secs: Some(secs),
+                        }];
+                    }
                     let mut exercise = planned.into_session_exercise();
                     if exercise.sets.is_empty()
                         && let Some(last) = last_time(
@@ -248,7 +277,7 @@ impl PersistentEngine {
                 }
                 PlanLineReading::Rest { secs } => match exercises.last_mut() {
                     Some(last) => last.rest_secs = Some(secs),
-                    None => notes.push(line.to_string()),
+                    None => notes.push(text.to_string()),
                 },
                 PlanLineReading::Note(note) => notes.push(note),
             }
@@ -1512,10 +1541,29 @@ mod tests {
 
     fn plan(lines: &[&str]) -> StartFrom {
         StartFrom::Plan {
-            lines: lines.iter().map(|line| line.to_string()).collect(),
+            lines: lines.iter().map(|line| PlanStep::with_text(line)).collect(),
             paired_event_id: None,
             line_id: None,
         }
+    }
+
+    /// A plan line whose step is `seconds` long beside its text.
+    fn timed(text: &str, seconds: f64) -> PlanStep {
+        PlanStep {
+            text: text.to_string(),
+            seconds: Some(seconds),
+        }
+    }
+
+    fn planned_sets(
+        session: &StrengthSession,
+        exercise: usize,
+    ) -> Vec<(Option<u32>, Option<f64>, Option<f64>)> {
+        session.exercises[exercise]
+            .sets
+            .iter()
+            .map(|s| (s.planned_reps, s.planned_weight_kg, s.planned_duration_secs))
+            .collect()
     }
 
     #[test]
@@ -1527,7 +1575,7 @@ mod tests {
             engine
                 .start_live_strength_session(
                     &StartFrom::Plan {
-                        lines: vec!["Goblet squat 16kg 3x10".to_string()],
+                        lines: vec![PlanStep::with_text("Goblet squat 16kg 3x10")],
                         paired_event_id: None,
                         line_id: Some("plan-1".to_string()),
                     },
@@ -1629,6 +1677,147 @@ mod tests {
             .map(|s| (s.planned_reps, s.planned_weight_kg))
             .collect();
         assert_eq!(values, [(Some(10), Some(40.0)), (Some(8), Some(42.5))]);
+    }
+
+    #[test]
+    fn a_step_length_beside_a_line_of_sets_leaves_the_sets_as_the_line_reads_them() {
+        let (_dir, engine) = engine();
+        let session = engine
+            .start_live_strength_session(
+                &StartFrom::Plan {
+                    lines: vec![timed("Bench 18.5kg per hand 12/10/8", 360.0)],
+                    paired_event_id: None,
+                    line_id: None,
+                },
+                NOW,
+            )
+            .unwrap();
+
+        assert_eq!(session.exercises.len(), 1);
+        assert_eq!(
+            planned_sets(&session, 0),
+            [
+                (Some(12), Some(18.5), None),
+                (Some(10), Some(18.5), None),
+                (Some(8), Some(18.5), None)
+            ]
+        );
+        assert!(session.notes.is_empty());
+    }
+
+    #[test]
+    fn a_timed_exercise_named_with_no_sets_is_held_for_the_step_length() {
+        let (_dir, engine) = engine();
+        let session = engine
+            .start_live_strength_session(
+                &StartFrom::Plan {
+                    lines: vec![timed("Plank", 60.0)],
+                    paired_event_id: None,
+                    line_id: None,
+                },
+                NOW,
+            )
+            .unwrap();
+
+        assert_eq!(session.exercises.len(), 1);
+        assert_eq!(planned_sets(&session, 0), [(None, None, Some(60.0))]);
+        assert!(session.notes.is_empty());
+    }
+
+    #[test]
+    fn a_timed_exercise_with_its_own_sets_keeps_them_and_ignores_the_step_length() {
+        let (_dir, engine) = engine();
+        let session = engine
+            .start_live_strength_session(
+                &StartFrom::Plan {
+                    lines: vec![timed("Plank 3x60s", 360.0)],
+                    paired_event_id: None,
+                    line_id: None,
+                },
+                NOW,
+            )
+            .unwrap();
+
+        assert_eq!(session.exercises.len(), 1);
+        assert_eq!(planned_sets(&session, 0), [(None, None, Some(60.0)); 3]);
+        assert!(session.notes.is_empty());
+    }
+
+    #[test]
+    fn a_named_exercise_with_no_sets_is_not_held_for_the_step_length() {
+        let (_dir, engine) = engine();
+        let session = engine
+            .start_live_strength_session(
+                &StartFrom::Plan {
+                    lines: vec![timed("Goblet squat", 360.0)],
+                    paired_event_id: None,
+                    line_id: None,
+                },
+                NOW,
+            )
+            .unwrap();
+
+        assert_eq!(session.exercises.len(), 1);
+        assert!(session.exercises[0].sets.is_empty());
+        assert!(session.notes.is_empty());
+    }
+
+    #[test]
+    fn a_line_that_is_not_an_exercise_keeps_its_text_and_drops_the_step_length() {
+        let (_dir, engine) = engine();
+        let session = engine
+            .start_live_strength_session(
+                &StartFrom::Plan {
+                    lines: vec![timed("Mobility", 600.0)],
+                    paired_event_id: None,
+                    line_id: None,
+                },
+                NOW,
+            )
+            .unwrap();
+
+        assert!(session.exercises.is_empty());
+        assert_eq!(session.notes, ["Mobility"]);
+    }
+
+    #[test]
+    fn a_step_with_no_text_is_the_rest_after_the_exercise_before_it() {
+        let (_dir, engine) = engine();
+        let session = engine
+            .start_live_strength_session(
+                &StartFrom::Plan {
+                    lines: vec![
+                        PlanStep::with_text("Bench 18.5kg per hand 12/10/8"),
+                        timed("", 90.0),
+                    ],
+                    paired_event_id: None,
+                    line_id: None,
+                },
+                NOW,
+            )
+            .unwrap();
+
+        assert_eq!(session.exercises.len(), 1);
+        assert_eq!(session.exercises[0].rest_secs, Some(90));
+        assert!(session.notes.is_empty());
+    }
+
+    #[test]
+    fn a_step_with_no_text_and_no_length_is_nothing() {
+        let (_dir, engine) = engine();
+        let session = engine
+            .start_live_strength_session(
+                &StartFrom::Plan {
+                    lines: vec![PlanStep::with_text("   "), PlanStep::with_text("")],
+                    paired_event_id: None,
+                    line_id: None,
+                },
+                NOW,
+            )
+            .unwrap();
+
+        assert!(session.exercises.is_empty());
+        assert!(session.notes.is_empty());
     }
 
     #[test]

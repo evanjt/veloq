@@ -363,12 +363,7 @@ pub(super) fn store_restored_geometry(
         return Ok(version);
     }
     let version = if occupied {
-        conn.query_row(
-            "SELECT MAX(version) + 1 FROM section_geometry WHERE section_id = ?1",
-            [section_id],
-            |row| row.get(0),
-        )
-        .map_err(|e| e.to_string())?
+        sections::history::next_geometry_version(conn, section_id).map_err(|e| e.to_string())?
     } else {
         imported_version
     };

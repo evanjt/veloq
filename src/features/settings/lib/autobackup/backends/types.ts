@@ -134,6 +134,12 @@ export interface BackupBackend {
    */
   unread?(): boolean;
 
+  /**
+   * Whether the carrier holds a setup a debt to it could still be paid from, when that differs
+   * from `isAvailable`, which can be false for the scopes chosen now while the setup stands.
+   */
+  isSetUp?(): Promise<boolean>;
+
   /** List all existing backups, newest first. */
   listBackups(): Promise<BackupEntry[]>;
 

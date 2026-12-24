@@ -139,6 +139,35 @@ describe('readSessions', () => {
     ]);
   });
 
+  it('reads a session start, end and lap start that carry a fraction of a second as whole seconds, and keeps the fraction in a lap', async () => {
+    const start = '2026-03-01T08:00:00.123Z';
+    const end = '2026-03-01T08:10:00.456Z';
+    const lapEnd = '2026-03-01T08:05:00.623Z';
+    const { api, series } = fakeApi();
+    series.ExerciseSession = [
+      sessionRecord({
+        startTime: start,
+        endTime: end,
+        laps: [{ startTime: start, endTime: lapEnd, length: { inMeters: 2500 } }],
+      }),
+    ];
+    const [s] = (await createHealthConnectPlatform(api).readSessions({ includeRoute: true }))
+      .sessions;
+    expect(Number.isInteger(s?.startUnix)).toBe(true);
+    expect(s).toMatchObject({
+      startUnix: START_UNIX,
+      endUnix: START_UNIX + 600,
+      laps: [
+        {
+          startUnix: START_UNIX,
+          elapsedSecs: 300.5,
+          startMs: Date.parse(start),
+          endMs: Date.parse(lapEnd),
+        },
+      ],
+    });
+  });
+
   it('keeps each distance interval as the library wrote it', async () => {
     const { api } = fakeApi();
     const [s] = (await createHealthConnectPlatform(api).readSessions({ includeRoute: true }))

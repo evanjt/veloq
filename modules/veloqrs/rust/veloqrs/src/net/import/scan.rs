@@ -29,6 +29,7 @@ use crate::persistence::import_runs::{
 use crate::persistence::origin::{file_digest, file_source_key_of_digest};
 use crate::persistence::ride_door::{self, Arrival, Placed};
 use crate::persistence::ride_supply;
+use crate::persistence::ride_zone::ride_zone;
 use rusqlite::{Connection, OptionalExtension};
 use std::collections::HashMap;
 use std::ops::ControlFlow;
@@ -438,6 +439,11 @@ fn classify_first(
             );
             if let Some(listing) = listing {
                 scanned.listed_name = listing.name.clone();
+                // The file's own wall clock stands; with none, the index's
+                // goes before any inferred one, as the store takes them.
+                if read.file_offset.is_none() && listing.utc_offset_secs.is_some() {
+                    read.ride.zone = ride_zone(read.ride.start_unix, None, listing.utc_offset_secs);
+                }
                 if read.ride.sport.is_none()
                     && read.format != "fit"
                     && let Some((sport, sub_sport)) =
@@ -660,6 +666,8 @@ fn known(conn: &Connection, digest: &str) -> rusqlite::Result<Option<Known>> {
 /// What a file says about its ride, without its records decoded.
 struct ReadRide {
     ride: FileRide,
+    /// The wall clock against UTC the file itself gave, if any.
+    file_offset: Option<i64>,
     format: &'static str,
     records: u32,
     positioned: bool,
@@ -699,7 +707,7 @@ fn read_ride(bytes: &[u8]) -> Result<ReadRide, ReadFault> {
         return Ok(ReadRide {
             ride: FileRide {
                 start_unix: activity.start_unix,
-                offset_secs: activity.utc_offset_secs.unwrap_or(0),
+                zone: ride_zone(activity.start_unix, activity.utc_offset_secs, None),
                 sport: activity.sport,
                 sub_sport: activity.sub_sport,
                 multisport: activity.multisport,
@@ -711,6 +719,7 @@ fn read_ride(bytes: &[u8]) -> Result<ReadRide, ReadFault> {
             format,
             records: u32::try_from(activity.samples.len()).unwrap_or(u32::MAX),
             positioned: activity.samples.iter().any(|s| s.position.is_some()),
+            file_offset: activity.utc_offset_secs,
             elapsed_s: whole_seconds(activity.totals.elapsed_secs),
             distance_m: activity.totals.distance,
         });
@@ -728,7 +737,7 @@ fn read_ride(bytes: &[u8]) -> Result<ReadRide, ReadFault> {
     Ok(ReadRide {
         ride: FileRide {
             start_unix,
-            offset_secs: peeked.utc_offset_secs.unwrap_or(0),
+            zone: ride_zone(start_unix, peeked.utc_offset_secs, None),
             sport: peeked.sport,
             sub_sport: peeked.sub_sport,
             multisport: peeked.multisport,
@@ -737,6 +746,7 @@ fn read_ride(bytes: &[u8]) -> Result<ReadRide, ReadFault> {
             elapsed_secs: whole_seconds(peeked.elapsed_secs),
             distance_m: peeked.distance,
         },
+        file_offset: peeked.utc_offset_secs,
         format: "fit",
         records: peeked.records,
         positioned: peeked.positioned,

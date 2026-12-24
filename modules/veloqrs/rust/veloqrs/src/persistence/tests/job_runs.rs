@@ -428,3 +428,192 @@ fn the_catch_up_read_is_absent_with_nothing_owed_and_counts_what_is_owed() {
         "a personal key's lifted cap is not slowed"
     );
 }
+
+/// Scenario: one run writes its history row three times under its key, as a
+/// download's conditioning runs and a regroup's passes do, the second with
+/// the earliest start and the last with the newest counts.
+/// Expected behaviour: the history holds one row for the run, with the
+/// earliest start and the last write's counts, finish and end.
+#[test]
+fn a_run_written_again_under_its_key_is_one_row_with_its_earliest_start() {
+    use super::{RunKey, record_keyed_job_run, run_keys_of};
+    let engine = PersistentEngine::in_memory().unwrap();
+    let key = RunKey::mint();
+    record_keyed_job_run(
+        &engine.db,
+        &detection_run(1_791_000_100_000, 4, 1, 0),
+        Some(1_791_000_050_000),
+        &key,
+    );
+    record_keyed_job_run(
+        &engine.db,
+        &detection_run(1_791_000_200_000, 6, 1, 1),
+        Some(1_791_000_000_000),
+        &key,
+    );
+    record_keyed_job_run(
+        &engine.db,
+        &detection_run(1_791_000_300_000, 9, 2, 1),
+        None,
+        &key,
+    );
+    let other = RunKey::mint();
+    assert_ne!(other, key, "two runs never share a key");
+    record_keyed_job_run(
+        &engine.db,
+        &detection_run(1_791_000_400_000, 1, 0, 0),
+        None,
+        &other,
+    );
+
+    assert_eq!(
+        run_keys_of(&engine.db, BackgroundJob::Detection).unwrap(),
+        vec![
+            Some(key.as_str().to_string()),
+            Some(other.as_str().to_string())
+        ],
+        "one row a run"
+    );
+    let history = job_run_history(&engine.db, 10).unwrap();
+    let run = history
+        .iter()
+        .find(|entry| entry.finished_at == crate::WholeNumber(1_791_000_300_000))
+        .expect("the run's row carries its last finish");
+    assert_eq!(run.started_at, Some(crate::WholeNumber(1_791_000_000_000)));
+    assert_eq!((run.handled, run.added, run.changed), (9, 2, 1));
+}
+
+/// A section cut on a line running north, each member passing the whole of it.
+fn cut_through(members: &[&str]) -> tracematch::FrequentSection {
+    use tracematch::{Direction, GpsPoint, SectionPortion};
+    let line: Vec<GpsPoint> = (0..40)
+        .map(|i| GpsPoint::new(46.0 + f64::from(i) * 0.000_1, 7.0))
+        .collect();
+    let distance = tracematch::matching::calculate_route_distance(&line);
+    let end = (line.len() - 1) as u32;
+    tracematch::FrequentSection {
+        id: "raw".to_string(),
+        name: None,
+        sport_type: "Ride".to_string(),
+        distance_meters: distance,
+        point_density: vec![members.len() as u32; line.len()],
+        representative_activity_id: members[0].to_string(),
+        representative_range: Some((0, end)),
+        representative_reversed: false,
+        polyline: line,
+        activity_ids: members.iter().map(|m| m.to_string()).collect(),
+        visit_count: members.len() as u32,
+        activity_portions: members
+            .iter()
+            .map(|m| SectionPortion {
+                activity_id: m.to_string(),
+                start_index: 0,
+                end_index: end,
+                distance_meters: distance,
+                direction: Direction::Same,
+            })
+            .collect(),
+        activity_traces: std::collections::HashMap::new(),
+        confidence: 0.9,
+        observation_count: members.len() as u32,
+        average_spread: 4.0,
+        scale: None,
+        is_user_defined: false,
+        stability: 1.0,
+        elevation_gain_m: None,
+        avg_grade_percent: None,
+        version: 0,
+        updated_at: None,
+        created_at: None,
+        enrichment: Default::default(),
+        rank: None,
+    }
+}
+
+/// The rows `table` holds.
+fn count(engine: &PersistentEngine, table: &str) -> i64 {
+    engine
+        .db
+        .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })
+        .unwrap()
+}
+
+/// Scenario: a detection save forms a section from two rides, and the write of
+/// its run's history row, which comes after the section and its ledger rows,
+/// fails.
+/// Expected behaviour: the save fails whole. No section, no ledger row, no
+/// line version and no run is left, so no change outlives the run that made
+/// it. With the refusal lifted the same save leaves the section, its rows and
+/// the run, and every row names the run.
+#[test]
+fn a_catalogue_save_that_fails_after_its_changes_leaves_neither_a_change_nor_a_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("runs.db");
+    let mut engine = PersistentEngine::new(path.to_str().unwrap()).unwrap();
+    let rides = ["ride-a", "ride-b"];
+    for (day, id) in rides.iter().enumerate() {
+        engine
+            .add_activity((*id).into(), cut_through(&rides).polyline, "Ride".into())
+            .unwrap();
+        engine
+            .update_activity_metadata(
+                id,
+                Some(1_767_225_600 + day as i64 * 86_400),
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+    }
+    engine
+        .db
+        .execute_batch(
+            "CREATE TEMP TRIGGER refuse_runs BEFORE INSERT ON job_run_log
+             BEGIN SELECT RAISE(ABORT, 'the run cannot be written'); END;",
+        )
+        .unwrap();
+
+    let refused = engine.apply_sections(vec![cut_through(&rides)]);
+    assert!(refused.is_err(), "the save fails with its run");
+    assert_eq!(count(&engine, "sections"), 0, "no section stands");
+    assert_eq!(count(&engine, "section_history"), 0, "no change is told");
+    assert_eq!(count(&engine, "section_geometry"), 0, "no line is kept");
+    assert_eq!(count(&engine, "job_run_log"), 0, "no run is listed");
+    assert!(engine.get_sections().is_empty(), "memory holds no section");
+
+    engine
+        .db
+        .execute_batch("DROP TRIGGER temp.refuse_runs")
+        .unwrap();
+    engine.apply_sections(vec![cut_through(&rides)]).unwrap();
+    assert_eq!(count(&engine, "sections"), 1);
+    let runs = super::run_keys_of(&engine.db, BackgroundJob::Detection).unwrap();
+    let [Some(run)] = runs.as_slice() else {
+        panic!("one detection run with a key, got {runs:?}");
+    };
+    let unnamed: i64 = engine
+        .db
+        .query_row(
+            "SELECT (SELECT COUNT(*) FROM section_history WHERE run_key IS NOT ?1)
+                  + (SELECT COUNT(*) FROM section_geometry WHERE run_key IS NOT ?1)",
+            [run],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(unnamed, 0, "every row the save wrote names its run");
+    assert!(count(&engine, "section_history") > 0, "the forming is told");
+    assert_eq!(
+        engine
+            .db
+            .query_row(
+                "SELECT COUNT(*) FROM schema_info WHERE key = 'run_key_held'",
+                [],
+                |row| row.get::<_, i64>(0)
+            )
+            .unwrap(),
+        0,
+        "the key is not held past the save"
+    );
+}

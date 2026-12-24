@@ -1497,7 +1497,7 @@ impl PersistentEngine {
         &mut self,
         events: &[identity::SectionLifecycleEvent],
     ) -> SqlResult<()> {
-        self.save_sections_over(events, &[])
+        self.save_sections_over(events, &[], None)
     }
 
     /// Save the catalogue plus the lifecycle events the identity apply fired
@@ -1510,16 +1510,20 @@ impl PersistentEngine {
     /// held it is stored as it stands: its line is not restated, and the
     /// write leaves its row and passes alone. A restated line no longer
     /// matches `prior`, so the set is taken once, before the restate.
+    ///
+    /// `run` is the run the save belongs to, whose history row the save writes
+    /// beside its changes.
     pub(super) fn save_sections_over(
         &mut self,
         events: &[identity::SectionLifecycleEvent],
         prior: &[Arc<FrequentSection>],
+        run: Option<&catalogue::CatalogueRun<'_>>,
     ) -> SqlResult<()> {
         self.apply_lift_intents_to_memory()?;
         self.anchor_unranged_sections();
         let unchanged = self.held_since(prior);
         self.restate_unsaved_lines(&unchanged)?;
-        let skipped = self.write_catalogue(events, true, &unchanged)?;
+        let skipped = self.write_catalogue(events, true, &unchanged, run)?;
         self.drop_unwritten(&skipped);
         self.refresh_superseded_ids();
         Ok(())

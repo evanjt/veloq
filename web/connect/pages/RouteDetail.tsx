@@ -61,7 +61,7 @@ import {
   referenceIn,
 } from '../detailChart';
 import { SECTION_PERIOD, trendTimeOf, type Direction } from '../sectionDetail';
-import { periodChanges, rangeDays, readPeriod } from '../period';
+import { periodChanges, readPeriod, type Period } from '../period';
 import { DirectionControl } from './SectionDetailPage';
 import type { Write } from '../useBatch';
 import type { Methods } from '../schema';
@@ -106,8 +106,8 @@ const EMPTY_READ = { chartData: { hasReverseRuns: false } } as Performance;
 const DEFAULT_ORDER = { column: 'rank', descending: false } as const;
 
 /** The three reads a route's detail is drawn from, asked once for the page and the pane alike. */
-function useRouteModel(id: string | null, timeRangeDays: number) {
-  const asks = id ? routePageAsks(id, timeRangeDays) : null;
+function useRouteModel(id: string | null, period: Period, today: Date) {
+  const asks = id ? routePageAsks(id, period, today) : null;
   return {
     detail: useRouteRead<RouteDetailResult>('route.detail', asks?.detail ?? null),
     performance: useRouteRead<Performance>('route.performance', asks?.performance ?? null),
@@ -706,7 +706,7 @@ function RouteBody({ route, id }: { route: Route; id: string }) {
   const { t } = useTranslation();
   const queries = useQueries();
   const period = readPeriod((key) => queryValue(route, key)) ?? SECTION_PERIOD;
-  const model = useRouteModel(id, rangeDays(period, new Date()));
+  const model = useRouteModel(id, period, new Date());
   const naming = useEdit();
   const editing = useEdit();
   const batch = useBatch(queries, t('connectPage.routes.editFailed'));

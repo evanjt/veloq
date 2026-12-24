@@ -258,8 +258,9 @@ pub(crate) fn opportunities(
 pub(crate) struct RecordEffort {
     /// Mean power over the traversal, absent with no power stream.
     pub(crate) avg_power: Option<f64>,
-    /// Metres the traversal covered.
-    pub(crate) distance_meters: f64,
+    /// The traversal's pace in metres per second: the section's length over the
+    /// record's time, as the section screen prints it.
+    pub(crate) lap_pace: f64,
 }
 
 /// The record's own numbers and the fitness line, for the opportunities kept.
@@ -284,9 +285,7 @@ pub(crate) fn with_record_detail(
         if o.fitness_metric == "power" {
             o.pr_power = effort.and_then(|e| e.avg_power).filter(positive);
         } else {
-            o.pr_speed = effort
-                .map(|e| e.distance_meters / o.best_time_secs)
-                .filter(positive);
+            o.pr_speed = effort.map(|e| e.lap_pace).filter(positive);
             let is_swim = o.unit == "/100m";
             let text = |is_metric: bool| {
                 o.pr_speed
@@ -512,10 +511,10 @@ mod tests {
         (section, Some(day(date)))
     }
 
-    fn effort(power: Option<f64>, distance_meters: f64) -> Option<RecordEffort> {
+    fn effort(power: Option<f64>, lap_pace: f64) -> Option<RecordEffort> {
         Some(RecordEffort {
             avg_power: power,
-            distance_meters,
+            lap_pace,
         })
     }
 
@@ -557,8 +556,8 @@ mod tests {
         let out = with_record_detail(
             offered,
             |o| match o.best_activity_id.as_deref() {
-                Some("a-march") => effort(Some(200.0), 2_000.0),
-                Some("a-june") => effort(Some(240.0), 2_000.0),
+                Some("a-march") => effort(Some(200.0), 0.0),
+                Some("a-june") => effort(Some(240.0), 0.0),
                 _ => None,
             },
             |_, _| Vec::new(),
@@ -650,8 +649,9 @@ mod tests {
             |_| vec![with_record("park", "2026-03-01", Some("r1"))],
             |_, _| Some(3.6),
         );
-        // 1,080 m in the record's 300 s is 3.6 m/s, all of the critical speed.
-        let out = with_record_detail(offered, |_| effort(Some(150.0), 1_080.0), |_, _| Vec::new());
+        // The record's stored pace: the section's 1,080 m over its 300 s, 3.6 m/s, all
+        // of the critical speed.
+        let out = with_record_detail(offered, |_| effort(Some(150.0), 3.6), |_, _| Vec::new());
 
         assert_eq!(out[0].pr_speed, Some(3.6));
         assert_eq!(out[0].pr_speed_metric_text.as_deref(), Some("4:38"));

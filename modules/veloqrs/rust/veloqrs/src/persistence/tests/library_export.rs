@@ -2006,8 +2006,83 @@ fn an_activity_shared_after_the_athlete_chose_the_whole_track_is_whole() {
     assert_eq!(gpx_fixes(&single_ride_a_gpx(&engine)).len(), 40);
 }
 
+/// A route whose representative is ride-a, so its track starts at the same fix as the ride.
+fn route_of_ride_a(engine: &PersistentEngine) {
+    engine
+        .db
+        .execute(
+            "INSERT INTO route_groups (id, representative_id, activity_ids, sport_type, activity_count)
+             VALUES ('route-a', 'ride-a', '[\"ride-a\"]', 'Ride', 1)",
+            [],
+        )
+        .unwrap();
+}
+
+fn single_route_a_gpx(engine: &PersistentEngine) -> String {
+    crate::persistence::export::route_gpx_file_from(&engine.db, "route-a", None)
+        .unwrap()
+        .expect("the route has a track")
+        .content
+}
+
+fn single_route_a_fit(engine: &PersistentEngine) -> Vec<u8> {
+    crate::persistence::export::route_fit_course_from(&engine.db, "route-a", None)
+        .unwrap()
+        .expect("the route has a course")
+        .content
+}
+
+/// Scenario: a route is shared before the athlete has answered the privacy question.
+/// Expected behaviour: its GPX leaves out the ends of the representative track, as a
+/// shared activity does, so no fix lies within 250 m of the start.
 #[test]
-fn a_route_or_section_line_stays_whole_while_the_question_is_unanswered() {
+fn a_route_shared_before_the_privacy_question_is_answered_leaves_out_its_ends() {
+    let chosen_whole = two_rides_and_a_strength_session();
+    answer_whole_track(&chosen_whole);
+    route_of_ride_a(&chosen_whole);
+    let whole = gpx_fixes(&single_route_a_gpx(&chosen_whole));
+    let start = whole[0];
+    let engine = two_rides_and_a_strength_session();
+    route_of_ride_a(&engine);
+
+    let shared = gpx_fixes(&single_route_a_gpx(&engine));
+
+    assert!(shared.len() < whole.len());
+    for (lat, lng) in shared {
+        let metres = crate::persistence::haversine_distance_meters(lat, lng, start.0, start.1);
+        assert!(metres > 250.0, "{metres}");
+    }
+}
+
+/// Scenario: a route's FIT course is shared before the athlete has answered the privacy question.
+/// Expected behaviour: the course holds fewer points than the whole representative track.
+#[test]
+fn a_route_course_shared_before_the_privacy_question_is_answered_leaves_out_its_ends() {
+    let chosen_whole = two_rides_and_a_strength_session();
+    answer_whole_track(&chosen_whole);
+    route_of_ride_a(&chosen_whole);
+    let whole = crate::fit::inspect(&single_route_a_fit(&chosen_whole))
+        .expect("decodes")
+        .record_count;
+    let engine = two_rides_and_a_strength_session();
+    route_of_ride_a(&engine);
+
+    let shared = crate::fit::inspect(&single_route_a_fit(&engine)).expect("decodes").record_count;
+
+    assert!(shared < whole, "{shared} of {whole}");
+}
+
+#[test]
+fn a_route_shared_after_the_athlete_chose_the_whole_track_is_whole() {
+    let engine = two_rides_and_a_strength_session();
+    answer_whole_track(&engine);
+    route_of_ride_a(&engine);
+
+    assert_eq!(gpx_fixes(&single_route_a_gpx(&engine)).len(), 40);
+}
+
+#[test]
+fn a_section_line_stays_whole_while_the_question_is_unanswered() {
     let engine = two_rides_and_a_strength_session();
     let points: Vec<crate::GpsPoint> = (0..40)
         .map(|i| crate::GpsPoint {

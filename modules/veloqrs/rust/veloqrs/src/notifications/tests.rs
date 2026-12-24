@@ -821,6 +821,7 @@ fn a_bundle_from_another_release_is_refused() {
 /// any name, so an unnamed section reads as the screen reads it.
 #[test]
 fn the_push_path_takes_the_name_words_from_the_bundle() {
+    let _serial = crate::test_globals::serial_global_state();
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let engine =
         PersistentEngine::new(&tmp.path().join("routes.db").to_string_lossy()).expect("the engine");

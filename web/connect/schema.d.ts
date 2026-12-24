@@ -4098,9 +4098,9 @@ export type FfiGroupWithPolyline = {
    */
   bestTime: number | null;
   /**
-   * Great-circle distance from the athlete's position to the centre of the
-   * route's bounds, the figure the Nearby order sorts by. `None` without a
-   * position or without bounds.
+   * Distance from the athlete's position to the route's start, the figure
+   * the Nearby order sorts by, or to the centre of its bounds when no start
+   * is stored. `None` without a position or without either.
    * Unit: metre.
    */
   nearbyDistanceMeters: number | null;
@@ -4110,6 +4110,18 @@ export type FfiGroupWithPolyline = {
    * Unit: second.
    */
   usualTimeS: number | null;
+  /**
+   * The representative's climb by the feed's climb rule, the figure the
+   * climb filters judge. `None` when it has no climb.
+   * Unit: metre.
+   */
+  climbMeters: number | null;
+  /**
+   * The start of the newest counted attempt in the chosen sport families,
+   * in epoch seconds on the athlete's wall clock. `None` when none counts.
+   * Unit: second.
+   */
+  lastDate: number | null;
 };
 
 /**
@@ -4838,6 +4850,122 @@ export type FfiImportYear = {
 export type FfiImprovementBasis = 'medianOfThree' | 'firstToLast';
 
 /**
+ * One argument of an insight's message, by the name its words use. A number
+ * is formatted where the words are, in the athlete's units; a text is put in
+ * as it stands.
+ */
+export type FfiInsightArg = {
+  name: string;
+  /**
+   * Unit: varies.
+   */
+  number: number | null;
+  text: string | null;
+};
+
+/**
+ * One insight the engine found worth saying, with no sentence in it.
+ *
+ * The engine decides what qualifies and the app puts it into words: `key`
+ * names the message, `args` fill it, and everything else is what the card,
+ * its sheet and the ranking read. A category not yet decided here sends no
+ * candidate, and its card is still made from the rest of the bundle.
+ */
+export type FfiInsightCandidate = {
+  /**
+   * The insight category, as the layout names its block.
+   */
+  category: string;
+  /**
+   * The message the app words the card with.
+   */
+  key: string;
+  /**
+   * The message's arguments, by name.
+   */
+  args: FfiInsightArg[];
+  /**
+   * When the event the insight reports happened.
+   * Unit: epoch_second.
+   */
+  sourceDate: number;
+  /**
+   * The one section the insight is about, when it is about one.
+   */
+  sectionId: string | null;
+  /**
+   * The one route the insight is about, when it is about one.
+   */
+  routeId: string | null;
+  /**
+   * The sport of that section or route.
+   */
+  sportType: string | null;
+  /**
+   * 1 is the highest and 5 the lowest.
+   * Unit: code.
+   */
+  priority: number;
+  /**
+   * How much population the claim stands on, 0 to 1, or `None` where the
+   * category has none to count.
+   * Unit: ratio.
+   */
+  confidence: number | null;
+  /**
+   * Lifetime count of the repeated behaviour the claim rests on.
+   * Unit: count.
+   */
+  repetitionCount: number | null;
+  /**
+   * How far the reported value sits from its baseline.
+   * Unit: standard_deviation.
+   */
+  signalDelta: number | null;
+  /**
+   * Which way the reported figure moved: `up`, `down` or `flat`.
+   */
+  direction: string | null;
+  /**
+   * Whether that move was good: `improved`, `declined`, `moved` or `flat`.
+   */
+  verdict: string | null;
+  /**
+   * What the card lists, in the order its sheet lists it.
+   */
+  rows: FfiInsightRow[];
+  /**
+   * The series the card draws, oldest first.
+   */
+  history: FfiSeriesPoint[];
+  /**
+   * The signed changes the card draws as bars, in the order it draws them.
+   */
+  changes: FfiInsightChange[];
+};
+
+/**
+ * One signed change an insight pictures as a bar: what `key` names and the
+ * change the engine measured for it, above zero the better way.
+ */
+export type FfiInsightChange = {
+  key: string;
+  /**
+   * Unit: ratio.
+   */
+  value: number;
+};
+
+/**
+ * One thing an insight lists, a section or a route in one sport, in the
+ * order its sheet lists them.
+ */
+export type FfiInsightRow = {
+  id: string;
+  sportType: string;
+};
+
+/**
  * Batch insights data: combines period stats, trends, patterns, and recent PRs.
  * Reduces Insights hook FFI calls from 13-16 to 1.
  */
@@ -4980,6 +5108,11 @@ export type FfiInsightsData = {
    * Unit: count.
    */
   servedRides: number;
+  /**
+   * The insights the engine found worth saying, for the categories it
+   * decides, in no particular order: the app words and ranks them.
+   */
+  candidates: FfiInsightCandidate[];
 };
 
 /**
@@ -8370,8 +8503,8 @@ export type FfiLinkNamedCorridors = {
 };
 
 /**
- * What `nearby.places` is asked: the point and sport, the route followed, and how each line
- * comes back.
+ * What `nearby.places` is asked: the point and sport, the kinds of place wanted, the route
+ * followed, and how each line comes back.
  */
 export type FfiLinkNearbyAsk = {
   /**
@@ -8383,6 +8516,10 @@ export type FfiLinkNearbyAsk = {
    */
   longitude: number;
   sport: string;
+  /**
+   * The kinds of place to list, so the limit counts only these. Absent or empty lists both.
+   */
+  kinds: FfiNearbyKind[];
   followedRouteId: string | null;
   /**
    * Cap each line to at most this many points. Absent or zero keeps the read's default.

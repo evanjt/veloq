@@ -221,6 +221,11 @@ pub(crate) struct RecordGround {
     /// names no version, and by a build that did not carry it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) version_created_at: Option<String>,
+    /// Whether the line is the section's live line, carried only so the row
+    /// can be matched to a section: the version the row names is no longer
+    /// stored, so the line is not that version's. Left out when it is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) version_missing: bool,
 }
 
 /// The `rep_reversed` column of `table` as a select term, or a forward `0` for a file
@@ -451,13 +456,30 @@ fn geometry_ground(
                 activity_ids: None,
                 milestone: row.get(6)?,
                 version_created_at: row.get(7)?,
+                version_missing: false,
             })
         })
         .optional()
         .map_err(|e| e.to_string())
 }
 
+/// The ground a row names. A row that names a version the section no longer
+/// stores has no line of that version, so the section's live line stands in
+/// to match the row and is flagged as not being that version's.
 fn section_ground(
+    db: &Connection,
+    section_id: &str,
+    version: Option<i64>,
+) -> Result<Option<RecordGround>, String> {
+    let mut ground = live_or_version_ground(db, section_id, version)?;
+    if let (Some(version), Some(ground)) = (version, ground.as_mut()) {
+        let stored = geometry_ground(db, section_id, Some(version))?.is_some();
+        ground.version_missing = !stored;
+    }
+    Ok(ground)
+}
+
+fn live_or_version_ground(
     db: &Connection,
     section_id: &str,
     version: Option<i64>,
@@ -545,6 +567,7 @@ fn section_row_ground(db: &Connection, section_id: &str) -> Result<Option<Record
                     activity_ids: None,
                     milestone: None,
                     version_created_at: None,
+                    version_missing: false,
                 };
                 Ok((ground, exact_cut))
             },
@@ -584,6 +607,7 @@ fn row_ground(db: &Connection, row: &RecordRow) -> Result<Option<RecordGround>, 
             activity_ids: None,
             milestone: None,
             version_created_at: None,
+            version_missing: false,
         })),
         "section_activities" => {
             string(values, "section_id").map_or(Ok(None), |id| section_ground(db, id, None))
@@ -636,6 +660,12 @@ fn row_ground(db: &Connection, row: &RecordRow) -> Result<Option<RecordGround>, 
                 )
                 .optional()
                 .map_err(|e| e.to_string())?;
+            // A route the catalogue wipe took has no row until its members are
+            // back, and its name rides on the ground the hold kept.
+            let group = group.or_else(|| {
+                super::route_hold::held_route(db, route_id)
+                    .map(|held| (held.representative, held.members))
+            });
             Ok(group.map(|(rep_activity_id, members)| RecordGround {
                 rep_activity_id: Some(rep_activity_id),
                 rep_start_index: None,
@@ -646,6 +676,7 @@ fn row_ground(db: &Connection, row: &RecordRow) -> Result<Option<RecordGround>, 
                 activity_ids: Some(members),
                 milestone: None,
                 version_created_at: None,
+                version_missing: false,
             }))
         }
         _ => Ok(None),
@@ -2578,6 +2609,47 @@ mod tests {
             ),
             [],
         )
+    }
+
+    /// Scenario: a backup is written after a clear and before the activities
+    /// are back, so the typed name has no route row to take its ground from.
+    ///
+    /// Expected behaviour: the name's ground is the route the clear held.
+    #[test]
+    fn a_route_name_backed_up_between_a_clear_and_the_reload_keeps_its_ground() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("held.db");
+        drop(super::PersistentEngine::new(path.to_str().unwrap()).unwrap());
+        let db = Connection::open(&path).unwrap();
+        db.execute(
+            "INSERT INTO route_names (route_id, custom_name) VALUES ('r_9', 'Lake loop')",
+            [],
+        )
+        .unwrap();
+        crate::persistence::route_hold::write_held(
+            &db,
+            &[crate::persistence::route_hold::HeldRoute {
+                id: "r_9".into(),
+                members: vec!["a1".into(), "a2".into()],
+                representative: "a2".into(),
+                chosen: true,
+            }],
+        )
+        .unwrap();
+
+        let payload = collect_record_payload(&db).unwrap();
+
+        let ground = payload
+            .entries
+            .iter()
+            .find(|entry| entry.table == "route_names")
+            .and_then(|entry| entry.ground.as_ref())
+            .expect("the name carries a ground");
+        assert_eq!(ground.rep_activity_id.as_deref(), Some("a2"));
+        assert_eq!(
+            ground.activity_ids.as_deref(),
+            Some(&["a1".to_string(), "a2".to_string()][..])
+        );
     }
 
     #[test]

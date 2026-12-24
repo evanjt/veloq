@@ -182,7 +182,7 @@ export const INSIGHTS_CONFIG: InsightsConfig = {
       section_pr: 10,
       hrv_trend: 7,
       period_comparison: 10,
-      section_trend: 10,
+      // The section trend's is the engine's, which decides that card.
       route: 10,
       stale_pr: 10,
       strength_balance: 8,

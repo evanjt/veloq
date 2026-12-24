@@ -125,11 +125,43 @@ pub fn lookup(category: u16, name: u16) -> Option<Exercise> {
     all().nth(i)
 }
 
+/// The last of the profile's categories that name a movement. The ones above it name the
+/// equipment or setting and repeat the labels of these.
+pub const LAST_MOVEMENT_CATEGORY: u16 = 32;
+
+/// The one entry that stands for a label: its pair in a movement category, else the lowest
+/// category it appears in, so the choice is fixed.
+pub fn canonical_of_label(label_key: &str) -> Option<Exercise> {
+    let mut sharing = all().filter(|e| e.label_key == label_key);
+    let first = sharing.next()?;
+    if first.category <= LAST_MOVEMENT_CATEGORY {
+        return Some(first);
+    }
+    // The table is ordered by category, so the first sharer is the lowest.
+    let movement = sharing.find(|e| e.category <= LAST_MOVEMENT_CATEGORY);
+    Some(movement.unwrap_or(first))
+}
+
+/// The entry a stored pair reads as: the movement pair that shares its label. A pair the
+/// profile does not name has no entry.
+pub fn canonical(category: u16, name: u16) -> Option<Exercise> {
+    lookup(category, name).and_then(|e| canonical_of_label(e.label_key))
+}
+
+/// The pair a stored (category, name) reads as for muscles, holds and history.
+pub fn canonical_pair(category: u16, name: Option<u16>) -> (u16, Option<u16>) {
+    match name.and_then(|n| canonical(category, n)) {
+        Some(e) => (e.category, Some(e.name)),
+        None => (category, name),
+    }
+}
+
 /// The FIT category of the plank exercises.
 const PLANK_CATEGORY: u16 = 19;
 
 /// Whether the exercise is a hold, measured in time: the plank category and the `l_sit` family.
 pub fn is_hold(category: u16, name: Option<u16>) -> bool {
+    let (category, name) = canonical_pair(category, name);
     category == PLANK_CATEGORY
         || name
             .and_then(|name| lookup(category, name))
@@ -249,5 +281,48 @@ mod tests {
         for e in &rows {
             assert!(seen.insert((e.category, e.label_key)), "{}", e.label_key);
         }
+    }
+
+    #[test]
+    fn a_pair_above_the_movement_categories_reads_as_the_pair_sharing_its_label() {
+        assert_eq!(canonical(49, 31).map(|e| (e.category, e.name)), Some((28, 61)));
+        assert_eq!(canonical(28, 61).map(|e| (e.category, e.name)), Some((28, 61)));
+        assert_eq!(canonical_pair(49, Some(31)), (28, Some(61)));
+        assert_eq!(canonical_pair(49, None), (49, None));
+    }
+
+    #[test]
+    fn a_label_with_no_movement_pair_takes_its_lowest_category() {
+        for e in all().filter(|e| e.category > LAST_MOVEMENT_CATEGORY) {
+            let chosen = canonical_of_label(e.label_key).unwrap();
+            let lowest = all()
+                .filter(|o| o.label_key == e.label_key)
+                .map(|o| o.category)
+                .min()
+                .unwrap();
+            let has_movement = all()
+                .any(|o| o.label_key == e.label_key && o.category <= LAST_MOVEMENT_CATEGORY);
+            if has_movement {
+                assert!(chosen.category <= LAST_MOVEMENT_CATEGORY);
+            } else {
+                assert_eq!(chosen.category, lowest);
+            }
+        }
+    }
+
+    #[test]
+    fn a_plank_stored_above_the_movement_categories_is_still_a_hold() {
+        assert!(is_hold(49, Some(17)));
+        assert!(is_hold(19, Some(43)));
+        assert!(!is_hold(49, Some(31)));
+    }
+
+    #[test]
+    fn a_squat_stored_above_the_movement_categories_credits_the_quadriceps() {
+        let slugs: Vec<_> = crate::strength::muscles::exercise_muscle_groups_of(49, Some(31))
+            .into_iter()
+            .map(|m| m.slug)
+            .collect();
+        assert!(slugs.iter().any(|s| s == "quadriceps"));
     }
 }

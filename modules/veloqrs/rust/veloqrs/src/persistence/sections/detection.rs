@@ -47,6 +47,7 @@ use std::sync::mpsc;
 use tracematch::{Bounds, RouteSignature};
 use tracematch::{MatchConfig, RouteGroup};
 
+use super::super::job_runs::record_keyed_job_run;
 use super::super::regroup::{GroupSave, HeldCatalogue, recompute_and_save_groups};
 #[cfg(test)]
 use super::super::regroup::{pause_next_group_write, save_groups_to_db};
@@ -506,6 +507,15 @@ fn settle_on_worker(
     // finishes first and the final row replaces it, and one that arrives after
     // sees the seal and writes nothing.
     progress.seal_checkpoints();
+    // The run's key, and what the worker measured of it. A run that applies
+    // writes its history row in the transaction that writes its changes; an
+    // idle one writes it on its own below.
+    let run = DetectionRun {
+        key: super::super::job_runs::RunKey::mint(),
+        handled: activity_ids.len().try_into().unwrap_or(u32::MAX),
+        unreadable: progress.pool().1,
+        started_at: Some(progress.started_at),
+    };
     // Stamped with the install the run started against. A cancel is
     // cooperative, so a worker past its last check still arrives here after a
     // restore, and the catalogue it computed from the old library would
@@ -513,8 +523,9 @@ fn settle_on_worker(
     // owed, so the lock's release ranks the catalogue on a connection of its
     // own before the finalize below takes the lock again.
     let saved = super::super::with_persistent_engine_for(install, |e| {
-        let counts = match batch {
-            None => super::identity::SectionChangeCounts::default(),
+        let applied = batch.is_some();
+        match batch {
+            None => {}
             Some((sections, update, encoded, prepared)) => {
                 let replay = prepared.and_then(|prepared| {
                     let version =
@@ -524,20 +535,21 @@ fn settle_on_worker(
                         && version.ok() == Some(prepared.data_version))
                     .then_some((prepared.identity, prepared.applied))
                 });
-                match e
-                    .apply_sections_save_with_cache_row_prepared(sections, update, encoded, replay)
-                {
-                    Ok(counts) => counts,
-                    Err(err) => {
-                        log::error!(
-                            "veloqrs: [SectionDetection] apply_sections_save failed on the worker: {}",
-                            err
-                        );
-                        return false;
-                    }
+                if let Err(err) = e.apply_sections_save_with_cache_row_prepared(
+                    sections,
+                    update,
+                    encoded,
+                    replay,
+                    Some(&run),
+                ) {
+                    log::error!(
+                        "veloqrs: [SectionDetection] apply_sections_save failed on the worker: {}",
+                        err
+                    );
+                    return false;
                 }
             }
-        };
+        }
         if let Err(err) = e.save_processed_activity_ids(activity_ids) {
             // Non-fatal: the sections WERE saved above. The consequence is
             // that the next sync re-detects these activities, which is wasted
@@ -550,13 +562,15 @@ fn settle_on_worker(
                 err
             );
         }
-        record_applied_run(
-            &e.db,
-            activity_ids.len().try_into().unwrap_or(u32::MAX),
-            &counts,
-            progress.pool().1,
-            progress.started_at,
-        );
+        if !applied {
+            record_applied_run(
+                &e.db,
+                run.handled,
+                &super::identity::SectionChangeCounts::default(),
+                run.unreadable,
+                progress.started_at,
+            );
+        }
         true
     });
 
@@ -699,10 +713,48 @@ pub(crate) fn record_applied_run(
     unreadable: u32,
     started_at: i64,
 ) {
-    use super::super::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
-    record_job_run(
-        conn,
-        &JobRun {
+    let run = DetectionRun {
+        key: super::super::job_runs::RunKey::mint(),
+        handled,
+        unreadable,
+        started_at: Some(started_at),
+    };
+    record_keyed_job_run(conn, &run.job_run(counts), run.started_at, &run.key);
+}
+
+/// A detection run whose catalogue save writes its history row: its key and
+/// what the caller measured of it. The section changes it made are counted
+/// from the save's own events, so the row and the changes cannot disagree.
+pub(crate) struct DetectionRun {
+    pub(crate) key: super::super::job_runs::RunKey,
+    /// The activities the run took on.
+    pub(crate) handled: u32,
+    /// The activities whose tracks did not read, which a later run retries.
+    pub(crate) unreadable: u32,
+    /// When the run started, in epoch milliseconds.
+    pub(crate) started_at: Option<i64>,
+}
+
+impl DetectionRun {
+    /// A detect applied in one call, which measures nothing of its pool: it
+    /// starts now and handles what its save counts.
+    pub(crate) fn applied_now() -> Self {
+        Self {
+            key: super::super::job_runs::RunKey::mint(),
+            handled: 0,
+            unreadable: 0,
+            started_at: Some(super::super::attempts::now_ms()),
+        }
+    }
+
+    /// The history row of the run, with the section changes it made.
+    pub(crate) fn job_run(
+        &self,
+        counts: &super::identity::SectionChangeCounts,
+    ) -> super::super::job_runs::JobRun {
+        use super::super::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome};
+        let unreadable = self.unreadable;
+        JobRun {
             job: BackgroundJob::Detection,
             finished_at: crate::WholeNumber(super::super::attempts::now_ms()),
             outcome: if unreadable > 0 {
@@ -710,7 +762,7 @@ pub(crate) fn record_applied_run(
             } else {
                 RunOutcome::Complete
             },
-            handled,
+            handled: self.handled,
             added: counts.added,
             changed: counts.changed,
             retired: counts.retired,
@@ -721,9 +773,8 @@ pub(crate) fn record_applied_run(
                 FfiRunEnd::Finished
             }),
             left: Some(unreadable),
-        },
-        Some(started_at),
-    );
+        }
+    }
 }
 
 /// The start time of each activity dated from 2000 on: of `ids` alone when
@@ -1710,7 +1761,7 @@ impl PersistentEngine {
     /// the rollback contract is unchanged from the monolithic
     /// `apply_sections`.
     pub fn apply_sections_save(&mut self, sections: Vec<FrequentSection>) -> SqlResult<()> {
-        self.apply_sections_save_prepared(sections, None)
+        self.apply_sections_save_prepared(sections, None, Some(&DetectionRun::applied_now()))
             .map(|_| ())
     }
 
@@ -1718,10 +1769,15 @@ impl PersistentEngine {
     /// run on the engine's connection (`rank_after_write`): under the library
     /// lock the saved sections carry the scores they had, or none, until the
     /// lock's release ranks them.
+    ///
+    /// `run` is the detection run the save belongs to, whose history row it
+    /// writes in the transaction that writes the changes. `None` for a save
+    /// that records its run elsewhere or is no run's: a rebuild, a restore.
     fn apply_sections_save_prepared(
         &mut self,
         sections: Vec<FrequentSection>,
         prepared: Option<(super::identity::SectionIdentity, ReplayApplied)>,
+        run: Option<&DetectionRun>,
     ) -> SqlResult<super::identity::SectionChangeCounts> {
         self.identity_restore_if_owed();
         // A detected section with no portions at all is a producer bug, not an
@@ -1734,7 +1790,11 @@ impl PersistentEngine {
         // The batch an idle detect handed out has no arrival behind it, so it
         // is a replay of no step: nothing moves and nothing is written.
         if prepared.is_none() && self.take_idle_batch(&sections) {
-            return Ok(super::identity::SectionChangeCounts::default());
+            let counts = super::identity::SectionChangeCounts::default();
+            if let Some(run) = run {
+                record_keyed_job_run(&self.db, &run.job_run(&counts), run.started_at, &run.key);
+            }
+            return Ok(counts);
         }
         let pinned: std::collections::HashSet<String> =
             self.pinned_section_ids().into_iter().collect();
@@ -1806,7 +1866,12 @@ impl PersistentEngine {
         // blob inside the same transaction as the catalogue, so the two
         // commit atomically and a crash cannot leave the registry ahead of the DB.
         let old_identity = std::mem::replace(&mut self.identity, trial_identity);
-        match self.save_sections_over(&events, &old_sections) {
+        let keyed = run.map(|run| super::catalogue::CatalogueRun {
+            key: &run.key,
+            run: run.job_run(&counts),
+            started_at: run.started_at,
+        });
+        match self.save_sections_over(&events, &old_sections, keyed.as_ref()) {
             Ok(()) => {
                 // The prior catalogue and registry hold the payloads the new
                 // ones carried over, so they go before any edit below, which
@@ -1863,7 +1928,7 @@ impl PersistentEngine {
         let mut identity = self.identity.replay_origin();
         let applied =
             self.section_identity_apply_into(&mut identity, SectionReplay::<()>::new(Vec::new()))?;
-        self.apply_sections_save_prepared(Vec::new(), Some((identity, applied)))?;
+        self.apply_sections_save_prepared(Vec::new(), Some((identity, applied)), None)?;
         self.apply_sections_finalize();
         Ok(())
     }
@@ -1915,7 +1980,7 @@ impl PersistentEngine {
         update: Option<CacheUpdate>,
         encoded: Option<EvidenceRow>,
     ) -> SqlResult<()> {
-        self.apply_sections_save_with_cache_row_prepared(sections, update, encoded, None)
+        self.apply_sections_save_with_cache_row_prepared(sections, update, encoded, None, None)
             .map(|_| ())
     }
 
@@ -1927,6 +1992,7 @@ impl PersistentEngine {
         update: Option<CacheUpdate>,
         encoded: Option<EvidenceRow>,
         prepared: Option<(super::identity::SectionIdentity, ReplayApplied)>,
+        run: Option<&DetectionRun>,
     ) -> SqlResult<super::identity::SectionChangeCounts> {
         // A checkpoint is a mid-fold snapshot, never the record of what was
         // persisted: adopting one as the final cache silently poisons the next
@@ -1942,16 +2008,23 @@ impl PersistentEngine {
             .unwrap_or_default();
         self.apply_pool = update.as_ref().map(|u| u.pool.clone());
         self.apply_held_out = update.as_ref().map(|u| u.held_out.clone());
-        let saved = self.apply_sections_save_prepared(sections, prepared);
+        let saved = self.apply_sections_save_prepared(sections, prepared, run);
         self.apply_pool = None;
         self.apply_held_out = None;
         self.boundary_records.clear();
         match saved {
             Ok(counts) => {
                 if let Some(u) = update {
+                    // A ride is taken in by the first run applied over it, and
+                    // the processed set names every ride an earlier run took
+                    // in. The cache's folded set cannot stand in for it: the
+                    // engine hands the cache to the worker for the run, which
+                    // leaves its own set empty, and a checkpoint folds rides no
+                    // run applied.
                     let mut taken_in: Vec<String> = u
-                        .folded_ids
-                        .difference(&self.cache_folded_ids)
+                        .pool
+                        .iter()
+                        .filter(|id| !self.processed_activity_ids.contains(*id))
                         .cloned()
                         .collect();
                     taken_in.sort();

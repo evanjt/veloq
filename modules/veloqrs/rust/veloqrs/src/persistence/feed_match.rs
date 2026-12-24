@@ -144,6 +144,10 @@ impl Facts {
         match figure {
             FfiFeedFigure::Climb => return self.climb(),
             FfiFeedFigure::ClimbPerKm => return climb_per_km(self.climb(), self.distance),
+            FfiFeedFigure::AverageSpeed => {
+                let stored = self.key("average_speed").and_then(Value::as_f64);
+                return shown_average_speed(self.distance, self.moving_time, stored);
+            }
             _ => {}
         }
         let stored = figure
@@ -189,6 +193,36 @@ pub(crate) fn climb_per_km(climb: Option<f64>, distance: Option<f64>) -> Option<
     (kilometres >= 1.0)
         .then(|| climb.map(|climb| climb / kilometres))
         .flatten()
+}
+
+/// The average speed an activity is shown with, in metres per second: the
+/// distance over the moving time, and the stored average speed only where
+/// either is missing or not positive. The stored figure is often over elapsed
+/// time, which reads slow for a ride with stops. [`shown_average_speed_sql`]
+/// is the same rule in SQL.
+pub(crate) fn shown_average_speed(
+    distance: Option<f64>,
+    moving_time: Option<f64>,
+    stored: Option<f64>,
+) -> Option<f64> {
+    let positive = |value: Option<f64>| value.filter(|v| v.is_finite() && *v > 0.0);
+    positive(distance)
+        .zip(positive(moving_time))
+        .and_then(|(distance, seconds)| positive(Some(distance / seconds)))
+        .or_else(|| positive(stored))
+}
+
+/// The SQL form of [`shown_average_speed`] over the body column `raw`, with
+/// the distance and moving time as the caller reads them.
+pub(crate) fn shown_average_speed_sql(raw: &str, distance: &str, moving_time: &str) -> String {
+    let stored = format!("CAST(json_extract({raw}, '$.average_speed') AS REAL)");
+    format!(
+        "(CASE WHEN NOT json_valid({raw}) THEN NULL
+              WHEN ({distance}) > 0 AND ({moving_time}) > 0
+                  THEN CAST({distance} AS REAL) / {moving_time}
+              WHEN {stored} > 0 THEN {stored}
+              ELSE NULL END)"
+    )
 }
 
 /// The SQL form of [`Facts::climb`] over the body column `raw`: the stored

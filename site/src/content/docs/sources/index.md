@@ -10,6 +10,10 @@ claims:
 
 Veloq holds your library on the phone. What fills it is a **source**: an intervals.icu account, a Garmin key, activity files you import, activities you record on the phone, or the health store of the phone itself. You can have several at once.
 
+Your sources are listed on your account page under **{{label sources.title}}**, and **{{label feed.emptyLibrary.addSource}}** there adds another. Choosing a source opens its own page.
+
+{{gallery sources-screen held}}
+
 ## Each source
 
 - [Files and whole exports](files-and-whole-exports/)
