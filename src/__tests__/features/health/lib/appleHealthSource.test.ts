@@ -22,6 +22,7 @@ import {
   disableAppleWellness,
   enableAppleWellness,
   readAppleHealthIfEnabled,
+  appleHealthFirstReadEmpty,
   connectAppleHealth,
   registerAppleHealthReader,
   registerAppleWellnessReader,
@@ -175,6 +176,16 @@ describe('Apple Health as a library source', () => {
     expect(await readAppleHealthIfEnabled()).toBe(true);
     expect(await readAppleHealthIfEnabled()).toBe(true);
     expect(platform.readPage).toHaveBeenCalledTimes(2);
+  });
+
+  it('says the first read found no workout, then not once a later read ran', async () => {
+    authoriseAppleHealth();
+    const running = readAppleHealthIfEnabled();
+    expect(await appleHealthFirstReadEmpty()).toBe(true);
+    await running;
+    mockStore.load.mockResolvedValue('a1');
+    await readAppleHealthIfEnabled();
+    expect(await appleHealthFirstReadEmpty()).toBe(false);
   });
 
   it('reads nothing without a row, after removal, or without a reader', async () => {

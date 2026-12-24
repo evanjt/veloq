@@ -39,6 +39,7 @@ import { UseApiKeyButton } from '@/features/recording';
 import { useUploadPermissionStore } from '@/features/recording/light';
 import {
   APPLE_HEALTH_AVAILABLE,
+  appleHealthFirstReadEmpty,
   connectAppleHealth,
   disableAppleWellness,
   enableAppleWellness,
@@ -338,8 +339,10 @@ export function SourceDetail({ kind, children }: { kind: FfiSourceKind; children
             settings.addLibrarySource(FfiSourceKind.HealthConnect, null, null);
             pullSources(FfiPullTrigger.Connected, { askForRoutes: true });
           })
-        : askThenRequestHealth(t, kind, connectAppleHealth).then(() => {
+        : askThenRequestHealth(t, kind, connectAppleHealth).then(async () => {
             pullSources(FfiPullTrigger.Connected);
+            // iOS never reports a refused read, so a first read that found nothing is the notice.
+            if (await appleHealthFirstReadEmpty()) setError(t('sources.appleHealthEmpty'));
           });
     done.catch((e: unknown) => setError(sourceFailureNotice(t, e))).finally(reload);
   }, [kind, reload, t]);

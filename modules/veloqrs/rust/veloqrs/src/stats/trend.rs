@@ -86,23 +86,75 @@ pub struct WindowMedians {
     pub since: i64,
 }
 
-/// A three-way trend over one series of dated times, oldest to newest.
-/// Sections and routes both stand on it, so neither reads a thinner history
-/// than the other.
-///
-/// The median of the last three efforts against the median of the three
-/// before, counting only efforts within reach of the newest. With fewer than
-/// six there are not two windows to compare and the verdict is stable: it used
-/// to fall back to the first effort against the last, which is one day against
-/// one day, so a headwind on the first ride read as a season of progress while
-/// the card said "Recent median".
-pub fn median_window_trend(efforts: &[DatedTime], deadband: f64) -> i8 {
-    median_window_medians(efforts)
-        .and_then(|medians| classify_time(medians.previous, medians.recent, deadband))
-        .unwrap_or(0)
+/// The last outings a verdict reads as recent.
+pub const OUTINGS_RECENT: usize = 3;
+
+/// The most outings before those a verdict compares them with.
+pub const OUTINGS_BEFORE: usize = 9;
+
+/// One time per outing from every pass of a series, oldest first: the quickest
+/// pass of each activity, the laps of one outing being one outing's scatter and
+/// not several. `passes` are `(activity id, pass)` in any order. A pass with no
+/// finite positive time is no pass.
+pub fn quickest_per_outing<'a>(
+    passes: impl IntoIterator<Item = (&'a str, DatedTime)>,
+) -> Vec<DatedTime> {
+    let mut quickest: std::collections::HashMap<&str, DatedTime> = std::collections::HashMap::new();
+    for (activity, pass) in passes {
+        if !pass.time.is_finite() || pass.time <= 0.0 {
+            continue;
+        }
+        quickest
+            .entry(activity)
+            .and_modify(|held| {
+                if pass.time < held.time {
+                    *held = pass;
+                }
+            })
+            .or_insert(pass);
+    }
+    let mut outings: Vec<DatedTime> = quickest.into_values().collect();
+    outings.sort_by(|a, b| a.date.cmp(&b.date).then(a.time.total_cmp(&b.time)));
+    outings
 }
 
-/// The two medians [`median_window_trend`] compares: the three efforts before
+/// Whether a series of one time per outing, oldest first, has moved: `1`
+/// faster, `-1` slower, `0` steady. This is the one verdict a section's and a
+/// route's arrow stand on.
+///
+/// The last [`OUTINGS_RECENT`] outings against up to [`OUTINGS_BEFORE`] before
+/// them, among those within reach of the newest, by [`mean_shift`] then
+/// [`classify_estimate`]: the change has to clear its own 95 per cent interval,
+/// so the series' scatter is not read as a trend, and be larger than `floor`
+/// of the older mean. Under six outings there are not two windows and it is
+/// steady.
+pub fn outing_trend(outings: &[DatedTime], floor: f64) -> i8 {
+    let Some(judged) = outings.last() else {
+        return 0;
+    };
+    let reach = within_reach(outings, judged.date);
+    let n = reach.len();
+    if n < OUTINGS_RECENT * 2 {
+        return 0;
+    }
+    let recent: Vec<f64> = reach[n - OUTINGS_RECENT..]
+        .iter()
+        .map(|outing| outing.time)
+        .collect();
+    let before_from = (n - OUTINGS_RECENT).saturating_sub(OUTINGS_BEFORE);
+    let before: Vec<f64> = reach[before_from..n - OUTINGS_RECENT]
+        .iter()
+        .map(|outing| outing.time)
+        .collect();
+    let Some(change) = mean_shift(&before, &recent) else {
+        return 0;
+    };
+    let before_mean = before.iter().sum::<f64>() / before.len() as f64;
+    // A larger time is slower, so the estimate's direction is the reverse.
+    -classify_estimate(&change, floor.max(0.0) * before_mean)
+}
+
+/// The two medians a printed size in seconds reads: the three efforts before
 /// the last three, and the last three, among the efforts within reach of the
 /// newest. `None` with fewer than six of those, where there are not two
 /// windows.
@@ -370,15 +422,15 @@ mod tests {
     }
 }
 
-/// Scenario: a section the athlete has ridden a handful of times. The card
-/// says "Recent median" under a verdict that, below six traversals, compared
-/// one day against one day.
+/// Scenario: a section ridden a few times, and one whose times scatter by a
+/// tenth from outing to outing.
 ///
-/// Expected behaviour: the verdict is the medians the card names, and nothing
-/// at all until there are two windows of three to compare.
+/// Expected behaviour: a direction only when the last three outings differ
+/// from the up to nine before by more than that series' own scatter explains,
+/// and nothing at all under six outings.
 #[cfg(test)]
-mod median_window_trend_tests {
-    use super::{DatedTime, median_window_trend};
+mod outing_trend_tests {
+    use super::{DatedTime, outing_trend, quickest_per_outing};
 
     const TWO_PERCENT: f64 = 0.02;
 
@@ -394,16 +446,89 @@ mod median_window_trend_tests {
     }
 
     #[test]
-    fn six_traversals_compare_the_two_medians() {
-        // Medians 400 then 380, five per cent faster.
-        let times = daily(&[405.0, 400.0, 395.0, 385.0, 380.0, 375.0]);
-        assert_eq!(median_window_trend(&times, TWO_PERCENT), 1);
+    fn twelve_scattered_outings_with_no_change_are_steady() {
+        let times = daily(&[
+            481.0, 461.0, 494.0, 497.0, 455.0, 424.0, 472.0, 493.0, 444.0, 523.0, 483.0, 405.0,
+        ]);
+        assert_eq!(outing_trend(&times, TWO_PERCENT), 0);
     }
 
     #[test]
-    fn a_rising_median_is_a_decline() {
-        let times = daily(&[375.0, 380.0, 385.0, 395.0, 400.0, 405.0]);
-        assert_eq!(median_window_trend(&times, TWO_PERCENT), -1);
+    fn a_clear_drop_past_three_per_cent_scatter_is_faster() {
+        let mut times = vec![
+            300.0, 309.0, 291.0, 306.0, 294.0, 303.0, 297.0, 309.0, 291.0,
+        ];
+        times.extend([240.0, 240.0, 240.0]);
+        assert_eq!(outing_trend(&daily(&times), TWO_PERCENT), 1);
+    }
+
+    #[test]
+    fn a_clear_rise_past_scatter_is_slower() {
+        let mut times = vec![
+            300.0, 309.0, 291.0, 306.0, 294.0, 303.0, 297.0, 309.0, 291.0,
+        ];
+        times.extend([360.0, 360.0, 360.0]);
+        assert_eq!(outing_trend(&daily(&times), TWO_PERCENT), -1);
+    }
+
+    #[test]
+    fn six_outings_judge_three_against_three() {
+        let times = daily(&[405.0, 400.0, 395.0, 305.0, 300.0, 295.0]);
+        assert_eq!(outing_trend(&times, TWO_PERCENT), 1);
+        let times = daily(&[295.0, 300.0, 305.0, 395.0, 400.0, 405.0]);
+        assert_eq!(outing_trend(&times, TWO_PERCENT), -1);
+    }
+
+    #[test]
+    fn five_outings_are_steady() {
+        let times = daily(&[600.0, 600.0, 600.0, 400.0, 400.0]);
+        assert_eq!(outing_trend(&times, TWO_PERCENT), 0);
+        assert_eq!(outing_trend(&[], TWO_PERCENT), 0);
+    }
+
+    #[test]
+    fn a_change_inside_the_floor_is_steady_however_still_the_series() {
+        // No scatter at all, one per cent faster: the floor holds it.
+        let times = daily(&[500.0, 500.0, 500.0, 495.0, 495.0, 495.0]);
+        assert_eq!(outing_trend(&times, TWO_PERCENT), 0);
+    }
+
+    #[test]
+    fn only_the_nine_before_the_last_three_count() {
+        // Ten slow outings far back are older than the nine compared.
+        let mut times = vec![900.0; 10];
+        times.extend([300.0; 9]);
+        times.extend([300.0; 3]);
+        assert_eq!(outing_trend(&daily(&times), TWO_PERCENT), 0);
+    }
+
+    #[test]
+    fn laps_of_one_outing_are_one_outing() {
+        let at = |day: i64, time: f64| DatedTime {
+            date: day * 86_400,
+            time,
+        };
+        let passes = vec![
+            ("a", at(0, 310.0)),
+            ("b", at(1, 300.0)),
+            ("b", at(1, 280.0)),
+            ("b", at(1, 290.0)),
+            ("c", at(2, 305.0)),
+        ];
+        assert_eq!(
+            quickest_per_outing(passes),
+            vec![at(0, 310.0), at(1, 280.0), at(2, 305.0)]
+        );
+    }
+
+    #[test]
+    fn outings_come_back_oldest_first() {
+        let at = |day: i64, time: f64| DatedTime {
+            date: day * 86_400,
+            time,
+        };
+        let passes = vec![("late", at(5, 1.0)), ("early", at(1, 2.0))];
+        assert_eq!(quickest_per_outing(passes), vec![at(1, 2.0), at(5, 1.0)]);
     }
 }
 
@@ -439,7 +564,7 @@ mod reach_tests {
             on(2, 500.0),
             on(0, 500.0),
         ];
-        assert_eq!(median_window_trend(&efforts, TWO_PERCENT), 1);
+        assert_eq!(outing_trend(&efforts, TWO_PERCENT), 1);
         let medians = median_window_medians(&efforts).unwrap();
         assert_eq!((medians.previous, medians.recent), (600.0, 500.0));
         assert_eq!(medians.since, TODAY - 369 * DAY);
@@ -456,7 +581,7 @@ mod reach_tests {
             on(0, 500.0),
         ];
         assert_eq!(median_window_medians(&efforts), None);
-        assert_eq!(median_window_trend(&efforts, TWO_PERCENT), 0);
+        assert_eq!(outing_trend(&efforts, TWO_PERCENT), 0);
     }
 
     #[test]
@@ -485,7 +610,7 @@ mod reach_tests {
     #[test]
     fn an_empty_series_has_no_verdict() {
         assert_eq!(median_window_medians(&[]), None);
-        assert_eq!(median_window_trend(&[], TWO_PERCENT), 0);
+        assert_eq!(outing_trend(&[], TWO_PERCENT), 0);
         assert_eq!(gap_to_usual(&[], on(0, 500.0), TWO_PERCENT), None);
     }
 }

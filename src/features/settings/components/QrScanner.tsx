@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, View, StyleSheet } from 'react-native';
+import { AppState, Platform, View, StyleSheet } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,11 +15,16 @@ import {
   stroke,
 } from '@/theme';
 import { permissionOutcome } from '@/shared/app/permissions';
+import { decodeQrFrame } from '@/shared/native/qrFrame';
 import { Button, FloatingPill, IconButton, PermissionNotice, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 
 /** How long a code that is not wanted stays named before the camera reads again. */
 const MISMATCH_PAUSE_MS = 1000;
+
+/** Android reads codes from stills, since its build carries no vendor barcode SDK. */
+const STILL_INTERVAL_MS = 250;
+const STILL_QUALITY = 0.5;
 
 interface QrScannerProps {
   /** Takes a scanned code. True when it was the code wanted, which stops the camera. */
@@ -50,6 +55,8 @@ export function QrScanner({
   const [scanned, setScanned] = useState(false);
   const [mismatch, setMismatch] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
+  const [ready, setReady] = useState(false);
+  const camera = useRef<CameraView>(null);
   const resumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(
@@ -71,6 +78,38 @@ export function QrScanner({
       setScanned(false);
     }, MISMATCH_PAUSE_MS);
   };
+
+  const reading = permission?.granted === true && ready && !scanned;
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !reading) return undefined;
+    let live = true;
+    const loop = async () => {
+      while (live) {
+        try {
+          const still = await camera.current?.takePictureAsync({
+            base64: true,
+            quality: STILL_QUALITY,
+            skipProcessing: true,
+            shutterSound: false,
+          });
+          const text = still?.base64 ? decodeQrFrame(still.base64) : null;
+          if (live && text !== null) {
+            handleCode(text);
+            return;
+          }
+        } catch {
+          // The camera is not ready for a still yet, so try again.
+        }
+        await new Promise((resolve) => setTimeout(resolve, STILL_INTERVAL_MS));
+      }
+    };
+    void loop();
+    return () => {
+      live = false;
+    };
+    // handleCode closes over `read`, which a parent may remake each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reading]);
 
   // Coming back from system settings is where a blocked camera gets allowed,
   // so the viewfinder opens then rather than on the next visit.
@@ -116,10 +155,14 @@ export function QrScanner({
   return (
     <View style={styles.container} testID={`${testID}-open`}>
       <CameraView
+        ref={camera}
+        onCameraReady={() => setReady(true)}
         style={StyleSheet.absoluteFill}
         barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
         enableTorch={torchOn}
-        onBarcodeScanned={scanned ? undefined : ({ data }) => handleCode(data)}
+        onBarcodeScanned={
+          scanned || Platform.OS === 'android' ? undefined : ({ data }) => handleCode(data)
+        }
       />
 
       {/* Header */}

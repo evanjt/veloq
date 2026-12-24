@@ -9,7 +9,7 @@ import { savePasswordCredential } from '@/shared/native/passwordManager';
 import { shareSecretText } from '@/shared/native/shareFile';
 import { chooseAction, confirmAction } from '@/shared/ui/dialog';
 import { useBackIntercept } from '@/shared/app/useBackIntercept';
-import { hideAppPicture, initialLockState, reduceLock, useAppLock } from '@/shared/app/appLock';
+import { hideAppPicture, holdAppSecure, initialLockState, reduceLock, useAppLock } from '@/shared/app/appLock';
 
 /**
  * The key owner is the real one over a fake vault and engine. Each key it makes
@@ -105,6 +105,7 @@ jest.mock('@/shared/native/shareFile', () => ({
 jest.mock('@/shared/app/appLock', () => ({
   ...jest.requireActual('@/shared/app/appLock'),
   hideAppPicture: jest.fn(),
+  holdAppSecure: jest.fn(),
 }));
 
 jest.mock('expo-clipboard', () => ({
@@ -478,6 +479,42 @@ describe('RecoveryKeyScreen', () => {
     unmount();
 
     expect(hideAppPicture).toHaveBeenLastCalledWith('recoveryKey', false);
+  });
+
+  /**
+   * Scenario: the athlete opens Recovery key on Android 13 or later and another app records the
+   * screen while the key is drawn.
+   *
+   * Expected behaviour: the screen takes a secure hold once a key is drawn and releases it when
+   * the screen goes, so no capture shows the key.
+   */
+  it('holds the screen secure while a key is drawn and releases it on unmount', async () => {
+    const { unmount } = render(<RecoveryKeyScreen />);
+    expect(holdAppSecure).not.toHaveBeenCalledWith('recoveryKey', true);
+    await waitFor(() => expect(shownGroups()).toBe(SHOWN_FIRST));
+    expect(holdAppSecure).toHaveBeenCalledWith('recoveryKey', true);
+    expect(holdAppSecure).not.toHaveBeenCalledWith('recoveryKey', false);
+
+    unmount();
+
+    expect(holdAppSecure).toHaveBeenLastCalledWith('recoveryKey', false);
+  });
+
+  /**
+   * Scenario: the key is on screen and the athlete leaves the app, which drops the key.
+   *
+   * Expected behaviour: the secure hold is released once no key is drawn.
+   */
+  it('releases the secure hold when the key leaves the screen', async () => {
+    render(<RecoveryKeyScreen />);
+    await waitFor(() => expect(shownGroups()).toBe(SHOWN_FIRST));
+    expect(holdAppSecure).toHaveBeenCalledWith('recoveryKey', true);
+    jest.mocked(holdAppSecure).mockClear();
+
+    leaveAndReturn();
+
+    expect(screen.getByTestId('recovery-key-unlock')).toBeTruthy();
+    expect(holdAppSecure).toHaveBeenLastCalledWith('recoveryKey', false);
   });
 
   /**

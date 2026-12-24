@@ -9114,6 +9114,7 @@
     "accessNeededLine": "{{state}}. Przyznaj dostęp ponownie, aby synchronizacja działała dalej",
     "removedKeeps": "Usunięte. Jego aktywności pozostają",
     "accessRefused": "Nie przyznano dostępu. Zezwól Veloq w ustawieniach telefonu, aby synchronizacja działała dalej",
+    "appleHealthEmpty": "Nie znaleziono treningów. Jeśli nie przyznano dostępu, zezwól Veloq w aplikacji Zdrowie",
     "notOnThisPhone": "Nie można odczytać na tym telefonie",
     "allowAccess": "Zezwól na dostęp",
     "historyLimit": "Health Connect udostępnia Veloq ostatnie 30 dni. Zezwól na dostęp do wcześniejszych danych, aby pobrać resztę.",

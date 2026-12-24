@@ -66,6 +66,13 @@ const GUARDS = [
       'an unreviewed install script in the OAuth proxy dependencies, which CI installs without scripts',
   },
   {
+    name: 'check:no-mlkit',
+    kind: 'correctness',
+    cmd: node('check-no-mlkit.mjs'),
+    catches:
+      'expo-camera linking ML Kit, whose diagnostics and installation id the privacy page and store declarations deny',
+  },
+  {
     name: 'check:script-modes',
     kind: 'correctness',
     cmd: node('check-script-modes.mjs'),

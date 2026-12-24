@@ -423,3 +423,113 @@ fn the_ranking_counts_back_only_as_far_as_the_reach() {
     assert!((yearly.improvement_change.unwrap() - 100.0 / 600.0).abs() < 1e-9);
     assert_eq!(yearly.improvement_since, Some(last_december as f64));
 }
+
+/// More laps on the activity `section_ridden` made as `{id}_{n}`, each its own
+/// traversal of the section after the first.
+fn extra_laps(engine: &PersistentEngine, id: &str, n: usize, laps: &[f64]) {
+    for (k, &lap) in laps.iter().enumerate() {
+        engine
+            .db
+            .execute(
+                "INSERT INTO section_activities (section_id, activity_id, direction,
+                     start_index, end_index, distance_meters, lap_time, lap_pace, excluded)
+                 VALUES (?1, ?2, 'same', ?3, ?4, 800.0, ?5, ?6, 0)",
+                rusqlite::params![
+                    id,
+                    format!("{id}_{n}"),
+                    10 + k as i64,
+                    12 + k as i64,
+                    lap,
+                    800.0 / lap
+                ],
+            )
+            .expect("extra lap");
+    }
+}
+
+/// The stored trend of the one section `id`, after a refresh, checked against
+/// the scan.
+fn stored_trend(engine: &PersistentEngine, id: &str) -> i8 {
+    refresh_rank_inputs(&engine.db).expect("refresh");
+    assert_exact(engine, "trend over outings");
+    ranked_sections_by_sports(&engine.db, &sports(), 10, &BTreeMap::new())[0]
+        .sections
+        .iter()
+        .find(|s| s.section_id == id)
+        .unwrap_or_else(|| panic!("{id} is ranked"))
+        .trend
+}
+
+fn ridden_daily(id: &str, times: &[f64]) -> PersistentEngine {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    let efforts: Vec<(i64, f64)> = times
+        .iter()
+        .enumerate()
+        .map(|(n, &t)| (NOW + n as i64 * DAY, t))
+        .collect();
+    section_ridden(&mut engine, id, &efforts);
+    engine
+}
+
+/// Scenario: five single outings at 300 s, then one outing with six laps,
+/// 300 three times and 240 three times.
+///
+/// Expected behaviour: the stored trend counts six outings, the last of them
+/// 240 s, which is scatter and not a change. Read as eleven passes the last six
+/// laps would show 300 against 240, a faster arrow.
+#[test]
+fn laps_of_one_outing_are_one_outing_in_the_stored_trend() {
+    let engine = ridden_daily("laps", &[300.0; 6]);
+    extra_laps(&engine, "laps", 5, &[300.0, 300.0, 240.0, 240.0, 240.0]);
+    assert_eq!(stored_trend(&engine, "laps"), 0);
+}
+
+/// Scenario: twelve outings on one section, the times of one real run section
+/// that scatter by ten per cent and went nowhere.
+///
+/// Expected behaviour: steady. The medians of three, 472 then 483, read it as
+/// slower.
+#[test]
+fn a_noisy_series_with_no_change_has_no_stored_arrow() {
+    let engine = ridden_daily(
+        "noisy",
+        &[
+            481.0, 461.0, 494.0, 497.0, 455.0, 424.0, 472.0, 493.0, 444.0, 523.0, 483.0, 405.0,
+        ],
+    );
+    assert_eq!(stored_trend(&engine, "noisy"), 0);
+}
+
+/// Scenario: nine outings near 300 s with three per cent scatter, then three at
+/// 240 s; and the mirror, three at 360 s.
+///
+/// Expected behaviour: a change that clears the series' own scatter shows, the
+/// quicker as faster and the slower as slower.
+#[test]
+fn a_change_past_the_scatter_has_a_stored_arrow() {
+    let before = [
+        300.0, 309.0, 291.0, 306.0, 294.0, 303.0, 297.0, 309.0, 291.0,
+    ];
+    let with = |last: f64| {
+        let mut times = before.to_vec();
+        times.extend([last; 3]);
+        times
+    };
+    assert_eq!(
+        stored_trend(&ridden_daily("quick", &with(240.0)), "quick"),
+        1
+    );
+    assert_eq!(
+        stored_trend(&ridden_daily("slow", &with(360.0)), "slow"),
+        -1
+    );
+}
+
+/// Scenario: five outings, the last two far quicker than the three before.
+///
+/// Expected behaviour: under six outings there are not two windows, so steady.
+#[test]
+fn five_outings_have_no_stored_arrow() {
+    let engine = ridden_daily("few", &[600.0, 600.0, 600.0, 400.0, 400.0]);
+    assert_eq!(stored_trend(&engine, "few"), 0);
+}

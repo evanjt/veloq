@@ -45,9 +45,8 @@ struct TraversalRow {
     /// `same` or `reverse`, as the junction row stores it. A climb and a
     /// descent of one section are not comparable efforts.
     direction: String,
-    /// The activity the traversal belongs to. The stored path matches it to a
-    /// best time afterwards, so only the in-memory reference reads it.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// The activity the traversal belongs to: the trend counts one time per
+    /// activity, and the stored path matches it to a best time afterwards.
     activity_id: String,
     /// The lap's time was projected to a gate far enough to be an estimate,
     /// so it can be the section's best only when nothing better stands.
@@ -221,9 +220,10 @@ impl PersistentEngine {
     /// (or a visit-count fallback) with per-section performance lookups so TS
     /// receives enriched rows in a single FFI round-trip instead of N+1 calls.
     ///
-    /// Both paths answer alike: the trend is `median_window_trend` at
-    /// `TREND_DEADBAND` (the median of the last three efforts against the three
-    /// before, among those within its reach of the newest, so six are needed),
+    /// Both paths answer alike: the trend is `outing_trend` at
+    /// `TREND_DEADBAND` (the last three outings against up to nine before, one
+    /// time per activity, among those within its reach of the newest, so six
+    /// are needed),
     /// the last time is the newest effort, days
     /// since is zero for today, and a missing name is the localised section
     /// word.
@@ -328,19 +328,21 @@ fn enrich_from_summary(
         .iter()
         .find(|r| r.best_time > 0.0)
         .map(|r| r.direction.as_str());
-    let efforts: Vec<crate::stats::trend::DatedTime> = sorted
-        .iter()
-        .rev()
-        .filter(|r| Some(r.direction.as_str()) == latest_direction)
-        .map(|r| crate::stats::trend::DatedTime {
-            date: r.activity_date.0,
-            time: r.best_time,
-        })
-        .collect();
-    let trend = Some(crate::stats::trend::median_window_trend(
-        &efforts,
-        TREND_DEADBAND,
-    ));
+    let outings = crate::stats::trend::quickest_per_outing(
+        sorted
+            .iter()
+            .filter(|r| Some(r.direction.as_str()) == latest_direction)
+            .map(|r| {
+                (
+                    r.activity_id.as_str(),
+                    crate::stats::trend::DatedTime {
+                        date: r.activity_date.0,
+                        time: r.best_time,
+                    },
+                )
+            }),
+    );
+    let trend = Some(crate::stats::trend::outing_trend(&outings, TREND_DEADBAND));
 
     let name = summary
         .name
@@ -1000,7 +1002,7 @@ mod workout_trend_encoding_tests {
                 time: r.best_time,
             })
             .collect();
-        let mut rs = ranked(crate::stats::trend::median_window_trend(
+        let mut rs = ranked(crate::stats::trend::outing_trend(
             &dated,
             super::TREND_DEADBAND,
         ));
@@ -1014,6 +1016,37 @@ mod workout_trend_encoding_tests {
         assert_ne!(fallback.name, "sec_1");
         assert_eq!(fallback.last_time_secs, Some(380.0));
         assert_eq!(fallback.last_time_secs, ranked_row.last_time_secs);
+    }
+
+    /// Scenario: twelve outings on one section whose times scatter by a tenth
+    /// and went nowhere, the newest the quickest of the twelve, and nine near
+    /// 300 s then three at 240 s.
+    ///
+    /// Expected behaviour: the fallback trend is steady for the first and
+    /// faster for the second, the verdict the stored path gives the same times.
+    #[test]
+    fn the_fallback_trend_shows_only_a_change_past_the_scatter() {
+        let verdict = |times: &[f64]| {
+            let records: Vec<_> = times
+                .iter()
+                .enumerate()
+                .map(|(i, t)| record(1_700_000 + i as i64 * 86_400, *t))
+                .collect();
+            let perf = crate::SectionPerformanceResult {
+                records,
+                ..empty_performances()
+            };
+            enrich_from_summary(summary(), perf, NOW).trend
+        };
+        let noisy = [
+            481.0, 461.0, 494.0, 497.0, 455.0, 424.0, 472.0, 493.0, 444.0, 523.0, 483.0, 405.0,
+        ];
+        assert_eq!(verdict(&noisy), Some(0));
+        let mut moved = vec![
+            300.0, 309.0, 291.0, 306.0, 294.0, 303.0, 297.0, 309.0, 291.0,
+        ];
+        moved.extend([240.0; 3]);
+        assert_eq!(verdict(&moved), Some(1));
     }
 
     /// Scenario: five climbs of 550 to 585 s, then one descent of 340 s.
@@ -1282,6 +1315,21 @@ pub(crate) mod pooled {
             })
             .collect();
         let dir_times: Vec<f64> = dir_efforts.iter().map(|e| e.time).collect();
+        // The trend counts outings, not passes: the quickest lap of each
+        // activity, so laps of one outing cannot fill a window.
+        let outings = crate::stats::trend::quickest_per_outing(
+            rows.iter()
+                .filter(|r| Some(r.direction.as_str()) == latest_direction)
+                .map(|r| {
+                    (
+                        r.activity_id.as_str(),
+                        crate::stats::trend::DatedTime {
+                            date: r.activity_date,
+                            time: r.lap_time,
+                        },
+                    )
+                }),
+        );
 
         // The improvement and the trend count back from the newest effort and
         // stop at the reach, so a section ridden a lot years ago is not judged
@@ -1360,7 +1408,7 @@ pub(crate) mod pooled {
             },
             best_date,
             median_recent_secs,
-            trend: crate::stats::trend::median_window_trend(&dir_efforts, TREND_DEADBAND),
+            trend: crate::stats::trend::outing_trend(&outings, TREND_DEADBAND),
         }
     }
 

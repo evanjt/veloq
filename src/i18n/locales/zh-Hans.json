@@ -8604,6 +8604,7 @@
     "accessNeededLine": "{{state}}。请重新授予访问权限以继续同步",
     "removedKeeps": "已移除。其活动仍保留",
     "accessRefused": "未授予访问权限。请在手机设置中允许 Veloq 以继续同步",
+    "appleHealthEmpty": "未找到任何锻炼。如果你没有授予访问权限，请在“健康”中允许 Veloq",
     "notOnThisPhone": "此手机无法读取",
     "allowAccess": "允许访问",
     "historyLimit": "Health Connect 只与 Veloq 共享最近 30 天。允许访问历史数据即可导入其余部分。",

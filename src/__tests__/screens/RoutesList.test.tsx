@@ -504,6 +504,28 @@ describe('RoutesList', () => {
       expect(label('a')).toContain('4.2');
       expect(label('b')).not.toContain('4.2');
     });
+
+    it('prints a route usual time with no narrowing set, and none for a route without one', async () => {
+      const withTime = { ...group('a', undefined), usualTimeS: 2736 };
+      await render(
+        <RoutesList
+          onRefresh={jest.fn()}
+          batchGroups={[withTime, group('b', undefined)]}
+          sortOption="activities"
+          onSortChange={jest.fn()}
+          onSearchChange={jest.fn()}
+          onSportChange={jest.fn()}
+          onClearFilters={jest.fn()}
+          searchQuery=""
+          totalGroupCount={2}
+          shownGroupCount={2}
+        />
+      );
+      const label = (id: string) =>
+        screen.getByTestId(`route-row-${id}-touch`).props.accessibilityLabel as string;
+      expect(label('a')).toContain('narrow.usualTimeRow');
+      expect(label('b')).not.toContain('narrow.usualTimeRow');
+    });
   });
 });
 

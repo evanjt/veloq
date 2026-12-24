@@ -30,8 +30,6 @@ import type { RouteGroup } from '@/types';
 import { useNarrowingNames } from '@/features/routes/lib/useNarrowingNames';
 import { batchGroupToRouteGroup } from '@/features/routes/lib/batchGroupToRouteGroup';
 import {
-  narrowingChips,
-  NO_NARROWING,
   nearbyOptionLabel,
   rowProximity,
   type RoutesSortOption,
@@ -141,9 +139,6 @@ export const RoutesList = memo(function RoutesList({
 
   const routeTotal = totalGroupCount ?? allGroups.length;
   const narrowNames = useNarrowingNames(narrow, 'routes');
-  const usualTimeSet = narrowingChips(narrow?.value ?? NO_NARROWING, 'routes').includes(
-    'usualTime'
-  );
   const filtered =
     searchQuery.trim().length > 0 || sportType !== undefined || narrowNames.length > 0;
   const routeCountLabel = listCountLabel(
@@ -244,7 +239,6 @@ export const RoutesList = memo(function RoutesList({
               route={item}
               navigable
               distanceFromUser={rowProximity(sortOption, item.nearbyDistance)}
-              showUsualTime={usualTimeSet}
             />
           </View>
         )}

@@ -59,4 +59,26 @@ class PictureRuleTest {
   fun a_plain_window_without_the_secure_rule_is_left_alone() {
     assertEquals(SecureFlagChange.KEEP, secureFlagChange(PictureRule.NONE, windowHasFlag = false))
   }
+
+  @Test
+  fun a_secure_hold_takes_the_secure_flag_on_every_api_level() {
+    for (sdk in listOf(28, 32, 33, 35)) {
+      assertEquals(
+        PictureRule.SECURE,
+        pictureRule(sdk, lockOn = false, reasonHeld = false, secureHeld = true),
+      )
+      assertEquals(
+        PictureRule.SECURE,
+        pictureRule(sdk, lockOn = true, reasonHeld = true, secureHeld = true),
+      )
+    }
+  }
+
+  @Test
+  fun no_secure_hold_leaves_api_33_with_the_lock_off_unflagged() {
+    assertEquals(
+      PictureRule.NONE,
+      pictureRule(33, lockOn = false, reasonHeld = false, secureHeld = false),
+    )
+  }
 }

@@ -57,15 +57,17 @@ export interface AppleAnchorStore {
 }
 
 /**
- * Run one read to its end. Rejects, with the anchor at the last stored page,
+ * Run one read to its end, and say whether it was the first, whole read and found no
+ * workout. Rejects, with the anchor at the last stored page,
  * when a session could not be stored.
  */
 export async function syncAppleHealth(
   platform: AppleNativePlatform,
   engine: HealthConnectEngine,
   store: AppleAnchorStore
-): Promise<void> {
+): Promise<boolean> {
   let anchor = await store.load();
+  const neverRead = anchor === null;
   const oldest =
     platform.oldestWorkoutUnix && store.loadOldest && store.saveOldest
       ? await platform.oldestWorkoutUnix()
@@ -79,6 +81,7 @@ export async function syncAppleHealth(
   // The workouts this read's pages delivered, so none is read twice.
   const delivered = new Set<string>();
   let first = true;
+  let found = 0;
   for (;;) {
     const page = await platform.readPage({ anchor, limit: APPLE_HEALTH_PAGE_SIZE });
     // A page after a stored anchor is the platform's change report, so each
@@ -91,6 +94,7 @@ export async function syncAppleHealth(
     });
     const sessions = reported ? readable.map((text) => withChanged(text, page.deleted)) : readable;
     await engine.storeHealthSessions(APPLE_HEALTH_SOURCE, sessions);
+    found += readable.length;
     for (const text of readable) {
       const { recordId } = safeJsonParse<{ recordId?: string }>(text, {});
       if (recordId !== undefined) delivered.add(recordId);
@@ -112,6 +116,7 @@ export async function syncAppleHealth(
     if (!page.more) break;
   }
   await readRecent(platform, engine, delivered);
+  return neverRead && found === 0;
 }
 
 function withChanged(text: string, changed: string[]): string {

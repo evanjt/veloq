@@ -8605,6 +8605,7 @@
     "accessNeededLine": "{{state}}. Allow it again to keep syncing",
     "removedKeeps": "Removed. Its activities stay",
     "accessRefused": "Access was not given. Allow Veloq in the phone's settings to keep syncing",
+    "appleHealthEmpty": "No workouts were found. If you did not allow access, allow Veloq in Health",
     "notOnThisPhone": "Cannot be read on this phone",
     "allowAccess": "Allow access",
     "historyLimit": "Health Connect shares the last 30 days with Veloq. Allow past data to bring in the rest.",

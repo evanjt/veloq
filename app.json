@@ -141,7 +141,8 @@
       [
         "expo-camera",
         {
-          "recordAudioAndroid": false
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": false
         }
       ],
       "./src/plugins/with-gradle-repositories",
@@ -155,6 +156,7 @@
       "./src/plugins/with-plain-http-transport",
       "./src/plugins/with-android-new-intent",
       "./src/plugins/with-android-sdk-privacy",
+      "./src/plugins/with-android-no-document-scanner",
       "./src/plugins/with-backup-file-types",
       "./src/plugins/with-ios-share-extension",
       [

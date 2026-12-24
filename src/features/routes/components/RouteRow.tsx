@@ -27,15 +27,12 @@ interface RouteRowProps {
   navigable?: boolean | undefined;
   /** Distance from user's current location in meters */
   distanceFromUser?: number | null | undefined;
-  /** Draws the route's usual time on its own line, for a list narrowed by it */
-  showUsualTime?: boolean | undefined;
 }
 
 function RouteRowComponent({
   route,
   navigable = false,
   distanceFromUser,
-  showUsualTime = false,
 }: RouteRowProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
@@ -69,7 +66,7 @@ function RouteRowComponent({
       ? t('routes.matchPercent', { percent: formatPercent(avgMatchPercentage) })
       : null;
   const usualTimeText =
-    showUsualTime && route.usualTimeS !== undefined
+    route.usualTimeS !== undefined
       ? t('narrow.usualTimeRow', { time: formatDuration(route.usualTimeS) })
       : undefined;
   const countLabel = t('routes.activitiesCount', {
@@ -135,11 +132,11 @@ export const RouteRow = memo(RouteRowComponent, (prevProps, nextProps) =>
   rowIsUnchanged(
     {
       record: prevProps.route,
-      extras: [prevProps.navigable, prevProps.distanceFromUser, prevProps.showUsualTime],
+      extras: [prevProps.navigable, prevProps.distanceFromUser],
     },
     {
       record: nextProps.route,
-      extras: [nextProps.navigable, nextProps.distanceFromUser, nextProps.showUsualTime],
+      extras: [nextProps.navigable, nextProps.distanceFromUser],
     }
   )
 );

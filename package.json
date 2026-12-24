@@ -162,6 +162,8 @@
     "expo-web-browser": "~58.0.6",
     "i18next": "^26.4.7",
     "intl-pluralrules": "^2.0.1",
+    "jpeg-js": "0.4.4",
+    "jsqr": "1.4.0",
     "react": "19.3.0",
     "react-i18next": "^17.0.20",
     "react-native": "0.88.0",
@@ -223,6 +225,7 @@
     "react-dom": "19.3.0",
     "react-freeze": "^1.0.4",
     "react-test-renderer": "19.3.0",
+    "toqr": "0.1.1",
     "tsx": "^4.23.15",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.71.2",
@@ -233,8 +236,7 @@
   },
   "expo": {
     "autolinking": {
-      "exclude": [
-      ]
+      "exclude": []
     }
   },
   "private": true,

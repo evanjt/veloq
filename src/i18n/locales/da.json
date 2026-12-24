@@ -8604,6 +8604,7 @@
     "accessNeededLine": "{{state}}. Giv adgang igen for at fortsætte synkroniseringen",
     "removedKeeps": "Fjernet. Dens aktiviteter bliver",
     "accessRefused": "Adgang blev ikke givet. Tillad Veloq i telefonens indstillinger for at fortsætte synkroniseringen",
+    "appleHealthEmpty": "Der blev ikke fundet nogen træninger. Tillad Veloq under Sundhed, hvis du ikke har givet adgang",
     "notOnThisPhone": "Kan ikke læses på denne telefon",
     "allowAccess": "Giv adgang",
     "historyLimit": "Health Connect deler de seneste 30 dage med Veloq. Giv adgang til tidligere data for at hente resten.",

@@ -5907,6 +5907,7 @@
     "accessNeededLine": "{{state}}. Permita o acesso de novo para continuar sincronizando",
     "removedKeeps": "Removida. Suas atividades continuam",
     "accessRefused": "O acesso não foi permitido. Permita o Veloq nos ajustes do celular para continuar sincronizando",
+    "appleHealthEmpty": "Nenhum treino foi encontrado. Se você não permitiu o acesso, permita o Veloq em Saúde",
     "notOnThisPhone": "Não é possível ler neste celular",
     "allowAccess": "Permitir acesso",
     "healthBackupTitle": "Fazer backup dos dados de {{name}}?",

@@ -114,6 +114,8 @@ interface VeloqAppLockModule {
   setRecorderInFront(inFront: boolean): void;
   /** Hide the app's picture in the task switcher while a reason is held, lock on or off. */
   hidePicture(reason: string, on: boolean): void;
+  /** Android only: block screenshots and recording while a reason is held, on every API level. */
+  holdSecure?(reason: string, on: boolean): void;
   /** Whether the lock screen is drawn, so the native cover can give way to it in front. */
   setLockScreenShown(shown: boolean): void;
   /** Send the app to the background, as system back does from the lock screen. Android only. */
@@ -298,6 +300,19 @@ export function hideAppPicture(reason: string, on: boolean): void {
     native?.hidePicture(reason, on);
   } catch {
     // No native module, as in tests and on the web: nothing to hide.
+  }
+}
+
+/**
+ * Block screenshots and screen recording of the app while `reason` is held, on every Android
+ * version. A screen drawing a secret holds one only while the secret is on it. iOS has no such
+ * switch and does nothing.
+ */
+export function holdAppSecure(reason: string, on: boolean): void {
+  try {
+    native?.holdSecure?.(reason, on);
+  } catch {
+    // No native module, as in tests and on the web: nothing to block.
   }
 }
 

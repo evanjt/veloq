@@ -7,6 +7,7 @@ export {
   requestHealthConnectAccess,
 } from './lib/healthConnectRead';
 export {
+  appleHealthFirstReadEmpty,
   connectAppleHealth,
   disableAppleWellness,
   enableAppleWellness,

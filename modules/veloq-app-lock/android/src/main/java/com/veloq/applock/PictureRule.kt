@@ -14,9 +14,18 @@ enum class PictureRule {
   SECURE,
 }
 
-/** The rule for an SDK level, while the lock is on or a screen holds a reason to hide. */
-fun pictureRule(sdk: Int, lockOn: Boolean, reasonHeld: Boolean): PictureRule =
+/**
+ * The rule for an SDK level, while the lock is on or a screen holds a reason to hide. A secure hold
+ * is a screen drawing a secret the athlete may not capture: it takes the secure flag on every level.
+ */
+fun pictureRule(
+  sdk: Int,
+  lockOn: Boolean,
+  reasonHeld: Boolean,
+  secureHeld: Boolean = false,
+): PictureRule =
   when {
+    secureHeld -> PictureRule.SECURE
     !lockOn && !reasonHeld -> PictureRule.NONE
     sdk >= Build.VERSION_CODES.TIRAMISU -> PictureRule.RECENTS
     else -> PictureRule.SECURE

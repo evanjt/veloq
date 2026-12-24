@@ -144,6 +144,8 @@ mod migration_drop_rank_record_flag;
 
 mod migration_rank_inputs_reach;
 
+mod migration_rank_trend_outings;
+
 mod migration_filled_readings;
 
 mod migration_push_runs_posted_entry;

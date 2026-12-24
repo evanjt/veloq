@@ -263,25 +263,29 @@ struct RouteTrend {
     since: Option<i64>,
 }
 
-/// A route's trend over counted dated moving times, oldest to newest: the
-/// sign, the size and how far back it reached, from the same two medians.
-/// Every reader of a route's trend, the insights read and the highlight a
-/// notification is judged by, takes it from here.
+/// A route's trend over counted dated moving times, oldest to newest, one per
+/// attempt: the verdict, the size and how far back it reached. The verdict is
+/// the one a section's arrow stands on, [`crate::stats::trend::outing_trend`];
+/// the size is printed only beside a verdict that is not steady. Every reader
+/// of a route's trend, the insights read and the highlight a notification is
+/// judged by, takes it from here.
 fn route_trend(efforts: &[crate::stats::trend::DatedTime], deadband: f64) -> RouteTrend {
-    let Some(medians) = crate::stats::trend::median_window_medians(efforts) else {
-        return RouteTrend {
-            verdict: 0,
-            seconds: None,
-            since: None,
-        };
+    let steady = RouteTrend {
+        verdict: 0,
+        seconds: None,
+        since: None,
     };
-    let verdict =
-        crate::stats::trend::classify_time(medians.previous, medians.recent, deadband).unwrap_or(0);
-    let moved = verdict != 0;
+    let verdict = crate::stats::trend::outing_trend(efforts, deadband);
+    if verdict == 0 {
+        return steady;
+    }
+    let Some(medians) = crate::stats::trend::median_window_medians(efforts) else {
+        return steady;
+    };
     RouteTrend {
         verdict,
-        seconds: moved.then_some(medians.recent - medians.previous),
-        since: moved.then_some(medians.since),
+        seconds: Some(medians.recent - medians.previous),
+        since: Some(medians.since),
     }
 }
 

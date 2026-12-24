@@ -8719,6 +8719,7 @@
     "accessNeededLine": "{{state}}. Concedi di nuovo l’accesso per continuare la sincronizzazione",
     "removedKeeps": "Rimossa. Le sue attività restano",
     "accessRefused": "L’accesso non è stato concesso. Consenti Veloq nelle impostazioni del telefono per continuare la sincronizzazione",
+    "appleHealthEmpty": "Non è stato trovato alcun allenamento. Se non hai concesso l’accesso, consenti Veloq in Salute",
     "notOnThisPhone": "Non leggibile su questo telefono",
     "allowAccess": "Consenti accesso",
     "historyLimit": "Health Connect condivide con Veloq gli ultimi 30 giorni. Consenti l'accesso ai dati passati per importare il resto.",

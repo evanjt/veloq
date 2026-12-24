@@ -150,6 +150,15 @@ describe('syncAppleHealth', () => {
     expect(f.anchor()).toBe('a2');
   });
 
+  it('reports a first read that found no workout, and not one that found one or followed an anchor', async () => {
+    const empty = fixture([page()]);
+    expect(await syncAppleHealth(empty.platform, empty.engine, empty.store)).toBe(true);
+    const found = fixture([page({ sessions: [session('a')] })]);
+    expect(await syncAppleHealth(found.platform, found.engine, found.store)).toBe(false);
+    const later = fixture([page()], 'a2');
+    expect(await syncAppleHealth(later.platform, later.engine, later.store)).toBe(false);
+  });
+
   it('starts at the stored anchor', async () => {
     const f = fixture([page({ sessions: [session('d')], anchor: 'a9' })], 'a2');
     await syncAppleHealth(f.platform, f.engine, f.store);

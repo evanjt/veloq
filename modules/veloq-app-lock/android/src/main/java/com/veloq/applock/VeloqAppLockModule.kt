@@ -55,6 +55,10 @@ class VeloqAppLockModule : Module() {
       AppLockCover.update(context) { picture(reason, on) }
     }
 
+    Function("holdSecure") { reason: String, on: Boolean ->
+      AppLockCover.update(context) { secure(reason, on) }
+    }
+
     Function("setLockScreenShown") { shown: Boolean ->
       AppLockCover.update(context) { lockScreen(shown) }
     }

@@ -1099,6 +1099,7 @@ const mockEnableWellness = jest.fn(async () => true);
 const mockDisableWellness = jest.fn(async () => undefined);
 const mockWellnessOn = jest.fn(async () => false);
 const mockReadApple = jest.fn(async () => true);
+const mockFirstReadEmpty = jest.fn(async () => false);
 const mockAppleOffered = { value: true };
 jest.mock('@/features/health', () => ({
   get HEALTH_CONNECT_AVAILABLE() {
@@ -1116,6 +1117,7 @@ jest.mock('@/features/health', () => ({
   isAppleWellnessOn: () => mockWellnessOn(),
   connectAppleHealth: () => mockConnect(),
   readAppleHealthIfEnabled: () => mockReadApple(),
+  appleHealthFirstReadEmpty: () => mockFirstReadEmpty(),
 }));
 
 registerHealthPullers(health);
@@ -1236,6 +1238,32 @@ describe('a restored health source that has no access on this phone', () => {
     });
     expect(mockConnect).toHaveBeenCalledTimes(1);
     expect(mockReadApple).toHaveBeenCalledTimes(1);
+  });
+
+  it('says an empty first read after allowing Apple Health, and nothing when it found workouts', async () => {
+    onPlatform('ios');
+    oweAppleHealth();
+    library = [...library, waiting(FfiSourceKind.AppleHealth)];
+    mockFirstReadEmpty.mockResolvedValueOnce(true);
+    render(<Sources />);
+    await act(async () => undefined);
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('source-allow-appleHealth'));
+    });
+    expect(screen.getByTestId('sources-error')).toHaveTextContent('sources.appleHealthEmpty');
+  });
+
+  it('shows no line after allowing an already connected Apple Health that found workouts', async () => {
+    onPlatform('ios');
+    oweAppleHealth();
+    mockConnect.mockResolvedValueOnce(false);
+    library = [...library, waiting(FfiSourceKind.AppleHealth)];
+    render(<Sources />);
+    await act(async () => undefined);
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('source-allow-appleHealth'));
+    });
+    expect(screen.queryByTestId('sources-error')).toBeNull();
   });
 
   it('shows Health Connect as needing access and asks for it on tap', async () => {

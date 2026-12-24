@@ -1504,10 +1504,10 @@ fn last_highlight_with(
 /// newest is quicker than the all-time average speed but no quicker than the
 /// recent attempts.
 ///
-/// Expected behaviour: the trend reads the median windows the route
+/// Expected behaviour: the trend reads the outing verdict the route
 /// insights read, so it is neutral.
 #[test]
-fn test_route_highlights_trend_is_the_median_window_verdict() {
+fn test_route_highlights_trend_is_the_outing_verdict() {
     let highlight = last_highlight(&[1300, 1000, 1000, 1000, 1000, 1000]);
     assert_eq!(highlight.trend, 0);
     assert_eq!(highlight.trend_seconds, None);
@@ -1520,7 +1520,7 @@ fn test_route_highlights_trend_is_the_median_window_verdict() {
 /// between the two window medians, not the gap to the best attempt.
 #[test]
 fn test_route_highlights_trend_size_is_the_median_change() {
-    let highlight = last_highlight(&[1000, 1000, 1000, 1000, 960, 960]);
+    let highlight = last_highlight(&[1000, 1000, 1000, 960, 960, 960]);
     assert_eq!(highlight.trend, 1);
     assert_eq!(highlight.trend_seconds, Some(-40.0));
 }
@@ -1534,8 +1534,8 @@ fn test_route_highlights_trend_size_is_the_median_change() {
 #[test]
 fn test_route_highlights_usual_gap_is_withheld_for_a_slower_attempt() {
     for times in [
-        [600, 600, 600, 560, 560, 610],
-        [1200, 1150, 1000, 990, 1010, 1005],
+        [600, 600, 600, 540, 540, 570],
+        [1400, 1400, 1400, 990, 1000, 1015],
     ] {
         let highlight = last_highlight(&times);
         assert_eq!(highlight.trend, 1, "{times:?}");
@@ -1737,8 +1737,9 @@ fn daily_activity_load_reports_total_and_completeness_per_local_date() {
     );
 }
 
-/// Scenario: the recent window is 3 % quicker than the one before, and the
-/// newest attempt is 3.5 % quicker than the median of the three before it.
+/// Scenario: nine attempts at 1000 s, then three at 1000, 960 and 965: the
+/// recent three are 2.5 % quicker than the nine before, and the newest attempt
+/// is 3.5 % quicker than the median of the three before it.
 ///
 /// Expected behaviour: at the default 2 % both are faster. With the athlete's
 /// threshold at 5 % the trend is steady and no gain over usual is stated, so
@@ -1746,7 +1747,8 @@ fn daily_activity_load_reports_total_and_completeness_per_local_date() {
 #[test]
 fn test_route_highlights_read_the_athletes_faster_threshold() {
     use crate::notifications::preferences::Significance;
-    let times = [1000, 1000, 1000, 1000, 970, 965];
+    let mut times = vec![1000; 10];
+    times.extend([1000, 960, 965]);
 
     let default = last_highlight(&times);
     assert_eq!(default.trend, 1);

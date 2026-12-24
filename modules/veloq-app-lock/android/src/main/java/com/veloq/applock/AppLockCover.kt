@@ -104,7 +104,10 @@ object AppLockCover {
   private fun apply() {
     val activity = activity?.get() ?: return
     val state = state ?: return
-    applyPictureRule(activity, pictureRule(Build.VERSION.SDK_INT, state.lockOn, state.reasonHeld))
+    applyPictureRule(
+      activity,
+      pictureRule(Build.VERSION.SDK_INT, state.lockOn, state.reasonHeld, state.secureHeld),
+    )
     if (state.shows) showCover(activity) else removeCover(activity)
   }
 

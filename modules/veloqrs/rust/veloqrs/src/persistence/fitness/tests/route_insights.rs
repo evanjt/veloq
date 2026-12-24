@@ -258,3 +258,27 @@ fn copies_of_one_outing_hold_the_recent_record_and_count_once() {
     assert!(rows[0].is_recent_record);
     assert_eq!(rows[0].attempt_count, 4);
 }
+
+/// Scenario: twelve attempts on one route whose times scatter by a tenth and
+/// went nowhere; and nine near 300 s with three per cent scatter, then three at 240 s.
+///
+/// Expected behaviour: the scatter is no trend, in either direction, and the
+/// change past it is.
+#[test]
+fn a_route_trend_shows_only_a_change_past_its_scatter() {
+    let noisy = series(
+        &[481, 461, 494, 497, 455, 424, 472, 493, 444, 523, 483, 405],
+        1,
+    );
+    assert!(
+        read(&noisy, &[], &window())
+            .iter()
+            .all(|row| row.trend == 0)
+    );
+
+    let mut times = vec![300, 309, 291, 306, 294, 303, 297, 309, 291];
+    times.extend([240; 3]);
+    let moved = read(&series(&times, 1), &[], &window());
+    assert_eq!(moved.len(), 1);
+    assert_eq!(moved[0].trend, 1);
+}

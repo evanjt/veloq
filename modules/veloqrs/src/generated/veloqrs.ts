@@ -72927,6 +72927,7 @@ export type NotificationTypes = {
   fitnessMilestone: boolean;
   slowerThanUsual: boolean;
   fasterThanUsual: boolean;
+  newSection: boolean;
   strengthSession: boolean;
 };
 
@@ -72936,6 +72937,7 @@ export type NotificationTypes = {
 export const NotificationTypes = (() => {
   const defaults = () => ({
     fasterThanUsual: true,
+    newSection: true,
     strengthSession: true,
   });
   const create = (() => {
@@ -72959,6 +72961,7 @@ const FfiConverterTypeNotificationTypes = (() => {
         fitnessMilestone: FfiConverterBool.readFromCursor(c),
         slowerThanUsual: FfiConverterBool.readFromCursor(c),
         fasterThanUsual: FfiConverterBool.readFromCursor(c),
+        newSection: FfiConverterBool.readFromCursor(c),
         strengthSession: FfiConverterBool.readFromCursor(c),
       };
     }
@@ -72967,6 +72970,7 @@ const FfiConverterTypeNotificationTypes = (() => {
       FfiConverterBool.writeIntoCursor(value.fitnessMilestone, c);
       FfiConverterBool.writeIntoCursor(value.slowerThanUsual, c);
       FfiConverterBool.writeIntoCursor(value.fasterThanUsual, c);
+      FfiConverterBool.writeIntoCursor(value.newSection, c);
       FfiConverterBool.writeIntoCursor(value.strengthSession, c);
     }
     allocationSize(value: TypeName): number {
@@ -72975,6 +72979,7 @@ const FfiConverterTypeNotificationTypes = (() => {
         FfiConverterBool.allocationSize(value.fitnessMilestone) +
         FfiConverterBool.allocationSize(value.slowerThanUsual) +
         FfiConverterBool.allocationSize(value.fasterThanUsual) +
+        FfiConverterBool.allocationSize(value.newSection) +
         FfiConverterBool.allocationSize(value.strengthSession)
       );
     }

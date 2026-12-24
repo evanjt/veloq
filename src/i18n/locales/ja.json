@@ -8604,6 +8604,7 @@
     "accessNeededLine": "{{state}}。もう一度アクセスを許可すると同期を続けられます",
     "removedKeeps": "削除済み。アクティビティは残ります",
     "accessRefused": "アクセスが許可されませんでした。端末の設定で Veloq を許可すると同期を続けられます",
+    "appleHealthEmpty": "ワークアウトが見つかりませんでした。アクセスを許可していない場合は、ヘルスケアで Veloq を許可してください",
     "notOnThisPhone": "この端末では読み取れません",
     "allowAccess": "アクセスを許可",
     "historyLimit": "Health Connect が Veloq と共有するのは直近30日分です。過去のデータを許可すると残りも取り込めます。",

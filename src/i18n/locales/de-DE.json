@@ -8604,6 +8604,7 @@
     "accessNeededLine": "{{state}}. Erteile den Zugriff erneut, damit die Synchronisierung weiterläuft",
     "removedKeeps": "Entfernt. Seine Aktivitäten bleiben erhalten",
     "accessRefused": "Der Zugriff wurde nicht erteilt. Erlaube Veloq in den Einstellungen des Telefons, damit die Synchronisierung weiterläuft",
+    "appleHealthEmpty": "Es wurden keine Workouts gefunden. Erlaube Veloq in Health, falls du den Zugriff nicht erteilt hast",
     "notOnThisPhone": "Kann auf diesem Telefon nicht gelesen werden",
     "allowAccess": "Zugriff erlauben",
     "historyLimit": "Health Connect gibt Veloq die letzten 30 Tage frei. Erlaube den Zugriff auf frühere Daten, um den Rest zu laden.",

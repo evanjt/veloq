@@ -123,13 +123,25 @@ export async function disableAppleWellness(): Promise<void> {
   await appleWellnessStore.setEnabled(false);
 }
 
+let firstReadEmpty = false;
+
+/**
+ * Whether the last workout read was the source's first and found no workout. iOS does not
+ * say a read was refused, so an empty first read is the only sign the sheet gave nothing.
+ * Waits for a read still running.
+ */
+export async function appleHealthFirstReadEmpty(): Promise<boolean> {
+  await reading?.catch(() => undefined);
+  return firstReadEmpty;
+}
+
 /** Whether the workout read ran to its end. */
 async function readWorkouts(ticket: HealthReadTicket): Promise<boolean> {
   if (!reader) return false;
   reportHealthReadStarted(FfiSourceKind.AppleHealth);
   const { platform, engine } = reader;
   try {
-    await syncAppleHealth(
+    firstReadEmpty = await syncAppleHealth(
       platform,
       guarded(engine, ticket, ['storeHealthSession', 'storeHealthSessions', 'removeHealthSession']),
       guarded(appleHealthAnchorStore, ticket, ['save', 'saveOldest'])

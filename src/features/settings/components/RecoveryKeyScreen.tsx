@@ -8,7 +8,7 @@ import { useLargeText } from '@/shared/ui/useLargeText';
 import { Button, Row, RowGroup, SectionTitle, Spinner, TextField, Txt } from '@/shared/ui';
 import { useTheme } from '@/shared/app';
 import { goBack } from '@/shared/app/navigation';
-import { hideAppPicture, onAbsence, withoutLocking } from '@/shared/app/appLock';
+import { hideAppPicture, holdAppSecure, onAbsence, withoutLocking } from '@/shared/app/appLock';
 import { useBackIntercept } from '@/shared/app/useBackIntercept';
 import { chooseAction } from '@/shared/ui/dialog';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
@@ -123,6 +123,15 @@ export function RecoveryKeyScreen() {
     hideAppPicture('recoveryKey', true);
     return () => hideAppPicture('recoveryKey', false);
   }, []);
+
+  // A screenshot or recording is blocked only while a key is drawn: the showing phase and the
+  // type-back step that still holds it.
+  const keyDrawn = phase.kind === 'showing' || (phase.kind === 'confirming' && phase.key !== null);
+  useEffect(() => {
+    if (!keyDrawn) return undefined;
+    holdAppSecure('recoveryKey', true);
+    return () => holdAppSecure('recoveryKey', false);
+  }, [keyDrawn]);
 
   // Leaving the app takes the key off the screen, so the return shows Unlock and the device lock is
   // asked again on the athlete's tap. The type-back step stays, with the groups it asked for only.

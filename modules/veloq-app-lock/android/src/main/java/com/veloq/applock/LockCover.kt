@@ -30,8 +30,14 @@ class LockCover(lockOn: Boolean, locked: Boolean) {
   private var lockScreenShown = false
   private val reasons = mutableSetOf<String>()
 
+  private val secureReasons = mutableSetOf<String>()
+
   val reasonHeld: Boolean
     get() = reasons.isNotEmpty()
+
+  /** A screen is drawing a secret that no capture may take, on any API level. */
+  val secureHeld: Boolean
+    get() = secureReasons.isNotEmpty()
 
   private val lockCovers: Boolean
     get() = lockOn && recorderInFront != true
@@ -80,6 +86,10 @@ class LockCover(lockOn: Boolean, locked: Boolean) {
   fun picture(reason: String, on: Boolean) {
     if (on) reasons.add(reason) else reasons.remove(reason)
     settle()
+  }
+
+  fun secure(reason: String, on: Boolean) {
+    if (on) secureReasons.add(reason) else secureReasons.remove(reason)
   }
 
   /** In front, the cover only ever comes down. */
