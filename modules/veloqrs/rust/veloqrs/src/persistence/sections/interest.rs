@@ -149,9 +149,10 @@ impl PersistentEngine {
 
     /// Re-rank every visible section from the stored passes, tracks and
     /// dates: a pooled score and a within-sport score, both percentiles.
-    /// The whole pass runs on the caller's lock; a worker that holds a
-    /// connection of its own takes the plan, computes on that connection and
-    /// writes the result back, which keeps the track reads off the lock.
+    /// The whole pass runs on the caller's lock and the engine's connection,
+    /// so no save calls it: a save ranks through `rank_after_write`, which
+    /// takes the plan, computes on a connection of its own and writes the
+    /// result back, keeping the reads off the lock.
     pub(crate) fn rank_catalogue(&mut self) -> SqlResult<()> {
         let Some(plan) = self.rank_plan() else {
             return Ok(());
@@ -159,6 +160,38 @@ impl PersistentEngine {
         LOCKED_RANK_PASSES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let ranked = plan.compute(&self.db)?;
         self.write_rank(ranked)
+    }
+
+    /// Whether a ranking is owed, forgetting it: whoever takes it ranks.
+    pub(crate) fn take_rank_owed(&mut self) -> bool {
+        std::mem::take(&mut self.rank_owed)
+    }
+
+    /// Rank the catalogue a save or a placement just changed, without reading
+    /// it on the engine's connection. Under the library lock the ranking is
+    /// owed to the lock's release, which reads on a connection of its own
+    /// (`rank_off_lock`) and takes the lock again only for the scores that
+    /// moved. An engine held on its own has no lock to release, so it reads on
+    /// a read-only connection of its own now. An engine that names no file has
+    /// no second connection to open, so it ranks on its own. A failure leaves
+    /// the scores as they were and is logged.
+    pub(crate) fn rank_after_write(&mut self) {
+        self.rank_owed = crate::persistence::holds_library_lock();
+        if self.rank_owed {
+            return;
+        }
+        let ranked = match self.db.path().filter(|p| !p.is_empty()).map(str::to_owned) {
+            None => self.rank_catalogue(),
+            Some(path) => match self.rank_plan() {
+                None => Ok(()),
+                Some(plan) => plan
+                    .compute_beside(&path)
+                    .and_then(|ranked| self.write_rank(ranked)),
+            },
+        };
+        if let Err(e) = ranked {
+            log::warn!("veloqrs: [detection] ranking skipped: {}", e);
+        }
     }
 
     /// The catalogue as ranking needs it, or none when there is nothing to
@@ -297,6 +330,18 @@ pub(crate) struct RankedSection {
 }
 
 impl RankPlan {
+    /// `compute` on a read-only connection opened on `path` for this ranking
+    /// alone, so its reads take no step on the engine's connection and hold
+    /// no reader up.
+    pub(crate) fn compute_beside(self, path: &str) -> SqlResult<Vec<RankedSection>> {
+        let conn = rusqlite::Connection::open_with_flags(
+            path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        self.compute(&conn)
+    }
+
     /// Compute the pooled and within-sport scores from the stored passes,
     /// tracks and dates on `conn`. A section loaded with part of its profile
     /// missing (a row older than the columns, or one an earlier ranking wrote
@@ -767,8 +812,9 @@ impl PersistentEngine {
         Ok(())
     }
 
-    /// Rank the catalogue now on the caller's lock, as a detection apply does,
-    /// so a test can read what one ranking costs without a detection run.
+    /// Rank the catalogue now on the caller's lock and the engine's
+    /// connection, so a test can read what one ranking costs without a
+    /// detection run.
     #[doc(hidden)]
     pub fn rank_catalogue_for_test(&mut self) -> Result<(), String> {
         self.rank_catalogue().map_err(|e| e.to_string())

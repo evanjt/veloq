@@ -502,7 +502,6 @@ fn settle_on_worker(
         let prepared = replay_off_lock(install, &sections, update.as_ref());
         (sections, update, encoded, prepared)
     });
-    let applies = batch.is_some();
     // Before the lock is asked for: a checkpoint write that already holds it
     // finishes first and the final row replaces it, and one that arrives after
     // sees the seal and writes nothing.
@@ -510,7 +509,9 @@ fn settle_on_worker(
     // Stamped with the install the run started against. A cancel is
     // cooperative, so a worker past its last check still arrives here after a
     // restore, and the catalogue it computed from the old library would
-    // otherwise be written into the new one.
+    // otherwise be written into the new one. The save leaves the ranking
+    // owed, so the lock's release ranks the catalogue on a connection of its
+    // own before the finalize below takes the lock again.
     let saved = super::super::with_persistent_engine_for(install, |e| {
         let counts = match batch {
             None => super::identity::SectionChangeCounts::default(),
@@ -523,9 +524,9 @@ fn settle_on_worker(
                         && version.ok() == Some(prepared.data_version))
                     .then_some((prepared.identity, prepared.applied))
                 });
-                match e.apply_sections_save_with_cache_row_ranked_prepared(
-                    sections, update, encoded, false, replay,
-                ) {
+                match e
+                    .apply_sections_save_with_cache_row_prepared(sections, update, encoded, replay)
+                {
                     Ok(counts) => counts,
                     Err(err) => {
                         log::error!(
@@ -558,10 +559,6 @@ fn settle_on_worker(
         );
         true
     });
-
-    if saved == Some(true) && applies {
-        rank_off_lock(install);
-    }
 
     if saved != Some(true) {
         if saved.is_none() {
@@ -771,22 +768,19 @@ fn start_epochs_of(conn: &Connection, ids: Option<&Vec<String>>) -> HashMap<Stri
 /// is an annotation of the saved catalogue, never a reason to lose it.
 pub(crate) fn rank_off_lock(install: u64) {
     let Some((plan, path)) = super::super::with_persistent_engine_for(install, |e| {
+        // The plan is taken after any save that left a ranking owed, so this
+        // ranking is that one too.
+        e.take_rank_owed();
         let path = e.db.path().map(str::to_owned)?;
         Some((e.rank_plan()?, path))
     })
     .flatten() else {
         return;
     };
-    let ranked = Connection::open_with_flags(
-        &path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .and_then(|conn| {
-        conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        plan.compute(&conn)
-    })
-    .map_err(|e| log::warn!("veloqrs: [detection] ranking skipped: {}", e))
-    .ok();
+    let ranked = plan
+        .compute_beside(&path)
+        .map_err(|e| log::warn!("veloqrs: [detection] ranking skipped: {}", e))
+        .ok();
     let Some(ranked) = ranked else {
         return;
     };
@@ -1716,18 +1710,17 @@ impl PersistentEngine {
     /// the rollback contract is unchanged from the monolithic
     /// `apply_sections`.
     pub fn apply_sections_save(&mut self, sections: Vec<FrequentSection>) -> SqlResult<()> {
-        self.apply_sections_save_ranked(sections, true, None)
+        self.apply_sections_save_prepared(sections, None)
             .map(|_| ())
     }
 
-    /// `apply_sections_save`, with ranking left to the caller when `rank` is
-    /// false. A caller that skips it must rank afterwards, off the lock if it
-    /// can (`rank_plan`, `RankPlan::compute`, `write_rank`); until then the
-    /// saved sections carry no score.
-    fn apply_sections_save_ranked(
+    /// The save. The ranking reads every pass, date and track, so it does not
+    /// run on the engine's connection (`rank_after_write`): under the library
+    /// lock the saved sections carry the scores they had, or none, until the
+    /// lock's release ranks them.
+    fn apply_sections_save_prepared(
         &mut self,
         sections: Vec<FrequentSection>,
-        rank: bool,
         prepared: Option<(super::identity::SectionIdentity, ReplayApplied)>,
     ) -> SqlResult<super::identity::SectionChangeCounts> {
         self.identity_restore_if_owed();
@@ -1845,9 +1838,7 @@ impl PersistentEngine {
                 // rows just written are measured before the save returns. The
                 // counts the save leaves are the ones a reopen reads.
                 let _ = self.backfill_section_coverage();
-                if rank && let Err(e) = self.rank_catalogue() {
-                    log::warn!("veloqrs: [detection] ranking skipped: {}", e);
-                }
+                self.rank_after_write();
                 if let Err(e) = self.settle_record_restore() {
                     log::warn!("veloqrs: [detection] record restore retry paused: {}", e);
                 }
@@ -1872,7 +1863,7 @@ impl PersistentEngine {
         let mut identity = self.identity.replay_origin();
         let applied =
             self.section_identity_apply_into(&mut identity, SectionReplay::<()>::new(Vec::new()))?;
-        self.apply_sections_save_ranked(Vec::new(), true, Some((identity, applied)))?;
+        self.apply_sections_save_prepared(Vec::new(), Some((identity, applied)))?;
         self.apply_sections_finalize();
         Ok(())
     }
@@ -1924,30 +1915,17 @@ impl PersistentEngine {
         update: Option<CacheUpdate>,
         encoded: Option<EvidenceRow>,
     ) -> SqlResult<()> {
-        self.apply_sections_save_with_cache_row_ranked(sections, update, encoded, true)
+        self.apply_sections_save_with_cache_row_prepared(sections, update, encoded, None)
             .map(|_| ())
     }
 
-    /// The same save, ranking only when `rank` is true. See
-    /// `apply_sections_save_ranked` for what a caller that skips it owes.
-    pub(crate) fn apply_sections_save_with_cache_row_ranked(
+    /// The same save over a replay already taken off the lock, when there is
+    /// one.
+    fn apply_sections_save_with_cache_row_prepared(
         &mut self,
         sections: Vec<FrequentSection>,
         update: Option<CacheUpdate>,
         encoded: Option<EvidenceRow>,
-        rank: bool,
-    ) -> SqlResult<super::identity::SectionChangeCounts> {
-        self.apply_sections_save_with_cache_row_ranked_prepared(
-            sections, update, encoded, rank, None,
-        )
-    }
-
-    fn apply_sections_save_with_cache_row_ranked_prepared(
-        &mut self,
-        sections: Vec<FrequentSection>,
-        update: Option<CacheUpdate>,
-        encoded: Option<EvidenceRow>,
-        rank: bool,
         prepared: Option<(super::identity::SectionIdentity, ReplayApplied)>,
     ) -> SqlResult<super::identity::SectionChangeCounts> {
         // A checkpoint is a mid-fold snapshot, never the record of what was
@@ -1964,7 +1942,7 @@ impl PersistentEngine {
             .unwrap_or_default();
         self.apply_pool = update.as_ref().map(|u| u.pool.clone());
         self.apply_held_out = update.as_ref().map(|u| u.held_out.clone());
-        let saved = self.apply_sections_save_ranked(sections, rank, prepared);
+        let saved = self.apply_sections_save_prepared(sections, prepared);
         self.apply_pool = None;
         self.apply_held_out = None;
         self.boundary_records.clear();

@@ -1570,9 +1570,9 @@ fn run_cutover_claimed_with(
         if let Some((regroup_owed, groups_epoch_at_spawn)) = run_groups {
             e.adopt_run_groups(regroup_owed, groups_epoch_at_spawn);
         }
-        // Ranking reads every needed track, so it runs after this lock is
-        // released, on a connection of its own.
-        e.apply_sections_save_with_cache_row_ranked(sections, cache_update, None, false)
+        // Ranking reads every needed track, so the save leaves it owed and
+        // this lock's release ranks on a connection of its own.
+        e.apply_sections_save_with_cache_row(sections, cache_update, None)
             .map_err(|err| format!("apply failed: {}", err))?;
         e.apply_sections_finalize();
         clock.mark_applied();
@@ -1587,7 +1587,6 @@ fn run_cutover_claimed_with(
     })
     .ok_or("no engine")?
     .map_err(|e| format!("apply: {}", e))?;
-    crate::persistence::sections::rank_off_lock(install);
 
     // Step 4: diff, then promote the token. The promotion is last, so any
     // failure above leaves the token in flight and the whole run is retried

@@ -18,6 +18,12 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/routes_screen.rs
   - says: A section or route with no figure for the measure chosen is left out while a band of that measure is set.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/routes_screen.rs
+  - says: Sections and routes share one narrowing panel, opened from the filters button on each list.
+    proof: src/features/routes/components/NarrowingPanel.tsx
+  - says: With the panel shut, each set filter is a chip that removes only itself, and clear all appears once two are set.
+    proof: src/features/routes/components/CatalogueListHeader.tsx
+  - says: Within keeps the sections and routes within 5, 10, 25 or 50 km of you, and asks for your location first.
+    proof: src/features/routes/lib/routesScreenQuery.ts#WITHIN_KM_STEPS
 ---
 
 Open **{{label settings.routesAndSections}}** in Settings to see what Veloq has found. Everything on this page comes from activities you have already synced.
@@ -30,6 +36,10 @@ A route is a group of activities that took the same path. A pair of activities j
 
 The **{{label narrow.climb}}** button narrows the list by climb, one measure at a time. **{{label narrow.climbTotal}}** keeps the routes whose representative activity climbed within the band, in metres, or feet on imperial units. **{{label narrow.climbPerKm}}** keeps those whose climb divided by that activity's length falls within it, in metres per kilometre, or feet per mile on imperial units. An activity under a kilometre has no per-kilometre figure, so its route is left out while that band is set. A route with no climb is left out whenever a climb band is set. Choosing the other measure clears the band you had set.
 
+Tap **{{label routes.filters}}** to open the narrowing panel. The **Within** buttons, from five to fifty kilometres, keep the routes within the distance you pick from where you are. They need your location, and until you allow it the panel asks for one. **{{label narrow.usualTime}}** keeps the routes you usually ride in a band of time. **{{label narrow.months}}** keeps the routes you ride in the months you pick, any combination of the twelve. **{{label narrow.length}}** keeps routes in a band of length. Climb, length, usual time and months open one at a time.
+
+With the panel shut, each set filter shows as a chip above the list. Tap a chip's cross to remove only that filter. **{{label narrow.clearAll}}** removes them all once two or more are set.
+
 {{walk insights-routes}}
 
 ## Sections
@@ -39,6 +49,10 @@ A section is a piece of road that several of your activities share. Veloq needs 
 Each section keeps one real trace: the line one of your own activities took. It is never an average of several activities.
 
 The **{{label narrow.climb}}** button narrows the list by climb, one measure at a time. **{{label narrow.climbTotal}}** uses the figure each row prints: the climb of a section that climbs, the descent of one that descends, and the larger of the two for one that does neither. It is in metres, or feet on imperial units. **{{label narrow.climbGrade}}** uses the section's average slope in per cent, signed, so a descent has a negative grade. A section with no figure for the measure you chose is left out while a band of it is set, and choosing the other measure clears the band you had set. Metric or imperial units follow the setting in [display, units and language](../../activities-and-the-map/display-units-and-language/).
+
+Tap **{{label routes.filters}}** to open the same narrowing panel the routes list uses. The **Within** buttons, from five to fifty kilometres, keep the sections within the distance you pick from where you are, and need your location. **{{label narrow.faster}}** and **{{label narrow.slower}}** keep the sections whose recent passes moved that way. Only one of the two can be set. The note under them reads: {{label narrow.trendNote}}. **{{label narrow.kindAll}}**, **{{label narrow.kindClimbs}}** and **{{label narrow.kindDescents}}** keep every section, only those that climb, or only those that descend. **{{label narrow.lastDone}}** keeps the sections you have done in the last 7, 30, 90 or 365 days. Climb, length and last done open one at a time.
+
+With the panel shut, each set filter shows as a chip above the list. Tap a chip's cross to remove only that filter. **{{label narrow.clearAll}}** removes them all once two or more are set.
 
 {{walk insights-sections}}
 

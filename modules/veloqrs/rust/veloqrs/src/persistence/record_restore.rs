@@ -665,12 +665,10 @@ impl PersistentEngine {
             // engine reads again now the transaction is over.
             self.follow_committed_groups();
             // A section or traversal placed after the detect's own ranking is
-            // unscored or scored against a smaller catalogue, so the
-            // scores are taken again over what is now held.
-            if result.placed > 0
-                && let Err(e) = self.rank_catalogue()
-            {
-                log::warn!("[record] Ranking the restored catalogue failed: {e}");
+            // unscored or scored against a smaller catalogue, so the scores
+            // are taken again over what is now held.
+            if result.placed > 0 {
+                self.rank_after_write();
             }
         }
         if placed.is_err() {

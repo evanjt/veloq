@@ -1670,4 +1670,4 @@ trigger shown_names_stamp_sections_au :: CREATE TRIGGER shown_names_stamp_sectio
 trigger stored_again_activities :: CREATE TRIGGER stored_again_activities AFTER INSERT ON activities BEGIN DELETE FROM removed_rides WHERE activity_id = NEW.id; DELETE FROM merged_rides WHERE gone_key = NEW.id; END
 trigger stored_again_bodies :: CREATE TRIGGER stored_again_bodies AFTER INSERT ON activity_bodies BEGIN DELETE FROM removed_rides WHERE activity_id = NEW.activity_id; DELETE FROM merged_rides WHERE gone_key = NEW.activity_id; END
 view ride_holders :: CREATE VIEW ride_holders AS SELECT h.activity_id, h.kind, h.kind AS source_kind, h.account_ref, h.upstream_ref, h.first_seen, h.gone_at, CASE WHEN h.gone_at IS NULL AND ls.enabled AND (h.account_ref = '' OR ls.account_ref = h.account_ref) THEN 1 ELSE 0 END AS connected FROM ride_sources h LEFT JOIN library_sources ls ON ls.kind = h.kind
-user_version 235
+user_version 236

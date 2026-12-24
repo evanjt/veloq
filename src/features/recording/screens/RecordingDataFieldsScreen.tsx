@@ -202,15 +202,15 @@ function RecordingDataFieldsScreenContent() {
                       );
                     })}
                   </View>
-                  {atCap ? (
-                    <Text
-                      testID={`settings-cap-${mode}`}
-                      style={[styles.capCaption, { color: textSecondary }]}
-                    >
-                      {t('recording.fieldsCapReached', { max: MAX_DATA_FIELDS })}
-                    </Text>
-                  ) : null}
                 </Card>
+                {atCap ? (
+                  <Text
+                    testID={`settings-cap-${mode}`}
+                    style={[styles.capCaption, { color: textSecondary }]}
+                  >
+                    {t('recording.fieldsCapReached', { max: MAX_DATA_FIELDS })}
+                  </Text>
+                ) : null}
               </View>
             );
           })}
@@ -240,7 +240,8 @@ const styles = StyleSheet.create({
   headerEnd: { flexDirection: 'row', alignItems: 'baseline', flexShrink: 1 },
   fieldCount: { ...typography.caption, flexShrink: 1 },
   addText: { ...typography.captionBold, marginLeft: spacing.sm },
-  capCaption: { ...typography.caption, marginHorizontal: spacing.md, paddingVertical: spacing.sm },
+  // A note under the card, not a line inside it: the card's height is its heading and tiles only.
+  capCaption: { ...typography.caption, marginTop: spacing.sm },
   instruction: { marginBottom: spacing.sm },
   tileOrderTitle: { ...typography.bodyBold },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },

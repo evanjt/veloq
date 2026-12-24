@@ -13,6 +13,7 @@ import type { ReactTestInstance } from 'react-test-renderer';
 import { act, fireEvent, render, renderHook, waitFor, within } from '@testing-library/react-native';
 
 import RecordingDataFieldsScreen from '@/app/recording-data-fields';
+import { Card } from '@/shared/ui';
 import { answerSheet } from '../__shared__/answerSheet';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { useRecordingPreferences } from '@/features/recording/stores/RecordingPreferencesStore';
@@ -254,6 +255,28 @@ describe('recording settings tile order', () => {
     expect(view.getByTestId('settings-cap-gps')).toBeTruthy();
     expect(view.getByTestId('settings-add-indoor')).toBeTruthy();
     expect(view.queryByTestId('settings-cap-indoor')).toBeNull();
+  });
+
+  /**
+   * Scenario: an athlete fills a mode to its six-tile cap. The cap note is a line of copy about
+   * the cap, not a tile, so it must not count toward the card's height.
+   *
+   * Expected behaviour: the note is drawn under the mode's card, outside it. The card holds the
+   * heading and the tile grid only.
+   */
+  it('at the cap draws the note under the mode card, not inside it', async () => {
+    useRecordingPreferences.setState({
+      dataFields: { gps: ['speed', 'distance', 'heartrate', 'power', 'cadence', 'timer'] },
+    });
+    const view = await render(<RecordingDataFieldsScreen />);
+    const gpsCard = view
+      .UNSAFE_getAllByType(Card)
+      .find((card) => within(card).queryByTestId('data-fields-grid-gps'));
+
+    expect(gpsCard).toBeDefined();
+    expect(within(gpsCard!).getByTestId('data-fields-header-gps')).toBeTruthy();
+    expect(within(gpsCard!).queryByTestId('settings-cap-gps')).toBeNull();
+    expect(view.getByTestId('settings-cap-gps')).toBeTruthy();
   });
 });
 

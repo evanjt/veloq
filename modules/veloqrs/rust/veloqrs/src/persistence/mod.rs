@@ -499,6 +499,12 @@ pub struct PersistentEngine {
     /// Whether the new-ground table was cleared since a pass measured it.
     pub(crate) new_ground: new_ground::Validity,
 
+    /// Whether a save or a record placement left the catalogue's ranking owed
+    /// to the release of the library lock it ran under. The ranking reads every
+    /// pass, every activity's date and every track's size, so it never runs on
+    /// this connection inside the write that changed the catalogue.
+    pub(crate) rank_owed: bool,
+
     /// Tier 1: Always in memory (lightweight ~80 bytes per activity)
     pub(crate) activity_metadata: HashMap<String, ActivityMetadata>,
 
@@ -1066,6 +1072,7 @@ impl PersistentEngine {
             db,
             db_path: db_path.to_string(),
             new_ground: new_ground::Validity::default(),
+            rank_owed: false,
             activity_metadata: HashMap::new(),
             spatial_index: Arc::new(RTree::new()),
             heatmap_hidden: Arc::new(HashSet::new()),
@@ -2031,32 +2038,28 @@ where
     with_persistent_engine_at(std::panic::Location::caller(), f)
 }
 
-/// Whether this thread is inside a closure running under the library lock, so
-/// a test that waits on a worker there fails at once: the worker takes the same
-/// lock to finish, and the two would wait on each other.
-#[cfg(test)]
+/// Whether this thread is inside a closure running under the library lock.
+/// Work that would read the whole library is left for the lock's release
+/// there, and a test that waits on a worker there fails at once: the worker
+/// takes the same lock to finish, and the two would wait on each other.
 pub(crate) fn holds_library_lock() -> bool {
     LIBRARY_LOCK_HELD.get()
 }
 
-#[cfg(test)]
 thread_local! {
     static LIBRARY_LOCK_HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Marks the thread as holding the library lock until dropped, a panic
 /// included.
-#[cfg(test)]
 struct LibraryLockMark(bool);
 
-#[cfg(test)]
 impl LibraryLockMark {
     fn set() -> Self {
         Self(LIBRARY_LOCK_HELD.replace(true))
     }
 }
 
-#[cfg(test)]
 impl Drop for LibraryLockMark {
     fn drop(&mut self) {
         LIBRARY_LOCK_HELD.set(self.0);
@@ -2100,18 +2103,25 @@ where
     let outcome = guard.as_mut().map(|engine| {
         ENGINE_ACCESS_EPOCH.fetch_add(1, Ordering::AcqRel);
         follow_group_commit_off_engine(engine);
-        #[cfg(test)]
         let _held = LibraryLockMark::set();
         let result = f(engine);
         publish_for_readers(engine);
-        (result, engine.new_ground.take_restart())
+        let rank = engine
+            .take_rank_owed()
+            .then(|| ENGINE_INSTALL.load(Ordering::Acquire));
+        (result, engine.new_ground.take_restart(), rank)
     });
     drop(guard);
-    outcome.map(|(result, restart)| {
+    outcome.map(|(result, restart, rank)| {
         // After the lock is released, so the pass reads the committed removal
         // and does not wait on the hold that made it.
         if restart {
             new_ground::start_pass();
+        }
+        // A ranking the hold left owed reads the catalogue after the lock is
+        // released, and takes it again only to write the scores that moved.
+        if let Some(install) = rank {
+            sections::rank_off_lock(install);
         }
         result
     })
@@ -2178,13 +2188,19 @@ where
     if ENGINE_INSTALL.load(Ordering::Acquire) != install {
         return None;
     }
-    guard.as_mut().map(|engine| {
+    let outcome = guard.as_mut().map(|engine| {
         ENGINE_ACCESS_EPOCH.fetch_add(1, Ordering::AcqRel);
         follow_group_commit_off_engine(engine);
-        #[cfg(test)]
         let _held = LibraryLockMark::set();
         let result = f(engine);
         publish_for_readers(engine);
+        (result, engine.take_rank_owed())
+    });
+    drop(guard);
+    outcome.map(|(result, rank)| {
+        if rank {
+            sections::rank_off_lock(install);
+        }
         result
     })
 }

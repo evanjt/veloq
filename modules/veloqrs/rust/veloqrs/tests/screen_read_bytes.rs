@@ -18,7 +18,7 @@
 //! against both libraries: the peak live memory of one new activity, on every
 //! thread, does not grow with the library, nor do the rows it writes on the
 //! caller's connection, and its steps there grow no faster than the library
-//! does.
+//! does. The ranking reads on a connection of its own, never on that one.
 //!
 //! Ratios gate, so a new field moves the absolute numbers without failing;
 //! the absolute bytes are printed as a table only.
@@ -36,6 +36,7 @@ use veloqrs::persistence::PersistentEngineStats;
 use veloqrs::persistence::job_runs::{
     BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run,
 };
+use veloqrs::persistence::sections::locked_rank_passes;
 use veloqrs::persistence::source_kind::SourceKind;
 use veloqrs::persistence::wellness::WellnessRow;
 use veloqrs::sections::CreateSectionParams;
@@ -167,7 +168,11 @@ fn track(seed: usize) -> Vec<GpsPoint> {
 /// half of them archived, so the reads that count or work out any of that see
 /// it grow with the library.
 fn seeded(activities: usize) -> PersistentEngine {
-    let mut engine = PersistentEngine::in_memory().expect("engine");
+    seed(PersistentEngine::in_memory().expect("engine"), activities)
+}
+
+/// `seeded` into `engine`, which may name a file.
+fn seed(mut engine: PersistentEngine, activities: usize) -> PersistentEngine {
     for i in 0..activities {
         let id = format!("a{i}");
         engine
@@ -1627,13 +1632,29 @@ fn no_read_steps_through_more_rows_than_the_rows_it_returns() {
 
 // ------------------------------------------------------------ one new activity
 
+/// What storing one activity cost.
+struct Stored {
+    /// Peak live bytes on every thread, the detector's included.
+    peak: isize,
+    /// Steps taken on the engine's connection.
+    steps: usize,
+    /// Rows written on the engine's connection, triggers' included.
+    rows: u64,
+    /// Rankings that read the catalogue on the engine's connection.
+    locked_ranks: usize,
+}
+
 /// Stores one activity on ground the library already holds, then does what a
 /// sync does after it: regroups, detects, applies what the detector found and
-/// ranks the catalogue. Returns the peak live bytes on every thread, the
-/// detector's included, and the steps taken and the rows written, triggers'
-/// included, on the calling thread's connection.
-fn store_one_activity(library: usize) -> (isize, usize, u64) {
-    let mut engine = seeded(library);
+/// ranks the catalogue. The library is a file, as on a phone, so the ranking
+/// can read it on a connection of its own.
+fn store_one_activity(library: usize) -> Stored {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("library.db");
+    let mut engine = seed(
+        PersistentEngine::new(path.to_str().expect("path")).expect("engine"),
+        library,
+    );
     let first = engine.detect_sections_background();
     let (main, cache_update) = first.recv_with_cache();
     let (sections, processed) = main.unwrap_or_default();
@@ -1645,6 +1666,7 @@ fn store_one_activity(library: usize) -> (isize, usize, u64) {
         .expect("save processed ids");
     engine.get_groups();
 
+    let locked_before = locked_rank_passes();
     let (rows, peak) = peak_above_start(|| {
         let (rows, steps) = steps_in(&mut engine, |e| {
             let written_before = e.measurement_connection().total_changes();
@@ -1675,20 +1697,49 @@ fn store_one_activity(library: usize) -> (isize, usize, u64) {
                 .expect("apply the detection");
             e.save_processed_activity_ids(&processed)
                 .expect("save processed ids");
-            e.rank_catalogue_for_test().expect("rank");
             e.measurement_connection().total_changes() - written_before
         });
         STEPS.store(steps, Ordering::Relaxed);
         rows
     });
-    (peak, STEPS.load(Ordering::Relaxed), rows)
+    let locked_ranks = locked_rank_passes() - locked_before;
+    // The store still ranks: every section the catalogue holds after it
+    // carries a score.
+    let unranked: Vec<&str> = engine
+        .get_sections()
+        .iter()
+        .filter(|s| s.rank.is_none())
+        .map(|s| s.id.as_str())
+        .collect();
+    assert!(
+        unranked.is_empty(),
+        "storing one activity left {unranked:?} without a score against {library} activities"
+    );
+    Stored {
+        peak,
+        steps: STEPS.load(Ordering::Relaxed),
+        rows,
+        locked_ranks,
+    }
 }
 
 #[test]
 fn storing_one_activity_costs_the_same_in_a_larger_library() {
     let _alone = exclusive();
-    let (peak_small, steps_small, rows_small) = store_one_activity(SMALL);
-    let (peak_large, steps_large, rows_large) = store_one_activity(LARGE);
+    let small = store_one_activity(SMALL);
+    let large = store_one_activity(LARGE);
+    let (peak_small, steps_small, rows_small) = (small.peak, small.steps, small.rows);
+    let (peak_large, steps_large, rows_large) = (large.peak, large.steps, large.rows);
+    // Ranking reads every pass, every activity's sport and date and every
+    // track's size, so on the engine's connection it holds every reader up
+    // for a time that follows the library. It reads on a connection of its
+    // own, and the engine's takes only the scores that moved.
+    assert_eq!(
+        (small.locked_ranks, large.locked_ranks),
+        (0, 0),
+        "storing one activity ranked the catalogue on the engine's connection \
+         against {SMALL} and {LARGE} activities"
+    );
     println!(
         "one activity: peak {peak_small} B, {steps_small} steps and {rows_small} rows written \
          against {SMALL} activities, {peak_large} B, {steps_large} steps and {rows_large} rows \
@@ -1708,11 +1759,10 @@ fn storing_one_activity_costs_the_same_in_a_larger_library() {
          {rows_small} against {SMALL}. It rewrites rows of every route or section it did \
          not change."
     );
-    // The reads still take a row of every activity: the section passes and
-    // the ranking's norms are each read whole, so the steps follow the
-    // library. A loop
-    // inside a loop over the activities would take nine times as many. Set
-    // STEP_TRACE to print the statements the steps are charged to.
+    // The reads may still take a row of every activity, so the steps may
+    // follow the library. A loop inside a loop over the activities would take
+    // nine times as many. Set STEP_TRACE to print the statements the steps
+    // are charged to.
     let ceiling = LARGE as f64 / SMALL as f64 * MARGIN;
     assert!(
         steps_large as f64 <= steps_small as f64 * ceiling,
