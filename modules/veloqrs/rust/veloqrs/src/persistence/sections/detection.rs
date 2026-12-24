@@ -21,19 +21,23 @@ const CHECKPOINT_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
 /// the blob grows faster than per activity. What it records is the clusters
 /// that are cut, so between two of them the bytes are the same and the clock
 /// alone earns nothing: `done` has to have advanced. The last cluster
-/// always earns one, whatever the clock says, because it is the one a killed
-/// run most wants to resume from.
+/// always earns one in a run that has lasted `CHECKPOINT_EVERY`, because it is
+/// the one a killed run most wants to resume from. A shorter run owes none:
+/// the final apply is about to write the same row, and a checkpoint taken
+/// first writes it twice and moves the data the prepared replay was checked
+/// against.
 fn checkpoint_due(
     done: usize,
     total: usize,
     last_done: usize,
     since_last: std::time::Duration,
+    run_elapsed: std::time::Duration,
 ) -> bool {
     if done <= last_done {
         return false;
     }
     if done >= total {
-        return true;
+        return run_elapsed >= CHECKPOINT_EVERY;
     }
     since_last >= CHECKPOINT_EVERY
 }
@@ -496,6 +500,12 @@ fn settle_on_worker(
     regroup_owed: Option<bool>,
     groups_epoch_at_spawn: u64,
 ) -> bool {
+    // Before the encode and the replay: a checkpoint written after the replay
+    // was prepared moves the data it was checked against, so it would be
+    // refused its own replay. A checkpoint write that already holds the lock
+    // finishes first and the final row replaces it, and one that arrives after
+    // sees the seal and writes nothing.
+    progress.seal_checkpoints();
     // Off the lock: a 1,000-activity cache is about 13 MB to encode and every
     // reader used to wait it out inside the apply.
     let batch = batch.map(|(sections, update)| {
@@ -503,10 +513,6 @@ fn settle_on_worker(
         let prepared = replay_off_lock(install, &sections, update.as_ref());
         (sections, update, encoded, prepared)
     });
-    // Before the lock is asked for: a checkpoint write that already holds it
-    // finishes first and the final row replaces it, and one that arrives after
-    // sees the seal and writes nothing.
-    progress.seal_checkpoints();
     // The run's key, and what the worker measured of it. A run that applies
     // writes its history row in the transaction that writes its changes; an
     // idle one writes it on its own below.
@@ -528,12 +534,17 @@ fn settle_on_worker(
             None => {}
             Some((sections, update, encoded, prepared)) => {
                 let replay = prepared.and_then(|prepared| {
-                    let version =
-                        e.db.query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0));
-                    (super::super::ENGINE_ACCESS_EPOCH.load(Ordering::Acquire)
-                        == prepared.epoch.wrapping_add(1)
-                        && version.ok() == Some(prepared.data_version))
-                    .then_some((prepared.identity, prepared.applied))
+                    if prepared.is_current(e) {
+                        REPLAYS_ADOPTED.fetch_add(1, Ordering::Relaxed);
+                        Some((prepared.identity, prepared.applied))
+                    } else {
+                        REPLAYS_DISCARDED.fetch_add(1, Ordering::Relaxed);
+                        log::info!(
+                            "veloqrs: [SectionDetection] prepared replay discarded, \
+                             replayed again under the lock"
+                        );
+                        None
+                    }
                 });
                 if let Err(err) = e.apply_sections_save_with_cache_row_prepared(
                     sections,
@@ -610,19 +621,50 @@ fn settle_on_worker(
     true
 }
 
-struct PreparedReplay {
-    epoch: u64,
+/// Prepared replays the apply adopted and replays it refused and ran again
+/// under the lock, since process start. A refusal is the whole replay run a
+/// second time while the engine is held, so the pair is the figure that says
+/// whether preparing it off the lock pays.
+static REPLAYS_ADOPTED: AtomicU64 = AtomicU64::new(0);
+static REPLAYS_DISCARDED: AtomicU64 = AtomicU64::new(0);
+
+/// `(adopted, discarded)` prepared replays since process start.
+pub(crate) fn replay_outcomes() -> (u64, u64) {
+    (
+        REPLAYS_ADOPTED.load(Ordering::Relaxed),
+        REPLAYS_DISCARDED.load(Ordering::Relaxed),
+    )
+}
+
+/// What a replay prepared off the lock was checked against: the engine
+/// connection's own write count, which moves on every row any statement on it
+/// changes and on no read, and `data_version`, which moves when another
+/// connection commits. Together they cover every write to a replay input,
+/// whichever helper made it, where a counter of lock visits moved on reads too
+/// and discarded a replay no write had touched.
+pub(crate) struct PreparedReplay {
+    generation: u64,
     data_version: i64,
     identity: super::identity::SectionIdentity,
     applied: ReplayApplied,
 }
 
-fn replay_off_lock(
+impl PreparedReplay {
+    /// Whether nothing a replay reads has been written since it was prepared.
+    pub(crate) fn is_current(&self, engine: &PersistentEngine) -> bool {
+        let version = engine
+            .db
+            .query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0));
+        engine.db.total_changes() == self.generation && version.ok() == Some(self.data_version)
+    }
+}
+
+pub(crate) fn replay_off_lock(
     install: u64,
     sections: &[FrequentSection],
     update: Option<&CacheUpdate>,
 ) -> Option<PreparedReplay> {
-    let (snapshot, path, epoch, data_version) =
+    let (snapshot, path, generation, data_version) =
         super::super::with_persistent_engine_for(install, |engine| {
             let path = engine.db.path()?.to_owned();
             let data_version = engine
@@ -638,12 +680,7 @@ fn replay_off_lock(
                     return None;
                 }
             };
-            Some((
-                snapshot,
-                path,
-                super::super::ENGINE_ACCESS_EPOCH.load(Ordering::Acquire),
-                data_version,
-            ))
+            Some((snapshot, path, engine.db.total_changes(), data_version))
         })
         .flatten()?;
     let conn = Connection::open_with_flags(
@@ -659,7 +696,7 @@ fn replay_off_lock(
     let (identity, applied) =
         snapshot.replay(&conn, SectionReplay::whole(sections.to_vec()), boundaries);
     Some(PreparedReplay {
-        epoch,
+        generation,
         data_version,
         identity,
         applied,
@@ -1614,7 +1651,8 @@ impl PersistentEngine {
                 // A checkpoint after each cut cluster, throttled: the poller
                 // persists the newest one, so a killed run resumes from
                 // there instead of from the last completed detect.
-                let mut last_checkpoint = std::time::Instant::now();
+                let run_started = std::time::Instant::now();
+                let mut last_checkpoint = run_started;
                 let mut last_done = 0usize;
                 // A cancel is read here, at each cluster boundary: the fold
                 // stops after putting one unthrottled checkpoint, so the slot
@@ -1623,7 +1661,13 @@ impl PersistentEngine {
                     progress_clone.set_progress(done, total);
                     let cancelled = cancel_worker.load(Ordering::SeqCst);
                     if !cancelled
-                        && !checkpoint_due(done, total, last_done, last_checkpoint.elapsed())
+                        && !checkpoint_due(
+                            done,
+                            total,
+                            last_done,
+                            last_checkpoint.elapsed(),
+                            run_started.elapsed(),
+                        )
                     {
                         return ControlFlow::Continue(());
                     }
@@ -2685,5 +2729,28 @@ mod tests {
         assert!(!engine.restore_evidence_cache());
         assert!(engine.cache_folded_ids.is_empty());
         assert_eq!(evidence_rows(&engine), 0);
+    }
+
+    #[test]
+    fn checkpoint_is_not_owed_for_the_last_cluster_of_a_short_run() {
+        use std::time::Duration;
+        let short = CHECKPOINT_EVERY - Duration::from_millis(1);
+        // A run that cuts its only cluster inside the interval writes its
+        // evidence once, in the apply.
+        assert!(!checkpoint_due(1, 1, 0, short, short));
+        // A run that has lasted the interval keeps the last-cluster checkpoint
+        // even when the previous one was just taken.
+        assert!(checkpoint_due(
+            9,
+            9,
+            8,
+            Duration::from_millis(10),
+            CHECKPOINT_EVERY
+        ));
+        // The throttle for the middle of a run is unchanged, and no progress
+        // earns nothing.
+        assert!(!checkpoint_due(3, 9, 2, short, CHECKPOINT_EVERY * 5));
+        assert!(checkpoint_due(3, 9, 2, CHECKPOINT_EVERY, CHECKPOINT_EVERY));
+        assert!(!checkpoint_due(9, 9, 9, CHECKPOINT_EVERY, CHECKPOINT_EVERY));
     }
 }

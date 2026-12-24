@@ -21,6 +21,7 @@ const point = (lapId: string, direction: string, activityDate: number, speed = 5
   sectionTime: 100,
   direction,
   isBest: false,
+  isRecentBest: false,
   recordGapSecs: null,
 });
 

@@ -34,6 +34,35 @@ pub fn is_personal_record(time_secs: f64, rival_secs: Option<f64>) -> bool {
     rival_secs - time_secs >= PR_TOLERANCE_SECS
 }
 
+/// How many days a record stays recent after its holder started. One window
+/// for every read that marks a record, so a mark shines or not by one rule.
+pub const RECENT_RECORD_WINDOW_DAYS: u32 = 14;
+
+/// True when a record's holder started no more than `window_days` before
+/// `now_secs`, and not after it. Both are epoch seconds in the same clock.
+/// The edge is recent. A start in the future, or one that is not finite, is
+/// never recent.
+///
+/// This judges the date alone: a caller that has no record passes nothing
+/// here, so a time that is not a record is never recent whatever its date.
+pub fn is_recent_record(holder_start_secs: f64, now_secs: i64, window_days: u32) -> bool {
+    if !holder_start_secs.is_finite() {
+        return false;
+    }
+    let age = now_secs as f64 - holder_start_secs;
+    (0.0..=f64::from(window_days) * 86_400.0).contains(&age)
+}
+
+/// A record whose holder is recent: `is_record` and [`is_recent_record`].
+pub fn is_recent_when_record(
+    is_record: bool,
+    holder_start_secs: f64,
+    now_secs: i64,
+    window_days: u32,
+) -> bool {
+    is_record && is_recent_record(holder_start_secs, now_secs, window_days)
+}
+
 /// The podium place, 1 to 3, an effort takes among the other outings over the
 /// same ground, or `None` for fourth and below.
 ///
@@ -1225,6 +1254,35 @@ mod tests {
         assert_eq!(route_distance_band("Ride"), 0.05);
         assert_eq!(route_distance_band("Run"), 0.05);
         assert_eq!(route_distance_band("Walk"), 0.10);
+    }
+
+    #[test]
+    fn a_record_is_recent_inside_the_window_and_on_its_edge() {
+        let now = 10_000_000_i64;
+        let day = 86_400.0;
+        let window = RECENT_RECORD_WINDOW_DAYS;
+        assert_eq!(window, 14);
+        assert!(is_recent_record(now as f64 - 13.0 * day, now, window));
+        assert!(is_recent_record(now as f64 - 14.0 * day, now, window));
+        assert!(!is_recent_record(now as f64 - 15.0 * day, now, window));
+        assert!(is_recent_record(now as f64, now, window));
+    }
+
+    #[test]
+    fn a_future_or_non_finite_start_is_never_recent() {
+        let now = 10_000_000_i64;
+        assert!(!is_recent_record(now as f64 + 1.0, now, 14));
+        assert!(!is_recent_record(f64::NAN, now, 14));
+        assert!(!is_recent_record(f64::INFINITY, now, 14));
+        assert!(!is_recent_record(f64::NEG_INFINITY, now, 14));
+    }
+
+    #[test]
+    fn a_time_that_is_not_a_record_is_never_recent_whatever_its_date() {
+        let now = 10_000_000_i64;
+        assert!(!is_recent_when_record(false, now as f64, now, 14));
+        assert!(is_recent_when_record(true, now as f64, now, 14));
+        assert!(!is_recent_when_record(true, now as f64 - 15.0 * 86_400.0, now, 14));
     }
 
     #[test]

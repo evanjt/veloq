@@ -31,10 +31,6 @@ export interface RoutesStatus {
   /** How the last finished detect ended: idle, complete or error. */
   detectionOutcome: DetectionStatus;
   stream: Omit<StreamBackfillProgress, 'phase'> & { phase: StreamBackfillPhase };
-  /** Activities with no stored series, on the elevation count's terms. */
-  streamRemaining: number | null;
-  /** Bytes those activities' series would download, null on the same terms. */
-  streamRemainingBytes: number | null;
   elevation: Omit<ElevationBackfillProgress, 'phase'> & { phase: ElevationBackfillPhase };
   /**
    * Stored tracks still owed a fetch. Null while a pass is running, which
@@ -65,8 +61,6 @@ export function getRoutesStatusData(host: DelegateHost): RoutesStatus | null {
       ...status.stream,
       phase: STREAM_PHASE_NAMES[status.stream.phase],
     },
-    streamRemaining: status.streamRemaining ?? null,
-    streamRemainingBytes: status.streamRemainingBytes ?? null,
     elevation: {
       ...status.elevation,
       phase: ELEVATION_PHASE_NAMES[status.elevation.phase],

@@ -9,6 +9,9 @@ pub struct FfiActivityRouteHighlight {
     pub route_name: String,
     /// True when this activity's duration is the best across all route attempts
     pub is_pr: bool,
+    /// `is_pr`, and this activity started no more than the recent record
+    /// window before now. Never true when `is_pr` is false.
+    pub is_recent_pr: bool,
     /// -1=slower, 0=neutral, 1=faster, by the route insights' rule: the
     /// median of this attempt and the two before it against the median of
     /// the three before those.

@@ -27,8 +27,6 @@ export interface StubbedStatusParts {
     /** When a waiting pass resumes, epoch milliseconds. */
     resumesAt?: number | null;
   } | null;
-  streamRemaining?: number | null;
-  streamRemainingBytes?: number | null;
   elevation?: {
     phase: string;
     completed?: number;
@@ -73,8 +71,6 @@ export function routesStatus(parts: StubbedStatusParts = {}) {
     detection: parts.detection ?? null,
     detectionOutcome: parts.detectionOutcome ?? 'idle',
     stream,
-    streamRemaining: stream.phase === 'fetching' ? null : (parts.streamRemaining ?? null),
-    streamRemainingBytes: stream.phase === 'fetching' ? null : (parts.streamRemainingBytes ?? null),
     elevation,
     // Rust withholds the count while a pass reports its own figures.
     elevationRemaining: elevation.phase === 'fetching' ? null : (parts.elevationRemaining ?? null),

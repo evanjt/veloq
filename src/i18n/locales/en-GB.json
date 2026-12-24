@@ -2675,6 +2675,14 @@
       "file": "From your activity files"
     },
     "loadFailed": "The figures could not be read.",
+    "changes": {
+      "title": "Changes",
+      "was": "was {{value}}",
+      "empty": "No changes yet",
+      "emptyDescription": "A change shows here once an activity carries a different figure.",
+      "incomplete": "Some activities are not downloaded, so earlier changes may be missing.",
+      "loadFailed": "The changes could not be read."
+    },
     "zoneDefaults": "Veloq's default zones, used when your sport settings list none, end at {{percents}} percent of maximum heart rate.",
     "zoneEdges": {
       "power": "Power zone edges",

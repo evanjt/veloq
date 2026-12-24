@@ -243,3 +243,71 @@ fn test_replay_step_holds_a_chunk_of_arrival_tracks_not_the_library() {
     let members: Vec<&Vec<String>> = applied.visible.iter().map(|s| &s.activity_ids).collect();
     assert_eq!(members, vec![&expected], "members arrive in id order");
 }
+
+fn prepare_on_global_engine() -> (
+    TempDir,
+    u64,
+    crate::persistence::sections::detection::PreparedReplay,
+) {
+    let dir = crate::test_globals::init_global_engine("replay-adopt.db");
+    let install = crate::persistence::engine_install();
+    crate::persistence::with_persistent_engine(|engine| {
+        engine
+            .add_activity("hill".into(), line(47.0), "Ride".into())
+            .expect("activity");
+    })
+    .expect("engine");
+    let prepared = crate::persistence::sections::detection::replay_off_lock(
+        install,
+        &[cut(47.0, &["hill"])],
+        None,
+    )
+    .expect("a replay prepared");
+    (dir, install, prepared)
+}
+
+#[test]
+fn test_replay_survives_a_read_only_engine_visit() {
+    let _serial = crate::test_globals::serial_global_state();
+    let (_dir, install, prepared) = prepare_on_global_engine();
+    crate::persistence::with_persistent_engine(|engine| {
+        engine
+            .db
+            .query_row("SELECT COUNT(*) FROM activities", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .expect("a read");
+    })
+    .expect("engine");
+    let current = crate::persistence::with_persistent_engine_for(install, |engine| {
+        prepared.is_current(engine)
+    });
+    assert_eq!(current, Some(true), "a read refused the prepared replay");
+}
+
+#[test]
+fn test_replay_is_refused_after_a_write_to_its_inputs() {
+    type Write = fn(&mut PersistentEngine);
+    let writes: [(&str, Write); 2] = [
+        ("a new track", |engine| {
+            engine
+                .add_activity("late".into(), line(45.0), "Ride".into())
+                .expect("activity");
+        }),
+        ("a row rewritten in place", |engine| {
+            engine
+                .db
+                .execute("UPDATE activities SET sport_type = 'Run'", [])
+                .expect("update");
+        }),
+    ];
+    for (name, write) in writes {
+        let _serial = crate::test_globals::serial_global_state();
+        let (_dir, install, prepared) = prepare_on_global_engine();
+        crate::persistence::with_persistent_engine(write).expect("engine");
+        let current = crate::persistence::with_persistent_engine_for(install, |engine| {
+            prepared.is_current(engine)
+        });
+        assert_eq!(current, Some(false), "{name} left the replay adopted");
+    }
+}

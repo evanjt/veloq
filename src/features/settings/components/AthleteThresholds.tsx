@@ -13,19 +13,12 @@ import { useThresholdsScreen } from '../hooks/useThresholdsScreen';
 import { useProfileFields } from '../hooks/useProfileFields';
 import { connectorOrderShown, readWellnessConnectors } from '../lib/wellnessConnectorOrder';
 import { settingsStyles } from './settingsStyles';
-import { sourceNamesOf } from '../lib/thresholdEditor';
+import { sourceNamesOf, sportTitle } from '../lib/thresholdEditor';
 import { zoneTableCells } from '../lib/zoneEntry';
 import { InfoButton } from '@/shared/ui/InfoButton';
 import { FigureRow } from './FigureRow';
 import { SettingsCard } from './SettingsCard';
 import { ProfileSection } from './ProfileSection';
-
-function sportTitle(t: TFunction, sport: string): string {
-  if (sport === 'Ride') return t('thresholds.cycling');
-  if (sport === 'Run') return t('thresholds.running');
-  if (sport === 'Swim') return t('thresholds.swimming');
-  return sport;
-}
 
 /** The kind of edges a zone list holds, as its testID names it. */
 type ZoneKind = 'Power' | 'HeartRate' | 'Pace';
@@ -191,6 +184,11 @@ export function AthleteThresholds() {
           ].join('\n\n')}
         />
       </View>
+      <NavRow
+        title={t('thresholds.changes.title')}
+        onPress={() => navigateTo('/threshold-changes')}
+        testID="athlete-thresholds-changes"
+      />
       {connectorOrderShown(connectors) ? (
         <NavRow
           title={t('thresholds.sourceOrder')}

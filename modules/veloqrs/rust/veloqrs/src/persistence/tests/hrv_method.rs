@@ -354,3 +354,45 @@ fn the_summary_shows_the_newest_hrv_after_a_change_of_method() {
     assert_eq!(summary.hrv_previous, Some(90.0));
     assert_eq!(summary.hrv_basis.map(|b| b.population), Some(3));
 }
+
+/// Scenario: a sync wrote loads for three days after the last vitals, and
+/// then for a week more, so the newest row carries none of them.
+///
+/// Expected behaviour: each vital names the day it was read from, so a surface
+/// can say "yesterday", and a vital more than three days behind the newest row
+/// is withheld rather than shown as if it were today's.
+#[test]
+fn a_vital_names_its_day_and_is_withheld_when_too_old() {
+    let epoch = |d: &str| crate::persistence::wellness::date_epoch(d);
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    let loads_only = |date: &str| WellnessRow {
+        hrv: None,
+        resting_hr: None,
+        weight: None,
+        ..server_day(date, None)
+    };
+    engine
+        .upsert_wellness(&[
+            server_day("2026-03-01", Some(60.0)),
+            loads_only("2026-03-02"),
+            loads_only("2026-03-04"),
+        ])
+        .unwrap();
+
+    let summary = engine.wellness_summary();
+    assert_eq!(summary.hrv, Some(60.0), "three days behind still shows");
+    assert_eq!(summary.hrv_date, Some(epoch("2026-03-01")));
+    assert_eq!(summary.rhr_date, Some(epoch("2026-03-01")));
+    assert_eq!(summary.weight_date, Some(epoch("2026-03-01")));
+
+    engine.upsert_wellness(&[loads_only("2026-03-05")]).unwrap();
+    let summary = engine.wellness_summary();
+    assert_eq!(summary.hrv, None, "four days behind is withheld");
+    assert_eq!(summary.rhr, None);
+    assert_eq!(summary.weight, None);
+    assert_eq!(summary.hrv_date, None);
+    assert_eq!(summary.rhr_date, None);
+    assert_eq!(summary.weight_date, None);
+    assert_eq!(summary.hrv_trend, None);
+    assert_eq!(summary.hrv_previous, None);
+}

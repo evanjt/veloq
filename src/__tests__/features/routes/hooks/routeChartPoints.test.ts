@@ -42,6 +42,7 @@ function attempt(
     sectionDistance: 9000,
     direction: 'same',
     isBest: false,
+    isRecentBest: false,
     outsideDistanceBand: false,
     matchPercentage: 96,
     offScale: FfiOffScale.None,

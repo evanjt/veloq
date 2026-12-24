@@ -205,6 +205,10 @@ pub(crate) struct LiveJobs {
     pub(crate) elevation: PassNow<FfiElevationBackfillPhase>,
     pub(crate) elevation_paused: bool,
     pub(crate) stream: PassNow<FfiStreamBackfillPhase>,
+    /// What the running stream pass priced its whole queue at when it began,
+    /// in bytes, so its page scales that price by what is left instead of
+    /// pricing the queue again. Zero while no pass has priced one.
+    pub(crate) stream_priced_bytes: u64,
     pub(crate) pass_recount: bool,
     pub(crate) part_repair: bool,
     pub(crate) temperature: bool,
@@ -274,6 +278,7 @@ impl LiveJobs {
                 total: 0,
                 resumes_at_ms: None,
             },
+            stream_priced_bytes: 0,
             pass_recount: false,
             part_repair: false,
             temperature: false,
@@ -361,6 +366,7 @@ impl LiveJobs {
                 total: stream.total,
                 resumes_at_ms: stream.resumes_at_ms,
             },
+            stream_priced_bytes: stream.estimate_bytes,
             pass_recount: conn
                 .path()
                 .is_some_and(crate::persistence::sections::pass_rule::pass_recount_running),

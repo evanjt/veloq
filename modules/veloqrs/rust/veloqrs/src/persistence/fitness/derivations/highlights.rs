@@ -130,6 +130,8 @@ where
 /// What a route highlight is judged by besides the attempts: how much quicker
 /// a trend has to be, and which activities are copies of one outing.
 pub(crate) struct HighlightJudging<'a> {
+    /// The wall-clock second an activity's date is judged recent against.
+    pub now: i64,
     pub trend_deadband: f64,
     pub outings: &'a crate::persistence::records::Outings,
 }
@@ -238,8 +240,9 @@ where
 /// The clock and limits the insights read judges route buckets by.
 pub(crate) struct RouteInsightWindow {
     pub now: i64,
-    /// A record is recent when its attempt is on or after this.
-    pub recent_since: i64,
+    /// A record is recent when its attempt started this many days or fewer
+    /// before `now`.
+    pub recent_window_days: u32,
     /// A trend is shown only for a bucket whose newest attempt is this
     /// many days old or less.
     pub active_window_days: u32,
@@ -342,8 +345,11 @@ where
                 .map(|m| f64::from(m.moving_time))
                 .reduce(f64::min);
             let attempts = outing_count(&counted, outings);
-            let is_recent_record = best.date >= window.recent_since
-                && attempts >= MIN_RECORD_ATTEMPTS
+            let is_recent_record = crate::persistence::records::is_recent_record(
+                best.date as f64,
+                window.now,
+                window.recent_window_days,
+            ) && attempts >= MIN_RECORD_ATTEMPTS
                 && crate::persistence::records::is_personal_record(
                     f64::from(best.moving_time),
                     rival,
@@ -443,6 +449,7 @@ where
     F: Fn(&str) -> Option<Effort>,
 {
     let HighlightJudging {
+        now,
         trend_deadband,
         outings,
     } = *judging;
@@ -594,6 +601,12 @@ where
             );
             let is_pr = crate::persistence::records::is_personal_record(moving_time as f64, rival);
             let is_pr = is_pr && counted && *attempts >= MIN_RECORD_ATTEMPTS;
+            let is_recent_pr = crate::persistence::records::is_recent_when_record(
+                is_pr,
+                this_effort.date as f64,
+                now,
+                crate::persistence::records::RECENT_RECORD_WINDOW_DAYS,
+            );
             // An attempt outside the distance band is no attempt at the record, so
             // it has no gap to it.
             let time_delta_seconds = if counted && moving_time > 0 && *best_moving_time > 0 {
@@ -617,6 +630,7 @@ where
                     label: crate::route_chip_label(&route_name, is_pr),
                     route_name,
                     is_pr,
+                    is_recent_pr,
                     trend,
                     trend_seconds,
                     usual_gap_seconds,

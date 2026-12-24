@@ -180,6 +180,7 @@ function encounter(sectionId: string, sectionType: string): SectionEncounter {
     lapTime: 140,
     lapPace: 2.3,
     isPr: false,
+    isRecentPr: false,
     isComplete: true,
     visitCount: 8,
     historyTimes: [],

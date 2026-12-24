@@ -115,6 +115,7 @@ fn feed_among(
         |id| lookup(id).as_ref().map(Effort::from),
         &ids,
         &highlights::HighlightJudging {
+            now: 0,
             trend_deadband: 0.02,
             outings,
         },
@@ -144,6 +145,7 @@ fn feed_attempts_among(attempts: &[Attempt], current: &str, outings: &Outings) -
         |id| lookup(id).as_ref().map(Effort::from),
         &ids,
         &highlights::HighlightJudging {
+            now: 0,
             trend_deadband: 0.02,
             outings,
         },
@@ -468,4 +470,78 @@ fn copies_of_one_outing_count_once_in_the_route_standing() {
 
     let apart = page(&attempts, &[], "slower");
     assert_eq!(apart.attempt_count, 3);
+}
+
+/// Each activity's route highlight read at `now`: its record flag and whether
+/// that record is recent.
+fn marks_at(attempts: &[Attempt], now: i64) -> HashMap<String, (bool, bool)> {
+    let ids: Vec<String> = attempts.iter().map(|a| a.id.clone()).collect();
+    let groups = [GroupView {
+        group_id: "g",
+        activity_ids: &ids,
+    }];
+    let lookup = metrics_of(attempts, 0);
+    highlights::route_highlights(
+        &groups,
+        &HashMap::new(),
+        &HashMap::new(),
+        &HashMap::new(),
+        |id| lookup(id).as_ref().map(Effort::from),
+        &ids,
+        &highlights::HighlightJudging {
+            now,
+            trend_deadband: 0.02,
+            outings: &Outings::none(),
+        },
+    )
+    .into_iter()
+    .map(|(row, _)| (row.activity_id, (row.is_pr, row.is_recent_pr)))
+    .collect()
+}
+
+#[test]
+fn a_route_record_shines_only_inside_the_recent_window() {
+    let attempts = vec![
+        attempt("a", "Ride", 10_000.0, 1_000),
+        attempt("b", "Ride", 10_000.0, 1_000),
+        attempt("c", "Ride", 10_000.0, 900),
+    ];
+    let record_start = 1_700_000_000 + 2 * 86_400;
+    let day = 86_400;
+    // (label, days after the record's start, shines)
+    let cases = [
+        ("the_day_it_was_set", 0, true),
+        ("thirteen_days_on", 13, true),
+        ("exactly_on_the_edge", 14, true),
+        ("fifteen_days_on", 15, false),
+        ("a_year_on", 365, false),
+    ];
+    for (label, days, shines) in cases {
+        let marks = marks_at(&attempts, record_start + days * day);
+        assert_eq!(marks["c"], (true, shines), "{label}");
+    }
+}
+
+#[test]
+fn an_effort_that_is_not_a_route_record_never_shines() {
+    let attempts = vec![
+        attempt("a", "Ride", 10_000.0, 1_000),
+        attempt("b", "Ride", 10_000.0, 1_000),
+        attempt("c", "Ride", 10_000.0, 900),
+    ];
+    // Read on the day the newest was set, so every date is fresh.
+    let marks = marks_at(&attempts, 1_700_000_000 + 2 * 86_400);
+    assert_eq!(marks["a"], (false, false));
+    assert_eq!(marks["b"], (false, false));
+}
+
+#[test]
+fn a_route_record_dated_after_now_does_not_shine() {
+    let attempts = vec![
+        attempt("a", "Ride", 10_000.0, 1_000),
+        attempt("b", "Ride", 10_000.0, 1_000),
+        attempt("c", "Ride", 10_000.0, 900),
+    ];
+    let marks = marks_at(&attempts, 1_700_000_000);
+    assert_eq!(marks["c"], (true, false));
 }

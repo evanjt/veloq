@@ -856,6 +856,13 @@ fn run_pass(install: u64, session: &LiveSource) -> StreamBackfillRun {
         }
     };
 
+    // Priced once here, so nothing that reads the pass's progress prices the
+    // queue again. A failed read leaves the price at zero and the page prices
+    // on its own.
+    let priced = with_persistent_engine_for(install, |engine| queue_estimate(&engine.db))
+        .and_then(Result::ok)
+        .map_or(0, |(_, bytes)| bytes);
+    BACKFILL.estimate_bytes.store(priced, Ordering::Relaxed);
     BACKFILL.cancelled.store(false, Ordering::SeqCst);
     BACKFILL.total.store(queue.len() as u32, Ordering::Relaxed);
     BACKFILL.completed.store(0, Ordering::Relaxed);

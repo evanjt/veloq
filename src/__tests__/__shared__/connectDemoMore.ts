@@ -247,6 +247,7 @@ function highlightsOf(a: DemoActivity): Result<'feed.highlights'> {
               routeName: ROUTE_NAMES[route] ?? '',
               label: prRoute ? `${ROUTE_NAMES[route] ?? ''} PR` : (ROUTE_NAMES[route] ?? ''),
               isPr: prRoute,
+              isRecentPr: prRoute && LIBRARY_END - a.start <= 14 * DAY,
               trend: prRoute ? 1 : 0,
               timeDeltaSeconds: prRoute ? -41 : 18,
               trendSeconds: null,
@@ -371,6 +372,7 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
             lapPaceMetricText: null,
             lapPaceImperialText: null,
             isPr: false,
+            isRecentPr: false,
             isComplete: true,
             rank: 3,
             bestTime: Math.min(
@@ -839,6 +841,7 @@ function performanceData(
     avgHr: t.a.avgHr,
     avgPower: t.a.avgPower,
     isRecord: attempts.length > 1 && t.time === fastest,
+    isRecentRecord: false,
     estimated: false,
   }));
   const median = (three: number[]) => [...three].sort((x, y) => x - y)[1] as number;
@@ -909,6 +912,7 @@ function performanceData(
         sectionDistance: distance,
         direction: 'forward',
         isBest: t.time === fastest,
+        isRecentBest: false,
         avgPower: t.a.avgPower,
         outsideDistanceBand: t.a.id === shortcutId,
         matchPercentage: 96,
@@ -1004,6 +1008,7 @@ function performanceData(
           bestTimeSecs: best.bestTime,
           bestEstimated: false,
           bestIsRecord: attempts.length > 1,
+          bestIsRecentRecord: false,
           bestPaceText: null,
           recordTimeSecs: attempts.length > 1 ? best.bestTime : null,
           recordActivityId: attempts.length > 1 ? best.activityId : null,

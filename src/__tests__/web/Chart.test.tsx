@@ -354,6 +354,7 @@ const PERFORMANCE = {
       speed: p.speed,
       sectionTime: p.movingTime,
       isBest: p.activityId === 'p2',
+      isRecentBest: false,
     })),
   },
   histograms: ATTEMPTS.histograms,

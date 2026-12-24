@@ -331,6 +331,7 @@ const chartPoints: FfiSectionChartPoint[] = attempts.map((a) => ({
   sectionDistance: a.distance,
   direction: 'same',
   isBest: a.id === best.id,
+  isRecentBest: false,
   outsideDistanceBand: false,
   offScale: FfiOffScale.None,
   estimated: false,
@@ -529,6 +530,7 @@ const demoRead: FfiSectionPerformanceData = {
     bestTimeSecs: best.time,
     bestEstimated: false,
     bestIsRecord: true,
+    bestIsRecentRecord: false,
     avgTimeSecs: forwardStats.avgTime,
   },
 };
@@ -590,6 +592,7 @@ const ONE_BEST_EFFORT = {
   timeSecs: 95,
   speed: 10,
   isRecord: true,
+  isRecentRecord: false,
   estimated: false,
 };
 

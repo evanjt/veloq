@@ -142,15 +142,18 @@ const PLACEHOLDER = ABSENT;
 const WELLNESS_WITHHELD_WITHOUT_SOURCE = {
   hrv: undefined,
   hrvTrend: undefined,
+  hrvDate: undefined,
   hrvSource: undefined,
   hrvPrevious: undefined,
   hrvPreviousDate: undefined,
   rhr: undefined,
   rhrTrend: undefined,
+  rhrDate: undefined,
   rhrPrevious: undefined,
   rhrPreviousDate: undefined,
   weight: undefined,
   weightTrend: undefined,
+  weightDate: undefined,
   weightPrevious: undefined,
   weightPreviousDate: undefined,
 };

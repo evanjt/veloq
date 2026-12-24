@@ -108,6 +108,12 @@ pub(crate) fn direction_line(
         best_time_secs: f64::from(best.section_time),
         best_estimated: best.estimated,
         best_is_record: best.is_best,
+        best_is_recent_record: crate::persistence::records::is_recent_when_record(
+            best.is_best,
+            best.activity_date,
+            crate::clock::Clock::now().now_wall_seconds,
+            crate::persistence::records::RECENT_RECORD_WINDOW_DAYS,
+        ),
         record_time_secs: record.map(|(_, lap)| lap.time),
         record_activity_id: record.map(|(holder, _)| holder.activity_id.clone()),
         record_pace_text: record
@@ -126,6 +132,7 @@ fn stamp_records(
     points: &mut [crate::FfiSectionChartPoint],
     perf: &crate::SectionPerformanceResult,
 ) {
+    let now = crate::clock::Clock::now().now_wall_seconds;
     for reverse in [false, true] {
         let Some((record, lap)) = crate::persistence::records::section_record_lap(perf, reverse)
         else {
@@ -134,6 +141,8 @@ fn stamp_records(
         for point in points.iter_mut() {
             if point.lap_id == lap.id && point.activity_id == record.activity_id {
                 point.is_best = true;
+                point.is_recent_best =
+                    crate::persistence::records::is_recent_record(point.activity_date, now, crate::persistence::records::RECENT_RECORD_WINDOW_DAYS);
             }
         }
     }
@@ -532,6 +541,7 @@ pub(crate) fn chart_from_window(
                     section_distance: record.section_distance,
                     direction: direction.to_string(),
                     is_best: false,
+                    is_recent_best: false,
                     avg_power: None,
                     outside_distance_band: false,
                     match_percentage: None,
@@ -587,6 +597,7 @@ pub(crate) fn chart_from_window(
                         },
                         direction: direction.to_string(),
                         is_best: false,
+                        is_recent_best: false,
                         avg_power: lap.avg_power,
                         outside_distance_band: lap.outside_distance_band,
                         match_percentage: lap.match_percentage,
@@ -848,6 +859,57 @@ mod workout_trend_encoding_tests {
 
         let reverse = super::direction_line(&ranged.points, None, &perf, None, true);
         assert!(reverse.is_none());
+    }
+
+    /// Scenario: a section's record was set 13, 14 and 15 days ago, and a
+    /// slower outing, not a record, was ridden today.
+    ///
+    /// Expected behaviour: the record shines through the window's edge and
+    /// stops after it, on the direction line and on the ringed chart point,
+    /// and a best that is not the record never shines whatever its date.
+    #[test]
+    fn a_record_shines_only_while_its_holder_is_recent() {
+        let now = crate::clock::Clock::now().now_wall_seconds;
+        let day = 86_400;
+        // (label, days since the record was set, shines). The edge case sits an
+        // hour inside the window, so the clock moving on while the test runs
+        // cannot push it out.
+        let cases = [
+            ("thirteen_days_ago", 13, true),
+            ("an_hour_inside_the_edge", 14, true),
+            ("fifteen_days_ago", 15, false),
+        ];
+        for (label, days, shines) in cases {
+            let perf = out_and_back(&[
+                (now - days * day + 3_600, 300.0, "same"),
+                (now - 40 * day, 320.0, "same"),
+            ]);
+            let chart = super::chart_from(&perf, 0);
+            let line = super::direction_line(&chart.points, None, &perf, None, false).unwrap();
+            assert!(line.best_is_record, "{label}");
+            assert_eq!(line.best_is_recent_record, shines, "{label}");
+            let ringed: Vec<_> = chart.points.iter().filter(|p| p.is_best).collect();
+            assert_eq!(ringed.len(), 1, "{label}");
+            assert_eq!(ringed[0].is_recent_best, shines, "{label}");
+            assert!(
+                chart
+                    .points
+                    .iter()
+                    .filter(|p| !p.is_best)
+                    .all(|p| !p.is_recent_best),
+                "{label}"
+            );
+        }
+
+        // A best that is not the record, ridden today, is not a record.
+        let perf = out_and_back(&[
+            (now - 60 * day, 300.0, "same"),
+            (now - 30 * day, 320.0, "same"),
+        ]);
+        let ranged = super::chart_from_cutoff(&perf, now - 40 * day);
+        let line = super::direction_line(&ranged.points, None, &perf, None, false).unwrap();
+        assert!(!line.best_is_record);
+        assert!(!line.best_is_recent_record);
     }
 
     /// Scenario: the quickest lap of a section was projected to a gate.

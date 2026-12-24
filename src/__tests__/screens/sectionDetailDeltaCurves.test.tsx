@@ -79,6 +79,7 @@ const point = (id: string, daysAgo: number, time: number, best: boolean) => ({
   sectionDistance: LENGTH_M,
   direction: 'same',
   isBest: best,
+  isRecentBest: false,
   outsideDistanceBand: false,
 });
 

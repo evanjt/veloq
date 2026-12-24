@@ -317,6 +317,7 @@ describe('routeTimeBasis', () => {
       bestTimeSecs: 1600,
       bestEstimated: false,
       bestIsRecord: true,
+      bestIsRecentRecord: false,
       bestPaceText: PACE_1600,
       avgTimeSecs: 1600,
       avgPaceText: PACE_1600,

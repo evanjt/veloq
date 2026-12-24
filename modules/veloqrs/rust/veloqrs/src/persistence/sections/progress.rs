@@ -207,6 +207,7 @@ fn best_efforts(
                 avg_hr,
                 avg_power: point.avg_power,
                 is_record: point.is_best,
+                is_recent_record: point.is_recent_best,
                 estimated: point.estimated,
             })
         })

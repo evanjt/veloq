@@ -203,6 +203,10 @@ pub struct FfiSectionWithPolyline {
     /// and the activity plot both mark a record; this is the same fact keyed by
     /// section, so the sections list can mark it too.
     pub latest_is_record: bool,
+    /// `latest_is_record`, and that latest outing started no more than the
+    /// recent record window before now. Never true when `latest_is_record` is
+    /// false.
+    pub latest_is_recent_record: bool,
     /// What the wellness card can say: `found` for a link that clears the
     /// correction, `enough` for attempts enough to tell there is none. Set only
     /// when the query asked for the marks.

@@ -228,6 +228,7 @@ mod tests {
             section_distance: 1000.0,
             direction: direction.to_string(),
             is_best: false,
+            is_recent_best: false,
             avg_power: None,
             outside_distance_band: false,
             match_percentage: None,

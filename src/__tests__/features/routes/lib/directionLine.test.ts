@@ -20,6 +20,7 @@ const forward: FfiDirectionLine = {
   bestTimeSecs: 409,
   bestEstimated: false,
   bestIsRecord: true,
+  bestIsRecentRecord: false,
   avgTimeSecs: 432,
 };
 
@@ -27,6 +28,7 @@ const reverse: FfiDirectionLine = {
   bestTimeSecs: 418,
   bestEstimated: false,
   bestIsRecord: false,
+  bestIsRecentRecord: false,
   avgTimeSecs: 450,
 };
 

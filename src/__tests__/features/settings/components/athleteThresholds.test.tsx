@@ -144,6 +144,7 @@ describe('AthleteThresholds', () => {
     mockSettings.profileFields = jest.fn(() => profileEntries());
     mockOpenSheet.mockReset();
     mockOpenExplainer.mockReset();
+    mockNavigateTo.mockReset();
   });
 
   it('opens the order that ranks sources from a row on the page', async () => {
@@ -155,6 +156,14 @@ describe('AthleteThresholds', () => {
     const { findByTestId } = renderScreen();
     fireEvent.press(await findByTestId('athlete-thresholds-source-order'));
     expect(mockNavigateTo).toHaveBeenCalledWith('/account');
+  });
+
+  it('opens the list of changes from a row under the note', async () => {
+    const { findByTestId } = renderScreen();
+    const row = await findByTestId('athlete-thresholds-changes');
+    expect(row).toHaveTextContent('thresholds.changes.title');
+    fireEvent.press(row);
+    expect(mockNavigateTo).toHaveBeenCalledWith('/threshold-changes');
   });
 
   it('names the source of a figure and its value', async () => {
@@ -289,6 +298,7 @@ describe('AthleteThresholds', () => {
       fireEvent.press(await findByTestId(id));
     }
     expectNoEditor();
+    expect(mockNavigateTo).not.toHaveBeenCalled();
     expect(queryByTestId('athlete-thresholds-done')).toBeNull();
     expect(queryByTestId('athlete-thresholds-cancel')).toBeNull();
     expect(queryByTestId('profile-Name-clear')).toBeNull();

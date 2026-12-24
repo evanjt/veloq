@@ -40,6 +40,7 @@ import type {
   FfiFailureCursor,
   FfiJobFailureReason,
   FfiProfileFieldEntry,
+  FfiThresholdHistory,
   FfiThresholdsScreenData,
   FfiLibrarySourceEntry,
   FfiLibraryState,
@@ -215,6 +216,18 @@ export function getCacheScreenData(host: DelegateHost): FfiCacheScreenData | und
 export function getThresholdsScreenData(host: DelegateHost): FfiThresholdsScreenData | undefined {
   if (!host.ready) return undefined;
   return host.timed('getThresholdsScreenData', () => host.engine.settings().thresholdsScreenData());
+}
+
+/**
+ * Every change of the stored figures, the stored threshold pace readings and the
+ * cycling eFTP over the whole library. Async because it parses every stored
+ * activity body. Undefined while the engine is closed.
+ */
+export async function getThresholdHistory(
+  host: DelegateHost
+): Promise<FfiThresholdHistory | undefined> {
+  if (!host.ready) return undefined;
+  return host.timedAsync('getThresholdHistory', () => host.engine.settings().thresholdHistory());
 }
 
 /**

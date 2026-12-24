@@ -1033,6 +1033,7 @@ fn pooled_section_rows(
         sections::pooled::sections_where_latest_is_record(conn, &section_ids, selected_sport);
     let trends = sections::ranking::pooled::page_trends(conn, &section_ids, selected_sport);
     let timing = sections::pooled::section_best_and_last(conn, Some(&section_ids), selected_sport);
+    let now = crate::clock::Clock::now().now_wall_seconds;
     let link_marks =
         mark_wellness_links.then(|| sections::correlations::pooled::wellness_link_marks(conn));
 
@@ -1050,6 +1051,14 @@ fn pooled_section_rows(
                 timing.get(&s.id).map_or((None, None), |&(best, last)| {
                     (Some(best), Some(last as f64))
                 });
+            // The latest outing is the holder, and it is the newest of the
+            // same traversals the record mark is judged over.
+            let latest_is_recent_record = crate::persistence::records::is_recent_when_record(
+                latest_is_record,
+                last_attempt.unwrap_or(f64::NAN),
+                now,
+                crate::persistence::records::RECENT_RECORD_WINDOW_DAYS,
+            );
             let shown = crate::sections::shown_elevation(
                 s.elevation_gain_m,
                 s.elevation_loss_m,
@@ -1089,6 +1098,7 @@ fn pooled_section_rows(
                 rank_score: s.rank_score,
                 sport_rank_score: s.sport_rank_score,
                 latest_is_record,
+                latest_is_recent_record,
                 wellness_link,
                 trend,
             }

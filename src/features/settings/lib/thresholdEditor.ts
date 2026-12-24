@@ -10,6 +10,14 @@ import {
 import { formatPaceText } from '@/shared/format/thresholdPace';
 import { figureInUnit, fieldUnit } from './thresholdEntry';
 
+/** A sport's name on the thresholds pages. */
+export function sportTitle(t: TFunction, sport: string): string {
+  if (sport === 'Ride') return t('thresholds.cycling');
+  if (sport === 'Run') return t('thresholds.running');
+  if (sport === 'Swim') return t('thresholds.swimming');
+  return sport;
+}
+
 /** Whether a figure is a pace, which reads as minutes and seconds. */
 function isPace(field: FfiThresholdField): boolean {
   return field === FfiThresholdField.ThresholdPace;

@@ -383,6 +383,28 @@ impl SettingsManager {
         with_reader(crate::persistence::screens::thresholds_screen_data)
     }
 
+    /// Every change of the figures the stored activities were scored against,
+    /// the stored threshold pace readings and the cycling eFTP, over the whole
+    /// library. It parses every stored activity body, so it runs on a blocking
+    /// thread and takes no engine lock.
+    async fn threshold_history(&self) -> Result<crate::FfiThresholdHistory, VeloqError> {
+        crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(|| {
+                with_reader(|conn| {
+                    crate::persistence::threshold_history::threshold_history(
+                        conn,
+                        crate::persistence::threshold_history::Window::new(None, None),
+                        chrono::Local::now().date_naive(),
+                    )
+                })
+            })
+            .await
+            .unwrap_or_else(|e| {
+                log::warn!("veloqrs: [SettingsManager] the threshold history thread died: {e}");
+                Err(VeloqError::NotInitialized)
+            })
+    }
+
     /// The bars, plates and fixed-weight pieces the athlete owns, in kilograms.
     /// Every list is empty when no setup is stored. Bars come in the order they
     /// were stored, plates and fixed pieces heaviest first.

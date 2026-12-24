@@ -352,6 +352,9 @@ pub struct FfiSectionBestEffort {
     /// This effort is the lap the direction's record stands on, judged over
     /// every included traversal.
     pub is_record: bool,
+    /// `is_record`, and the lap's activity started no more than the recent
+    /// record window before now. Never true when `is_record` is false.
+    pub is_recent_record: bool,
     /// The lap's time was projected to a gate rather than timed on the ground.
     pub estimated: bool,
 }

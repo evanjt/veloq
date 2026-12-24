@@ -49,6 +49,9 @@ pub struct FfiSectionEncounter {
     pub lap_pace_imperial_text: Option<String>,
     /// Whether this activity holds the PR for this (section, direction)
     pub is_pr: bool,
+    /// `is_pr`, and this activity started no more than the recent record
+    /// window before now. Never true when `is_pr` is false.
+    pub is_recent_pr: bool,
     /// Whether this traversal meets the section's completion rule.
     pub is_complete: bool,
     /// Podium place, 1 to 3, among the other outings on this (section,

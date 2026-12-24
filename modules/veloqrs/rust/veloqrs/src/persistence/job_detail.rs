@@ -70,9 +70,7 @@ pub(crate) fn job_detail(
         .collect();
     let failures = super::job_failures::job_failures(conn, job)?;
     let owed_bytes = match job {
-        BackgroundJob::StreamBackfill => Some(crate::WholeNumber(
-            crate::net::stream_backfill::queue_estimate(conn)?.1 as i64,
-        )),
+        BackgroundJob::StreamBackfill => Some(crate::WholeNumber(stream_owed_bytes(conn, live)?)),
         _ => None,
     };
     let garmin_pull = match job {
@@ -96,6 +94,23 @@ pub(crate) fn job_detail(
         rebuilds,
         route_matching_off,
     })
+}
+
+/// What the stream download still has to fetch, in bytes. A pass in flight
+/// priced its whole queue once when it began, so the page scales that price by
+/// the share left and reads nothing; with no pass running the page does not
+/// tick, so it prices the queue once, on open.
+fn stream_owed_bytes(conn: &Connection, live: &LiveJobs) -> rusqlite::Result<i64> {
+    let pass = &live.stream;
+    if pass.phase == crate::ffi::FfiStreamBackfillPhase::Fetching
+        && pass.total > 0
+        && live.stream_priced_bytes > 0
+    {
+        let left = u128::from(pass.total.saturating_sub(pass.done));
+        let scaled = u128::from(live.stream_priced_bytes) * left / u128::from(pass.total);
+        return Ok(i64::try_from(scaled).unwrap_or(i64::MAX));
+    }
+    Ok(crate::net::stream_backfill::queue_estimate(conn)?.1 as i64)
 }
 
 /// One run of the history, by its id, with the errors it left standing.

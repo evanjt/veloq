@@ -487,15 +487,21 @@ pub struct FfiWellnessSummary {
     /// Unit: millisecond.
     pub hrv: Option<f64>,
     pub hrv_trend: Option<String>,
+    /// The day `hrv` was read from. Unit: epoch_second.
+    pub hrv_date: Option<f64>,
     /// The source of the newest HRV reading, absent with none or with a
     /// source this build does not name.
     pub hrv_source: Option<crate::persistence::library_sources::FfiSourceKind>,
     /// Unit: beat_per_minute.
     pub rhr: Option<f64>,
     pub rhr_trend: Option<String>,
+    /// The day `rhr` was read from. Unit: epoch_second.
+    pub rhr_date: Option<f64>,
     /// Unit: kilogram.
     pub weight: Option<f64>,
     pub weight_trend: Option<String>,
+    /// The day `weight` was read from. Unit: epoch_second.
+    pub weight_date: Option<f64>,
     /// The newest row's fatigue, rounded as `fitness` is. It has no arrow of its own.
     /// Unit: tss.
     pub fatigue: Option<f64>,
@@ -546,6 +552,10 @@ pub struct WidgetWellnessSummary {
     pub hrv_previous: Option<f64>,
     pub rhr_previous: Option<f64>,
     pub weight_previous: Option<f64>,
+    /// The day each reading was taken from, as `FfiWellnessSummary` dates them.
+    pub hrv_date: Option<f64>,
+    pub rhr_date: Option<f64>,
+    pub weight_date: Option<f64>,
     /// The day each baseline was read, as `FfiWellnessSummary` dates them.
     /// Fatigue shares fitness's row, and form is read off that row too.
     pub load_previous_date: Option<f64>,
@@ -572,11 +582,14 @@ impl From<WidgetWellnessSummary> for FfiWellnessSummary {
             form_previous_text: None,
             hrv: w.hrv,
             hrv_trend: w.hrv_trend,
+            hrv_date: w.hrv_date,
             hrv_source: None,
             rhr: w.rhr,
             rhr_trend: w.rhr_trend,
+            rhr_date: w.rhr_date,
             weight: w.weight,
             weight_trend: w.weight_trend,
+            weight_date: w.weight_date,
             fatigue: w.fatigue,
             fitness_previous: w.fitness_previous,
             fitness_previous_date: w.fitness_previous.and(w.load_previous_date),

@@ -632,13 +632,6 @@ pub struct FfiRoutesStatusData {
     /// completion out from under the follower waiting on it.
     pub detection_outcome: crate::FfiDetectionStatus,
     pub stream: StreamBackfillProgress,
-    /// Activities with no stored series, on the same terms as the elevation
-    /// count: withheld while a pass runs, null when it cannot be answered.
-    pub stream_remaining: Option<u32>,
-    /// What downloading those activities' series would use, in bytes, priced
-    /// from the same rows as `stream_remaining`. Withheld and null on the same
-    /// terms, so a null is "cannot answer" and never a free download.
-    pub stream_remaining_bytes: Option<f64>,
     pub elevation: ElevationBackfillProgress,
     /// How many stored tracks the elevation backfill has still to ask about.
     ///
@@ -664,24 +657,6 @@ pub fn get_routes_status_data() -> FfiRoutesStatusData {
     let detection_outcome = crate::objects::DetectionManager::new().last_outcome();
 
     let stream = get_stream_backfill_progress();
-    let (stream_remaining, stream_remaining_bytes) =
-        if stream.phase == crate::net::stream_backfill::STREAM_PHASE_FETCHING {
-            (None, None)
-        } else {
-            let read = crate::error::with_reader(|conn| {
-                let (_, bytes) = crate::net::stream_backfill::queue_estimate(conn)?;
-                let cover = crate::net::stream_backfill::owed_cover(conn)?;
-                Ok::<_, rusqlite::Error>((cover.covered, bytes))
-            });
-            match read {
-                Ok(Ok((covered, bytes))) => (
-                    Some(covered.try_into().unwrap_or(u32::MAX)),
-                    Some(bytes as f64),
-                ),
-                _ => (None, None),
-            }
-        };
-
     let elevation = get_elevation_backfill_progress();
     // The count is a `COUNT(*)` over the stored tracks, so it is skipped while
     // a pass is reporting its own figures, exactly as the hook that used to
@@ -697,8 +672,6 @@ pub fn get_routes_status_data() -> FfiRoutesStatusData {
         detection,
         detection_outcome,
         stream,
-        stream_remaining,
-        stream_remaining_bytes,
         elevation,
         elevation_remaining,
         elevation_paused: is_elevation_backfill_paused(),

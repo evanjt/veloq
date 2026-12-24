@@ -102,6 +102,7 @@ const line = (best: number, avg: number, record: boolean): FfiDirectionLine => (
   bestTimeSecs: best,
   bestEstimated: false,
   bestIsRecord: record,
+  bestIsRecentRecord: false,
   avgTimeSecs: avg,
 });
 

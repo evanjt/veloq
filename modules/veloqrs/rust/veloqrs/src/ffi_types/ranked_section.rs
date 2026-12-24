@@ -155,6 +155,9 @@ pub struct FfiSectionChartPoint {
     /// range the chart shows. False for a tie, a lone traversal, and any point
     /// when the range holds no record traversal.
     pub is_best: bool,
+    /// `is_best`, and the lap's activity started no more than the recent record
+    /// window before now. Never true when `is_best` is false.
+    pub is_recent_best: bool,
     /// The lap's stored mean watts. `None` for a lap with no power stream and
     /// for a record without laps, which has no single lap to read it from.
     /// Unit: watt.
@@ -343,6 +346,10 @@ pub struct FfiDirectionLine {
     /// every included traversal. A range's best that is not is only the best
     /// of the range.
     pub best_is_record: bool,
+    /// `best_is_record`, and the best's activity started no more than the
+    /// recent record window before now. Never true when `best_is_record` is
+    /// false.
+    pub best_is_recent_record: bool,
     /// The direction's record time over every included traversal, whatever the
     /// range. `None` when the direction holds no record.
     /// Unit: second.

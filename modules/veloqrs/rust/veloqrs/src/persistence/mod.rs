@@ -1901,8 +1901,9 @@ pub fn close_for_restore() {
 /// started against is no longer the one open.
 static ENGINE_INSTALL: AtomicU64 = AtomicU64::new(0);
 
-// Every engine-lock visit may mutate memory, so a replay only adopts a
-// snapshot when no other visit happened before its save.
+// Counts every engine-lock visit, reads included. It tells two calls whether
+// they ran inside the same hold; a prepared replay is judged by the engine
+// connection's write count instead (`PreparedReplay::is_current`).
 static ENGINE_ACCESS_EPOCH: AtomicU64 = AtomicU64::new(0);
 
 /// Which engine-lock visit is under way, so two calls can tell whether they

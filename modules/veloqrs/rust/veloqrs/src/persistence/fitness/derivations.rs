@@ -995,6 +995,7 @@ pub(crate) mod pooled {
         });
 
         let mut encounters = Vec::new();
+        let now = crate::clock::Clock::now().now_wall_seconds;
         let sport_name = crate::persistence::activities::pooled::activity_sport(conn, activity_id)
             .unwrap_or_default();
 
@@ -1073,6 +1074,17 @@ pub(crate) mod pooled {
                 ),
             );
 
+            let own_start = history_ids
+                .iter()
+                .position(|id| id == activity_id)
+                .map_or(f64::NAN, |at| history_dates[at]);
+            let is_recent_pr = crate::persistence::records::is_recent_when_record(
+                is_pr,
+                own_start,
+                now,
+                crate::persistence::records::RECENT_RECORD_WINDOW_DAYS,
+            );
+
             let (lap_pace_metric_text, lap_pace_imperial_text) =
                 crate::units::sport_pace_text(trav.lap_pace, &sport_name).unzip();
             // Every pace on the row is the same rule as the lap's stored pace: the
@@ -1116,6 +1128,7 @@ pub(crate) mod pooled {
                 lap_pace_metric_text,
                 lap_pace_imperial_text,
                 is_pr,
+                is_recent_pr,
                 is_complete: trav.complete,
                 rank,
                 best_time,
@@ -1441,6 +1454,7 @@ pub(crate) mod pooled {
             |id| efforts.get(id).cloned(),
             activity_ids,
             &super::highlights::HighlightJudging {
+                now: crate::clock::Clock::now().now_wall_seconds,
                 trend_deadband: crate::notifications::preferences::Significance::on(conn)
                     .faster_deadband(),
                 outings: &crate::persistence::ride_identity::outings_among(
@@ -1552,7 +1566,7 @@ pub(crate) mod pooled {
             |id| efforts.get(id).cloned(),
             &RouteInsightWindow {
                 now,
-                recent_since,
+                recent_window_days: p.recent_pr_window_days,
                 active_window_days: p.active_window_days,
                 history_limit: p.history_limit,
                 trend_deadband: crate::notifications::preferences::Significance::on(conn)

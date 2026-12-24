@@ -40,7 +40,7 @@ fn run(id: &str, days_ago: i64, moving_time: u32) -> Attempt {
 fn window() -> RouteInsightWindow {
     RouteInsightWindow {
         now: NOW,
-        recent_since: NOW - 14 * DAY,
+        recent_window_days: 14,
         active_window_days: 28,
         history_limit: 20,
         trend_deadband: 0.02,
@@ -116,6 +116,22 @@ fn seven_attempts_with_a_faster_recent_median_give_a_faster_trend() {
     assert_eq!(rows[0].attempt_count, 7);
     assert!(!rows[0].is_recent_record, "a tied best beats nothing");
     assert_eq!(rows[0].days_since_last, 1);
+}
+
+#[test]
+fn a_record_is_recent_through_the_window_edge_and_not_after() {
+    // (label, days since the best attempt, recent)
+    let cases = [
+        ("thirteen_days_ago", 13, true),
+        ("exactly_on_the_edge", 14, true),
+        ("fifteen_days_ago", 15, false),
+    ];
+    for (label, days_ago, recent) in cases {
+        let attempts = series(&[1000, 1000, 1000, 960], days_ago);
+        let rows = read(&attempts, &[], &window());
+        assert_eq!(rows.len(), 1, "{label}");
+        assert_eq!(rows[0].is_recent_record, recent, "{label}");
+    }
 }
 
 #[test]

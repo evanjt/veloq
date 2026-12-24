@@ -472,6 +472,7 @@ const point = (id: string, sport: string) => ({
   sectionDistance: 3000,
   direction: 'same',
   isBest: false,
+  isRecentBest: false,
   outsideDistanceBand: false,
   matchPercentage: 92,
 });
@@ -578,6 +579,7 @@ const pointRouteDetailDeltaPlot = (id: string, day: number, time: number) => ({
   sectionDistance: ROUTE_LENGTH_M,
   direction: 'same',
   isBest: id === 'q1',
+  isRecentBest: false,
   outsideDistanceBand: false,
   matchPercentage: 96,
 });
@@ -706,6 +708,7 @@ const pointRouteDetailForwardColour = (
   sectionDistance: LENGTH_M,
   direction,
   isBest: false,
+  isRecentBest: false,
   outsideDistanceBand: false,
   matchPercentage: 95,
 });

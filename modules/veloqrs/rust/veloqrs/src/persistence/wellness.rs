@@ -559,7 +559,7 @@ fn halves_split(len: usize) -> usize {
 
 /// A stored `YYYY-MM-DD` day as epoch seconds at its UTC midnight, the form
 /// every dated series leaves the engine in. `0.0` for a day that cannot be read.
-fn date_epoch(date: &str) -> f64 {
+pub(crate) fn date_epoch(date: &str) -> f64 {
     chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
         .ok()
         .and_then(|d| d.and_hms_opt(0, 0, 0))
@@ -948,12 +948,13 @@ pub(crate) mod pooled {
 
         // Each vital is read off the last day a source served it, so a day
         // a sync wrote with its loads and no vitals does not blank the card.
-        let hrv_day = served_day(&rows, |r| r.hrv);
+        let hrv_day = served_day(&rows, |r| r.hrv).filter(|d| fresh(&latest.date, &d.date));
         // An HRV compares only with earlier days of its own method, and the
         // newest reading is shown whatever the method most days carry.
         let hrv_rows = same_hrv_method(&rows, &methods, hrv_day);
-        let rhr_day = served_day(&rows, |r| r.resting_hr);
-        let weight_day = served_day(&rows, |r| r.weight);
+        let rhr_day =
+            served_day(&rows, |r| r.resting_hr).filter(|d| fresh(&latest.date, &d.date));
+        let weight_day = served_day(&rows, |r| r.weight).filter(|d| fresh(&latest.date, &d.date));
 
         // One row answers for both loads: the newest day holding both, the
         // reading the sparkline's end names too. Form is a
@@ -1018,6 +1019,9 @@ pub(crate) mod pooled {
             rhr_previous: prev_rhr,
             weight_previous: prev_weight,
             load_previous_date: read_on(load_baseline),
+            hrv_date: read_on(hrv_day),
+            rhr_date: read_on(rhr_day),
+            weight_date: read_on(weight_day),
             hrv_previous_date: read_on(hrv_baseline),
             rhr_previous_date: read_on(rhr_baseline),
             weight_previous_date: read_on(weight_baseline),
@@ -1139,6 +1143,15 @@ pub(crate) mod pooled {
                 row
             })
             .collect()
+    }
+
+    /// How many days behind the newest stored day a vital may be read from. A
+    /// reading older than that is not shown as the card's current figure.
+    const MAX_VITAL_AGE_DAYS: i64 = 3;
+
+    /// Whether `day` is within [`MAX_VITAL_AGE_DAYS`] of the `newest` stored day.
+    fn fresh(newest: &str, day: &str) -> bool {
+        shift_days(newest, MAX_VITAL_AGE_DAYS).is_some_and(|oldest| day >= oldest.as_str())
     }
 
     /// The newest row carrying `field`: the last day a source served it, which

@@ -43,6 +43,7 @@ const effort = (rank: number, overrides: Partial<FfiSectionBestEffort> = {}) =>
     avgHr: rank === 2 ? 151 : undefined,
     avgPower: undefined,
     isRecord: rank === 1,
+    isRecentRecord: false,
     estimated: false,
     ...overrides,
   }) as unknown as FfiSectionBestEffort;
@@ -57,6 +58,7 @@ const point = (rank: number | undefined, direction = 'same') =>
     sectionTime: 100 + (rank ?? 0),
     direction,
     isBest: false,
+    isRecentBest: false,
     avgPower: 180,
     rank,
     estimated: false,
@@ -72,6 +74,7 @@ const sixth = {
   sectionTime: 130,
   direction: 'same',
   isBest: false,
+  isRecentBest: false,
   rank: 6,
   estimated: false,
 } as unknown as FfiSectionChartPoint;

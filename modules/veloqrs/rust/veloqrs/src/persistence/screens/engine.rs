@@ -238,6 +238,7 @@ impl crate::persistence::PersistentEngine {
             // indicators, so this record carries no section-level claim: only
             // the sections list asks for one, and only the paged read fills it.
             latest_is_record: false,
+            latest_is_recent_record: false,
             wellness_link: None,
             trend: None,
             nearby_distance_meters: None,

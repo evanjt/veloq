@@ -54,6 +54,7 @@ function encounter(overrides: Partial<SectionEncounter> = {}): SectionEncounter 
     lapTime: 200,
     lapPace: 5,
     isPr: false,
+    isRecentPr: false,
     isComplete: true,
     visitCount: 3,
     historyTimes: [250, 200, 220],

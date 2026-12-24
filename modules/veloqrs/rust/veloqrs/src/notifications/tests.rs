@@ -125,6 +125,7 @@ fn route(
         route_name: name.into(),
         label: crate::route_chip_label(name, is_pr),
         is_pr,
+        is_recent_pr: false,
         trend,
         trend_seconds: gain.map(|g| -f64::from(g)),
         usual_gap_seconds: (trend > 0).then(|| gain.map_or(0.0, f64::from)),

@@ -153,6 +153,7 @@ export { RemoteLinkHeaderItem } from './components/RemoteLinkHeaderItem';
 export { RemoteLinkSheet } from './components/RemoteLinkSheet';
 export { remoteLink } from './lib/deviceLink/remoteLinkSession';
 export { AthleteThresholds } from './components/AthleteThresholds';
+export { ThresholdChanges } from './components/ThresholdChanges';
 export { ImportCollection } from './components/ImportCollection';
 export { ImportEntries, type EntryFilter } from './components/ImportEntries';
 export { importReasonFromToken } from './lib/importReasons';

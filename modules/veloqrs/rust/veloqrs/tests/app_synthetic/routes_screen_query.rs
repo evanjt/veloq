@@ -447,6 +447,62 @@ fn a_section_whose_latest_outing_holds_its_record_is_flagged() {
     );
 }
 
+fn row_recent_flag(engine: &PersistentEngine, section_id: &str) -> bool {
+    let page = engine.get_routes_screen_data(FfiRoutesScreenQuery {
+        section_limit: 1_000,
+        ..query()
+    });
+    page.sections
+        .iter()
+        .find(|s| s.id == section_id)
+        .unwrap_or_else(|| panic!("{section_id} is on the page"))
+        .latest_is_recent_record
+}
+
+/// Moves `activity_id`'s start `days_ago` days before the real clock, an hour
+/// inside the day so the clock moving on cannot push a window edge out.
+fn start_days_ago(db: &rusqlite::Connection, activity_id: &str, days_ago: i64) {
+    let wall = chrono::Local::now().naive_local().and_utc().timestamp();
+    db.execute(
+        "UPDATE activities SET start_date = ?2 WHERE id = ?1",
+        rusqlite::params![activity_id, wall - days_ago * DAY + 3_600],
+    )
+    .expect("move the start");
+}
+
+#[test]
+fn a_latest_record_shines_only_while_the_latest_outing_is_recent() {
+    // (label, days since the latest outing, shines)
+    let cases = [
+        ("thirteen_days_ago", 13, true),
+        ("an_hour_inside_the_edge", 14, true),
+        ("fifteen_days_ago", 15, false),
+    ];
+    for (label, days_ago, shines) in cases {
+        let engine = seeded();
+        let db = engine.raw_connection();
+        let newest = section_travelled_by(db, "a0");
+        time_outing(db, &newest, "a0", 100.0);
+        set_record(db, &newest, "a0");
+        start_days_ago(db, "a0", days_ago);
+
+        assert!(row_flag(&engine, &newest), "{label}");
+        assert_eq!(row_recent_flag(&engine, &newest), shines, "{label}");
+    }
+}
+
+#[test]
+fn a_latest_outing_that_holds_no_record_never_shines() {
+    let engine = seeded();
+    let db = engine.raw_connection();
+    let newest = section_travelled_by(db, "a0");
+    time_outing(db, &newest, "a0", 100.0);
+    start_days_ago(db, "a0", 1);
+
+    assert!(!row_flag(&engine, &newest));
+    assert!(!row_recent_flag(&engine, &newest));
+}
+
 #[test]
 fn a_record_set_on_an_older_outing_is_not_flagged() {
     let engine = seeded();

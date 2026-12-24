@@ -255,6 +255,7 @@ const LISTED = {
   bestTimeSecs: null,
   lastAttempt: null,
   latestIsRecord: false,
+  latestIsRecentRecord: false,
   sectionType: 'auto',
   isUserDefined: false,
   disabled: false,

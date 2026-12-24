@@ -141,6 +141,7 @@ where
         // An excluded attempt is never a record, nor ranked or measured
         // against one.
         point.is_best = false;
+        point.is_recent_best = false;
         point.rank = None;
         point.record_gap_secs = None;
         point.record_gap_speed = None;

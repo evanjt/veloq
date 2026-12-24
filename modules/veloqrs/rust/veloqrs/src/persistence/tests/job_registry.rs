@@ -1029,6 +1029,59 @@ mod detail {
         assert_eq!(small, statements(1_000));
     }
 
+    static SEEN_SQL: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    fn remember(sql: &str) {
+        SEEN_SQL.lock_recover().push(sql.to_string());
+    }
+
+    #[test]
+    fn a_running_stream_download_page_prices_nothing_and_scales_the_price_it_was_given() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        owe_streams(&engine, 10);
+        let mut live = streaming(40, 200);
+        live.stream_priced_bytes = 1_000_000;
+        SEEN_SQL.lock_recover().clear();
+        crate::test_trace::trace_statements!(engine.db, remember);
+        let first =
+            job_detail_data_under(&engine.db, BackgroundJob::StreamBackfill, &live).unwrap();
+        // A commit between two reads, as a running download makes.
+        engine
+            .db
+            .execute(
+                "INSERT INTO settings (key, value) VALUES ('tick', '1')
+                 ON CONFLICT(key) DO UPDATE SET value = value || '1'",
+                [],
+            )
+            .unwrap();
+        let second =
+            job_detail_data_under(&engine.db, BackgroundJob::StreamBackfill, &live).unwrap();
+        crate::test_trace::untrace(&mut engine.db);
+        let seen = SEEN_SQL.lock_recover().clone();
+        assert!(
+            !seen.iter().any(|sql| sql.contains("activity_bodies")),
+            "the page priced the queue: {seen:?}"
+        );
+        // 160 of 200 left, so four fifths of the price held at the start.
+        assert_eq!(first.owed_bytes, Some(crate::WholeNumber(800_000)));
+        assert_eq!(second.owed_bytes, first.owed_bytes);
+    }
+
+    #[test]
+    fn a_stream_download_page_with_no_pass_running_prices_the_queue_on_open() {
+        let engine = PersistentEngine::in_memory().unwrap();
+        owe_streams(&engine, 10);
+        let mut live = LiveJobs::resting();
+        live.stream_priced_bytes = 1;
+        let page =
+            job_detail_data_under(&engine.db, BackgroundJob::StreamBackfill, &live).unwrap();
+        assert!(
+            page.owed_bytes.is_some_and(|bytes| bytes.0 > 1),
+            "owed bytes: {:?}",
+            page.owed_bytes
+        );
+    }
+
     #[test]
     fn the_stream_download_page_states_the_bytes_still_owed() {
         let engine = PersistentEngine::in_memory().unwrap();

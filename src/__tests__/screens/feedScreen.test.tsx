@@ -519,8 +519,6 @@ async function renderFeedFeedPinnedCardGap(fontScale = 1) {
       estimateRequests: 400,
       estimateBytes: 120_000_000,
     },
-    streamRemaining: 400,
-    streamRemainingBytes: 120_000_000,
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await render(

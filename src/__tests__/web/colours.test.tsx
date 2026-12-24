@@ -34,6 +34,7 @@ const phone = fakePhone((method, params) => {
         speed: 5 + at + (id === 'b' ? 2 : 0),
         sectionTime: 300,
         isBest: false,
+        isRecentBest: false,
         recordGapSecs: null,
         direction: 'same',
       })),

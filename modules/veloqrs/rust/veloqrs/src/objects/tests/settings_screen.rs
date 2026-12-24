@@ -297,3 +297,48 @@ fn test_a_sync_that_edits_a_stored_activity_leaves_a_history_row() {
         "an unchanged rewrite adds no row"
     );
 }
+
+/// Scenario: two stored rides carry different FTPs on different days.
+///
+/// Expected behaviour: the app's threshold history read lists both as changes
+/// of the cycling FTP over the whole library, with the first one's value as the
+/// second's before.
+#[test]
+fn the_threshold_history_read_lists_every_ftp_change_of_the_library() {
+    let _guard = serial_global_state();
+    let _tmp = init_global_engine("settings.db");
+    let settings = SettingsManager::new();
+    crate::error::with_engine(|engine| {
+        engine
+            .upsert_activity_bodies(&[
+                (
+                    "a1".to_string(),
+                    1_700_000_000,
+                    r#"{"id":"a1","type":"Ride","icu_ftp":250}"#.to_string(),
+                ),
+                (
+                    "a2".to_string(),
+                    1_700_900_000,
+                    r#"{"id":"a2","type":"Ride","icu_ftp":260}"#.to_string(),
+                ),
+            ])
+            .unwrap();
+    })
+    .unwrap();
+
+    let history = crate::runtime::block_on(settings.threshold_history()).unwrap();
+    let ftp = history
+        .sports
+        .iter()
+        .find(|s| s.sport == "Ride")
+        .and_then(|s| {
+            s.lanes
+                .iter()
+                .find(|l| l.field == crate::FfiThresholdField::Ftp)
+        })
+        .unwrap();
+    let after: Vec<f64> = ftp.changes.iter().map(|c| c.after).collect();
+    assert_eq!(after, vec![250.0, 260.0]);
+    assert_eq!(ftp.changes[1].before, Some(250.0));
+    assert_eq!(ftp.changes[1].activity_id, "a2");
+}

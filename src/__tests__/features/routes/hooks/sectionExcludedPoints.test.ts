@@ -43,6 +43,7 @@ const excludedPoint: FfiSectionChartPoint = {
   sectionDistance: 800,
   direction: 'reverse',
   isBest: false,
+  isRecentBest: false,
   outsideDistanceBand: false,
   offScale: FfiOffScale.None,
   estimated: false,

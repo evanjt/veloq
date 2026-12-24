@@ -588,3 +588,50 @@ fn estimated_laps_stand_when_no_lap_is_timed() {
     let b = s.engine.get_activity_section_encounters("b");
     assert!(b[0].is_pr);
 }
+
+// ============================================================================
+// Recent records
+// ============================================================================
+
+/// An encounter's record, and whether it is recent, for an activity that
+/// started `days_ago` days before the clock, an hour inside the day so the
+/// clock moving on cannot push a window edge out. A slower outing a year
+/// earlier is its rival.
+fn record_marks(days_ago: i64, own_time_s: f64) -> (bool, bool) {
+    let wall = chrono::Local::now().naive_local().and_utc().timestamp();
+    let setup = setup();
+    insert_section(setup.raw(), "s1", "Oval", 400.0);
+    insert_activity(setup.raw(), "a_old", wall - 365 * 86_400, 400.0, 300);
+    insert_traversal(setup.raw(), "s1", "a_old", "same", 0, 400.0, 100.0);
+    insert_activity(
+        setup.raw(),
+        "a_new",
+        wall - days_ago * 86_400 + 3_600,
+        400.0,
+        300,
+    );
+    insert_traversal(setup.raw(), "s1", "a_new", "same", 0, 400.0, own_time_s);
+
+    let result = setup.engine.get_activity_section_encounters("a_new");
+    assert_eq!(result.len(), 1);
+    (result[0].is_pr, result[0].is_recent_pr)
+}
+
+#[test]
+fn a_section_record_shines_only_while_its_activity_is_recent() {
+    // (label, days since the activity, shines)
+    let cases = [
+        ("thirteen_days_ago", 13, true),
+        ("an_hour_inside_the_edge", 14, true),
+        ("fifteen_days_ago", 15, false),
+        ("a_year_ago", 365, false),
+    ];
+    for (label, days_ago, shines) in cases {
+        assert_eq!(record_marks(days_ago, 90.0), (true, shines), "{label}");
+    }
+}
+
+#[test]
+fn an_encounter_that_is_not_a_record_never_shines_however_recent() {
+    assert_eq!(record_marks(1, 110.0), (false, false));
+}

@@ -103,6 +103,7 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   'health-data': { titleKey: 'healthData.title', largeTitle: true },
   account: { titleKey: 'settings.account', largeTitle: true },
   'athlete-thresholds': { titleKey: 'thresholds.title', largeTitle: true },
+  'threshold-changes': { titleKey: 'thresholds.changes.title', largeTitle: true },
   'background-jobs': { titleKey: 'backgroundJobs.title', largeTitle: true },
   // The page replaces this with the job's own title once it knows the token.
   'background-jobs/[job]': { titleKey: 'backgroundJobs.jobTitle.unknown' },

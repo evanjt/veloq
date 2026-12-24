@@ -1332,6 +1332,7 @@ export const settings = {
   deleteSetting: jest.fn(),
   getRecordScreenData: jest.fn(() => undefined),
   getThresholdsScreenData: jest.fn(() => undefined),
+  getThresholdHistory: jest.fn(async () => undefined),
   getAccountScreenData: jest.fn(() => undefined),
   getLibrarySources: jest.fn(() => undefined),
   getLibraryState: jest.fn(() => undefined),
