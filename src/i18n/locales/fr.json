@@ -1160,6 +1160,12 @@
     "lap": {
       "short": "Tour",
       "long": "Tour"
+    },
+    "rest": {
+      "long": "Repos"
+    },
+    "activeRecovery": {
+      "long": "Récupération active"
     }
   },
   "export": {
@@ -5287,7 +5293,12 @@
       "edit": "Modifier",
       "editKept": "Conservé dans Veloq sur ce téléphone. Rien n’est envoyé à la source.",
       "editLeave": "Quitter sans enregistrer cette modification ? Ce que vous avez saisi sera perdu.",
-      "useSource": "Utiliser la valeur de la source"
+      "useSource": "Utiliser la valeur de la source",
+      "heartRateZones": "Zones de fréquence cardiaque",
+      "powerZones": "Zones de puissance",
+      "sectionChanges": "Modifications du tronçon",
+      "fitnessImpact": "Impact sur la forme",
+      "fitnessImpactValue": "{{fitness}} forme, {{fatigue}} fatigue, {{form}} fraîcheur"
     },
     "chart": {
       "elevation": "Altitude",

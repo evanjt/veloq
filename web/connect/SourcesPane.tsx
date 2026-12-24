@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { GarminPane } from './GarminPane';
 import { dayText, groupedNumber, localDateTime } from './format';
 import { IMPORT_EXPORT_HREF } from './library';
-import { reasonKey } from './libraryStatus';
+import { reasonLine } from './libraryStatus';
 import { SOURCE_NAMES, selectedSource, sourceHref, sourceRows, type SourceRow } from './sources';
 import { Profile } from './settingsParts';
 import type { SettingsReads } from './settingsReads';
@@ -44,7 +44,7 @@ function stateText(row: SourceRow, t: TFunction): string {
         time: localDateTime(state.resumesAtMs) ?? '',
       });
     case 'reason':
-      return t(reasonKey(state.reason), { source });
+      return reasonLine(t, state.reason, source);
     case 'connector':
       return t(STATE_NAMES[state.status] ?? SOURCE_STATE_UNKNOWN);
     case 'connected':

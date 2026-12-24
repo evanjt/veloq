@@ -8,8 +8,10 @@ import {
   fitToSave,
   gpxToSave,
 } from '../../../web/connect/activity';
-import type { TFunction } from 'i18next';
+import { createInstance, type TFunction } from 'i18next';
 import english from '../../i18n/locales/en-GB.json';
+import spanish from '../../i18n/locales/es.json';
+import namespaces from '../../../web/connect/namespaces.json';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { ActivityPage, ActivityRoute } from '../../../web/connect/pages/ActivityPage';
 import * as leaveGuard from '../../../web/connect/useLeaveGuard';
@@ -1042,7 +1044,8 @@ describe('where a ride’s parts came from', () => {
       'ride-3',
       null,
       false,
-      'Map from this phone. Load from intervals.icu.'
+      'Map from this phone. Load from intervals.icu.',
+      englishT
     );
     expect(facts.notes).toContainEqual({
       label: 'Source',
@@ -1052,6 +1055,10 @@ describe('where a ride’s parts came from', () => {
 });
 
 describe('times and distances written as the phone writes them', () => {
+  // The builder takes the translator the page passes; these lap rows carry no words to read.
+  const keyOf = ((key: string) => key) as unknown as TFunction;
+  const factsWith = (laps: Parameters<typeof factsOfDetail>[0]) =>
+    factsOfDetail(laps, undefined, undefined, undefined, false, null, keyOf);
   const lapsOf = (movingTime: number, distance: number) =>
     ({
       intervals: {
@@ -1060,13 +1067,13 @@ describe('times and distances written as the phone writes them', () => {
     }) as unknown as Parameters<typeof factsOfDetail>[0];
 
   it('keeps the seconds of a lap, so a 45 second repeat is not 0 min', () => {
-    expect(factsOfDetail(lapsOf(45, 100), undefined).intervals?.[0]?.time).toBe('0:45');
-    expect(factsOfDetail(lapsOf(130, 100), undefined).intervals?.[0]?.time).toBe('2:10');
-    expect(factsOfDetail(lapsOf(170, 100), undefined).intervals?.[0]?.time).toBe('2:50');
+    expect(factsWith(lapsOf(45, 100)).intervals?.[0]?.time).toBe('0:45');
+    expect(factsWith(lapsOf(130, 100)).intervals?.[0]?.time).toBe('2:10');
+    expect(factsWith(lapsOf(170, 100)).intervals?.[0]?.time).toBe('2:50');
   });
 
   it('writes a short lap in metres', () => {
-    expect(factsOfDetail(lapsOf(45, 340), undefined).intervals?.[0]?.distance).toBe('340 m');
+    expect(factsWith(lapsOf(45, 340)).intervals?.[0]?.distance).toBe('340 m');
   });
 
   it('keeps the seconds of a selected range', () => {
@@ -1081,3 +1088,114 @@ describe('times and distances written as the phone writes them', () => {
   });
 });
 
+describe('the activity figures and laps, translated as the page translates them', () => {
+  /**
+   * Scenario: an athlete who reads Spanish opens a ride with an unnamed warm-up lap, a rest, an
+   * active recovery and a lap the device closed, heart rate zones, a fitness impact, a section
+   * change and a route the athlete has ridden five times.
+   *
+   * Expected behaviour: every word the laps, the zone cards, the Fitness impact card and the
+   * standing table print comes from the locale the page loaded, through the same keys the phone
+   * reads. The page loads only the namespaces its list names, so a word that sits outside them
+   * would print as its key. The standing column shows a bare count, because its header already
+   * says what is counted.
+   */
+
+  const bundle = Object.fromEntries(
+    namespaces
+      .filter((name) => name in spanish)
+      .map((name) => [name, spanish[name as keyof typeof spanish]])
+  );
+  const i18n = createInstance();
+  const t = ((key: string, values?: object) =>
+    i18n.t(key as never, values as never)) as unknown as TFunction;
+
+  beforeAll(async () => {
+    await i18n.init({
+      lng: 'es',
+      resources: { es: { translation: bundle } } as never,
+      interpolation: { escapeValue: false },
+      initAsync: false,
+    });
+  });
+
+  const lap = (kind: string, index: number) => ({
+    kind,
+    label: null,
+    startIndex: index * 10,
+    endIndex: index * 10 + 9,
+    startTime: null,
+    endTime: null,
+    zone: null,
+    averageWatts: null,
+    averageHeartrate: null,
+    averageSpeed: null,
+    movingTime: 60,
+    distance: 1000,
+  });
+
+  it('names each unnamed lap by its kind in the locale, rest and active recovery among them', () => {
+    const facts = factsOfDetail(
+      {
+        intervals: {
+          intervals: [lap('warmup', 0), lap('rest', 1), lap('activeRecovery', 2), lap('lap', 3)],
+        },
+      } as never,
+      undefined,
+      'ride-3',
+      null,
+      false,
+      null,
+      t
+    );
+    expect(facts.intervals?.map((row) => row.name)).toEqual([
+      spanish.intervalTypes.warmup.long,
+      spanish.intervalTypes.rest.long,
+      spanish.intervalTypes.activeRecovery.long,
+      spanish.intervalTypes.lap.long,
+    ]);
+  });
+
+  it('words the zone cards, the fitness impact and the section changes, and counts a route in a bare figure', () => {
+    const facts = factsOfDetail(
+      undefined,
+      {
+        hrZones: [{ zone: 2, minBpm: 120, maxBpm: 140, share: 0.4 }],
+        fitnessImpact: { fitness: 1.2, fatigue: -3.4, form: 0.5 },
+        ledgerChanges: [{}],
+        routeGroups: [
+          {
+            groupId: 'hill-loop',
+            customName: 'Hill loop',
+            activityIds: ['a', 'b', 'c', 'd', 'e'],
+            bestTime: 1200,
+            avgTime: 1300,
+            bestActivityId: 'a',
+          },
+        ],
+      } as unknown as DetailData,
+      'ride-3',
+      1250,
+      false,
+      'Map from this phone.',
+      t
+    );
+    expect(facts.zones?.map((zone) => zone.label)).toEqual([
+      spanish.connectPage.activity.heartRateZones,
+    ]);
+    expect(facts.notes).toEqual([
+      {
+        label: spanish.connectPage.activity.fitnessImpact,
+        value: i18n.t('connectPage.activity.fitnessImpactValue', {
+          fitness: '+1.2',
+          fatigue: '-3.4',
+          form: '+0.5',
+        }),
+      },
+      { label: spanish.connectPage.sourcesTable.columns.source, value: 'Map from this phone.' },
+      { label: spanish.connectPage.activity.sectionChanges, value: '1' },
+    ]);
+    expect(facts.standing?.[0]?.rides).toBe('5');
+    expect(facts.routes?.[0]?.detail).toBe(i18n.t('connectPage.library.count', { count: 5 }));
+  });
+});

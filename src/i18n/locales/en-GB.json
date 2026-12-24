@@ -1146,6 +1146,12 @@
     "lap": {
       "short": "Lap",
       "long": "Lap"
+    },
+    "rest": {
+      "long": "Rest"
+    },
+    "activeRecovery": {
+      "long": "Active recovery"
     }
   },
   "export": {
@@ -5201,7 +5207,12 @@
       "edit": "Edit",
       "editKept": "Kept in Veloq on this phone. Nothing is sent to the source.",
       "editLeave": "Leave without saving this edit? What you typed will be lost.",
-      "useSource": "Use the source's value"
+      "useSource": "Use the source's value",
+      "heartRateZones": "Heart rate zones",
+      "powerZones": "Power zones",
+      "sectionChanges": "Section changes",
+      "fitnessImpact": "Fitness impact",
+      "fitnessImpactValue": "{{fitness}} fitness, {{fatigue}} fatigue, {{form}} form"
     },
     "chart": {
       "elevation": "Elevation",

@@ -1148,6 +1148,12 @@
     "lap": {
       "short": "ラップ",
       "long": "ラップ"
+    },
+    "rest": {
+      "long": "休憩"
+    },
+    "activeRecovery": {
+      "long": "アクティブリカバリー"
     }
   },
   "export": {
@@ -5187,7 +5193,12 @@
       "edit": "編集",
       "editKept": "変更はこのスマートフォンのVeloqに保存され、ソースには送信されません。",
       "editLeave": "この編集を保存せずに離れますか？入力した内容は失われます。",
-      "useSource": "ソースの値を使う"
+      "useSource": "ソースの値を使う",
+      "heartRateZones": "心拍ゾーン",
+      "powerZones": "パワーゾーン",
+      "sectionChanges": "区間の変更",
+      "fitnessImpact": "フィットネスへの影響",
+      "fitnessImpactValue": "フィットネス {{fitness}}、疲労 {{fatigue}}、フォーム {{form}}"
     },
     "chart": {
       "elevation": "標高",

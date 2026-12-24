@@ -1029,6 +1029,12 @@
     "lap": {
       "short": "Runde",
       "long": "Runde"
+    },
+    "rest": {
+      "long": "Pause"
+    },
+    "activeRecovery": {
+      "long": "Aktive Erholung"
     }
   },
   "export": {
@@ -4109,7 +4115,12 @@
         "energy": "Energie",
         "conditions": "Bedingige",
         "newGround": "Neui Strecke"
-      }
+      },
+      "heartRateZones": "Pulszone",
+      "powerZones": "Wattzone",
+      "sectionChanges": "Abschnittsänderungen",
+      "fitnessImpact": "Fitness-Wirkung",
+      "fitnessImpactValue": "{{fitness}} Fitness, {{fatigue}} Ermüdung, {{form}} Form"
     },
     "chart": {
       "elevation": "Höchi",

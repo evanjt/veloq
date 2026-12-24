@@ -122,9 +122,11 @@ export async function changeLanguage(env: LocaleEnv, instance: i18n, tag: string
     const resources = await env.fetchJson(chunkFor(env, tag));
     instance.addResourceBundle(tag, 'translation', resources, true, true);
   }
-  deferredReady = Promise.all([deferredReady, loadDeferred(env, instance, tag)]).then(
-    () => undefined
-  );
+  // Both chunks are in before the switch redraws, so the page it redraws reads no raw key. A
+  // deferred chunk that fails resolves all the same, so it cannot hold the switch.
+  const deferred = loadDeferred(env, instance, tag);
+  deferredReady = Promise.all([deferredReady, deferred]).then(() => undefined);
+  await deferred;
   await instance.changeLanguage(tag);
   env.setLanguage(tag);
   env.store(tag);

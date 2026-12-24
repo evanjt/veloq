@@ -1148,6 +1148,12 @@
     "lap": {
       "short": "Omgang",
       "long": "Omgang"
+    },
+    "rest": {
+      "long": "Pause"
+    },
+    "activeRecovery": {
+      "long": "Aktiv restitution"
     }
   },
   "export": {
@@ -5187,7 +5193,12 @@
       "edit": "Rediger",
       "editKept": "Gemmes i Veloq på denne telefon. Intet sendes til kilden.",
       "editLeave": "Forlad uden at gemme denne redigering? Det, du har skrevet, går tabt.",
-      "useSource": "Brug kildens værdi"
+      "useSource": "Brug kildens værdi",
+      "heartRateZones": "Pulszoner",
+      "powerZones": "Kraftzoner",
+      "sectionChanges": "Ændringer i strækningen",
+      "fitnessImpact": "Fitness-påvirkning",
+      "fitnessImpactValue": "{{fitness}} fitness, {{fatigue}} træthed, {{form}} form"
     },
     "chart": {
       "elevation": "Højde",

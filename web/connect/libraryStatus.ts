@@ -2,7 +2,7 @@
 // phone's sync steps, job names, run outcomes and failure reasons. Pure, so a test drives it
 // without a browser. Every figure on the page is one the phone answered; this file only names.
 
-import type { ParseKeys } from 'i18next';
+import type { ParseKeys, TFunction } from 'i18next';
 
 import type { FfiLibraryRow, FfiSourceKind, FfiSyncErrorReason, Methods } from './schema';
 
@@ -35,6 +35,13 @@ const REASONS: Readonly<Record<FfiSyncErrorReason, ParseKeys>> = {
 /** The page's line for a failure's reason; a reason it has no line for is the generic one. */
 export const reasonKey = (reason: FfiSyncErrorReason): ParseKeys =>
   REASONS[reason] ?? 'emptyState.syncError.reason.internal';
+
+/**
+ * A failure's line in the page's words, naming the source it failed on. Every
+ * failure line on the page reads it.
+ */
+export const reasonLine = (t: TFunction, reason: FfiSyncErrorReason, source: string): string =>
+  t(reasonKey(reason), { source });
 
 const STEPS = new Set([
   'athlete',

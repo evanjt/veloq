@@ -1097,6 +1097,12 @@
     "lap": {
       "short": "Volta",
       "long": "Volta"
+    },
+    "rest": {
+      "long": "Descanso"
+    },
+    "activeRecovery": {
+      "long": "Recuperação ativa"
     }
   },
   "export": {
@@ -4693,7 +4699,12 @@
         "energy": "Energia",
         "conditions": "Condições",
         "newGround": "Terreno novo"
-      }
+      },
+      "heartRateZones": "Zonas de frequência cardíaca",
+      "powerZones": "Zonas de potência",
+      "sectionChanges": "Mudanças do trecho",
+      "fitnessImpact": "Impacto no condicionamento",
+      "fitnessImpactValue": "{{fitness}} condicionamento, {{fatigue}} fadiga, {{form}} forma"
     },
     "chart": {
       "elevation": "Elevação",

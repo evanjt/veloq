@@ -1812,7 +1812,8 @@ export function ActivityRoute({ snapshot, route }: PageProps) {
         id,
         summary.data?.movingTime,
         unitSystemNow() === 'imperial',
-        sourceTextOf(detail?.provenance, detail?.suppliedParts, t, detail?.filledSeries)
+        sourceTextOf(detail?.provenance, detail?.suppliedParts, t, detail?.filledSeries),
+        t
       )}
       exercises={sets.data}
       neighbours={neighbours.data}

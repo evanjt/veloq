@@ -1160,6 +1160,12 @@
     "lap": {
       "short": "Vuelta",
       "long": "Vuelta"
+    },
+    "rest": {
+      "long": "Descanso"
+    },
+    "activeRecovery": {
+      "long": "Recuperación activa"
     }
   },
   "export": {
@@ -5287,7 +5293,12 @@
       "edit": "Editar",
       "editKept": "Se guarda en Veloq en este teléfono. No se envía nada a la fuente.",
       "editLeave": "¿Salir sin guardar esta edición? Lo que escribiste se perderá.",
-      "useSource": "Usar el valor de la fuente"
+      "useSource": "Usar el valor de la fuente",
+      "heartRateZones": "Zonas de frecuencia cardíaca",
+      "powerZones": "Zonas de potencia",
+      "sectionChanges": "Cambios del tramo",
+      "fitnessImpact": "Impacto en la forma física",
+      "fitnessImpactValue": "{{fitness}} forma física, {{fatigue}} fatiga, {{form}} forma"
     },
     "chart": {
       "elevation": "Elevación",

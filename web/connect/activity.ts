@@ -150,14 +150,19 @@ export function chartDataOf(streams: Streams | undefined, packed = false): Chart
   };
 }
 
-const KIND: Record<string, string> = {
-  work: 'Work',
-  recovery: 'Recovery',
-  rest: 'Rest',
-  warmup: 'Warm-up',
-  cooldown: 'Cool-down',
-  activeRecovery: 'Active recovery',
-  other: 'Interval',
+/**
+ * A lap's type in the locale, the words the phone's interval table reads. An
+ * unknown kind reads as other.
+ */
+const KIND: Record<string, ParseKeys> = {
+  work: 'intervalTypes.work.long',
+  recovery: 'intervalTypes.recovery.long',
+  rest: 'intervalTypes.rest.long',
+  warmup: 'intervalTypes.warmup.long',
+  cooldown: 'intervalTypes.cooldown.long',
+  activeRecovery: 'intervalTypes.activeRecovery.long',
+  lap: 'intervalTypes.lap.long',
+  other: 'intervalTypes.other.long',
 };
 
 type Portion = { from: number; to: number };
@@ -456,7 +461,6 @@ export function fitToSave(
   return { filename: answer.file.filename, bytes: bytesOf(answer.file.content) };
 }
 
-const rides = (count: number) => `${count} ${count === 1 ? 'ride' : 'rides'}`;
 const signed = (value: number) => `${value < 0 ? '-' : '+'}${Math.abs(value).toFixed(1)}`;
 
 /**
@@ -566,7 +570,7 @@ function standingOf(
   return (detail?.routeGroups ?? []).map((group) => ({
     id: group.groupId,
     name: group.customName ?? group.groupId,
-    rides: rides(group.activityIds.length),
+    rides: String(group.activityIds.length),
     best: group.bestTime == null ? '' : attemptTime(group.bestTime),
     average: group.avgTime == null ? '' : attemptTime(group.avgTime),
     gap:
@@ -598,14 +602,17 @@ function paceOf(lap: LapOf, imperial: boolean): string | undefined {
  * of it each covers, its route, the time in each zone, its fitness impact,
  * where its data came from and the section changes that name it. The source
  * is the text `sourceTextOf` wrote for the page, so the row reads as the header.
+ * Every word the rows carry is read through `t`, so the page speaks the locale
+ * it loaded.
  */
 export function factsOfDetail(
   laps: Laps | undefined,
   detail: DetailData | undefined,
-  activityId?: string,
-  movingTime?: number | null,
-  imperial = false,
-  source: string | null = null
+  activityId: string | undefined,
+  movingTime: number | null | undefined,
+  imperial: boolean,
+  source: string | null,
+  t: TFunction
 ): Facts {
   const sections = new Map<string, NonNullable<Facts['sections']>[number]>();
   for (const section of detail?.matchedSections ?? []) {
@@ -630,7 +637,7 @@ export function factsOfDetail(
   const zones: NonNullable<Facts['zones']> = [];
   if (detail?.hrZones?.length) {
     zones.push({
-      label: 'Heart rate zones',
+      label: t('connectPage.activity.heartRateZones'),
       rows: detail.hrZones.map((band) => ({
         name: `Z${band.zone} ${band.minBpm}–${band.maxBpm} bpm`,
         share: band.share,
@@ -639,7 +646,7 @@ export function factsOfDetail(
   }
   if (detail?.powerZones?.length) {
     zones.push({
-      label: 'Power zones',
+      label: t('connectPage.activity.powerZones'),
       rows: detail.powerZones.map((band) => ({
         name: `Z${band.zone} ${band.minWatts}${band.maxWatts == null ? '+' : `–${band.maxWatts}`} W`,
         share: band.share,
@@ -650,13 +657,20 @@ export function factsOfDetail(
   const impact = detail?.fitnessImpact;
   if (impact) {
     notes.push({
-      label: 'Fitness impact',
-      value: `${signed(impact.fitness)} fitness, ${signed(impact.fatigue)} fatigue, ${signed(impact.form)} form`,
+      label: t('connectPage.activity.fitnessImpact'),
+      value: t('connectPage.activity.fitnessImpactValue', {
+        fitness: signed(impact.fitness),
+        fatigue: signed(impact.fatigue),
+        form: signed(impact.form),
+      }),
     });
   }
-  if (source) notes.push({ label: 'Source', value: source });
+  if (source) notes.push({ label: t('connectPage.sourcesTable.columns.source'), value: source });
   if (detail?.ledgerChanges?.length) {
-    notes.push({ label: 'Section changes', value: String(detail.ledgerChanges.length) });
+    notes.push({
+      label: t('connectPage.activity.sectionChanges'),
+      value: String(detail.ledgerChanges.length),
+    });
   }
   return {
     sections: [...sections.values()],
@@ -671,7 +685,7 @@ export function factsOfDetail(
     routes: (detail?.routeGroups ?? []).map((group) => ({
       id: group.groupId,
       name: group.customName ?? group.groupId,
-      detail: rides(group.activityIds.length),
+      detail: t('connectPage.library.count', { count: group.activityIds.length }),
     })),
     intervals: (laps?.intervals?.intervals ?? []).map((lap) => {
       // The mean power places a lap when the ride has power zones to place it in,
@@ -679,7 +693,7 @@ export function factsOfDetail(
       const pace = paceOf(lap, imperial);
       const band = bandOf(lap.averageWatts, powerBands) ?? bandOf(lap.averageHeartrate, heartBands);
       return {
-        name: lap.label ?? KIND[lap.kind] ?? 'Interval',
+        name: lap.label ?? t(KIND[lap.kind] ?? KIND.other),
         time: durationOf(lap.movingTime) ?? '',
         distance: km(lap.distance) ?? '',
         portion: { from: lap.startIndex, to: lap.endIndex },

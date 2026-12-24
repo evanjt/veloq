@@ -1252,7 +1252,11 @@ describe('connectPageChartKit', () => {
       const facts = factsOfDetail(
         { intervals: { intervals: [lap(1, 0, 5), lap(2, 100, 400)] } } as never,
         undefined,
-        'ride-3'
+        'ride-3',
+        undefined,
+        false,
+        null,
+        ((key: string) => key) as never
       );
       expect(facts.intervals?.map((row) => row.portion)).toEqual([
         { from: 0, to: 5 },

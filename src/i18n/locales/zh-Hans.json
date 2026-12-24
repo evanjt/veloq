@@ -1148,6 +1148,12 @@
     "lap": {
       "short": "分段",
       "long": "分段"
+    },
+    "rest": {
+      "long": "休息"
+    },
+    "activeRecovery": {
+      "long": "主动恢复"
     }
   },
   "export": {
@@ -5187,7 +5193,12 @@
       "edit": "编辑",
       "editKept": "更改保存在此手机的 Veloq 中，不会发送到数据源。",
       "editLeave": "离开且不保存此编辑？你输入的内容将会丢失。",
-      "useSource": "使用数据源的值"
+      "useSource": "使用数据源的值",
+      "heartRateZones": "心率区间",
+      "powerZones": "功率区间",
+      "sectionChanges": "路段变更",
+      "fitnessImpact": "对体能的影响",
+      "fitnessImpactValue": "体能 {{fitness}}，疲劳 {{fatigue}}，状态 {{form}}"
     },
     "chart": {
       "elevation": "海拔",

@@ -568,6 +568,40 @@ describe('connectPageLibrary', () => {
         root.unmount();
       });
 
+      describe('the failure line, translated as the page translates it', () => {
+        const bundle = Object.fromEntries(
+          namespaces
+            .filter((name) => name in enGB)
+            .map((name) => [name, enGB[name as keyof typeof enGB]])
+        );
+        const i18n = createInstance();
+
+        beforeAll(async () => {
+          useVariant('react-i18next', 0);
+          await i18n.use(initReactI18next).init({
+            lng: 'en-GB',
+            resources: { 'en-GB': { translation: bundle } } as never,
+            interpolation: { escapeValue: false },
+            initAsync: false,
+          });
+        });
+
+        afterAll(() => {
+          useVariant('react-i18next', 1);
+        });
+
+        it('names the source the failure is about, and no placeholder', async () => {
+          const offline = { ...failing, lastErrorReason: 'network' };
+          const root = await render('status', [], (method) =>
+            method === 'status.sync' ? offline : statusAnswer(method)
+          );
+          const line = textOf(root.root.findByProps({ id: 'sync-failure' }));
+          expect(line).toContain('Could not reach intervals.icu');
+          expect(line).not.toMatch(/\{\{/);
+          root.unmount();
+        });
+      });
+
       it('draws the last run of each background job', async () => {
         const root = await render('status', [], statusAnswer);
         expect(has(root, 'job-row-detection')).toBe(true);

@@ -1242,6 +1242,12 @@
     "lap": {
       "short": "Okrążenie",
       "long": "Okrążenie"
+    },
+    "rest": {
+      "long": "Odpoczynek"
+    },
+    "activeRecovery": {
+      "long": "Aktywna regeneracja"
     }
   },
   "export": {
@@ -5593,7 +5599,12 @@
       "edit": "Edytuj",
       "editKept": "Zmiana zostaje w Veloq na tym telefonie. Nic nie jest wysyłane do źródła.",
       "editLeave": "Wyjść bez zapisania tej edycji? Wpisany tekst zostanie utracony.",
-      "useSource": "Użyj wartości ze źródła"
+      "useSource": "Użyj wartości ze źródła",
+      "heartRateZones": "Strefy tętna",
+      "powerZones": "Strefy mocy",
+      "sectionChanges": "Zmiany odcinka",
+      "fitnessImpact": "Wpływ na formę",
+      "fitnessImpactValue": "{{fitness}} kondycja, {{fatigue}} zmęczenie, {{form}} forma"
     },
     "chart": {
       "elevation": "Wysokość",

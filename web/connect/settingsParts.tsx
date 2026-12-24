@@ -15,7 +15,7 @@ import {
   libraryCell,
   type JobRun,
   outcomeKey,
-  reasonKey,
+  reasonLine,
   stepKey,
   yearHref,
 } from './libraryStatus';
@@ -77,7 +77,7 @@ function SyncLines({ sync }: { sync: NonNullable<SettingsReads['status.sync']> }
       {sync.lastErrorReason ? (
         <p id="sync-failure" className="note">
           <strong>{t('connectPage.libraryStatus.failure')}</strong>{' '}
-          {t(reasonKey(sync.lastErrorReason))}
+          {reasonLine(t, sync.lastErrorReason, t(SOURCE_NAMES.intervals))}
         </p>
       ) : null}
     </>

@@ -1148,6 +1148,12 @@
     "lap": {
       "short": "Ronde",
       "long": "Ronde"
+    },
+    "rest": {
+      "long": "Rust"
+    },
+    "activeRecovery": {
+      "long": "Actief herstel"
     }
   },
   "export": {
@@ -5187,7 +5193,12 @@
       "edit": "Bewerken",
       "editKept": "Blijft in Veloq op deze telefoon. Er wordt niets naar de bron gestuurd.",
       "editLeave": "Verlaten zonder deze bewerking op te slaan? Wat je hebt getypt gaat verloren.",
-      "useSource": "Waarde van de bron gebruiken"
+      "useSource": "Waarde van de bron gebruiken",
+      "heartRateZones": "Hartslagzones",
+      "powerZones": "Vermogenszones",
+      "sectionChanges": "Wijzigingen aan het stuk",
+      "fitnessImpact": "Invloed op fitheid",
+      "fitnessImpactValue": "{{fitness}} fitheid, {{fatigue}} vermoeidheid, {{form}} vorm"
     },
     "chart": {
       "elevation": "Hoogte",
